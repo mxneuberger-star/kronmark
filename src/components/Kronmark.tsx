@@ -59,7 +59,7 @@ import {
   type PathNode,
   type Stance,
 } from "@/game/engine";
-import { cameraOn, minimapAt, pickTile, renderWorld, setViewZoom } from "@/game/draw";
+import { cameraOn, minimapAt, pickTile, renderWorld, setShowYields, setViewZoom } from "@/game/draw";
 
 type Action =
   | { type: "move"; x: number; y: number }
@@ -237,6 +237,9 @@ export function Kronmark() {
   const [showMainMenu, setShowMainMenu] = useState(false);
   const [seedInput, setSeedInput] = useState("");
   const [seedMsg, setSeedMsg] = useState<string | null>(null);
+  const [yieldLens, setYieldLens] = useState(true);
+  const [hoverUnitIdx, setHoverUnitIdx] = useState<number | null>(null);
+  const [flashUnit, setFlashUnit] = useState<{ idx: number; kind: "hit" | "spell" } | null>(null);
   const [soundOn, setSoundOn] = useState(true);
   const [volume, setVolume] = useState(0.7);
   const [uiSfx, setUiSfx] = useState(true);
@@ -318,6 +321,11 @@ export function Kronmark() {
       if (saved.uiSfx != null) setUiSfx(saved.uiSfx);
       if (saved.combatSfx != null) setCombatSfx(saved.combatSfx);
       if (saved.smoothAnim != null) setSmoothAnim(saved.smoothAnim);
+      if ((saved as { yieldLens?: boolean }).yieldLens != null) {
+        const yl = Boolean((saved as { yieldLens?: boolean }).yieldLens);
+        setYieldLens(yl);
+        setShowYields(yl);
+      }
       if (saved.sidebarWidth) setSidebarWidth(Math.max(220, Math.min(460, saved.sidebarWidth)));
     } catch {
       /* ignore broken settings */
@@ -327,9 +335,10 @@ export function Kronmark() {
   useEffect(() => {
     localStorage.setItem(
       "kronmark-ui",
-      JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, sidebarWidth }),
+      JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth }),
     );
-  }, [menu, zoom, uiScale, panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, sidebarWidth]);
+    setShowYields(yieldLens);
+  }, [menu, zoom, uiScale, panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth]);
 
   useEffect(() => {
     if (state.mode === "victory") sfx("victory");
@@ -384,6 +393,9 @@ export function Kronmark() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setShowMainMenu((v) => !v);
+      }
+      if ((e.key === "y" || e.key === "Y") && document.activeElement?.tagName !== "INPUT") {
+        setYieldLens((v) => !v);
       }
       if (e.key === "F1") {
         e.preventDefault();
@@ -541,6 +553,9 @@ export function Kronmark() {
           </button>
           <button className="btn btn-tiny" onClick={toggleFullscreen}>
             {isFullscreen ? "Fenster" : "Vollbild"}
+          </button>
+          <button className={`btn btn-tiny ${yieldLens ? "btn-primary" : ""}`} title="Ertrags-Linse umschalten (Taste Y)" onClick={() => setYieldLens((v) => !v)}>
+            {yieldLens ? "Erträge an" : "Erträge aus"}
           </button>
           <button className="btn btn-tiny" onClick={() => setMenu((v) => !v)}>
             {menu ? "Leiste zu" : "Leiste auf"}
@@ -1162,7 +1177,7 @@ export function Kronmark() {
                     return (
                       <li
                         key={`${slot.index}-${slot.state}-${idx}`}
-                        className={`flex items-center gap-1.5 border px-2 py-1 text-xs ${tone}`}
+                        className={`flex items-center gap-1.5 border px-2 py-1 text-xs transition-transform duration-150 ${tone} ${hoverUnitIdx === slot.index ? "scale-105 ring-2 ring-gold" : ""}`}
                         title={`${slot.name} (${sideTag}) · Initiative ${slot.init} · ${stateLabel}`}
                       >
                         <span className="font-display">{slot.name}</span>
@@ -1230,7 +1245,20 @@ export function Kronmark() {
                     <g key={i}>
                       <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 12} ${cx - tw / 2},${cy + th / 2 + 12}`} fill="#3e2916" />
                       <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 12} ${cx},${cy + th + 12}`} fill="#8d6240" />
-                      <polygon points={pts} fill="url(#sod)" stroke={active ? "#f3e6c4" : "rgba(12,8,4,0.45)"} strokeWidth={active ? 2 : 1} />
+                      <polygon
+                        points={pts}
+                        fill="url(#sod)"
+                        stroke={
+                          flashUnit?.idx === i
+                            ? flashUnit.kind === "spell"
+                              ? "#7dd3fc"
+                              : "#f87171"
+                            : hoverUnitIdx === i || active
+                              ? "#f3e6c4"
+                              : "rgba(12,8,4,0.45)"
+                        }
+                        strokeWidth={flashUnit?.idx === i || hoverUnitIdx === i || active ? 2.5 : 1}
+                      />
                       <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
                     </g>
                   );
@@ -1259,7 +1287,15 @@ export function Kronmark() {
                         return (
                           <li key={i}>
                             <button
-                              className={`btn flex w-full items-center gap-2 text-left ${active ? "btn-primary" : ""}`}
+                              onMouseEnter={() => setHoverUnitIdx(i)}
+                              onMouseLeave={() => setHoverUnitIdx((cur) => (cur === i ? null : cur))}
+                              className={`btn flex w-full items-center gap-2 text-left transition-all duration-150 ${active ? "btn-primary" : ""} ${
+                                flashUnit?.idx === i
+                                  ? flashUnit.kind === "spell"
+                                    ? "ring-2 ring-sky-300"
+                                    : "ring-2 ring-red-400"
+                                  : ""
+                              }`}
                               disabled={
                                 u.count <= 0 ||
                                 activeUnit(state.combat!)?.side !== 0 ||
@@ -1270,10 +1306,14 @@ export function Kronmark() {
                               onClick={() => {
                                 if (armedSpell) {
                                   sfx("spell");
+                                  setFlashUnit({ idx: i, kind: "spell" });
+                                  window.setTimeout(() => setFlashUnit((cur) => (cur?.idx === i ? null : cur)), 360);
                                   dispatch({ type: "spell", spell: armedSpell, target: i });
                                   setArmedSpell(null);
                                 } else {
                                   sfx("hit");
+                                  setFlashUnit({ idx: i, kind: "hit" });
+                                  window.setTimeout(() => setFlashUnit((cur) => (cur?.idx === i ? null : cur)), 360);
                                   dispatch({ type: "attack", index: i });
                                 }
                               }}

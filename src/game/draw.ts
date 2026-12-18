@@ -19,6 +19,29 @@ export function setViewZoom(n: number) {
 export function getViewZoom() {
   return zoom;
 }
+let showYields = true;
+export function setShowYields(on: boolean) {
+  showYields = on;
+}
+const YIELD_SHORT: Record<string, string> = {
+  gold: "Gold",
+  wood: "Holz",
+  ore: "Erz",
+  crystal: "Krist.",
+  gems: "Edelst.",
+};
+function yieldBadge(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, bg: string) {
+  ctx.font = "600 10px Source Sans 3, sans-serif";
+  ctx.textAlign = "center";
+  const w = ctx.measureText(text).width;
+  ctx.fillStyle = bg;
+  ctx.fillRect(x - w / 2 - 4, y - 10, w + 8, 13);
+  ctx.strokeStyle = "rgba(240, 212, 140, 0.55)";
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(x - w / 2 - 4, y - 10, w + 8, 13);
+  ctx.fillStyle = "#f7ebd0";
+  ctx.fillText(text, x, y);
+}
 function tw() {
   return BASE_W * zoom;
 }
@@ -535,6 +558,11 @@ export function renderWorld(
         if (town) {
           const castle = sheet(town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png");
           if (castle) blit(ctx, castle, cx, foot, th() * 2.7);
+          if (showYields) {
+            const bg = town.owner === 0 ? "rgba(136, 42, 34, 0.86)" : "rgba(34, 72, 118, 0.86)";
+            const tag = town.owner === game.turn ? (town.builtToday ? `${town.name} · Gebaut` : `${town.name} · Bauen frei`) : town.name;
+            yieldBadge(ctx, cx, foot - th() * 2.45, tag, bg);
+          }
         }
         const live = inSight(game, x, y);
         const mine = mineMap.get(tileKey);
@@ -548,6 +576,17 @@ export function renderWorld(
           ctx.strokeStyle = "#1a120c";
           ctx.lineWidth = 1;
           ctx.stroke();
+          if (showYields) {
+            const bg = mine.lordHold
+              ? "rgba(148, 86, 22, 0.88)"
+              : mine.owner == null
+                ? "rgba(28, 22, 16, 0.82)"
+                : mine.owner === 0
+                  ? "rgba(136, 42, 34, 0.86)"
+                  : "rgba(34, 72, 118, 0.86)";
+            const label = mine.lordHold ? `Fürst · ${YIELD_SHORT[mine.resource] ?? mine.resource}` : `+${mine.yield} ${YIELD_SHORT[mine.resource] ?? mine.resource}`;
+            yieldBadge(ctx, cx, foot - th() * 1.45, label, bg);
+          }
         } else if (mine) {
           const icon = sheet(`/game/mine-${mine.resource}.png`);
           if (icon) blit(ctx, icon, cx, foot, th() * 1.2);
