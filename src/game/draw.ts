@@ -52,14 +52,14 @@ function liftOf(t: Terrain) {
   return 18 * zoom;
 }
 
-export function minimapAt(sx: number, sy: number, viewW: number, viewH: number, mapW = MAP_W, mapH = MAP_H) {
+export function minimapAt(sx: number, sy: number, viewW: number, viewH: number, w = MAP_W, h = MAP_H) {
   const box = 168;
   const ox = 12;
   const oy = viewH - box - 12;
   if (sx < ox || sy < oy || sx >= ox + box || sy >= oy + box) return null;
-  const x = Math.floor(((sx - ox) / box) * mapW);
-  const y = Math.floor(((sy - oy) / box) * mapH);
-  if (x < 0 || y < 0 || x >= mapW || y >= mapH) return null;
+  const x = Math.floor(((sx - ox) / box) * w);
+  const y = Math.floor(((sy - oy) / box) * h);
+  if (x < 0 || y < 0 || x >= w || y >= h) return null;
   return { x, y };
 }
 
@@ -70,12 +70,17 @@ function pointInDiamond(sx: number, sy: number, topX: number, topY: number) {
 }
 
 export function pickTile(sx: number, sy: number, cam: { x: number; y: number }, game: Game) {
-  const mapW = game.w || MAP_W;
-  const mapH = game.h || MAP_H;
-  for (let sum = mapW + mapH - 2; sum >= 0; sum--) {
-    for (let x = mapW - 1; x >= 0; x--) {
+  const W = game.w;
+  const H = game.h;
+  const center = fromIso(sx, sy, cam);
+  const minX = Math.max(0, center.x - 4);
+  const maxX = Math.min(W - 1, center.x + 4);
+  const minY = Math.max(0, center.y - 4);
+  const maxY = Math.min(H - 1, center.y + 4);
+  for (let sum = maxX + maxY; sum >= minX + minY; sum--) {
+    for (let x = maxX; x >= minX; x--) {
       const y = sum - x;
-      if (y < 0 || y >= mapH) continue;
+      if (y < minY || y > maxY) continue;
       if (!explored(game, x, y)) continue;
       const p = iso(x, y, cam);
       const top = p.y - liftOf(terrainAt(game, x, y));
@@ -302,9 +307,19 @@ function drawTop(
     }
   }
   if (t === "water") {
+    const phase = (scroll * 0.12 + x * 0.8 + y * 1.1) % (Math.PI * 2);
+    const wave = 0.14 + 0.1 * Math.sin(phase);
+    ctx.strokeStyle = `rgba(195, 232, 245, ${wave.toFixed(2)})`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    const wy = py + th() * 0.48 + Math.sin(phase) * 2;
+    ctx.moveTo(px - tw() * 0.18, wy);
+    ctx.quadraticCurveTo(px, wy - 2.5, px + tw() * 0.18, wy);
+    ctx.stroke();
+
     const landN = y > 0 && terrainAt(game, x, y - 1) !== "water";
     const landW = x > 0 && terrainAt(game, x - 1, y) !== "water";
-    ctx.strokeStyle = "rgba(214, 228, 220, 0.45)";
+    ctx.strokeStyle = `rgba(218, 236, 232, ${(0.36 + 0.14 * Math.cos(phase)).toFixed(2)})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     if (landN) {
@@ -315,6 +330,11 @@ function drawTop(
       ctx.moveTo(px, py);
       ctx.lineTo(px - tw() / 2, py + th() / 2);
     }
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = t === "road" ? "rgba(240, 212, 152, 0.22)" : "rgba(255, 244, 214, 0.07)";
+    ctx.lineWidth = 1;
+    diamond(ctx, px, py);
     ctx.stroke();
   }
 }
@@ -339,16 +359,41 @@ export function renderWorld(
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, viewW, viewH);
 
+  const W = game.w;
+  const H = game.h;
   const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
   const scroll = Math.floor(time / 80);
-  const mapW = game.w || MAP_W;
-  const mapH = game.h || MAP_H;
+
+  const townMap = new Map<number, (typeof game.towns)[number]>();
+  for (const tn of game.towns) townMap.set(tn.y * W + tn.x, tn);
+  const mineMap = new Map<number, (typeof game.mines)[number]>();
+  for (const m of game.mines) mineMap.set(m.y * W + m.x, m);
+  const monsterMap = new Map<number, (typeof game.monsters)[number]>();
+  for (const m of game.monsters) monsterMap.set(m.y * W + m.x, m);
+  const chestMap = new Map<number, (typeof game.chests)[number]>();
+  for (const ch of game.chests) chestMap.set(ch.y * W + ch.x, ch);
+  const siteMap = new Map<number, NonNullable<typeof game.sites>[number]>();
+  if (game.sites) {
+    for (const s of game.sites) {
+      if (!s.used) siteMap.set(s.y * W + s.x, s);
+    }
+  }
+
+  const cTL = fromIso(-180, -260, cam);
+  const cTR = fromIso(viewW + 180, -260, cam);
+  const cBL = fromIso(-180, viewH + 140, cam);
+  const cBR = fromIso(viewW + 180, viewH + 140, cam);
+  const minX = Math.max(0, Math.min(cTL.x, cTR.x, cBL.x, cBR.x) - 3);
+  const maxX = Math.min(W - 1, Math.max(cTL.x, cTR.x, cBL.x, cBR.x) + 3);
+  const minY = Math.max(0, Math.min(cTL.y, cTR.y, cBL.y, cBR.y) - 3);
+  const maxY = Math.min(H - 1, Math.max(cTL.y, cTR.y, cBL.y, cBR.y) + 3);
 
   for (let pass = 0; pass < 2; pass++) {
-    for (let sum = 0; sum < mapW + mapH - 1; sum++) {
-      for (let x = 0; x < mapW; x++) {
+    for (let sum = minX + minY; sum <= maxX + maxY; sum++) {
+      const xStart = Math.max(minX, sum - maxY);
+      const xEnd = Math.min(maxX, sum - minY);
+      for (let x = xStart; x <= xEnd; x++) {
         const y = sum - x;
-        if (y < 0 || y >= mapH) continue;
         const t = terrainAt(game, x, y);
         const base = iso(x, y, cam);
         if (!explored(game, x, y)) {
@@ -377,15 +422,23 @@ export function renderWorld(
           ctx.fill();
         }
         if (pathSet.has(key)) {
-          ctx.fillStyle = "#f3e6c4";
+          const idx = path.findIndex((n) => n.x === x && n.y === y);
+          const pulse = 0.65 + 0.35 * Math.sin(time / 180 - idx * 0.6);
+          ctx.fillStyle = `rgba(248, 226, 156, ${pulse.toFixed(2)})`;
           ctx.beginPath();
-          ctx.arc(p.x, p.y + th() / 2, 3.5, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y + th() / 2, 3.4 + pulse * 1.4, 0, Math.PI * 2);
           ctx.fill();
+          ctx.strokeStyle = "rgba(24, 16, 8, 0.7)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
         }
         if (hover && hover.x === x && hover.y === y) {
+          const hp = 0.65 + 0.35 * Math.sin(time / 220);
           diamond(ctx, p.x, p.y);
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = "#f3e6c4";
+          ctx.fillStyle = `rgba(246, 224, 160, ${(0.1 * hp).toFixed(2)})`;
+          ctx.fill();
+          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = `rgba(250, 236, 196, ${hp.toFixed(2)})`;
           ctx.stroke();
         }
         if (pass === 0) continue;
@@ -409,13 +462,14 @@ export function renderWorld(
           const peak = sheet("/game/peak.png");
           if (peak) blit(ctx, peak, cx, foot, th() * 1.7);
         }
-        const town = game.towns.find((tn) => tn.x === x && tn.y === y);
+        const tileKey = y * W + x;
+        const town = townMap.get(tileKey);
         if (town) {
           const castle = sheet(town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png");
           if (castle) blit(ctx, castle, cx, foot, th() * 2.7);
         }
         const live = inSight(game, x, y);
-        const mine = game.mines.find((m) => m.x === x && m.y === y);
+        const mine = mineMap.get(tileKey);
         if (mine && live) {
           const icon = sheet(`/game/mine-${mine.resource}.png`);
           if (icon) blit(ctx, icon, cx, foot, th() * 1.55);
@@ -430,35 +484,55 @@ export function renderWorld(
           const icon = sheet(`/game/mine-${mine.resource}.png`);
           if (icon) blit(ctx, icon, cx, foot, th() * 1.2);
         }
-        const monster = game.monsters.find((m) => m.x === x && m.y === y);
+        const monster = monsterMap.get(tileKey);
         if (monster && live) {
           const beast = sheet(beastSrc(monster.name));
           if (beast) {
-            blit(ctx, beast, cx, foot, th() * 1.25);
+            const breath = Math.sin(time / 340 + (hash(x, y) % 10)) * 1.4;
+            blit(ctx, beast, cx, foot + breath, th() * 1.25);
             nameplate(ctx, cx, foot + 2, monster.name.split(" ")[0]);
           }
         }
-        if (live && game.chests.some((c) => c.x === x && c.y === y)) {
-          const found = game.chests.find((c) => c.x === x && c.y === y);
+        const found = live ? chestMap.get(tileKey) : undefined;
+        if (found) {
+          const glow = 0.22 + 0.16 * Math.sin(time / 300 + x + y);
+          ctx.fillStyle = `rgba(248, 212, 112, ${glow.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(cx, foot - 2, tw() * 0.18, th() * 0.16, 0, 0, Math.PI * 2);
+          ctx.fill();
           const chest = sheet("/game/chest.png");
           if (chest) blit(ctx, chest, cx, foot, th() * 0.85);
           if (found?.art) {
             const relic = sheet(`/game/art-${found.art}.png`);
-            if (relic) blit(ctx, relic, cx, foot - th() * 0.35, th() * 0.7);
+            const hoverY = Math.sin(time / 280 + x) * 2.2;
+            if (relic) blit(ctx, relic, cx, foot - th() * 0.35 + hoverY, th() * 0.7);
           }
         }
         game.players.forEach((pl, i) => {
           if (pl.hero.x === x && pl.hero.y === y && game.mode !== "title" && (i === game.turn || live)) {
+            if (i === game.turn) {
+              const ring = 0.45 + 0.3 * Math.sin(time / 260);
+              ctx.strokeStyle = `rgba(246, 216, 132, ${ring.toFixed(2)})`;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.ellipse(cx, foot + 1, tw() * 0.24, th() * 0.22, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
             const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
             if (hero) {
-              const bob = Math.sin(time / 260 + i * 1.4) * 2;
+              const bob = Math.sin(time / 260 + i * 1.4) * 2.2;
               blit(ctx, hero, cx, foot + bob, th() * 1.9);
               nameplate(ctx, cx, foot + 2, pl.hero.name);
             }
           }
         });
-        const site = game.sites?.find((s) => !s.used && s.x === x && s.y === y);
+        const site = siteMap.get(tileKey);
         if (site) {
+          const aura = 0.2 + 0.14 * Math.sin(time / 360 + x);
+          ctx.fillStyle = site.kind === "shrine" ? `rgba(170, 224, 255, ${aura.toFixed(2)})` : `rgba(240, 206, 128, ${aura.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(cx, foot, tw() * 0.22, th() * 0.18, 0, 0, Math.PI * 2);
+          ctx.fill();
           const icon = sheet(site.kind === "shrine" ? "/game/flowers.png" : site.kind === "hermit" ? "/game/bush.png" : "/game/boulder.png");
           if (icon) blit(ctx, icon, cx, foot, th() * 0.9);
           nameplate(ctx, cx, foot + 2, site.title);
@@ -467,7 +541,8 @@ export function renderWorld(
         if (lord?.alive && lord.x === x && lord.y === y && (live || lord.stance !== "foe")) {
           const mark = sheet("/game/bandit.png");
           if (mark) {
-            blit(ctx, mark, cx, foot, th() * 1.7);
+            const lbob = Math.sin(time / 300) * 1.8;
+            blit(ctx, mark, cx, foot + lbob, th() * 1.7);
             nameplate(ctx, cx, foot + 2, lord.name);
           }
         }
@@ -489,14 +564,14 @@ export function renderWorld(
   const box = 168;
   const ox = 12;
   const oy = viewH - box - 12;
-  const cw = box / mapW;
-  const ch = box / mapH;
+  const cw = box / W;
+  const ch = box / H;
   ctx.fillStyle = "rgba(20,14,9,0.88)";
   ctx.fillRect(ox - 4, oy - 4, box + 8, box + 8);
   ctx.strokeStyle = "#8a6a32";
   ctx.strokeRect(ox - 4, oy - 4, box + 8, box + 8);
-  for (let y = 0; y < mapH; y++) {
-    for (let x = 0; x < mapW; x++) {
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
       if (!explored(game, x, y)) {
         ctx.fillStyle = "#100c09";
         ctx.fillRect(ox + x * cw, oy + y * ch, cw + 0.4, ch + 0.4);
@@ -507,6 +582,22 @@ export function renderWorld(
         t === "water" ? "#1b4e68" : t === "mountain" ? "#6a675f" : t === "forest" ? "#245828" : t === "road" ? "#c49a62" : t === "sand" ? "#d2bc78" : "#3d6a34";
       ctx.fillRect(ox + x * cw, oy + y * ch, cw + 0.4, ch + 0.4);
     }
+  }
+  for (const mine of game.mines) {
+    if (!explored(game, mine.x, mine.y)) continue;
+    ctx.fillStyle = mine.owner == null ? "#d4bc74" : mine.owner === 0 ? "#c85848" : "#5690c8";
+    ctx.fillRect(ox + mine.x * cw, oy + mine.y * ch, Math.max(2, cw), Math.max(2, ch));
+  }
+  if (game.sites) {
+    for (const s of game.sites) {
+      if (s.used || !explored(game, s.x, s.y)) continue;
+      ctx.fillStyle = "#9ad8ff";
+      ctx.fillRect(ox + s.x * cw, oy + s.y * ch, Math.max(2.5, cw), Math.max(2.5, ch));
+    }
+  }
+  if (game.lord?.alive && (inSight(game, game.lord.x, game.lord.y) || game.lord.stance !== "foe")) {
+    ctx.fillStyle = "#e89844";
+    ctx.fillRect(ox + game.lord.x * cw, oy + game.lord.y * ch, Math.max(3, cw + 0.5), Math.max(3, ch + 0.5));
   }
   for (const town of game.towns) {
     ctx.fillStyle = town.owner === 0 ? "#e07068" : "#7eb0e0";

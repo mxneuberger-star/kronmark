@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
+import { playSound, type SoundKind } from "@/game/sound";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
   activeUnit,
@@ -7,10 +8,10 @@ import {
   attackTarget,
   aiStrike,
   build,
-  castSpell,
   attackOf,
   calendar,
   canPay,
+  castSpell,
   chooseGrowth,
   closeTown,
   current,
@@ -23,7 +24,11 @@ import {
   fleeCombat,
   gearLines,
   incomeOf,
+  initiative,
+  MAP_SIZES,
+  MAP_W,
   loadGame,
+  moraleOf,
   moveOf,
   newGame,
   openTown,
@@ -38,6 +43,7 @@ import {
   toggleDebug,
   trade,
   tryMove,
+  turnQueue,
   unequipItem,
   waitTurn,
   brace,
@@ -65,6 +71,7 @@ type Action =
   | { type: "relic" }
   | { type: "brace" }
   | { type: "attack"; index: number }
+  | { type: "spell"; spell: SpellId; target: number }
   | { type: "ai" }
   | { type: "flee" }
   | { type: "debug" }
@@ -73,7 +80,6 @@ type Action =
   | { type: "load" }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number }
   | { type: "event"; pick: "a" | "b" | "leave" }
-  | { type: "spell"; id: SpellId; target: number }
   | { type: "replace"; game: Game };
 
 function reducer(state: Game, action: Action): Game {
@@ -110,6 +116,8 @@ function reducer(state: Game, action: Action): Game {
       return brace(state);
     case "attack":
       return attackTarget(state, action.index);
+    case "spell":
+      return castSpell(state, action.spell, action.target);
     case "ai":
       return aiStrike(state);
     case "flee":
@@ -132,8 +140,6 @@ function reducer(state: Game, action: Action): Game {
     }
     case "event":
       return resolveEvent(state, action.pick);
-    case "spell":
-      return castSpell(state, action.id, action.target);
     case "replace":
       return action.game;
     default:
@@ -178,7 +184,8 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
 const NO_REACH = new Set<string>();
 const NO_PATH: PathNode[] = [];
 
-function playBlip(ctxRef: { current: AudioContext | null }, freq: number) {
+function playBlip(ctxRef: { current: AudioContext | null }, freq: number, enabled = true, volume = 0.7) {
+  if (!enabled || volume <= 0) return;
   try {
     const ctx = ctxRef.current ?? new AudioContext();
     ctxRef.current = ctx;
@@ -187,7 +194,7 @@ function playBlip(ctxRef: { current: AudioContext | null }, freq: number) {
     const g = ctx.createGain();
     o.type = "triangle";
     o.frequency.value = freq;
-    g.gain.value = 0.035;
+    g.gain.value = Math.max(0.002, 0.05 * volume);
     o.connect(g);
     g.connect(ctx.destination);
     o.start();
@@ -208,12 +215,41 @@ export function Kronmark() {
   const [uiScale, setUiScale] = useState(1);
   const [panelAlpha, setPanelAlpha] = useState(0.94);
   const [showSet, setShowSet] = useState(false);
+  const [showMainMenu, setShowMainMenu] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const [volume, setVolume] = useState(0.7);
+  const [uiSfx, setUiSfx] = useState(true);
+  const [combatSfx, setCombatSfx] = useState(true);
+  const [smoothAnim, setSmoothAnim] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(320);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
   const [stance, setStance] = useState<Stance>("foe");
-  const [span, setSpan] = useState(36);
+  const [mapSize, setMapSize] = useState<number>(MAP_W);
   const zoomRef = useRef(1);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const camRef = useRef({ x: 280, y: 40 });
+  const camTargetRef = useRef<{ x: number; y: number } | null>(null);
+  const smoothAnimRef = useRef(true);
+  const soundOnRef = useRef(true);
+  const volumeRef = useRef(0.7);
+  const uiSfxRef = useRef(true);
+  const combatSfxRef = useRef(true);
+  const resizingRef = useRef(false);
+  smoothAnimRef.current = smoothAnim;
+  soundOnRef.current = soundOn;
+  volumeRef.current = volume;
+  uiSfxRef.current = uiSfx;
+  combatSfxRef.current = combatSfx;
+  const sfx = (kind: SoundKind, override?: { enabled?: boolean; volume?: number; uiSfx?: boolean; combatSfx?: boolean }) => {
+    playSound(kind, {
+      enabled: override?.enabled ?? soundOnRef.current,
+      volume: override?.volume ?? volumeRef.current,
+      uiSfx: override?.uiSfx ?? uiSfxRef.current,
+      combatSfx: override?.combatSfx ?? combatSfxRef.current,
+    });
+  };
   const stateRef = useRef(state);
   const hoverRef = useRef(hover);
   const pathRef = useRef<PathNode[]>([]);
@@ -236,7 +272,18 @@ export function Kronmark() {
     try {
       const raw = localStorage.getItem("kronmark-ui");
       if (!raw) return;
-      const saved = JSON.parse(raw) as { menu?: boolean; zoom?: number; ui?: number; alpha?: number };
+      const saved = JSON.parse(raw) as {
+        menu?: boolean;
+        zoom?: number;
+        ui?: number;
+        alpha?: number;
+        soundOn?: boolean;
+        volume?: number;
+        uiSfx?: boolean;
+        combatSfx?: boolean;
+        smoothAnim?: boolean;
+        sidebarWidth?: number;
+      };
       if (saved.menu != null) setMenu(saved.menu);
       if (saved.zoom) {
         setZoom(saved.zoom);
@@ -245,14 +292,41 @@ export function Kronmark() {
       }
       if (saved.ui) setUiScale(saved.ui);
       if (saved.alpha) setPanelAlpha(saved.alpha);
+      if (saved.soundOn != null) setSoundOn(saved.soundOn);
+      if (saved.volume != null) setVolume(saved.volume);
+      if (saved.uiSfx != null) setUiSfx(saved.uiSfx);
+      if (saved.combatSfx != null) setCombatSfx(saved.combatSfx);
+      if (saved.smoothAnim != null) setSmoothAnim(saved.smoothAnim);
+      if (saved.sidebarWidth) setSidebarWidth(Math.max(220, Math.min(460, saved.sidebarWidth)));
     } catch {
       /* ignore broken settings */
     }
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("kronmark-ui", JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha }));
-  }, [menu, zoom, uiScale, panelAlpha]);
+    localStorage.setItem(
+      "kronmark-ui",
+      JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, sidebarWidth }),
+    );
+  }, [menu, zoom, uiScale, panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, sidebarWidth]);
+
+  useEffect(() => {
+    if (state.mode === "victory") sfx("victory");
+  }, [state.mode]);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  };
 
   useEffect(() => {
     if (state.mode !== "title") saveGame(state);
@@ -266,11 +340,19 @@ export function Kronmark() {
     lookRef.current = false;
     const r = el.getBoundingClientRect();
     const h = state.players[state.turn].hero;
-    camRef.current = cameraOn(h.x, h.y, r.width, r.height);
+    const nextCam = cameraOn(h.x, h.y, r.width, r.height);
+    if (smoothAnimRef.current) camTargetRef.current = nextCam;
+    else {
+      camTargetRef.current = null;
+      camRef.current = nextCam;
+    }
   }, [state.turn, state.players[state.turn].hero.x, state.players[state.turn].hero.y]);
 
   useEffect(() => {
-    if (state.mode !== "combat" || !state.combat) return;
+    if (state.mode !== "combat" || !state.combat) {
+      setArmedSpell(null);
+      return;
+    }
     const unit = activeUnit(state.combat);
     if (!unit || unit.side !== 1) return;
     const timer = window.setTimeout(() => dispatch({ type: "ai" }), 520);
@@ -279,6 +361,9 @@ export function Kronmark() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowMainMenu((v) => !v);
+      }
       if (e.key === "F1") {
         e.preventDefault();
         dispatch({ type: "debug" });
@@ -289,7 +374,12 @@ export function Kronmark() {
         if (!el) return;
         const r = el.getBoundingClientRect();
         const h = stateRef.current.players[stateRef.current.turn].hero;
-        camRef.current = cameraOn(h.x, h.y, r.width, r.height);
+        const nextCam = cameraOn(h.x, h.y, r.width, r.height);
+        if (smoothAnimRef.current) camTargetRef.current = nextCam;
+        else {
+          camTargetRef.current = null;
+          camRef.current = nextCam;
+        }
       }
       if (e.key === "Enter" && stateRef.current.mode === "map") dispatch({ type: "end" });
       const dir =
@@ -315,6 +405,17 @@ export function Kronmark() {
       if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
+      }
+      if (camTargetRef.current) {
+        const tgt = camTargetRef.current;
+        const dx = tgt.x - camRef.current.x;
+        const dy = tgt.y - camRef.current.y;
+        if (Math.abs(dx) < 0.8 && Math.abs(dy) < 0.8) {
+          camRef.current = tgt;
+          camTargetRef.current = null;
+        } else {
+          camRef.current = { x: camRef.current.x + dx * 0.16, y: camRef.current.y + dy * 0.16 };
+        }
       }
       const ctx = canvas.getContext("2d");
       if (ctx) {
@@ -358,6 +459,7 @@ export function Kronmark() {
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true;
     if (d.moved) {
       lookRef.current = true;
+      camTargetRef.current = null;
       camRef.current = { x: d.cx + (e.clientX - d.x), y: d.cy + (e.clientY - d.y) };
     }
   };
@@ -369,14 +471,19 @@ export function Kronmark() {
     if (!rect) return;
     setViewZoom(zoomRef.current);
     const local = pickTile(e.clientX - rect.left, e.clientY - rect.top, camRef.current, stateRef.current);
-    const glance = minimapAt(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, state.w, state.h);
+    const glance = minimapAt(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
     if (glance) {
       lookRef.current = true;
-      camRef.current = cameraOn(glance.x, glance.y, rect.width, rect.height);
+      const nextMini = cameraOn(glance.x, glance.y, rect.width, rect.height);
+      if (smoothAnimRef.current) camTargetRef.current = nextMini;
+      else {
+        camTargetRef.current = null;
+        camRef.current = nextMini;
+      }
       return;
     }
     if (!local) return;
-    playBlip(audioRef, 520);
+    sfx("step");
     dispatch({ type: "move", x: local.x, y: local.y });
   };
 
@@ -408,8 +515,14 @@ export function Kronmark() {
       >
         <canvas ref={canvasRef} className="h-full w-full" />
         <div className="absolute top-24 right-3 z-20 flex flex-col gap-2">
+          <button className="btn btn-tiny" onClick={() => setShowMainMenu((v) => !v)}>
+            Hauptmenü
+          </button>
+          <button className="btn btn-tiny" onClick={toggleFullscreen}>
+            {isFullscreen ? "Fenster" : "Vollbild"}
+          </button>
           <button className="btn btn-tiny" onClick={() => setMenu((v) => !v)}>
-            {menu ? "Menü zu" : "Menü auf"}
+            {menu ? "Leiste zu" : "Leiste auf"}
           </button>
           <button
             className="btn btn-tiny"
@@ -528,23 +641,9 @@ export function Kronmark() {
               <p className="text-xs tracking-[0.22em] text-gold uppercase">Zwei Banner</p>
               <h1 className="mt-2 font-display text-4xl text-parchment sm:text-5xl">Kronmark</h1>
               <p className="mt-3 max-w-md text-base leading-relaxed text-muted">
-                Eine Mark aus dem Samen {state.seed}, {state.w} Felder im Quadrat. Holz zuerst, dann das Heer. Der Nebel weicht nur, wohin du siehst. Ein Bau am Tag, bis die andere Stadt fällt.
+                Eine Mark aus dem Samen {state.seed}, {state.w}×{state.h} Felder. Holz zuerst, dann das Heer. Der Nebel weicht nur, wohin du siehst. Ein Bau am Tag, bis die andere Stadt fällt.
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {[36, 48, 64].map((n) => (
-                  <button
-                    key={n}
-                    className={`btn btn-tiny ${span === n ? "btn-primary" : ""}`}
-                    onClick={() => {
-                      setSpan(n);
-                      dispatch({ type: "fresh", seed: state.seed, stance, size: n });
-                    }}
-                  >
-                    {n}×{n}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-6 flex flex-wrap gap-2">
                 {(
                   [
                     ["off", "Ohne Fürst"],
@@ -558,10 +657,25 @@ export function Kronmark() {
                     className={`btn btn-tiny ${stance === id ? "btn-primary" : ""}`}
                     onClick={() => {
                       setStance(id);
-                      dispatch({ type: "fresh", seed: state.seed, stance: id, size: span });
+                      dispatch({ type: "fresh", seed: state.seed, stance: id, size: mapSize });
                     }}
                   >
                     {label}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted">Karte:</span>
+                {MAP_SIZES.map((sz) => (
+                  <button
+                    key={sz}
+                    className={`btn btn-tiny ${mapSize === sz ? "btn-primary" : ""}`}
+                    onClick={() => {
+                      setMapSize(sz);
+                      dispatch({ type: "fresh", seed: state.seed, stance, size: sz });
+                    }}
+                  >
+                    {sz}×{sz}
                   </button>
                 ))}
               </div>
@@ -591,12 +705,127 @@ export function Kronmark() {
             </div>
           </div>
         )}
+        {showMainMenu && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/80 p-4">
+            <div className="frame w-full max-w-md p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-2xl text-gold">Hauptmenü</h2>
+                <button className="btn btn-tiny" onClick={() => setShowMainMenu(false)}>
+                  Schließen
+                </button>
+              </div>
+              <div className="mt-4 grid gap-4 text-sm">
+                <section className="grid gap-2 border border-gold-dim/50 p-3">
+                  <p className="font-display text-base text-gold">Ton &amp; Klang</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Soundeffekte</span>
+                    <button
+                      className={`btn btn-tiny ${soundOn ? "btn-primary" : ""}`}
+                      onClick={() => {
+                        const next = !soundOn;
+                        setSoundOn(next);
+                        if (next) sfx("click", { enabled: true });
+                      }}
+                    >
+                      {soundOn ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Lautstärke ({Math.round(volume * 100)}%)</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={volume}
+                      onChange={(e) => setVolume(Number(e.target.value))}
+                      onPointerUp={() => sfx("click")}
+                    />
+                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Oberflächen- &amp; Weltklänge</span>
+                    <button
+                      className={`btn btn-tiny ${uiSfx ? "btn-primary" : ""}`}
+                      onClick={() => {
+                        const next = !uiSfx;
+                        setUiSfx(next);
+                        if (next) sfx("gold", { uiSfx: true });
+                      }}
+                    >
+                      {uiSfx ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Kampf- &amp; Zauberklänge</span>
+                    <button
+                      className={`btn btn-tiny ${combatSfx ? "btn-primary" : ""}`}
+                      onClick={() => {
+                        const next = !combatSfx;
+                        setCombatSfx(next);
+                        if (next) sfx("spell", { combatSfx: true });
+                      }}
+                    >
+                      {combatSfx ? "An" : "Aus"}
+                    </button>
+                  </div>
+                </section>
+                <section className="grid gap-2 border border-gold-dim/50 p-3">
+                  <p className="font-display text-base text-gold">Benutzeroberfläche</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Vollbildmodus</span>
+                    <button className={`btn btn-tiny ${isFullscreen ? "btn-primary" : ""}`} onClick={toggleFullscreen}>
+                      {isFullscreen ? "Vollbild aus" : "Vollbild an"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Fließende Kamera</span>
+                    <button className={`btn btn-tiny ${smoothAnim ? "btn-primary" : ""}`} onClick={() => setSmoothAnim((v) => !v)}>
+                      {smoothAnim ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Schrift ({Math.round(uiScale * 100)}%)</span>
+                    <input type="range" min={0.85} max={1.35} step={0.05} value={uiScale} onChange={(e) => setUiScale(Number(e.target.value))} />
+                  </label>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Deckkraft ({Math.round(panelAlpha * 100)}%)</span>
+                    <input type="range" min={0.45} max={1} step={0.05} value={panelAlpha} onChange={(e) => setPanelAlpha(Number(e.target.value))} />
+                  </label>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Seitenleiste ({sidebarWidth} px)</span>
+                    <input type="range" min={220} max={460} step={10} value={sidebarWidth} onChange={(e) => setSidebarWidth(Number(e.target.value))} />
+                  </label>
+                </section>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <button
+                    className="btn btn-tiny"
+                    onClick={() => {
+                      setUiScale(1);
+                      setPanelAlpha(0.94);
+                      setSidebarWidth(320);
+                      setSoundOn(true);
+                      setVolume(0.7);
+                      setUiSfx(true);
+                      setCombatSfx(true);
+                      setSmoothAnim(true);
+                    }}
+                  >
+                    Standard wiederherstellen
+                  </button>
+                  <button className="btn btn-primary btn-tiny" onClick={() => setShowMainMenu(false)}>
+                    Weiter spielen
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         {state.mode === "victory" && state.winner != null && (
           <div className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4">
             <div className="frame w-full max-w-md p-6 text-center">
               <h2 className="font-display text-3xl text-gold">Die Mark gehört {state.players[state.winner].name}</h2>
               <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
-              <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: span })}>
+              <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize })}>
                 Neuer Feldzug
               </button>
             </div>
@@ -637,7 +866,7 @@ export function Kronmark() {
                       <button
                         className="btn"
                         disabled={owned || !ready || town.builtToday || !canPay(player.resources, b.cost)}
-                        onClick={() => dispatch({ type: "build", id: b.id })}
+                        onClick={() => { sfx("build"); dispatch({ type: "build", id: b.id }); }}
                       >
                         {owned ? "Steht" : canPay(player.resources, b.cost) ? "Bauen" : "Zu teuer"}
                       </button>
@@ -699,14 +928,14 @@ export function Kronmark() {
                             <button
                               className="btn"
                               disabled={player.resources.gold < rate.buyGold}
-                              onClick={() => dispatch({ type: "trade", resource: key, dir: "buy" })}
+                              onClick={() => { sfx("gold"); dispatch({ type: "trade", resource: key, dir: "buy" }); }}
                             >
                               Kaufen {rate.buyQty} · {rate.buyGold} Gold
                             </button>
                             <button
                               className="btn"
                               disabled={player.resources[key] < rate.sellQty}
-                              onClick={() => dispatch({ type: "trade", resource: key, dir: "sell" })}
+                              onClick={() => { sfx("gold"); dispatch({ type: "trade", resource: key, dir: "sell" }); }}
                             >
                               Verkaufen {rate.sellQty} · +{rate.sellGold}
                             </button>
@@ -731,22 +960,9 @@ export function Kronmark() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button className="btn" disabled={activeUnit(state.combat)?.side !== 0} onClick={() => dispatch({ type: "wait" })}>
+                  <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || Boolean(activeUnit(state.combat)?.waited)} onClick={() => { sfx("wait"); dispatch({ type: "wait" }); }}>
                     Warten
                   </button>
-                  {(Object.keys(SPELLS) as SpellId[]).map((id) => (
-                    <button
-                      key={id}
-                      className="btn btn-tiny"
-                      disabled={!state.combat || activeUnit(state.combat)?.side !== 0 || state.combat.spellUsed || (player.hero.mana ?? 0) < 3}
-                      onClick={() => {
-                        const foe = state.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
-                        dispatch({ type: "spell", id, target: foe < 0 ? 0 : foe });
-                      }}
-                    >
-                      {SPELLS[id].name}
-                    </button>
-                  ))}
                   <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || state.combat.relicUsed} onClick={() => dispatch({ type: "relic" })}>
                     Reliquie
                   </button>
@@ -758,6 +974,74 @@ export function Kronmark() {
                   </button>
                 </div>
               </div>
+              <div className="mt-3 border border-gold-dim bg-ink/60 p-2" aria-label="Zugleiste">
+                <div className="mb-1.5 flex items-center justify-between text-xs text-muted">
+                  <span className="font-display text-gold">Zugleiste</span>
+                  <span>Jetzt · später · wartet</span>
+                </div>
+                <ol className="flex flex-wrap gap-1.5">
+                  {turnQueue(state.combat).map((slot, idx) => {
+                    const stateLabel = slot.state === "now" ? "Jetzt" : slot.state === "wait" ? "wartet" : "später";
+                    const sideTag = slot.side === 0 ? "Eigene" : "Gegner";
+                    const tone =
+                      slot.state === "now"
+                        ? "border-gold bg-gold text-ink font-semibold"
+                        : slot.state === "wait"
+                          ? "border-gold-dim/70 bg-ink/40 text-muted border-dashed"
+                          : slot.side === 0
+                            ? "border-gold/70 bg-ink/80 text-[#f3e6c4]"
+                            : "border-red-900/80 bg-[#241310] text-[#e8c6b8]";
+                    return (
+                      <li
+                        key={`${slot.index}-${slot.state}-${idx}`}
+                        className={`flex items-center gap-1.5 border px-2 py-1 text-xs ${tone}`}
+                        title={`${slot.name} (${sideTag}) · Initiative ${slot.init} · ${stateLabel}`}
+                      >
+                        <span className="font-display">{slot.name}</span>
+                        <span className="opacity-80">Init {slot.init}</span>
+                        <span className="opacity-90">· {stateLabel}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+              {(player.hero.spells?.length ?? 0) > 0 && (
+                <div className="mt-2 border border-gold-dim bg-ink/60 p-2" aria-label="Zauberbuch">
+                  <div className="mb-1.5 flex items-center justify-between text-xs text-muted">
+                    <span className="font-display text-gold">
+                      Zauberbuch · Magie {player.hero.mana ?? 0}/{player.hero.maxMana ?? 0}
+                    </span>
+                    <span>
+                      {state.combat.spellUsed
+                        ? "Spruch dieser Runde gewirkt"
+                        : armedSpell
+                          ? `Ziel wählen: ${SPELLS[armedSpell].name} (${SPELLS[armedSpell].target === "ally" ? "eigener Haufen" : "Gegner"})`
+                          : "1 Spruch pro Runde"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {player.hero.spells!.map((sid) => {
+                      const sp = SPELLS[sid];
+                      const active = armedSpell === sid;
+                      const blocked =
+                        activeUnit(state.combat!)?.side !== 0 ||
+                        Boolean(state.combat!.spellUsed) ||
+                        (player.hero.mana ?? 0) < sp.cost;
+                      return (
+                        <button
+                          key={sid}
+                          className={`btn btn-tiny ${active ? "btn-primary" : ""}`}
+                          disabled={blocked}
+                          title={sp.blurb}
+                          onClick={() => setArmedSpell((cur) => (cur === sid ? null : sid))}
+                        >
+                          {sp.name} ({sp.cost})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <svg viewBox="0 0 640 210" className="mt-4 h-52 w-full border border-gold-dim bg-[#16110c]">
                 <defs>
                   <pattern id="sod" patternUnits="userSpaceOnUse" width="96" height="96">
@@ -787,7 +1071,17 @@ export function Kronmark() {
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {[0, 1].map((side) => (
                   <div key={side}>
-                    <p className="mb-2 text-sm text-gold">{side === 0 ? player.hero.name : "Gegenüber"}</p>
+                    <p className="mb-2 text-sm text-gold">
+                      {side === 0 ? player.hero.name : "Gegenüber"}
+                      {(() => {
+                        const m = moraleOf(
+                          state.combat!.units
+                            .filter((x) => x.side === side && x.count > 0)
+                            .map((x) => ({ unitId: x.unitId, count: x.count })),
+                        );
+                        return ` · Moral ${m > 0 ? `+${m}` : m}`;
+                      })()}
+                    </p>
                     <ul className="grid gap-2">
                       {state.combat!.units.map((u, i) => {
                         if (u.side !== side) return null;
@@ -798,8 +1092,23 @@ export function Kronmark() {
                           <li key={i}>
                             <button
                               className={`btn flex w-full items-center gap-2 text-left ${active ? "btn-primary" : ""}`}
-                              disabled={side !== 1 || u.count <= 0 || activeUnit(state.combat!)?.side !== 0}
-                              onClick={() => dispatch({ type: "attack", index: i })}
+                              disabled={
+                                u.count <= 0 ||
+                                activeUnit(state.combat!)?.side !== 0 ||
+                                (armedSpell
+                                  ? (SPELLS[armedSpell].target === "ally" ? side !== 0 : side !== 1)
+                                  : side !== 1)
+                              }
+                              onClick={() => {
+                                if (armedSpell) {
+                                  sfx("spell");
+                                  dispatch({ type: "spell", spell: armedSpell, target: i });
+                                  setArmedSpell(null);
+                                } else {
+                                  sfx("hit");
+                                  dispatch({ type: "attack", index: i });
+                                }
+                              }}
                             >
                               <img
                                 src={`/game/${u.unitId}.png`}
@@ -812,8 +1121,8 @@ export function Kronmark() {
                               <span>
                                 <span className="block font-display">{u.count > 0 ? `${u.count} ${def.name}` : `${def.name} gefallen`}</span>
                                 <span className="block text-xs">
-                                  {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {def.speed}
-                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}
+                                  {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {initiative(u)}
+                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{u.blessed ? " · Segen" : ""}
                                   {look ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
                                 </span>
                               </span>
@@ -831,9 +1140,37 @@ export function Kronmark() {
           </div>
         )}
       </div>
+      {menu && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Ziehen, um die Seitenleiste breiter oder schmaler zu machen"
+          className="hidden w-2 shrink-0 cursor-col-resize items-center justify-center bg-ink/80 transition-colors hover:bg-gold-dim/40 lg:flex"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            resizingRef.current = true;
+            const startX = e.clientX;
+            const startW = sidebarWidth;
+            const onMove = (ev: globalThis.PointerEvent) => {
+              if (!resizingRef.current) return;
+              const next = Math.max(220, Math.min(460, startW + (startX - ev.clientX)));
+              setSidebarWidth(next);
+            };
+            const onUp = () => {
+              resizingRef.current = false;
+              window.removeEventListener("pointermove", onMove);
+              window.removeEventListener("pointerup", onUp);
+            };
+            window.addEventListener("pointermove", onMove);
+            window.addEventListener("pointerup", onUp);
+          }}
+        >
+          <span className="h-12 w-0.5 rounded bg-gold-dim/70" />
+        </div>
+      )}
       <aside
-        className={`frame flex max-h-[48vh] w-full flex-col gap-3 overflow-auto p-4 lg:max-h-none lg:w-80 ${menu ? "" : "hidden"}`}
-        style={{ opacity: panelAlpha, zoom: uiScale }}
+        className={`frame flex max-h-[48vh] w-full flex-col gap-3 overflow-auto p-4 transition-[opacity] duration-200 lg:max-h-none lg:shrink-0 ${menu ? "" : "hidden"}`}
+        style={{ opacity: panelAlpha, zoom: uiScale, flexBasis: menu ? `${sidebarWidth}px` : undefined }}
       >
         <div className="flex gap-2">
           <button className="btn btn-tiny" onClick={() => setShowSet((v) => !v)}>
@@ -863,7 +1200,6 @@ export function Kronmark() {
           <h2 className={`font-display text-2xl ${tone}`}>{player.name}</h2>
           <p className="text-sm text-muted">
             {player.hero.name} · Stufe {player.hero.level} · Angriff {attackOf(player.hero)} · Rüstung {defenseOf(player.hero)} · Marsch {player.hero.mp}/{moveOf(player.hero)}
-            {(player.hero.manaMax ?? 0) > 0 ? ` · Mana ${player.hero.mana}/${player.hero.manaMax}` : ""}
           </p>
           {state.lord && (
             <p className="mt-1 text-xs text-muted">
@@ -975,7 +1311,7 @@ export function Kronmark() {
           <button className="btn" disabled={!adjacentOwnTown(state)} onClick={() => dispatch({ type: "town" })}>
             Stadt
           </button>
-          <button className="btn btn-primary" disabled={state.mode !== "map"} onClick={() => dispatch({ type: "end" })}>
+          <button className="btn btn-primary" disabled={state.mode !== "map"} onClick={() => { sfx("day"); dispatch({ type: "end" }); }}>
             Zug beenden
           </button>
         </div>
@@ -990,7 +1326,7 @@ export function Kronmark() {
             <button className="btn" onClick={() => dispatch({ type: "grant" })}>
               Vorrat und Marsch
             </button>
-            <button className="btn" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 7) % 9000, play: true, stance, size: span })}>
+            <button className="btn" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 7) % 9000, play: true, stance, size: mapSize })}>
               Andere Karte
             </button>
           </div>

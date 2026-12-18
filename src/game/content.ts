@@ -12,9 +12,12 @@ export type BuildingId =
   | "citadel"
   | "spire";
 
+export type FactionId = "crown" | "wild";
+
 export interface UnitDef {
   id: UnitId;
   name: string;
+  faction: FactionId;
   attack: number;
   defense: number;
   min: number;
@@ -38,6 +41,7 @@ export interface BuildingDef {
 export const UNITS: Record<UnitId, UnitDef> = {
   pike: {
     id: "pike",
+    faction: "crown",
     name: "Pikenwache",
     attack: 4,
     defense: 5,
@@ -51,6 +55,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
   },
   bow: {
     id: "bow",
+    faction: "crown",
     name: "Langbogen",
     attack: 6,
     defense: 3,
@@ -64,6 +69,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
   },
   rider: {
     id: "rider",
+    faction: "crown",
     name: "Rittmeister",
     attack: 8,
     defense: 6,
@@ -77,6 +83,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
   },
   wolf: {
     id: "wolf",
+    faction: "wild",
     name: "Wolf",
     attack: 3,
     defense: 2,
@@ -90,6 +97,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
   },
   bandit: {
     id: "bandit",
+    faction: "wild",
     name: "Wegelagerer",
     attack: 4,
     defense: 3,
@@ -103,6 +111,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
   },
   ogre: {
     id: "ogre",
+    faction: "wild",
     name: "Oger",
     attack: 8,
     defense: 4,
@@ -116,6 +125,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
   },
   wyrm: {
     id: "wyrm",
+    faction: "wild",
     name: "Wyrm",
     attack: 9,
     defense: 7,
@@ -185,7 +195,7 @@ export const BUILDINGS: BuildingDef[] = [
   {
     id: "spire",
     name: "Magierturm",
-    blurb: "Der Bannerherr schlägt härter (+2 Angriff) und führt 12 Mana.",
+    blurb: "Der Bannerherr schlägt härter (+2 Angriff) und erhält das Zauberbuch (12 Punkte).",
     cost: { gold: 2000, ore: 5, crystal: 2 },
     requires: ["watch"],
   },
@@ -262,19 +272,24 @@ export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string }> 
 
 export const BAG_MAX = 6;
 
-export const MANA_MAX = 12;
-export const SPELL_COST = 3;
+export function buildingById(id: BuildingId): BuildingDef {
+  return BUILDINGS.find((b) => b.id === id)!;
+}
 
 export const SPELL_IDS = ["haste", "slow", "bolt", "bless"] as const;
 export type SpellId = (typeof SPELL_IDS)[number];
 
-export const SPELLS: Record<SpellId, { name: string; blurb: string }> = {
-  haste: { name: "Eile", blurb: "+2 Initiative auf den eigenen Haufen." },
-  slow: { name: "Bannen", blurb: "−2 Initiative auf einen feindlichen Haufen." },
-  bolt: { name: "Blitz", blurb: "12 Schaden, ohne Gegenschlag." },
-  bless: { name: "Segen", blurb: "Der nächste eigene Schlag trifft um ein Viertel härter." },
-};
-
-export function buildingById(id: BuildingId): BuildingDef {
-  return BUILDINGS.find((b) => b.id === id)!;
+export interface SpellDef {
+  id: SpellId;
+  name: string;
+  cost: number;
+  target: "ally" | "enemy";
+  blurb: string;
 }
+
+export const SPELLS: Record<SpellId, SpellDef> = {
+  haste: { id: "haste", name: "Eile", cost: 3, target: "ally", blurb: "+2 Initiative für einen eigenen Haufen." },
+  slow: { id: "slow", name: "Langsam", cost: 3, target: "enemy", blurb: "−2 Initiative für einen feindlichen Haufen." },
+  bolt: { id: "bolt", name: "Blitz", cost: 4, target: "enemy", blurb: "24 direkter Schaden auf einen feindlichen Haufen." },
+  bless: { id: "bless", name: "Segen", cost: 3, target: "ally", blurb: "+25% Schaden auf den nächsten Hieb." },
+};

@@ -6,8 +6,7 @@ import {
   RES_LABEL,
   SKILL_IDS,
   SKILLS,
-  MANA_MAX,
-  SPELL_COST,
+  SPELL_IDS,
   SPELLS,
   UNITS,
   buildingById,
@@ -21,10 +20,10 @@ import {
   type UnitId,
 } from "./content";
 
-export const MAP_W = 36;
-export const MAP_H = 36;
-let GW = MAP_W;
-let GH = MAP_H;
+export const MAP_W = 84;
+export const MAP_H = 84;
+export const MAP_SIZES = [36, 60, 84, 96] as const;
+export type MapSize = (typeof MAP_SIZES)[number];
 export const SAVE_KEY = "kronmark-v2";
 
 export type Terrain = "grass" | "forest" | "water" | "mountain" | "road" | "sand";
@@ -54,7 +53,7 @@ export interface Site {
   id: string;
   x: number;
   y: number;
-  kind: "shrine" | "hermit" | "camp";
+  kind: "shrine" | "hermit" | "camp" | "watchtower";
   title: string;
   text: string;
   used: boolean;
@@ -117,8 +116,9 @@ export interface Hero {
   spent: string[];
   trail: boolean;
   army: Stack[];
-  mana: number;
-  manaMax: number;
+  mana?: number;
+  maxMana?: number;
+  spells?: SpellId[];
 }
 
 export interface Player {
@@ -137,6 +137,8 @@ export interface Combatant {
   waited: boolean;
   haste: number;
   guard: boolean;
+  blessed?: boolean;
+  moraleDone?: boolean;
 }
 
 export interface Combat {
@@ -159,9 +161,8 @@ export interface Combat {
   bannerStrike: boolean;
   sureLuck: boolean;
   exposed: number | null;
-  spellUsed: boolean;
-  bless: boolean;
-  mood: ["high" | "low" | "steady", "high" | "low" | "steady"];
+  spellUsed?: boolean;
+  terrain?: Terrain;
 }
 
 export interface Game {
@@ -179,6 +180,7 @@ export interface Game {
   focusTown: number | null;
   combat: Combat | null;
   log: string[];
+  chronicle?: string[];
   note: string;
   debug: boolean;
   winner: 0 | 1 | null;
@@ -206,21 +208,16 @@ function rng32(seed: number) {
   };
 }
 
-function idx(x: number, y: number) {
-  return y * GW + x;
+function idx(x: number, y: number, w = MAP_W) {
+  return y * w + x;
 }
 
-export function inMap(x: number, y: number) {
-  return x >= 0 && y >= 0 && x < GW && y < GH;
-}
-
-function bind(g: { w?: number; h?: number }) {
-  if (g.w) GW = g.w;
-  if (g.h) GH = g.h;
+export function inMap(x: number, y: number, w = MAP_W, h = MAP_H) {
+  return x >= 0 && y >= 0 && x < w && y < h;
 }
 
 export function terrainAt(g: Game, x: number, y: number): Terrain {
-  return g.terrain[y * (g.w || GW) + x] ?? "grass";
+  return g.terrain[idx(x, y, g.w)] ?? "grass";
 }
 
 export function current(g: Game): Player {
@@ -233,6 +230,7 @@ export function otherIndex(i: 0 | 1): 0 | 1 {
 
 function pushLog(g: Game, line: string) {
   g.log = [line, ...g.log].slice(0, 12);
+  g.chronicle = [`Tag ${g.day}: ${line}`, ...(g.chronicle ?? [])].slice(0, 60);
   g.note = line;
 }
 
@@ -259,6 +257,52 @@ export function tileName(t: Terrain) {
       return "Sand";
   }
 }
+
+export type WeekEventId = "calm" | "harvest" | "muster" | "march" | "crown" | "frost";
+
+export interface WeekEventDef {
+  id: WeekEventId;
+  title: string;
+  blurb: string;
+}
+
+const WEEK_POOL: WeekEventDef[] = [
+  { id: "harvest", title: "Woche der Ernte", blurb: "+25 % Goldeinkommen für beide Seiten." },
+  { id: "muster", title: "Woche der Rüstung", blurb: "+20 % Wochenwuchs in allen Städten." },
+  { id: "march", title: "Woche der Straßen", blurb: "+2 Marschpunkte beim Tageswechsel." },
+  { id: "crown", title: "Woche der Krone", blurb: "+1 Angriff für Kronen-Truppen im Kampf." },
+  { id: "frost", title: "Woche des Frosts", blurb: "−1 Rüstung für Wildnis-Truppen im Kampf." },
+];
+
+export function currentWeekEvent(g: Pick<Game, "seed" | "day">): WeekEventDef {
+  const w = calendar(g.day).week;
+  if (w <= 1) return { id: "calm", title: "Woche des Aufbruchs", blurb: "Ruhige Mark ohne Sondermodifikator." };
+  const idxEvent = Math.abs(g.seed * 7 + w * 13) % WEEK_POOL.length;
+  return WEEK_POOL[idxEvent];
+}
+
+export function combatTerrainNote(t?: Terrain): string | null {
+  if (t === "forest") return "Wald: +1 Rüstung (Deckung)";
+  if (t === "road") return "Straße: +1 Initiative";
+  if (t === "sand") return "Sand: −1 Initiative";
+  return null;
+}
+
+export function exportSeedCode(g: Pick<Game, "seed" | "w" | "lord">): string {
+  const stance: Stance = g.lord ? g.lord.stance : "off";
+  return `KM-${g.seed}-${g.w}-${stance}`;
+}
+
+export function parseSeedCode(raw: string): { seed: number; size: MapSize; stance: Stance } | null {
+  const m = raw.trim().match(/^KM-(\d+)-(\d+)-(off|foe|red|blue)$/i);
+  if (!m) return null;
+  const seed = Number(m[1]);
+  const sizeNum = Number(m[2]);
+  const stance = m[3].toLowerCase() as Stance;
+  if (!Number.isFinite(seed) || !(MAP_SIZES as readonly number[]).includes(sizeNum)) return null;
+  return { seed, size: sizeNum as MapSize, stance };
+}
+
 
 function stepPrice(t: Terrain, hero: Hero): number | null {
   if (t === "water" || t === "mountain") return null;
@@ -291,8 +335,8 @@ function heroAt(g: Game, x: number, y: number, not?: 0 | 1) {
 }
 
 function blocked(g: Game, x: number, y: number, dest: { x: number; y: number }, mover: 0 | 1) {
-  if (x < 0 || y < 0 || x >= g.w || y >= g.h) return true;
-  if (g.seen && !g.seen[mover][y * g.w + x]) return true;
+  if (!inMap(x, y, g.w, g.h)) return true;
+  if (g.seen && !g.seen[mover][idx(x, y, g.w)]) return true;
   if (stepPrice(terrainAt(g, x, y), g.players[mover].hero) == null) return true;
   const isDest = x === dest.x && y === dest.y;
   if (monsterAt(g, x, y) >= 0 && !isDest) return true;
@@ -355,8 +399,7 @@ function spread(g: Game, goal: { x: number; y: number } | null) {
 }
 
 export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
-  bind(g);
-  if (tx < 0 || ty < 0 || tx >= g.w || ty >= g.h) return null;
+  if (!inMap(tx, ty, g.w, g.h)) return null;
   const hero = current(g).hero;
   if (hero.x === tx && hero.y === ty) return [];
   const dest = { x: tx, y: ty };
@@ -423,7 +466,28 @@ function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
 }
 
 export function initiative(u: Combatant) {
-  return UNITS[u.unitId].speed + (u.haste ?? 0);
+  return Math.max(1, UNITS[u.unitId].speed + (u.haste ?? 0));
+}
+
+export function moraleOf(army: Stack[]): number {
+  const factions = new Set(army.filter((s) => s.count > 0).map((s) => UNITS[s.unitId].faction));
+  if (factions.size === 1) return 1;
+  if (factions.size > 1) return -1;
+  return 0;
+}
+
+export function moraleRoll(
+  seed: number,
+  round: number,
+  unitId: UnitId,
+  side: 0 | 1,
+  morale: number,
+): "high" | "low" | null {
+  if (morale === 0) return null;
+  const roll = Math.abs(seed * 31 + round * 19 + unitId.length * 11 + unitId.charCodeAt(0) * 7 + side * 5) % 100;
+  const chance = Math.min(40, Math.abs(morale) * 18);
+  if (roll >= chance) return null;
+  return morale > 0 ? "high" : "low";
 }
 
 function byInitiative(a: { u: Combatant; i: number }, b: { u: Combatant; i: number }) {
@@ -551,8 +615,12 @@ function luckMult(g: Game, h: Hero, att: Combatant, def: Combatant) {
 function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number) {
   const A = UNITS[att.unitId];
   const D = UNITS[def.unitId];
-  const a = A.attack + atkBonus;
-  const d = D.defense + defBonus;
+  const wk = currentWeekEvent(g).id;
+  const terrainDef = g.combat?.terrain === "forest" ? 1 : 0;
+  const weekAtk = wk === "crown" && A.faction === "crown" ? 1 : 0;
+  const weekDef = wk === "frost" && D.faction === "wild" ? -1 : 0;
+  const a = A.attack + atkBonus + weekAtk;
+  const d = Math.max(0, D.defense + defBonus + terrainDef + weekDef);
   let factor = a >= d ? 1 + 0.05 * (a - d) : 1 / (1 + 0.05 * (d - a));
   factor = Math.max(0.3, Math.min(5, factor));
   const owner = heroForSide(g, att.side);
@@ -572,10 +640,10 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     }
     if (att.guard) heroPct += 0.3;
   }
+  if (att.blessed) heroPct += 0.25;
   const target = g.combat?.units.indexOf(def) ?? -1;
   if (g.combat && target >= 0 && g.combat.exposed === target && !A.ranged) heroPct += 0.25;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
-  if (g.combat?.bless && att.side === 0) raw *= 1.25;
   raw *= factor;
   const wall = heroForSide(g, def.side);
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
@@ -588,22 +656,6 @@ function edge(att: UnitId, def: UnitId) {
   if (att === "rider" && (def === "bow" || def === "wolf" || def === "bandit")) return 1.3;
   if (att === "bow" && (def === "pike" || def === "ogre")) return 1.15;
   return 1;
-}
-
-export function armyMood(army: Stack[]): "high" | "low" | "steady" {
-  const live = army.filter((s) => s.count > 0);
-  if (live.length === 0) return "steady";
-  const faction = (id: UnitId) => (id === "wolf" || id === "bandit" || id === "ogre" || id === "wyrm" ? "wild" : "crown");
-  const kinds = new Set(live.map((s) => faction(s.unitId)));
-  return kinds.size === 1 ? "high" : "low";
-}
-
-export function moraleRoll(seed: number, round: number, index: number, mood: "high" | "low" | "steady"): "extra" | "skip" | "hold" {
-  if (mood === "steady") return "hold";
-  const n = (seed * 17 + round * 13 + index * 5) % 100;
-  if (n < 0) return "hold";
-  if (mood === "high") return n < 20 ? "extra" : "hold";
-  return n < 20 ? "skip" : "hold";
 }
 
 export function power(army: Stack[]) {
@@ -665,12 +717,24 @@ export function chooseGrowth(state: Game, pick: SkillId): Game {
   return g;
 }
 
-function advance(c: Combat) {
+function advance(c: Combat, seed?: number) {
   c.cursor += 1;
   const park = () => {
     while (c.cursor < c.order.length) {
       const u = c.units[c.order[c.cursor]];
-      if (u && u.count > 0 && !u.acted) return;
+      if (u && u.count > 0 && !u.acted) {
+        if (seed != null && !u.moraleDone) {
+          const m = moraleOf(armyOf(c.units, u.side));
+          if (m < 0 && moraleRoll(seed, c.round, u.unitId, u.side, m) === "low") {
+            u.moraleDone = true;
+            u.acted = true;
+            c.log = [`Schlechte Moral: ${UNITS[u.unitId].name} setzt aus.`, ...c.log].slice(0, 8);
+            c.cursor += 1;
+            continue;
+          }
+        }
+        return;
+      }
       c.cursor += 1;
     }
   };
@@ -685,19 +749,20 @@ function advance(c: Combat) {
     c.order = waiting.sort(byInitiative).map((x) => x.i);
     c.cursor = 0;
     park();
-    return;
+    if (c.cursor < c.order.length) return;
   }
   c.waitPhase = false;
+  c.spellUsed = false;
   for (const u of c.units) {
     if (u.count > 0) {
       u.acted = false;
       u.retaliated = false;
       u.waited = false;
       u.guard = false;
+      u.moraleDone = false;
     }
   }
   c.round += 1;
-  c.spellUsed = false;
   c.cursor = 0;
   c.order = orderOf(c.units);
   park();
@@ -795,15 +860,15 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const volley = c.volley && att.side === 0 && ranged;
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
   const forced = c.sureLuck && att.side === 0;
+  const blessed = !!att.blessed;
   const amount = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
-  const blessed = !!(c.bless && att.side === 0);
-  if (blessed) c.bless = false;
   if (volley) {
     c.volley = false;
     c.exposed = c.units.indexOf(def);
   }
   if (charge) c.bannerStrike = false;
   if (forced) c.sureLuck = false;
+  if (blessed) att.blessed = false;
   applyDamage(def, amount);
   const tags = [volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : ""].filter(Boolean).join(", ");
   const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
@@ -823,27 +888,52 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     finishCombat(g, "win");
     return;
   }
-  advance(c);
+  if (att.count > 0 && !att.moraleDone) {
+    const m = moraleOf(armyOf(c.units, att.side));
+    if (m > 0 && moraleRoll(g.seed, c.round, att.unitId, att.side, m) === "high") {
+      att.moraleDone = true;
+      att.acted = false;
+      c.log = [`Gute Moral! ${UNITS[att.unitId].name} zieht noch einmal.`, ...c.log].slice(0, 8);
+      return;
+    }
+  }
+  advance(c, g.seed);
 }
 
 export function preview(state: Game, target: number): { hit: number; back: number | null; note: string | null } | null {
   if (!state.combat) return null;
-  const att = activeUnit(state.combat);
-  const def = state.combat.units[target];
+  const g = structuredClone(state) as Game;
+  const c = g.combat!;
+  const att = activeUnit(c);
+  const def = c.units[target];
   if (!att || att.side !== 0 || !def || def.count <= 0 || def.side === att.side) return null;
-  const hit = blow(state, att, def, sideBonus(state, att.side, "attack"), sideBonus(state, def.side, "defense"));
   const ranged = UNITS[att.unitId].ranged;
-  const charge = state.combat.bannerStrike && att.unitId === "pike";
-  const back = !ranged && !def.retaliated && !charge ? blow(state, def, att, sideBonus(state, def.side, "attack"), sideBonus(state, att.side, "defense")) : null;
+  const volley = c.volley && att.side === 0 && ranged;
+  const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
+  const forced = c.sureLuck && att.side === 0;
   const bias = edge(att.unitId, def.unitId);
   const notes = [
     bias > 1 ? "Vorteil" : "",
-    state.combat.volley && ranged ? "Salve" : "",
+    volley ? "Salve" : "",
     charge ? "Ansturm" : "",
-    state.combat.sureLuck ? "Glück" : "",
-    state.combat.bless ? "Segen" : "",
-    state.combat.exposed === target && !ranged ? "bloß" : "",
+    forced ? "Glück" : "",
+    att.blessed ? "Segen" : "",
+    c.terrain === "forest" ? "Wald-Deckung" : "",
+    c.exposed === target && !ranged ? "bloß" : "",
   ].filter(Boolean);
+  const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
+  if (volley) {
+    c.volley = false;
+    c.exposed = target;
+  }
+  if (charge) c.bannerStrike = false;
+  if (forced) c.sureLuck = false;
+  if (att.blessed) att.blessed = false;
+  applyDamage(def, hit);
+  const back =
+    !ranged && !charge && def.count > 0 && !def.retaliated
+      ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"))
+      : null;
   return { hit, back, note: notes.length ? notes.join(" · ") : null };
 }
 
@@ -861,56 +951,7 @@ export function waitTurn(state: Game): Game {
   att.waited = true;
   att.acted = true;
   c.log = [`${UNITS[att.unitId].name} wartet.`, ...c.log].slice(0, 8);
-  advance(c);
-  return g;
-}
-
-export function castSpell(state: Game, spell: SpellId, target = 0): Game {
-  if (state.mode !== "combat" || !state.combat) return noted(state, "Kein Feld.");
-  const c0 = state.combat;
-  const h0 = state.players[state.turn].hero;
-  if ((h0.manaMax ?? 0) < MANA_MAX) return noted(state, "Ohne Magierturm kein Spruch.");
-  if (c0.spellUsed) return noted(state, "Ein Spruch pro Runde.");
-  if ((h0.mana ?? 0) < SPELL_COST) return noted(state, "Zu wenig Mana.");
-  const att0 = activeUnit(c0);
-  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
-  if ((spell === "slow" || spell === "bolt") && (!c0.units[target] || c0.units[target].side !== 1 || c0.units[target].count <= 0)) {
-    return noted(state, "Kein Ziel.");
-  }
-  const g = structuredClone(state) as Game;
-  const c = g.combat!;
-  const h = g.players[g.turn].hero;
-  const att = activeUnit(c)!;
-  h.mana -= SPELL_COST;
-  c.spellUsed = true;
-  if (spell === "haste") {
-    att.haste += 2;
-    c.log = [`Eile. Initiative ${initiative(att)}.`, ...c.log].slice(0, 8);
-  } else if (spell === "slow") {
-    const def = c.units[target];
-    def.haste -= 2;
-    c.log = [`Bannen. ${UNITS[def.unitId].name} Initiative ${initiative(def)}.`, ...c.log].slice(0, 8);
-  } else if (spell === "bolt") {
-    const def = c.units[target];
-    applyDamage(def, 12);
-    c.log = [`Blitz trifft ${UNITS[def.unitId].name} für 12.`, ...c.log].slice(0, 8);
-    if (!living(c, 1)) finishCombat(g, "win");
-  } else {
-    c.bless = true;
-    c.log = ["Segen liegt auf dem nächsten Hieb.", ...c.log].slice(0, 8);
-  }
-  g.note = SPELLS[spell].name;
-  return g;
-}
-
-export function startSkirmish(state: Game, enemy: Stack[] = [{ unitId: "wolf", count: 6 }]): Game {
-  const g = structuredClone(state) as Game;
-  g.mode = "map";
-  g.winner = null;
-  g.offer = null;
-  g.event = null;
-  const h = g.players[g.turn].hero;
-  beginCombat(g, "monster", enemy, null, h.x, h.y, h.x, h.y);
+  advance(c, g.seed);
   return g;
 }
 
@@ -939,7 +980,7 @@ export function aiStrike(state: Game): Game {
     att.waited = true;
     att.acted = true;
     c.log = [`${UNITS[att.unitId].name} wartet die schnellere Seite ab.`, ...c.log].slice(0, 8);
-    advance(c);
+    advance(c, g.seed);
     return g;
   }
   const foes = c.units
@@ -1010,7 +1051,8 @@ export function gearLines(h: Hero): GearLine[] {
       line: live ? `Einmal ${150 * rank(h, "estates")} Gold sofort.` : h.spent?.includes("ledger") ? "Die Kasse war heute schon offen." : "Kassenbuch zahlt erst mit Güter.",
       live,
     });
-  } else if (relic === "boots") {
+  }
+  if (h.worn?.boots === "boots") {
     const live = rank(h, "logistics") >= 1 && !h.spent?.includes("boots");
     lines.push({
       name: "Eilmarsch",
@@ -1038,21 +1080,17 @@ function noted(state: Game, note: string) {
 export function invokeRelic(state: Game): Game {
   const h0 = state.players[state.turn].hero;
   const relic = h0.worn?.relic;
-  if (!relic) return noted(state, "Keine Reliquie angelegt.");
+  const hasBoots = h0.worn?.boots === "boots";
   if (state.mode === "map" || state.mode === "town") {
-    if (relic === "glass") {
-      if (rank(h0, "scouting") < 1) return noted(state, "Spähen braucht Kundschaft.");
-      if (h0.spent?.includes("glass")) return noted(state, "Heute schon gespäht.");
+    if (relic === "glass" && rank(h0, "scouting") >= 1 && !h0.spent?.includes("glass")) {
       const g = structuredClone(state) as Game;
       const h = g.players[g.turn].hero;
       h.spent.push("glass");
-      paintSight(g.seen[g.turn], h.x, h.y, heroSight(g, g.turn) + 3, g.w, g.h);
+      paintSight(g.seen[g.turn], g.w, g.h, h.x, h.y, heroSight(g, g.turn) + 3);
       g.note = "Das Fernglas öffnet den nächsten Ring.";
       return g;
     }
-    if (relic === "ledger") {
-      if (rank(h0, "estates") < 1) return noted(state, "Die Feldkasse braucht Güter.");
-      if (h0.spent?.includes("ledger")) return noted(state, "Die Kasse war heute schon offen.");
+    if (relic === "ledger" && rank(h0, "estates") >= 1 && !h0.spent?.includes("ledger")) {
       const g = structuredClone(state) as Game;
       const h = g.players[g.turn].hero;
       const gold = 150 * rank(h, "estates");
@@ -1061,9 +1099,7 @@ export function invokeRelic(state: Game): Game {
       pushLog(g, `Feldkasse: ${gold} Gold.`);
       return g;
     }
-    if (relic === "boots") {
-      if (rank(h0, "logistics") < 1) return noted(state, "Eilmarsch braucht Logistik.");
-      if (h0.spent?.includes("boots")) return noted(state, "Heute schon geeilt.");
+    if (hasBoots && rank(h0, "logistics") >= 1 && !h0.spent?.includes("boots")) {
       const g = structuredClone(state) as Game;
       const h = g.players[g.turn].hero;
       h.spent.push("boots");
@@ -1072,8 +1108,19 @@ export function invokeRelic(state: Game): Game {
       g.note = h.trail ? "Eilmarsch. Sand trägt bis zum Abend." : "Eilmarsch. Vier Punkte zurück.";
       return g;
     }
+    if (relic === "glass") {
+      return noted(state, rank(h0, "scouting") < 1 ? "Spähen braucht Kundschaft." : "Heute schon gespäht.");
+    }
+    if (relic === "ledger") {
+      return noted(state, rank(h0, "estates") < 1 ? "Die Feldkasse braucht Güter." : "Die Kasse war heute schon offen.");
+    }
+    if (hasBoots) {
+      return noted(state, rank(h0, "logistics") < 1 ? "Eilmarsch braucht Logistik." : "Heute schon geeilt.");
+    }
+    if (!relic) return noted(state, "Keine Reliquie angelegt.");
     return noted(state, "Diese Reliquie wirkt in der Schlacht.");
   }
+  if (!relic) return noted(state, "Keine Reliquie angelegt.");
   if (state.mode !== "combat" || !state.combat) return state;
   const g = structuredClone(state) as Game;
   const c = g.combat!;
@@ -1124,7 +1171,108 @@ export function brace(state: Game): Game {
   att.acted = true;
   c.guardUsed = true;
   c.log = [`${UNITS[att.unitId].name} hält.` , ...c.log].slice(0, 8);
-  advance(c);
+  advance(c, g.seed);
+  return g;
+}
+
+function reorderRemaining(c: Combat) {
+  const before = c.order.slice(0, c.cursor + 1);
+  const rest = c.order
+    .slice(c.cursor + 1)
+    .map((i) => ({ u: c.units[i], i }))
+    .sort(byInitiative)
+    .map((x) => x.i);
+  c.order = [...before, ...rest];
+}
+
+export function castSpell(state: Game, spellId: SpellId, targetIndex: number): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  const h0 = state.players[state.turn].hero;
+  const spells = h0.spells ?? [];
+  if (!spells.includes(spellId)) return noted(state, "Kein Zauberbuch für diesen Spruch.");
+  if (state.combat.spellUsed) return noted(state, "In dieser Runde wurde schon gezaubert.");
+  const att0 = activeUnit(state.combat);
+  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
+  const def = SPELLS[spellId];
+  const mana = h0.mana ?? 0;
+  if (mana < def.cost) return noted(state, `Zu wenig Magiepunkte (${mana}/${def.cost}).`);
+  const tgt0 = state.combat.units[targetIndex];
+  if (!tgt0 || tgt0.count <= 0) return noted(state, "Kein gültiges Ziel.");
+  if (def.target === "ally" && tgt0.side !== 0) return noted(state, `${def.name} wirkt nur auf eigene Haufen.`);
+  if (def.target === "enemy" && tgt0.side !== 1) return noted(state, `${def.name} wirkt nur auf Gegner.`);
+
+  const g = structuredClone(state) as Game;
+  const c = g.combat!;
+  const h = g.players[g.turn].hero;
+  const tgt = c.units[targetIndex];
+  h.mana = Math.max(0, (h.mana ?? 0) - def.cost);
+  c.spellUsed = true;
+
+  if (spellId === "haste") {
+    tgt.haste += 2;
+    reorderRemaining(c);
+    c.log = [`Eile: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
+  } else if (spellId === "slow") {
+    tgt.haste -= 2;
+    reorderRemaining(c);
+    c.log = [`Langsam: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
+  } else if (spellId === "bless") {
+    tgt.blessed = true;
+    c.log = [`Segen liegt auf ${UNITS[tgt.unitId].name}.`, ...c.log].slice(0, 8);
+  } else if (spellId === "bolt") {
+    applyDamage(tgt, 24);
+    c.log = [`Blitz trifft ${UNITS[tgt.unitId].name} für 24.`, ...c.log].slice(0, 8);
+    if (!living(c, 1)) {
+      finishCombat(g, "win");
+      return g;
+    }
+  }
+  return g;
+}
+
+function refillMana(g: Game, player: 0 | 1) {
+  const h = g.players[player].hero;
+  const hasSpire = g.towns.some((t) => t.owner === player && t.buildings.includes("spire"));
+  if (hasSpire && (!h.spells || h.spells.length === 0)) {
+    h.spells = [...SPELL_IDS];
+    h.maxMana = Math.max(h.maxMana ?? 0, 12);
+  }
+  if ((h.maxMana ?? 0) > 0) {
+    h.mana = h.maxMana;
+  }
+}
+
+
+export function autoResolveCombat(state: Game): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  let g = structuredClone(state) as Game;
+  for (let step = 0; step < 240 && g.mode === "combat" && g.combat; step++) {
+    const c = g.combat;
+    const att = activeUnit(c);
+    if (!att) break;
+    if (att.side === 1) {
+      g = aiStrike(g);
+      continue;
+    }
+    const foes = c.units
+      .map((u, i) => ({ u, i }))
+      .filter((x) => x.u.side === 1 && x.u.count > 0);
+    if (!foes.length) break;
+    let best = foes[0].i;
+    let bestScore = -1e9;
+    for (const f of foes) {
+      const pv = preview(g, f.i);
+      const hit = pv?.hit ?? 0;
+      const totalHp = (f.u.count - 1) * UNITS[f.u.unitId].health + f.u.topHp;
+      const kills = hit >= totalHp ? 1 : 0;
+      const score = kills * 10000 + hit - (pv?.back ?? 0) * 0.5;
+      if (score > bestScore) {
+        bestScore = score;
+        best = f.i;
+      }
+    }
+    g = attackTarget(g, best);
+  }
   return g;
 }
 
@@ -1138,16 +1286,23 @@ function beginCombat(
   standX: number,
   standY: number,
 ) {
+  const fieldTerrain = terrainAt(g, destX, destY);
+  const terrainInit = fieldTerrain === "road" ? 1 : fieldTerrain === "sand" ? -1 : 0;
   const units = [
     ...makeCombatants(0, g.players[g.turn].hero.army, rank(g.players[g.turn].hero, "tactics")),
     ...makeCombatants(1, enemy, kind === "hero" ? rank(g.players[otherIndex(g.turn)].hero, "tactics") : 0),
   ];
+  if (terrainInit !== 0) {
+    for (const u of units) u.haste += terrainInit;
+  }
+  const terrainNote = combatTerrainNote(fieldTerrain);
   g.combat = {
     units,
     order: orderOf(units),
     cursor: 0,
     round: 1,
-    log: ["Das Feld ist offen."],
+    terrain: fieldTerrain,
+    log: [terrainNote ? `Das Feld ist offen (${terrainNote}).` : "Das Feld ist offen."],
     kind,
     monsterIndex,
     destX,
@@ -1162,9 +1317,6 @@ function beginCombat(
     bannerStrike: false,
     sureLuck: false,
     exposed: null,
-    spellUsed: false,
-    bless: false,
-    mood: [armyMood(g.players[g.turn].hero.army), armyMood(enemy)],
   };
   g.mode = "combat";
   const first = activeUnit(g.combat);
@@ -1259,10 +1411,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   if (town && town.owner === g.turn) {
     g.mode = "town";
     g.focusTown = town.id;
-    if (town.buildings.includes("spire")) {
-      hero.manaMax = MANA_MAX;
-      hero.mana = MANA_MAX;
-    }
+    refillMana(g, g.turn);
   }
   const site = g.sites.find((s) => !s.used && s.x === dest.x && s.y === dest.y);
   if (site) {
@@ -1278,11 +1427,11 @@ function growthOf(town: Town, id: UnitId) {
   return town.buildings.includes("citadel") ? Math.ceil(base * 1.5) : base;
 }
 
-function paintSight(seen: boolean[], cx: number, cy: number, radius: number, w: number, h: number) {
+function paintSight(seen: boolean[], w: number, h: number, cx: number, cy: number, radius: number) {
   for (let y = cy - radius; y <= cy + radius; y++) {
     for (let x = cx - radius; x <= cx + radius; x++) {
-      if (x < 0 || y < 0 || x >= w || y >= h) continue;
-      if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) <= radius) seen[y * w + x] = true;
+      if (!inMap(x, y, w, h)) continue;
+      if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) <= radius) seen[idx(x, y, w)] = true;
     }
   }
 }
@@ -1302,13 +1451,14 @@ function townSight(town: Town) {
 export function reveal(g: Game, player: 0 | 1) {
   if (!g.seen?.[player]) return;
   const h = g.players[player].hero;
-  paintSight(g.seen[player], h.x, h.y, heroSight(g, player), g.w, g.h);
+  paintSight(g.seen[player], g.w, g.h, h.x, h.y, heroSight(g, player));
   const town = g.towns.find((t) => t.owner === player);
-  if (town) paintSight(g.seen[player], town.x, town.y, townSight(town), g.w, g.h);
+  if (town) paintSight(g.seen[player], g.w, g.h, town.x, town.y, townSight(town));
 }
 
 export function explored(g: Game, x: number, y: number) {
-  return !!g.seen?.[g.turn]?.[y * (g.w || GW) + x];
+  if (!inMap(x, y, g.w, g.h)) return false;
+  return !!g.seen?.[g.turn]?.[idx(x, y, g.w)];
 }
 
 export function inSight(g: Game, x: number, y: number) {
@@ -1433,10 +1583,7 @@ export function openTown(state: Game): Game {
   }
   g.mode = "town";
   g.focusTown = town.id;
-  if (town.buildings.includes("spire")) {
-    hero.manaMax = MANA_MAX;
-    hero.mana = MANA_MAX;
-  }
+  refillMana(g, g.turn);
   return g;
 }
 
@@ -1477,11 +1624,36 @@ export function build(state: Game, id: BuildingId): Game {
   }
   if (id === "spire") {
     g.players[g.turn].hero.attack += 2;
-    g.players[g.turn].hero.manaMax = MANA_MAX;
-    g.players[g.turn].hero.mana = MANA_MAX;
+    refillMana(g, g.turn);
   }
   if (id === "watch") reveal(g, g.turn);
   pushLog(g, `${town.name}: ${def.name} steht.`);
+  return g;
+}
+
+
+export const FORGE_COST: Partial<Record<ResKey, number>> = { gold: 400, gems: 2 };
+
+export function forgeEmpower(state: Game, stat: "attack" | "defense"): Game {
+  if (state.mode !== "town" || state.focusTown == null) return state;
+  const g = structuredClone(state) as Game;
+  const town = g.towns.find((t) => t.id === g.focusTown);
+  if (!town || town.owner !== g.turn || !nearTown(g, town)) return state;
+  const hero = g.players[g.turn].hero;
+  if (hero.spent.includes("forge")) {
+    g.note = "Die Runenschmiede wurde heute schon genutzt.";
+    return g;
+  }
+  const res = g.players[g.turn].resources;
+  if (!canPay(res, FORGE_COST)) {
+    g.note = "Die Runenschmiede braucht 400 Gold und 2 Edelsteine.";
+    return g;
+  }
+  pay(res, FORGE_COST);
+  hero.spent.push("forge");
+  if (stat === "attack") hero.attack += 1;
+  else hero.defense += 1;
+  pushLog(g, `${hero.name} stärkt ${stat === "attack" ? "Angriff" : "Rüstung"} in der Runenschmiede (+1).`);
   return g;
 }
 
@@ -1489,7 +1661,7 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
   if (state.mode !== "town" || state.focusTown == null || count <= 0) return state;
   const g = structuredClone(state) as Game;
   const town = g.towns.find((t) => t.id === g.focusTown);
-  if (!town || !nearTown(g, town)) return state;
+  if (!town || town.owner !== g.turn || !nearTown(g, town)) return state;
   const have = town.pool[unitId] ?? 0;
   const def = UNITS[unitId];
   const built = BUILDINGS.find((b) => b.recruits === unitId);
@@ -1522,7 +1694,7 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
 export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   const out = blankRes();
   for (const mine of g.mines) {
-    if (mine.owner === player) out[mine.resource] += mine.yield;
+    if (mine.owner === player && !mine.lordHold) out[mine.resource] += mine.yield;
   }
   for (const town of g.towns) {
     if (town.owner !== player) continue;
@@ -1539,7 +1711,7 @@ export function trade(state: Game, resource: MarketGood, dir: "buy" | "sell"): G
   if (state.mode !== "town" || state.focusTown == null) return state;
   const g = structuredClone(state) as Game;
   const town = g.towns.find((t) => t.id === g.focusTown);
-  if (!town || !nearTown(g, town) || !town.buildings.includes("market")) return state;
+  if (!town || town.owner !== g.turn || !nearTown(g, town) || !town.buildings.includes("market")) return state;
   const rate = MARKET[resource];
   const res = g.players[g.turn].resources;
   const name = RES_LABEL[resource];
@@ -1596,8 +1768,9 @@ function meetLord(g: Game, player: 0 | 1) {
 }
 
 function lordField(g: Game, lord: Lord, stub: Hero) {
-  bind(g);
-  const start = lord.y * g.w + lord.x;
+  const w = g.w;
+  const h = g.h;
+  const start = lord.y * w + lord.x;
   const dist = new Map<number, number>([[start, 0]]);
   const prev = new Map<number, number>();
   const buckets: number[][] = [[start]];
@@ -1613,17 +1786,17 @@ function lordField(g: Game, lord: Lord, stub: Hero) {
     for (let i = 0; i < bucket.length; i++) {
       const cur = bucket[i];
       if (dist.get(cur) !== cost) continue;
-      const x = cur % GW;
-      const y = Math.floor(cur / GW);
+      const x = cur % w;
+      const y = Math.floor(cur / w);
       if (cur !== start && (monsterAt(g, x, y) >= 0 || heroAt(g, x, y) != null)) continue;
       for (const [dx, dy] of dirs) {
         const nx = x + dx;
         const ny = y + dy;
-        if (!inMap(nx, ny) || townAt(g, nx, ny)) continue;
+        if (!inMap(nx, ny, w, h) || townAt(g, nx, ny)) continue;
         const price = stepPrice(terrainAt(g, nx, ny), stub);
         if (price == null) continue;
         const nd = cost + price;
-        const nk = ny * GW + nx;
+        const nk = ny * w + nx;
         if (nd < (dist.get(nk) ?? 1e9)) {
           dist.set(nk, nd);
           prev.set(nk, cur);
@@ -1633,16 +1806,16 @@ function lordField(g: Game, lord: Lord, stub: Hero) {
       }
     }
   }
-  return { dist, prev, start };
+  return { dist, prev, start, w, h };
 }
 
-function lordStep(g: Game, lord: Lord, goal: { x: number; y: number }, stub: Hero) {
-  const { dist, prev, start } = lordField(g, lord, stub);
-  const key = goal.y * GW + goal.x;
+function lordStepFromField(field: ReturnType<typeof lordField>, lord: Lord, goal: { x: number; y: number }) {
+  const { dist, prev, start, w, h } = field;
+  const key = goal.y * w + goal.x;
   if (!dist.has(key) || key === start) return null;
   let k = key;
   let guard = 0;
-  while (prev.get(k) !== start && guard < GW * GH) {
+  while (prev.get(k) !== start && guard < w * h) {
     const back = prev.get(k);
     if (back == null) return null;
     k = back;
@@ -1651,7 +1824,7 @@ function lordStep(g: Game, lord: Lord, goal: { x: number; y: number }, stub: Her
   if (prev.get(k) !== start) return null;
   const price = dist.get(k) ?? 99;
   if (price > lord.mp) return null;
-  return { x: k % GW, y: Math.floor(k / GW) };
+  return { x: k % w, y: Math.floor(k / w) };
 }
 
 function actLord(g: Game) {
@@ -1672,25 +1845,30 @@ function actLord(g: Game) {
   }
   lord.mp = lord.maxMp;
   const stub = { skills: {}, trail: false } as Hero;
-  const prey = (): 0 | 1 => {
-    if (lord.stance === "red") return 1;
-    if (lord.stance === "blue") return 0;
-    const a = g.players[0].hero;
-    const b = g.players[1].hero;
-    const da = Math.max(Math.abs(lord.x - a.x), Math.abs(lord.y - a.y));
-    const db = Math.max(Math.abs(lord.x - b.x), Math.abs(lord.y - b.y));
-    return da <= db ? 0 : 1;
-  };
   let moved = false;
   for (let n = 0; n < 14 && lord.alive && lord.mp > 0; n++) {
-    const foe = g.players[prey()].hero;
-    const distFoe = Math.max(Math.abs(lord.x - foe.x), Math.abs(lord.y - foe.y));
+    const field = lordField(g, lord, stub);
+    const pathCost = (pos: { x: number; y: number }) => field.dist.get(pos.y * g.w + pos.x);
+    const preyIndex: 0 | 1 = (() => {
+      if (lord.stance === "red") return 1;
+      if (lord.stance === "blue") return 0;
+      const a = g.players[0].hero;
+      const b = g.players[1].hero;
+      const da = pathCost(a) ?? 1e9;
+      const db = pathCost(b) ?? 1e9;
+      if (da !== db) return da < db ? 0 : 1;
+      const ma = Math.abs(lord.x - a.x) + Math.abs(lord.y - a.y);
+      const mb = Math.abs(lord.x - b.x) + Math.abs(lord.y - b.y);
+      return ma <= mb ? 0 : 1;
+    })();
+    const foe = g.players[preyIndex].hero;
+    const distFoe = Math.abs(lord.x - foe.x) + Math.abs(lord.y - foe.y);
     if (distFoe === 1 && power(lord.army) >= power(foe.army) * 0.9) {
       const ap = Math.max(1, power(lord.army));
       const dp = Math.max(1, power(foe.army));
       if (ap >= dp) {
         lord.army = thin(lord.army, Math.max(0.5, 1 - (dp / ap) * 0.45));
-        wipeHero(g, prey());
+        wipeHero(g, preyIndex);
         pushLog(g, `${lord.name} schlägt ${foe.name}.`);
       } else {
         foe.army = thin(foe.army, Math.max(0.45, 1 - (ap / dp) * 0.4));
@@ -1705,19 +1883,21 @@ function actLord(g: Game) {
     let best = 1e9;
     for (const m of g.monsters) {
       if (power(m.army) > power(lord.army) * 0.8) continue;
-      const d = Math.max(Math.abs(lord.x - m.x), Math.abs(lord.y - m.y));
+      const d = pathCost(m);
+      if (d == null) continue;
       if (d < best) {
         best = d;
         goal = m;
       }
     }
-    if (best > 10) {
+    if (best > 12) {
       for (const mine of g.mines) {
         const friend = lord.stance === "red" ? 0 : lord.stance === "blue" ? 1 : null;
         if (friend != null && mine.owner === friend) continue;
         if (mine.lordHold && lord.stance === "foe") continue;
         if (mine.owner != null && !mine.lordHold && friend == null) continue;
-        const d = Math.max(Math.abs(lord.x - mine.x), Math.abs(lord.y - mine.y));
+        const d = pathCost(mine);
+        if (d == null) continue;
         if (d < best) {
           best = d;
           goal = mine;
@@ -1725,14 +1905,19 @@ function actLord(g: Game) {
       }
     }
     if (!goal) {
-      if (lord.stance === "foe") goal = foe;
-      else {
+      if (lord.stance === "foe") {
+        goal = pathCost(foe) != null ? foe : null;
+      } else {
         const friend = g.players[lord.stance === "red" ? 0 : 1].hero;
-        const far = Math.max(Math.abs(lord.x - friend.x), Math.abs(lord.y - friend.y));
-        goal = far > 5 ? friend : foe;
+        const df = pathCost(friend);
+        const de = pathCost(foe);
+        if (df != null && df > 6) goal = friend;
+        else if (de != null) goal = foe;
+        else if (df != null) goal = friend;
       }
     }
-    const step = lordStep(g, lord, goal, stub);
+    if (!goal) break;
+    const step = lordStepFromField(field, lord, goal);
     if (!step) break;
     const price = stepPrice(terrainAt(g, step.x, step.y), stub);
     if (price == null || price > lord.mp) break;
@@ -1780,7 +1965,7 @@ function actLord(g: Game) {
 function settleQuests(g: Game) {
   const q = g.quests?.find((item) => item.id === "wyrm" && !item.done);
   if (!q) return;
-  if (g.monsters.some((m) => m.name.includes("Wyrm"))) return;
+  if (g.monsters.some((m) => /wyrm/i.test(m.name) || m.army.some((s) => s.unitId === "wyrm"))) return;
   q.done = true;
   g.players[g.turn].resources.gold += 800;
   pushLog(g, "Der Eremit hält Wort. 800 Gold für den Wyrm.");
@@ -1822,9 +2007,19 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
       }
       res.gold += 100;
       pushLog(g, "Der Eremit gibt den Auftrag und 100 Gold.");
+      settleQuests(g);
     } else {
       hero.xp += 40;
       pushLog(g, "Eine Geschichte, und Erfahrung.");
+      tryLevel(g);
+    }
+  } else if (site.kind === "watchtower") {
+    if (pick === "a") {
+      paintSight(g.seen[g.turn], g.w, g.h, site.x, site.y, 12);
+      pushLog(g, "Der Aussichtsturm lichtet den Nebel weithin.");
+    } else {
+      hero.xp += 30;
+      pushLog(g, "Die Karten des Turms geben Erfahrung.");
       tryLevel(g);
     }
   } else if (res.gold < 300 && pick === "a") {
@@ -1861,10 +2056,11 @@ export function endTurn(state: Game): Game {
     return g;
   }
   g.day += 1;
+  const weekEv = currentWeekEvent(g);
   for (const side of [0, 1] as const) {
     const inc = incomeOf(g, side);
     const bag = g.players[side].resources;
-    bag.gold += inc.gold;
+    bag.gold += weekEv.id === "harvest" ? Math.round(inc.gold * 1.25) : inc.gold;
     bag.wood += inc.wood;
     bag.ore += inc.ore;
     bag.crystal += inc.crystal;
@@ -1876,17 +2072,23 @@ export function endTurn(state: Game): Game {
       for (const b of town.buildings) {
         const def = buildingById(b);
         if (!def.recruits) continue;
-        town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + growthOf(town, def.recruits);
+        const baseG = growthOf(town, def.recruits);
+        const addG = weekEv.id === "muster" ? Math.ceil(baseG * 1.2) : baseG;
+        town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + addG;
       }
     }
-    pushLog(g, "Wochenwuchs in den Städten.");
+    pushLog(g, `${weekEv.title}: ${weekEv.blurb}`);
   } else {
     pushLog(g, `Tag ${g.day} bricht an.`);
   }
-  for (const p of g.players) {
-    p.hero.mp = moveOf(p.hero);
+  for (const side of [0, 1] as const) {
+    const p = g.players[side];
+    p.hero.mp = moveOf(p.hero) + (weekEv.id === "march" ? 2 : 0);
     p.hero.spent = [];
     p.hero.trail = false;
+    if (g.towns.some((t) => t.owner === side && Math.abs(t.x - p.hero.x) + Math.abs(t.y - p.hero.y) <= 1)) {
+      refillMana(g, side);
+    }
   }
   actLord(g);
   g.turn = 0;
@@ -1924,16 +2126,16 @@ export function debugGrant(state: Game): Game {
 
 type Pt = { x: number; y: number };
 
-function mirrorPt(p: Pt): Pt {
-  return { x: GW - 1 - p.x, y: GH - 1 - p.y };
+function mirrorPt(p: Pt, w: number, h: number): Pt {
+  return { x: w - 1 - p.x, y: h - 1 - p.y };
 }
 
 function cheb(a: Pt, b: Pt) {
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 }
 
-function route(start: Pt, goal: Pt, priceAt: (x: number, y: number) => number): Pt[] {
-  const key = (x: number, y: number) => y * GW + x;
+function route(start: Pt, goal: Pt, w: number, h: number, priceAt: (x: number, y: number) => number): Pt[] {
+  const key = (x: number, y: number) => y * w + x;
   const startK = key(start.x, start.y);
   const goalK = key(goal.x, goal.y);
   const dist = new Map<number, number>([[startK, 0]]);
@@ -1955,19 +2157,19 @@ function route(start: Pt, goal: Pt, priceAt: (x: number, y: number) => number): 
         const path: Pt[] = [];
         let k: number | undefined = goalK;
         while (k !== undefined) {
-          path.push({ x: k % GW, y: Math.floor(k / GW) });
+          path.push({ x: k % w, y: Math.floor(k / w) });
           if (k === startK) break;
           k = prev.get(k);
         }
         path.reverse();
         return path;
       }
-      const x = cur % GW;
-      const y = Math.floor(cur / GW);
+      const x = cur % w;
+      const y = Math.floor(cur / w);
       for (const [dx, dy] of dirs) {
         const nx = x + dx;
         const ny = y + dy;
-        if (nx <= 0 || ny <= 0 || nx >= GW - 1 || ny >= GH - 1) continue;
+        if (nx <= 0 || ny <= 0 || nx >= w - 1 || ny >= h - 1) continue;
         const price = priceAt(nx, ny);
         const nd = cost + price;
         const nk = key(nx, ny);
@@ -1983,19 +2185,18 @@ function route(start: Pt, goal: Pt, priceAt: (x: number, y: number) => number): 
   return [start, goal];
 }
 
-function buildMap(rand: () => number, span = 36) {
-  GW = span;
-  GH = span;
-  const red: Pt = { x: Math.max(4, Math.round(span * 0.14)), y: span - 6 };
-  const blue = mirrorPt(red);
-  const terrain: Terrain[] = Array.from({ length: GW * GH }, () => "grass" as Terrain);
-  const gw = 7;
-  const gh = 7;
+function buildMap(rand: () => number, w: number, h: number) {
+  const pad = Math.max(4, Math.round(w * 0.14));
+  const red: Pt = { x: pad, y: h - 1 - pad };
+  const blue = mirrorPt(red, w, h);
+  const terrain: Terrain[] = Array.from({ length: w * h }, () => "grass" as Terrain);
+  const gw = Math.max(7, Math.round(w / 5));
+  const gh = Math.max(7, Math.round(h / 5));
   const grid: number[] = [];
   for (let i = 0; i < gw * gh; i++) grid.push(rand());
   const sample = (x: number, y: number) => {
-    const fx = (x / (GW - 1)) * (gw - 1);
-    const fy = (y / (GH - 1)) * (gh - 1);
+    const fx = (x / (w - 1)) * (gw - 1);
+    const fy = (y / (h - 1)) * (gh - 1);
     const x0 = Math.floor(fx);
     const y0 = Math.floor(fy);
     const x1 = Math.min(gw - 1, x0 + 1);
@@ -2007,56 +2208,60 @@ function buildMap(rand: () => number, span = 36) {
     const b = at(x0, y1) * (1 - tx) + at(x1, y1) * tx;
     return a * (1 - ty) + b * ty;
   };
-  const field = (x: number, y: number) => (sample(x, y) + sample(GW - 1 - x, GH - 1 - y)) / 2;
+  const field = (x: number, y: number) => (sample(x, y) + sample(w - 1 - x, h - 1 - y)) / 2;
   const home = (x: number, y: number) => Math.min(cheb({ x, y }, red), cheb({ x, y }, blue));
-  for (let y = 0; y < GH; y++) {
-    for (let x = 0; x < GW; x++) {
-      if (x === 0 || y === 0 || x === GW - 1 || y === GH - 1) {
-        terrain[idx(x, y)] = "mountain";
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) {
+        terrain[idx(x, y, w)] = "mountain";
         continue;
       }
       const d = home(x, y);
       if (d <= 3) continue;
       const n = field(x, y);
-      if (n < 0.3 && d > 6) terrain[idx(x, y)] = "water";
-      else if (n > 0.74 && d > 5) terrain[idx(x, y)] = "mountain";
-      else if (n > 0.46 && (x * 13 + y * 7) % 5 !== 0 && d > 4) terrain[idx(x, y)] = "forest";
+      if (n < 0.3 && d > 6) terrain[idx(x, y, w)] = "water";
+      else if (n > 0.74 && d > 5) terrain[idx(x, y, w)] = "mountain";
+      else if (n > 0.46 && (x * 13 + y * 7) % 5 !== 0 && d > 4) terrain[idx(x, y, w)] = "forest";
     }
   }
-  const mid: Pt = { x: 17, y: 18 };
-  const first = route(red, mid, (x, y) => {
-    const t = terrain[idx(x, y)];
+  const cx = Math.floor(w / 2);
+  const cy = Math.floor(h / 2);
+  const mid: Pt = { x: cx - 1, y: cy };
+  const first = route(red, mid, w, h, (x, y) => {
+    const t = terrain[idx(x, y, w)];
     if (t === "mountain") return 12;
     if (t === "water") return 8;
     if (t === "forest") return 3;
     return 1;
   });
-  const door: Pt[] = [mid, { x: 18, y: 18 }, { x: 18, y: 17 }];
-  const road = [...first, ...door, ...first.map(mirrorPt).reverse()];
+  const door: Pt[] = [mid, { x: cx, y: cy }, { x: cx, y: cy - 1 }];
+  const road = [...first, ...door, ...first.map((p) => mirrorPt(p, w, h)).reverse()];
   for (const p of road) {
-    if (p.x <= 0 || p.y <= 0 || p.x >= GW - 1 || p.y >= GH - 1) continue;
-    terrain[idx(p.x, p.y)] = "road";
+    if (p.x <= 0 || p.y <= 0 || p.x >= w - 1 || p.y >= h - 1) continue;
+    terrain[idx(p.x, p.y, w)] = "road";
   }
-  for (let y = 1; y < GH - 1; y++) {
-    for (let x = 1; x < GW - 1; x++) {
-      if (terrain[idx(x, y)] !== "grass") continue;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      if (terrain[idx(x, y, w)] !== "grass") continue;
       if (
-        terrain[idx(x - 1, y)] === "water" ||
-        terrain[idx(x + 1, y)] === "water" ||
-        terrain[idx(x, y - 1)] === "water" ||
-        terrain[idx(x, y + 1)] === "water"
+        terrain[idx(x - 1, y, w)] === "water" ||
+        terrain[idx(x + 1, y, w)] === "water" ||
+        terrain[idx(x, y - 1, w)] === "water" ||
+        terrain[idx(x, y + 1, w)] === "water"
       ) {
-        terrain[idx(x, y)] = "sand";
+        terrain[idx(x, y, w)] = "sand";
       }
     }
   }
-  terrain[idx(red.x, red.y)] = "road";
-  terrain[idx(blue.x, blue.y)] = "road";
+  terrain[idx(red.x, red.y, w)] = "road";
+  terrain[idx(blue.x, blue.y, w)] = "road";
   return { terrain, red, blue };
 }
 
 function spotNear(
   terrain: Terrain[],
+  w: number,
+  h: number,
   origin: Pt,
   other: Pt,
   minD: number,
@@ -2068,15 +2273,15 @@ function spotNear(
     for (let y = origin.y - d; y <= origin.y + d; y++) {
       for (let x = origin.x - d; x <= origin.x + d; x++) {
         if (Math.max(Math.abs(x - origin.x), Math.abs(y - origin.y)) !== d) continue;
-        if (x <= 0 || y <= 0 || x >= GW - 1 || y >= GH - 1) continue;
+        if (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1) continue;
         if (cheb({ x, y }, origin) > cheb({ x, y }, other)) continue;
-        const t = terrain[idx(x, y)];
+        const t = terrain[idx(x, y, w)];
         if (t === "water" || t === "mountain") continue;
         if (onRoad && t !== "road") continue;
         if (occupied.has(`${x},${y}`)) continue;
-        const twin = mirrorPt({ x, y });
+        const twin = mirrorPt({ x, y }, w, h);
         if (occupied.has(`${twin.x},${twin.y}`)) continue;
-        const tt = terrain[idx(twin.x, twin.y)];
+        const tt = terrain[idx(twin.x, twin.y, w)];
         if (tt === "water" || tt === "mountain") continue;
         return { x, y };
       }
@@ -2085,22 +2290,34 @@ function spotNear(
   return null;
 }
 
-export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
+export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W): Game {
+  const w = Math.max(24, Math.min(128, Math.floor(size)));
+  const h = w;
+  const scale = w / 36;
+  const sc = (n: number) => Math.max(1, Math.round(n * scale));
+  const cx = Math.floor(w / 2);
+  const cy = Math.floor(h / 2);
+
   const rand = rng32(seed);
-  const span = Math.max(24, Math.min(96, Math.round(size)));
-  const { terrain, red, blue } = buildMap(rand, span);
+  const { terrain, red, blue } = buildMap(rand, w, h);
 
   const occupied = new Set([`${red.x},${red.y}`, `${blue.x},${blue.y}`]);
   const claim = (p: Pt) => {
     occupied.add(`${p.x},${p.y}`);
-    const m = mirrorPt(p);
+    const m = mirrorPt(p, w, h);
     occupied.add(`${m.x},${m.y}`);
   };
   const pair = (minD: number, maxD: number, onRoad = false) => {
-    const p = spotNear(terrain, red, blue, minD, maxD, occupied, onRoad);
+    const p = spotNear(terrain, w, h, red, blue, minD, maxD, occupied, onRoad);
     if (!p) return null;
     claim(p);
-    return [p, mirrorPt(p)] as const;
+    return [p, mirrorPt(p, w, h)] as const;
+  };
+  const pairAround = (origin: Pt, minD: number, maxD: number) => {
+    const p = spotNear(terrain, w, h, origin, mirrorPt(origin, w, h), minD, maxD, occupied, false);
+    if (!p) return null;
+    claim(p);
+    return [p, mirrorPt(p, w, h)] as const;
   };
 
   const mines: Mine[] = [];
@@ -2109,14 +2326,43 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
     if (!found) return;
     for (const p of found) mines.push({ x: p.x, y: p.y, resource, yield: yieldN, owner: null });
   };
-  mineAt(2, 4, "wood", 2);
-  mineAt(3, 6, "ore", 2);
-  mineAt(8, 13, "gold", 1000);
-  const rare = pair(12, 16);
+  mineAt(2, Math.max(4, sc(4)), "wood", 2);
+  mineAt(3, Math.max(6, sc(6)), "ore", 2);
+  mineAt(sc(8), sc(13), "gold", 1000);
+  const rare = pair(sc(12), sc(16));
   if (rare) {
     mines.push({ x: rare[0].x, y: rare[0].y, resource: "crystal", yield: 1, owner: null });
     mines.push({ x: rare[1].x, y: rare[1].y, resource: "gems", yield: 1, owner: null });
     claim(rare[0]);
+  }
+  if (w >= 54) {
+    const wingA: Pt = { x: Math.round(w * 0.22), y: Math.round(h * 0.35) };
+    const wingB: Pt = { x: Math.round(w * 0.42), y: Math.round(h * 0.78) };
+    for (const [origin, res, yld] of [
+      [wingA, "wood", 2],
+      [wingA, "ore", 2],
+      [wingB, "gold", 1000],
+      [wingB, "crystal", 1],
+    ] as const) {
+      const found = pairAround(origin, 2, 10);
+      if (found) {
+        for (const p of found) mines.push({ x: p.x, y: p.y, resource: res, yield: yld, owner: null });
+      }
+    }
+    if (w >= 76) {
+      const outer: Pt = { x: Math.round(w * 0.16), y: Math.round(h * 0.22) };
+      for (const [res, yld] of [
+        ["gold", 1000],
+        ["gems", 1],
+        ["wood", 2],
+        ["ore", 2],
+      ] as const) {
+        const found = pairAround(outer, 2, 12);
+        if (found) {
+          for (const p of found) mines.push({ x: p.x, y: p.y, resource: res, yield: yld, owner: null });
+        }
+      }
+    }
   }
 
   const monsters: Monster[] = [];
@@ -2125,32 +2371,77 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
     if (!found) return;
     for (const p of found) monsters.push({ x: p.x, y: p.y, name, army: army.map((s) => ({ ...s })) });
   };
-  pack(5, 7, "Wolfsrudel", [{ unitId: "wolf", count: 10 }]);
-  pack(7, 10, "Wolfsrudel", [{ unitId: "wolf", count: 16 }], true);
-  pack(9, 13, "Strauchdiebe", [{ unitId: "bandit", count: 8 }]);
-  pack(12, 16, "Wegelagerer", [
+  pack(5, Math.max(7, sc(7)), "Wolfsrudel", [{ unitId: "wolf", count: 10 }]);
+  pack(sc(7), sc(10), "Wolfsrudel", [{ unitId: "wolf", count: 16 }], true);
+  pack(sc(9), sc(13), "Strauchdiebe", [{ unitId: "bandit", count: 8 }]);
+  pack(sc(12), sc(16), "Wegelagerer", [
     { unitId: "wolf", count: 8 },
     { unitId: "bandit", count: 6 },
   ]);
-  pack(14, 18, "Ogertrupp", [{ unitId: "ogre", count: 3 }]);
+  pack(sc(14), sc(18), "Ogertrupp", [{ unitId: "ogre", count: 3 }]);
+  if (w >= 54) {
+    const extraAnchors: Array<[Pt, string, Stack[]]> = [
+      [{ x: Math.round(w * 0.25), y: Math.round(h * 0.55) }, "Wolfsrudel", [{ unitId: "wolf", count: 14 }]],
+      [{ x: Math.round(w * 0.35), y: Math.round(h * 0.65) }, "Strauchdiebe", [{ unitId: "bandit", count: 10 }]],
+      [{ x: Math.round(w * 0.2), y: Math.round(h * 0.32) }, "Wegelagerer", [{ unitId: "wolf", count: 10 }, { unitId: "bandit", count: 8 }]],
+      [{ x: Math.round(w * 0.44), y: Math.round(h * 0.74) }, "Ogertrupp", [{ unitId: "ogre", count: 4 }]],
+    ];
+    if (w >= 76) {
+      extraAnchors.push(
+        [{ x: Math.round(w * 0.18), y: Math.round(h * 0.18) }, "Ogertrupp", [{ unitId: "ogre", count: 5 }]],
+        [{ x: Math.round(w * 0.32), y: Math.round(h * 0.38) }, "Wegelagerer", [{ unitId: "wolf", count: 12 }, { unitId: "bandit", count: 9 }]],
+        [{ x: Math.round(w * 0.46), y: Math.round(h * 0.58) }, "Strauchdiebe", [{ unitId: "bandit", count: 12 }]],
+      );
+    }
+    for (const [origin, name, army] of extraAnchors) {
+      const found = pairAround(origin, 2, 10);
+      if (found) {
+        for (const p of found) monsters.push({ x: p.x, y: p.y, name, army: army.map((s) => ({ ...s })) });
+      }
+    }
+  }
 
   const chests: Chest[] = [];
-  const boot = pair(3, 5);
+  const boot = pair(3, Math.max(5, sc(5)));
   if (boot) {
     chests.push({ x: boot[0].x, y: boot[0].y, gold: 250, art: "boots" });
     chests.push({ x: boot[1].x, y: boot[1].y, gold: 250, art: "glass" });
   }
-  const purse = pair(6, 9);
+  const purse = pair(sc(6), sc(9));
   if (purse) {
     chests.push({ x: purse[0].x, y: purse[0].y, gold: 700 });
     chests.push({ x: purse[1].x, y: purse[1].y, gold: 700 });
   }
-  const mid = spotNear(terrain, { x: 17, y: 18 }, { x: 18, y: 17 }, 1, 4, occupied, false);
+  if (w >= 54) {
+    for (const [origin, gold] of [
+      [{ x: Math.round(w * 0.24), y: Math.round(h * 0.42) }, 800],
+      [{ x: Math.round(w * 0.4), y: Math.round(h * 0.7) }, 950],
+      ...(w >= 76 ? ([[{ x: Math.round(w * 0.2), y: Math.round(h * 0.2) }, 1200]] as const) : []),
+    ] as const) {
+      const found = pairAround(origin, 2, 10);
+      if (found) {
+        chests.push({ x: found[0].x, y: found[0].y, gold });
+        chests.push({ x: found[1].x, y: found[1].y, gold });
+      }
+    }
+  }
+
+  const mid = spotNear(terrain, w, h, { x: cx - 1, y: cy }, { x: cx, y: cy - 1 }, 1, Math.max(4, sc(4)), occupied, false);
   if (mid) {
     occupied.add(`${mid.x},${mid.y}`);
     monsters.push({ x: mid.x, y: mid.y, name: "Jungwyrm", army: [{ unitId: "wyrm", count: 2 }] });
   }
-  const banner = spotNear(terrain, { x: 16, y: 16 }, { x: 19, y: 19 }, 2, 5, occupied, false);
+  const banner = spotNear(
+    terrain,
+    w,
+    h,
+    { x: Math.max(2, cx - 2), y: Math.max(2, cy - 2) },
+    { x: Math.min(w - 3, cx + 1), y: Math.min(h - 3, cy + 1) },
+    2,
+    Math.max(5, sc(5)),
+    occupied,
+    false,
+  );
   if (banner) chests.push({ x: banner.x, y: banner.y, gold: 0, art: "banner" });
 
   const openNear = (origin: { x: number; y: number }, minD: number, maxD: number) => {
@@ -2158,8 +2449,8 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
       for (let y = origin.y - d; y <= origin.y + d; y++) {
         for (let x = origin.x - d; x <= origin.x + d; x++) {
           if (Math.max(Math.abs(x - origin.x), Math.abs(y - origin.y)) !== d) continue;
-          if (x <= 0 || y <= 0 || x >= GW - 1 || y >= GH - 1) continue;
-          const t = terrain[idx(x, y)];
+          if (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1) continue;
+          const t = terrain[idx(x, y, w)];
           if (t === "water" || t === "mountain") continue;
           const key = `${x},${y}`;
           if (occupied.has(key)) continue;
@@ -2171,7 +2462,7 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
     return null;
   };
   const sites: Site[] = [];
-  const shrineA = openNear(red, 3, 6);
+  const shrineA = openNear(red, 3, Math.max(6, sc(6)));
   if (shrineA) {
     sites.push({
       id: "shrine-a",
@@ -2183,7 +2474,7 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
       used: false,
     });
   }
-  const shrineB = openNear(blue, 3, 6);
+  const shrineB = openNear(blue, 3, Math.max(6, sc(6)));
   if (shrineB) {
     sites.push({
       id: "shrine-b",
@@ -2195,7 +2486,7 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
       used: false,
     });
   }
-  const hermit = openNear({ x: 18, y: 18 }, 2, 7);
+  const hermit = openNear({ x: cx, y: cy }, 2, Math.max(7, sc(7)));
   if (hermit) {
     sites.push({
       id: "hermit",
@@ -2207,7 +2498,7 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
       used: false,
     });
   }
-  const camp = openNear({ x: 12, y: 20 }, 2, 8);
+  const camp = openNear({ x: Math.round(w / 3), y: Math.round((h * 5) / 9) }, 2, Math.max(8, sc(8)));
   if (camp) {
     sites.push({
       id: "camp",
@@ -2219,7 +2510,67 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
       used: false,
     });
   }
-  const den = openNear({ x: 18, y: 10 }, 1, 8);
+  if (w >= 54) {
+    const campB = openNear({ x: Math.round((w * 2) / 3), y: Math.round((h * 4) / 9) }, 2, 10);
+    if (campB) {
+      sites.push({
+        id: "camp-b",
+        x: campB.x,
+        y: campB.y,
+        kind: "camp",
+        title: "Söldnerlager",
+        text: "Wölfe gegen Gold, oder eine Rast.",
+        used: false,
+      });
+    }
+    const shrineMid = pairAround({ x: Math.round(w * 0.28), y: Math.round(h * 0.3) }, 2, 10);
+    if (shrineMid) {
+      sites.push(
+        {
+          id: "shrine-c",
+          x: shrineMid[0].x,
+          y: shrineMid[0].y,
+          kind: "shrine",
+          title: "Wegschrein",
+          text: "Ein steinerner Schrein. Gold oder ein weiter Marsch.",
+          used: false,
+        },
+        {
+          id: "shrine-d",
+          x: shrineMid[1].x,
+          y: shrineMid[1].y,
+          kind: "shrine",
+          title: "Wegschrein",
+          text: "Ein steinerner Schrein. Gold oder ein weiter Marsch.",
+          used: false,
+        },
+      );
+    }
+    const towers = pairAround({ x: Math.round(w * 0.34), y: Math.round(h * 0.24) }, 2, 12);
+    if (towers) {
+      sites.push(
+        {
+          id: "watch-a",
+          x: towers[0].x,
+          y: towers[0].y,
+          kind: "watchtower",
+          title: "Aussichtsturm",
+          text: "Weite Sicht über die Mark, oder alte Karten studieren.",
+          used: false,
+        },
+        {
+          id: "watch-b",
+          x: towers[1].x,
+          y: towers[1].y,
+          kind: "watchtower",
+          title: "Aussichtsturm",
+          text: "Weite Sicht über die Mark, oder alte Karten studieren.",
+          used: false,
+        },
+      );
+    }
+  }
+  const den = openNear({ x: cx, y: Math.max(4, Math.round(h * 0.28)) }, 1, Math.max(8, sc(8)));
   const lord: Lord | null =
     stance === "off" || !den
       ? null
@@ -2255,17 +2606,15 @@ export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
     worn: {},
     spent: [],
     trail: false,
-    mana: 0,
-    manaMax: 0,
     army: [{ unitId: "pike", count: 14 }],
   });
   const seen: [boolean[], boolean[]] = [
-    Array.from({ length: GW * GH }, () => false),
-    Array.from({ length: GW * GH }, () => false),
+    Array.from({ length: w * h }, () => false),
+    Array.from({ length: w * h }, () => false),
   ];
   const game: Game = {
-    w: GW,
-    h: GH,
+    w,
+    h,
     terrain,
     mines,
     monsters,
@@ -2327,52 +2676,53 @@ export function saveGame(g: Game) {
   }
 }
 
-export function restoreGame(raw: unknown): Game | null {
-  if (!raw || typeof raw !== "object") return null;
-  const g = raw as Game;
-  if (!Array.isArray(g.players) || g.players.length !== 2) return null;
-  if (typeof g.w !== "number" || typeof g.h !== "number" || g.w < 8 || g.h < 8) return null;
-  if (!Array.isArray(g.terrain) || g.terrain.length !== g.w * g.h) return null;
-  bind(g);
-  if (!g.seen || g.seen.length !== 2 || g.seen[0]?.length !== g.w * g.h) {
-    g.seen = [Array.from({ length: g.w * g.h }, () => false), Array.from({ length: g.w * g.h }, () => false)];
-  }
-  if (g.offer === undefined) g.offer = null;
-  if (!g.deals) g.deals = [];
-  if (!g.sites) g.sites = [];
-  if (!g.quests) g.quests = [];
-  if (g.event === undefined) g.event = null;
-  if (g.lord === undefined) g.lord = null;
-  if (!g.mines) g.mines = [];
-  if (!g.monsters) g.monsters = [];
-  if (!g.chests) g.chests = [];
-  if (!g.log) g.log = [];
-  for (const p of g.players) {
-    if (p.hero.xp == null) p.hero.xp = 0;
-    if (p.hero.level == null) p.hero.level = 1;
-    if (!p.hero.skills) p.hero.skills = {};
-    if (!p.hero.bag) p.hero.bag = [];
-    if (!p.hero.worn) p.hero.worn = {};
-    if (!p.hero.spent) p.hero.spent = [];
-    if (p.hero.trail == null) p.hero.trail = false;
-    if (p.hero.mana == null) p.hero.mana = 0;
-    if (p.hero.manaMax == null) p.hero.manaMax = 0;
-  }
-  if (g.combat) {
-    if (g.combat.spellUsed == null) g.combat.spellUsed = false;
-    if (g.combat.bless == null) g.combat.bless = false;
-    if (!g.combat.mood) g.combat.mood = ["steady", "steady"];
-  }
-  reveal(g, 0);
-  reveal(g, 1);
-  return g;
-}
-
 export function loadGame(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    return restoreGame(JSON.parse(raw));
+    const g = JSON.parse(raw) as Game;
+    if (
+      !g ||
+      typeof g.w !== "number" ||
+      typeof g.h !== "number" ||
+      g.w < 24 ||
+      g.h < 24 ||
+      !Array.isArray(g.terrain) ||
+      g.terrain.length !== g.w * g.h ||
+      !Array.isArray(g.players) ||
+      g.players.length !== 2
+    ) {
+      return null;
+    }
+    const cells = g.w * g.h;
+    if (!g.seen || g.seen.length !== 2 || g.seen[0]?.length !== cells || g.seen[1]?.length !== cells) {
+      g.seen = [
+        Array.from({ length: cells }, () => false),
+        Array.from({ length: cells }, () => false),
+      ];
+    }
+    if (g.offer === undefined) g.offer = null;
+    if (!g.deals) g.deals = [];
+    if (!g.sites) g.sites = [];
+    if (!g.quests) g.quests = [];
+    if (!g.chronicle) g.chronicle = [...(g.log ?? [])];
+    if (g.event === undefined) g.event = null;
+    if (g.lord === undefined) g.lord = null;
+    for (const p of g.players) {
+      if (p.hero.xp == null) p.hero.xp = 0;
+      if (p.hero.mana == null) p.hero.mana = 0;
+      if (p.hero.maxMana == null) p.hero.maxMana = 0;
+      if (!p.hero.spells) p.hero.spells = [];
+      if (p.hero.level == null) p.hero.level = 1;
+      if (!p.hero.skills) p.hero.skills = {};
+      if (!p.hero.bag) p.hero.bag = [];
+      if (!p.hero.worn) p.hero.worn = {};
+      if (!p.hero.spent) p.hero.spent = [];
+      if (p.hero.trail == null) p.hero.trail = false;
+    }
+    reveal(g, 0);
+    reveal(g, 1);
+    return g;
   } catch {
     return null;
   }
