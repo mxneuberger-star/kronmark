@@ -1,0 +1,529 @@
+import { UNITS } from "./content";
+import {
+  MAP_H,
+  MAP_W,
+  explored,
+  inSight,
+  type Game,
+  type PathNode,
+  terrainAt,
+  type Terrain,
+} from "./engine";
+
+const BASE_W = 112;
+const BASE_H = 56;
+let zoom = 1;
+export function setViewZoom(n: number) {
+  zoom = Math.max(0.55, Math.min(1.75, n));
+}
+export function getViewZoom() {
+  return zoom;
+}
+function tw() {
+  return BASE_W * zoom;
+}
+function th() {
+  return BASE_H * zoom;
+}
+
+export function iso(x: number, y: number, cam: { x: number; y: number }) {
+  return {
+    x: cam.x + (x - y) * (tw() / 2),
+    y: cam.y + (x + y) * (th() / 2),
+  };
+}
+
+export function fromIso(sx: number, sy: number, cam: { x: number; y: number }) {
+  const ox = sx - cam.x;
+  const oy = sy - cam.y - th() / 2;
+  const fx = (oy / (th() / 2) + ox / (tw() / 2)) / 2;
+  const fy = (oy / (th() / 2) - ox / (tw() / 2)) / 2;
+  return { x: Math.round(fx), y: Math.round(fy) };
+}
+
+export function cameraOn(x: number, y: number, viewW: number, viewH: number) {
+  const p = iso(x, y, { x: 0, y: 0 });
+  return { x: viewW / 2 - p.x, y: viewH / 2 - p.y + 10 };
+}
+
+function liftOf(t: Terrain) {
+  if (t === "water") return 0;
+  if (t === "mountain") return 54 * zoom;
+  return 18 * zoom;
+}
+
+export function minimapAt(sx: number, sy: number, viewW: number, viewH: number) {
+  const box = 168;
+  const ox = 12;
+  const oy = viewH - box - 12;
+  if (sx < ox || sy < oy || sx >= ox + box || sy >= oy + box) return null;
+  const x = Math.floor(((sx - ox) / box) * MAP_W);
+  const y = Math.floor(((sy - oy) / box) * MAP_H);
+  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return null;
+  return { x, y };
+}
+
+function pointInDiamond(sx: number, sy: number, topX: number, topY: number) {
+  const dx = Math.abs(sx - topX);
+  const dy = Math.abs(sy - (topY + th() / 2));
+  return dx / (tw() / 2) + dy / (th() / 2) <= 1.02;
+}
+
+export function pickTile(sx: number, sy: number, cam: { x: number; y: number }, game: Game) {
+  for (let sum = MAP_W + MAP_H - 2; sum >= 0; sum--) {
+    for (let x = MAP_W - 1; x >= 0; x--) {
+      const y = sum - x;
+      if (y < 0 || y >= MAP_H) continue;
+      if (!explored(game, x, y)) continue;
+      const p = iso(x, y, cam);
+      const top = p.y - liftOf(terrainAt(game, x, y));
+      if (pointInDiamond(sx, sy, p.x, top)) return { x, y };
+    }
+  }
+  return null;
+}
+
+type Sheet = { img: HTMLImageElement; ok: boolean; bad: boolean; at: number };
+
+const sheets = new Map<string, Sheet>();
+
+function sheet(src: string): HTMLImageElement | null {
+  if (typeof Image === "undefined") return null;
+  let rec = sheets.get(src);
+  if (!rec) {
+    const img = new Image();
+    rec = { img, ok: false, bad: false, at: 0 };
+    img.onload = () => {
+      rec!.ok = true;
+      rec!.bad = false;
+    };
+    img.onerror = () => {
+      rec!.bad = true;
+      rec!.at = performance.now();
+    };
+    img.src = src;
+    sheets.set(src, rec);
+  } else if (rec.bad && performance.now() - rec.at > 2500) {
+    rec.bad = false;
+    rec.at = performance.now();
+    rec.img.src = `${src}?v=${Math.floor(performance.now())}`;
+  }
+  return rec.ok ? rec.img : null;
+}
+
+function hash(x: number, y: number) {
+  return ((x * 73856093) ^ (y * 19349663)) >>> 0;
+}
+
+function diamond(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + tw() / 2, y + th() / 2);
+  ctx.lineTo(x, y + th());
+  ctx.lineTo(x - tw() / 2, y + th() / 2);
+  ctx.closePath();
+}
+
+function groundSrc(t: Terrain, x: number, y: number) {
+  if (t === "grass") return hash(x, y) % 5 === 0 ? "/game/grass2.png" : "/game/grass.png";
+  if (t === "forest") return "/game/forest.png";
+  if (t === "road") return "/game/road.png";
+  if (t === "sand") return "/game/sand.png";
+  if (t === "water") return "/game/water.png";
+  return "/game/rock.png";
+}
+
+function groundTint(t: Terrain) {
+  if (t === "forest") return "rgba(8, 22, 6, 0.22)";
+  if (t === "mountain") return "rgba(8, 8, 10, 0.16)";
+  if (t === "sand") return "rgba(120, 70, 20, 0.08)";
+  if (t === "road") return "rgba(40, 22, 8, 0.08)";
+  return null;
+}
+
+function paintGround(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  px: number,
+  py: number,
+  scroll: number,
+  tint: string | null,
+) {
+  ctx.save();
+  diamond(ctx, px, py);
+  ctx.clip();
+  const win = 220;
+  const sw = Math.max(1, img.naturalWidth - win);
+  const sh = Math.max(1, img.naturalHeight - win);
+  const h = hash(x, y);
+  const sx = h % sw;
+  const sy = Math.abs((h >> 8) + scroll) % sh;
+  ctx.drawImage(img, sx, sy, win, win, px - tw() / 2 - 3, py - 3, tw() + 6, th() + 6);
+  const shade = ctx.createLinearGradient(px, py, px, py + th());
+  shade.addColorStop(0, "rgba(255,244,210,0.13)");
+  shade.addColorStop(0.4, "rgba(0,0,0,0)");
+  shade.addColorStop(1, "rgba(8,6,3,0.28)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(px - tw() / 2 - 2, py - 2, tw() + 4, th() + 4);
+  if (tint) {
+    ctx.fillStyle = tint;
+    ctx.fillRect(px - tw() / 2 - 2, py - 2, tw() + 4, th() + 4);
+  }
+  ctx.restore();
+}
+
+function blit(ctx: CanvasRenderingContext2D, img: HTMLImageElement, footX: number, footY: number, height: number) {
+  const scale = height / img.naturalHeight;
+  const w = img.naturalWidth * scale;
+  ctx.save();
+  ctx.fillStyle = "rgba(0,0,0,0.34)";
+  ctx.beginPath();
+  ctx.ellipse(footX + 6, footY + 2, Math.max(12, w * 0.32), 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.drawImage(img, footX - w / 2, footY - height, w, height);
+}
+
+function nameplate(ctx: CanvasRenderingContext2D, x: number, y: number, text: string) {
+  ctx.font = "600 11px Source Sans 3, sans-serif";
+  ctx.textAlign = "center";
+  const w = ctx.measureText(text).width;
+  ctx.fillStyle = "rgba(12,8,4,0.78)";
+  ctx.fillRect(x - w / 2 - 5, y, w + 10, 15);
+  ctx.fillStyle = "#f3e6c4";
+  ctx.fillText(text, x, y + 12);
+}
+
+function beastSrc(name: string) {
+  if (name.includes("Wyrm")) return "/game/wyrm.png";
+  if (name.includes("Oger")) return "/game/ogre.png";
+  if (name.includes("Wegelager") || name.includes("Dieb")) return "/game/bandit.png";
+  return "/game/wolf.png";
+}
+
+function paintWall(ctx: CanvasRenderingContext2D, pts: [number, number][], src: string, tint: string) {
+  const img = sheet(src);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  ctx.clip();
+  const minX = Math.min(...pts.map((p) => p[0]));
+  const maxX = Math.max(...pts.map((p) => p[0]));
+  const minY = Math.min(...pts.map((p) => p[1]));
+  const maxY = Math.max(...pts.map((p) => p[1]));
+  if (img) ctx.drawImage(img, minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY));
+  else {
+    ctx.fillStyle = "#5a4030";
+    ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+  }
+  ctx.fillStyle = tint;
+  ctx.fillRect(minX - 2, minY - 2, maxX - minX + 4, maxY - minY + 4);
+  ctx.restore();
+}
+
+function drawWalls(ctx: CanvasRenderingContext2D, game: Game, x: number, y: number, px: number, py: number, lift: number, t: Terrain) {
+  const sw = y + 1 < MAP_H ? liftOf(terrainAt(game, x, y + 1)) : 0;
+  const se = x + 1 < MAP_W ? liftOf(terrainAt(game, x + 1, y)) : 0;
+  const src = t === "mountain" || t === "sand" ? "/game/rock.png" : "/game/road.png";
+  const left = t === "mountain" ? "rgba(12,10,8,0.45)" : "rgba(28,14,6,0.5)";
+  const right = t === "mountain" ? "rgba(20,16,12,0.22)" : "rgba(40,22,8,0.28)";
+  if (lift > sw) {
+    paintWall(
+      ctx,
+      [
+        [px - tw() / 2, py + th() / 2 - lift],
+        [px, py + th() - lift],
+        [px, py + th() - sw],
+        [px - tw() / 2, py + th() / 2 - sw],
+      ],
+      src,
+      left,
+    );
+  }
+  if (lift > se) {
+    paintWall(
+      ctx,
+      [
+        [px, py + th() - lift],
+        [px + tw() / 2, py + th() / 2 - lift],
+        [px + tw() / 2, py + th() / 2 - se],
+        [px, py + th() - se],
+      ],
+      src,
+      right,
+    );
+  }
+}
+
+function drawTop(
+  ctx: CanvasRenderingContext2D,
+  game: Game,
+  x: number,
+  y: number,
+  px: number,
+  py: number,
+  t: Terrain,
+  scroll: number,
+) {
+  const ground = sheet(groundSrc(t, x, y));
+  if (ground) paintGround(ctx, ground, x, y, px, py, t === "water" ? scroll : 0, groundTint(t));
+  else {
+    diamond(ctx, px, py);
+    ctx.fillStyle = t === "water" ? "#1b4e68" : t === "mountain" ? "#6a675f" : "#3d6a34";
+    ctx.fill();
+  }
+  if (t === "road") {
+    const wet =
+      (x > 0 && terrainAt(game, x - 1, y) === "water") ||
+      (x + 1 < MAP_W && terrainAt(game, x + 1, y) === "water") ||
+      (y > 0 && terrainAt(game, x, y - 1) === "water") ||
+      (y + 1 < MAP_H && terrainAt(game, x, y + 1) === "water");
+    if (wet) {
+      ctx.save();
+      diamond(ctx, px, py);
+      ctx.clip();
+      ctx.fillStyle = "rgba(28, 78, 96, 0.42)";
+      ctx.fillRect(px - tw() / 2, py, tw(), th());
+      ctx.strokeStyle = "rgba(230, 214, 170, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px - tw() * 0.22, py + th() * 0.38);
+      ctx.lineTo(px + tw() * 0.22, py + th() * 0.55);
+      ctx.moveTo(px - tw() * 0.22, py + th() * 0.62);
+      ctx.lineTo(px + tw() * 0.22, py + th() * 0.78);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (t === "water") {
+    const landN = y > 0 && terrainAt(game, x, y - 1) !== "water";
+    const landW = x > 0 && terrainAt(game, x - 1, y) !== "water";
+    ctx.strokeStyle = "rgba(214, 228, 220, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (landN) {
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + tw() / 2, py + th() / 2);
+    }
+    if (landW) {
+      ctx.moveTo(px, py);
+      ctx.lineTo(px - tw() / 2, py + th() / 2);
+    }
+    ctx.stroke();
+  }
+}
+
+export function renderWorld(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  game: Game,
+  cam: { x: number; y: number },
+  hover: { x: number; y: number } | null,
+  reach: Set<string>,
+  path: PathNode[],
+  time: number,
+) {
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "medium";
+  ctx.clearRect(0, 0, viewW, viewH);
+  const sky = ctx.createLinearGradient(0, 0, 0, viewH);
+  sky.addColorStop(0, "#14110c");
+  sky.addColorStop(1, "#24180f");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, viewW, viewH);
+
+  const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
+  const scroll = Math.floor(time / 80);
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let sum = 0; sum < MAP_W + MAP_H - 1; sum++) {
+      for (let x = 0; x < MAP_W; x++) {
+        const y = sum - x;
+        if (y < 0 || y >= MAP_H) continue;
+        const t = terrainAt(game, x, y);
+        const base = iso(x, y, cam);
+        if (!explored(game, x, y)) {
+          if (pass === 1 && base.x > -80 && base.y > -40 && base.x < viewW + 80 && base.y < viewH + 40) {
+            diamond(ctx, base.x, base.y);
+            ctx.fillStyle = "#0c0907";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(48, 36, 22, 0.35)";
+            ctx.stroke();
+          }
+          continue;
+        }
+        if (pass === 0 && t !== "water") continue;
+        if (pass === 1 && t === "water") continue;
+        const lift = liftOf(t);
+        const p = { x: base.x, y: base.y - lift };
+        if (p.x < -180 || p.y < -260 || p.x > viewW + 180 || p.y > viewH + 80) continue;
+
+        if (t !== "water") drawWalls(ctx, game, x, y, base.x, base.y, lift, t);
+        drawTop(ctx, game, x, y, p.x, p.y, t, scroll);
+
+        const key = `${x},${y}`;
+        if (reach.has(key)) {
+          diamond(ctx, p.x, p.y);
+          ctx.fillStyle = "rgba(232, 196, 110, 0.16)";
+          ctx.fill();
+        }
+        if (pathSet.has(key)) {
+          ctx.fillStyle = "#f3e6c4";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y + th() / 2, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (hover && hover.x === x && hover.y === y) {
+          diamond(ctx, p.x, p.y);
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#f3e6c4";
+          ctx.stroke();
+        }
+        if (pass === 0) continue;
+
+        const cx = p.x;
+        const foot = p.y + th() / 2 + 2;
+        if (t === "forest") {
+          const tree = sheet(hash(x, y) % 3 === 0 ? "/game/pine.png" : "/game/tree.png");
+          if (tree) blit(ctx, tree, cx + ((hash(x, y) % 7) - 3), foot, th() * 2.15);
+        } else if (t === "grass" || t === "sand") {
+          const n = hash(x, y);
+          const pick = n % 9;
+          const decor =
+            pick === 0 ? "/game/bush.png" : pick === 1 ? "/game/boulder.png" : pick === 2 ? "/game/flowers.png" : pick === 3 ? "/game/pine.png" : null;
+          if (decor) {
+            const sprig = sheet(decor);
+            if (sprig) blit(ctx, sprig, cx + ((n % 9) - 4), foot, pick === 3 ? th() * 1.15 : th() * 0.72);
+          }
+        }
+        if (t === "mountain") {
+          const peak = sheet("/game/peak.png");
+          if (peak) blit(ctx, peak, cx, foot, th() * 1.7);
+        }
+        const town = game.towns.find((tn) => tn.x === x && tn.y === y);
+        if (town) {
+          const castle = sheet(town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png");
+          if (castle) blit(ctx, castle, cx, foot, th() * 2.7);
+        }
+        const live = inSight(game, x, y);
+        const mine = game.mines.find((m) => m.x === x && m.y === y);
+        if (mine && live) {
+          const icon = sheet(`/game/mine-${mine.resource}.png`);
+          if (icon) blit(ctx, icon, cx, foot, th() * 1.55);
+          ctx.beginPath();
+          ctx.arc(cx + 16, foot - 6, 5, 0, Math.PI * 2);
+          ctx.fillStyle = mine.owner == null ? "#c8b070" : mine.owner === 0 ? "#c4483a" : "#3d78b4";
+          ctx.fill();
+          ctx.strokeStyle = "#1a120c";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        } else if (mine) {
+          const icon = sheet(`/game/mine-${mine.resource}.png`);
+          if (icon) blit(ctx, icon, cx, foot, th() * 1.2);
+        }
+        const monster = game.monsters.find((m) => m.x === x && m.y === y);
+        if (monster && live) {
+          const beast = sheet(beastSrc(monster.name));
+          if (beast) {
+            blit(ctx, beast, cx, foot, th() * 1.25);
+            nameplate(ctx, cx, foot + 2, monster.name.split(" ")[0]);
+          }
+        }
+        if (live && game.chests.some((c) => c.x === x && c.y === y)) {
+          const found = game.chests.find((c) => c.x === x && c.y === y);
+          const chest = sheet("/game/chest.png");
+          if (chest) blit(ctx, chest, cx, foot, th() * 0.85);
+          if (found?.art) {
+            const relic = sheet(`/game/art-${found.art}.png`);
+            if (relic) blit(ctx, relic, cx, foot - th() * 0.35, th() * 0.7);
+          }
+        }
+        game.players.forEach((pl, i) => {
+          if (pl.hero.x === x && pl.hero.y === y && game.mode !== "title" && (i === game.turn || live)) {
+            const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
+            if (hero) {
+              const bob = Math.sin(time / 260 + i * 1.4) * 2;
+              blit(ctx, hero, cx, foot + bob, th() * 1.9);
+              nameplate(ctx, cx, foot + 2, pl.hero.name);
+            }
+          }
+        });
+        const site = game.sites?.find((s) => !s.used && s.x === x && s.y === y);
+        if (site) {
+          const icon = sheet(site.kind === "shrine" ? "/game/flowers.png" : site.kind === "hermit" ? "/game/bush.png" : "/game/boulder.png");
+          if (icon) blit(ctx, icon, cx, foot, th() * 0.9);
+          nameplate(ctx, cx, foot + 2, site.title);
+        }
+        const lord = game.lord;
+        if (lord?.alive && lord.x === x && lord.y === y && (live || lord.stance !== "foe")) {
+          const mark = sheet("/game/bandit.png");
+          if (mark) {
+            blit(ctx, mark, cx, foot, th() * 1.7);
+            nameplate(ctx, cx, foot + 2, lord.name);
+          }
+        }
+        if (!live) {
+          diamond(ctx, p.x, p.y);
+          ctx.fillStyle = "rgba(8, 6, 4, 0.5)";
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  const vig = ctx.createRadialGradient(viewW / 2, viewH * 0.48, viewH * 0.28, viewW / 2, viewH * 0.5, viewH * 0.78);
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(0,0,0,0.38)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, viewW, viewH);
+
+  const box = 168;
+  const ox = 12;
+  const oy = viewH - box - 12;
+  const cw = box / MAP_W;
+  const ch = box / MAP_H;
+  ctx.fillStyle = "rgba(20,14,9,0.88)";
+  ctx.fillRect(ox - 4, oy - 4, box + 8, box + 8);
+  ctx.strokeStyle = "#8a6a32";
+  ctx.strokeRect(ox - 4, oy - 4, box + 8, box + 8);
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      if (!explored(game, x, y)) {
+        ctx.fillStyle = "#100c09";
+        ctx.fillRect(ox + x * cw, oy + y * ch, cw + 0.4, ch + 0.4);
+        continue;
+      }
+      const t = terrainAt(game, x, y);
+      ctx.fillStyle =
+        t === "water" ? "#1b4e68" : t === "mountain" ? "#6a675f" : t === "forest" ? "#245828" : t === "road" ? "#c49a62" : t === "sand" ? "#d2bc78" : "#3d6a34";
+      ctx.fillRect(ox + x * cw, oy + y * ch, cw + 0.4, ch + 0.4);
+    }
+  }
+  for (const town of game.towns) {
+    ctx.fillStyle = town.owner === 0 ? "#e07068" : "#7eb0e0";
+    ctx.fillRect(ox + town.x * cw, oy + town.y * ch, Math.max(3, cw + 1), Math.max(3, ch + 1));
+  }
+  const seen = fromIso(viewW / 2, viewH / 2, cam);
+  ctx.strokeStyle = "rgba(243,230,196,0.85)";
+  ctx.strokeRect(ox + (seen.x - 4) * cw, oy + (seen.y - 3) * ch, 8 * cw, 6 * ch);
+  const h = game.players[game.turn].hero;
+  ctx.fillStyle = "#f0ddb0";
+  ctx.fillRect(ox + h.x * cw - 0.5, oy + h.y * ch - 0.5, Math.max(3, cw + 1), Math.max(3, ch + 1));
+
+  if (game.mode === "map") {
+    const hero = game.players[game.turn].hero;
+    ctx.fillStyle = "#f0ddb0";
+    ctx.font = "600 13px Source Sans 3, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`${hero.mp} Marsch`, 12, 22);
+  }
+}
+
+export function stackLabel(unitId: keyof typeof UNITS, count: number) {
+  return `${count} ${UNITS[unitId].name}`;
+}

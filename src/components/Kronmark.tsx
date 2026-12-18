@@ -1,0 +1,968 @@
+import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
+import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, UNITS, type BuildingId, type SkillId, type SlotId, type UnitId } from "@/game/content";
+import {
+  activeUnit,
+  adjacentOwnTown,
+  attackTarget,
+  aiStrike,
+  build,
+  attackOf,
+  calendar,
+  canPay,
+  chooseGrowth,
+  closeTown,
+  current,
+  debugGrant,
+  defenseOf,
+  dropItem,
+  endTurn,
+  equipItem,
+  findPath,
+  fleeCombat,
+  gearLines,
+  incomeOf,
+  loadGame,
+  moveOf,
+  newGame,
+  openTown,
+  power,
+  preview,
+  reachable,
+  recruit,
+  resolveEvent,
+  saveGame,
+  takeSeat,
+  tileName,
+  toggleDebug,
+  trade,
+  tryMove,
+  unequipItem,
+  waitTurn,
+  brace,
+  invokeRelic,
+  type Game,
+  type PathNode,
+  type Stance,
+} from "@/game/engine";
+import { cameraOn, minimapAt, pickTile, renderWorld, setViewZoom } from "@/game/draw";
+
+type Action =
+  | { type: "move"; x: number; y: number }
+  | { type: "end" }
+  | { type: "seat" }
+  | { type: "town" }
+  | { type: "leave" }
+  | { type: "build"; id: BuildingId }
+  | { type: "hire"; id: UnitId; count: number }
+  | { type: "trade"; resource: (typeof MARKET_GOODS)[number]; dir: "buy" | "sell" }
+  | { type: "grow"; pick: SkillId }
+  | { type: "equip"; index: number }
+  | { type: "unequip"; slot: SlotId }
+  | { type: "drop"; bag: number | null; slot: SlotId | null }
+  | { type: "wait" }
+  | { type: "relic" }
+  | { type: "brace" }
+  | { type: "attack"; index: number }
+  | { type: "ai" }
+  | { type: "flee" }
+  | { type: "debug" }
+  | { type: "grant" }
+  | { type: "boot" }
+  | { type: "load" }
+  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance }
+  | { type: "event"; pick: "a" | "b" | "leave" }
+  | { type: "replace"; game: Game };
+
+function reducer(state: Game, action: Action): Game {
+  switch (action.type) {
+    case "move":
+      return tryMove(state, action.x, action.y);
+    case "end":
+      return endTurn(state);
+    case "seat":
+      return takeSeat(state);
+    case "town":
+      return openTown(state);
+    case "leave":
+      return closeTown(state);
+    case "build":
+      return build(state, action.id);
+    case "hire":
+      return recruit(state, action.id, action.count);
+    case "trade":
+      return trade(state, action.resource, action.dir);
+    case "grow":
+      return chooseGrowth(state, action.pick);
+    case "equip":
+      return equipItem(state, action.index);
+    case "unequip":
+      return unequipItem(state, action.slot);
+    case "drop":
+      return dropItem(state, action.bag, action.slot);
+    case "wait":
+      return waitTurn(state);
+    case "relic":
+      return invokeRelic(state);
+    case "brace":
+      return brace(state);
+    case "attack":
+      return attackTarget(state, action.index);
+    case "ai":
+      return aiStrike(state);
+    case "flee":
+      return fleeCombat(state);
+    case "debug":
+      return toggleDebug(state);
+    case "grant":
+      return debugGrant(state);
+    case "boot": {
+      const g = structuredClone(state) as Game;
+      g.mode = "handoff";
+      return g;
+    }
+    case "load":
+      return loadGame() ?? state;
+    case "fresh": {
+      const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe");
+      if (action.play) g.mode = "handoff";
+      return g;
+    }
+    case "event":
+      return resolveEvent(state, action.pick);
+    case "replace":
+      return action.game;
+    default:
+      return state;
+  }
+}
+
+const ICONS = {
+  gold: Coins,
+  wood: Trees,
+  ore: Mountain,
+  crystal: Sparkles,
+  gems: Gem,
+} as const;
+
+function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1) {
+  const terrain = tileName(state.terrain[hover.y * state.w + hover.x]);
+  const march = path.length ? `Marsch ${path[path.length - 1].cost}` : "nicht erreichbar";
+  const mine = state.mines.find((m) => m.x === hover.x && m.y === hover.y);
+  if (mine) {
+    const who = mine.lordHold ? "vom Fürsten besetzt" : mine.owner == null ? "frei" : mine.owner === turn ? "dein Anspruch" : "gegnerisch";
+    return `${terrain} ${hover.x},${hover.y} · ${RES_LABEL[mine.resource]} +${mine.yield}/Tag · ${who} · ${march}`;
+  }
+  const monster = state.monsters.find((m) => m.x === hover.x && m.y === hover.y);
+  if (monster) {
+    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · Macht ${power(monster.army)} gegen ${power(state.players[turn].hero.army)} · ${march}`;
+  }
+  const chest = state.chests.find((c) => c.x === hover.x && c.y === hover.y);
+  if (chest) {
+    const loot = chest.art ? ARTS[chest.art].name : "leer";
+    const gold = chest.gold ? `${chest.gold} Gold` : "";
+    return `${terrain} ${hover.x},${hover.y} · ${[gold, loot].filter(Boolean).join(" · ") || "Truhe"} · ${march}`;
+  }
+  const site = state.sites.find((s) => s.x === hover.x && s.y === hover.y && !s.used);
+  if (site) return `${terrain} ${hover.x},${hover.y} · ${site.title} · ${march}`;
+  if (state.lord?.alive && state.lord.x === hover.x && state.lord.y === hover.y) {
+    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · Macht ${power(state.lord.army)} · ${march}`;
+  }
+  return `${terrain} ${hover.x},${hover.y} · ${march}`;
+}
+
+const NO_REACH = new Set<string>();
+const NO_PATH: PathNode[] = [];
+
+function playBlip(ctxRef: { current: AudioContext | null }, freq: number) {
+  try {
+    const ctx = ctxRef.current ?? new AudioContext();
+    ctxRef.current = ctx;
+    if (ctx.state === "suspended") void ctx.resume();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "triangle";
+    o.frequency.value = freq;
+    g.gain.value = 0.035;
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+    o.stop(ctx.currentTime + 0.08);
+  } catch {
+    /* audio optional */
+  }
+}
+
+export function Kronmark() {
+  const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3));
+  const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
+  const [canLoad, setCanLoad] = useState(false);
+  const [hire, setHire] = useState<Record<string, number>>({ pike: 1, bow: 1, rider: 1 });
+  const [menu, setMenu] = useState(true);
+  const [zoom, setZoom] = useState(1);
+  const [uiScale, setUiScale] = useState(1);
+  const [panelAlpha, setPanelAlpha] = useState(0.94);
+  const [showSet, setShowSet] = useState(false);
+  const [stance, setStance] = useState<Stance>("foe");
+  const zoomRef = useRef(1);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const camRef = useRef({ x: 280, y: 40 });
+  const stateRef = useRef(state);
+  const hoverRef = useRef(hover);
+  const pathRef = useRef<PathNode[]>([]);
+  const reachRef = useRef(NO_REACH);
+  const audioRef = useRef<AudioContext | null>(null);
+  stateRef.current = state;
+
+  const reach = useMemo(() => reachable(state), [state]);
+  const reachSet = useMemo(() => new Set(reach.keys()), [reach]);
+  const path: PathNode[] = useMemo(() => {
+    if (!hover || state.mode !== "map") return NO_PATH;
+    return findPath(state, hover.x, hover.y) ?? NO_PATH;
+  }, [hover, state]);
+  hoverRef.current = hover;
+  pathRef.current = path;
+  reachRef.current = reachSet;
+
+  useEffect(() => {
+    setCanLoad(!!loadGame());
+    try {
+      const raw = localStorage.getItem("kronmark-ui");
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { menu?: boolean; zoom?: number; ui?: number; alpha?: number };
+      if (saved.menu != null) setMenu(saved.menu);
+      if (saved.zoom) {
+        setZoom(saved.zoom);
+        zoomRef.current = saved.zoom;
+        setViewZoom(saved.zoom);
+      }
+      if (saved.ui) setUiScale(saved.ui);
+      if (saved.alpha) setPanelAlpha(saved.alpha);
+    } catch {
+      /* ignore broken settings */
+    }
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("kronmark-ui", JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha }));
+  }, [menu, zoom, uiScale, panelAlpha]);
+
+  useEffect(() => {
+    if (state.mode !== "title") saveGame(state);
+  }, [state]);
+
+  const lookRef = useRef(false);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    lookRef.current = false;
+    const r = el.getBoundingClientRect();
+    const h = state.players[state.turn].hero;
+    camRef.current = cameraOn(h.x, h.y, r.width, r.height);
+  }, [state.turn, state.players[state.turn].hero.x, state.players[state.turn].hero.y]);
+
+  useEffect(() => {
+    if (state.mode !== "combat" || !state.combat) return;
+    const unit = activeUnit(state.combat);
+    if (!unit || unit.side !== 1) return;
+    const timer = window.setTimeout(() => dispatch({ type: "ai" }), 520);
+    return () => window.clearTimeout(timer);
+  }, [state.mode, state.combat]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F1") {
+        e.preventDefault();
+        dispatch({ type: "debug" });
+      }
+      if (e.key === "Home") {
+        lookRef.current = false;
+        const el = wrapRef.current;
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const h = stateRef.current.players[stateRef.current.turn].hero;
+        camRef.current = cameraOn(h.x, h.y, r.width, r.height);
+      }
+      if (e.key === "Enter" && stateRef.current.mode === "map") dispatch({ type: "end" });
+      const dir =
+        e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : e.key === "ArrowDown" ? [0, 1] : null;
+      if (!dir || stateRef.current.mode !== "map") return;
+      const h = stateRef.current.players[stateRef.current.turn].hero;
+      dispatch({ type: "move", x: h.x + dir[0], y: h.y + dir[1] });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const wrap = wrapRef.current;
+    if (!canvas || !wrap) return;
+    let frame = 0;
+    const loop = (t: number) => {
+      const rect = wrap.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(1, rect.width);
+      const h = Math.max(1, rect.height);
+      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const g = stateRef.current;
+        setViewZoom(zoomRef.current);
+        const showReach = g.mode === "map";
+        renderWorld(
+          ctx,
+          w,
+          h,
+          g,
+          camRef.current,
+          hoverRef.current,
+          showReach ? reachRef.current : NO_REACH,
+          showReach ? pathRef.current : NO_PATH,
+          t,
+        );
+      }
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+
+  const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    drag.current = { x: e.clientX, y: e.clientY, cx: camRef.current.x, cy: camRef.current.y, moved: false };
+  };
+  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (rect) {
+      setViewZoom(zoomRef.current);
+      const local = pickTile(e.clientX - rect.left, e.clientY - rect.top, camRef.current, stateRef.current);
+      const prev = hoverRef.current;
+      if (local?.x !== prev?.x || local?.y !== prev?.y) setHover(local);
+    }
+    if (!d) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true;
+    if (d.moved) {
+      lookRef.current = true;
+      camRef.current = { x: d.cx + (e.clientX - d.x), y: d.cy + (e.clientY - d.y) };
+    }
+  };
+  const onUp = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || d.moved || state.mode !== "map") return;
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setViewZoom(zoomRef.current);
+    const local = pickTile(e.clientX - rect.left, e.clientY - rect.top, camRef.current, stateRef.current);
+    const glance = minimapAt(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+    if (glance) {
+      lookRef.current = true;
+      camRef.current = cameraOn(glance.x, glance.y, rect.width, rect.height);
+      return;
+    }
+    if (!local) return;
+    playBlip(audioRef, 520);
+    dispatch({ type: "move", x: local.x, y: local.y });
+  };
+
+  const player = current(state);
+  const income = incomeOf(state, state.turn);
+  const cal = calendar(state.day);
+  const town = state.towns.find((t) => t.id === state.focusTown) ?? null;
+  const tone = state.turn === 0 ? "text-crimson" : "text-azure";
+
+  return (
+    <main className="flex h-screen flex-col bg-ink text-parchment lg:flex-row">
+      <div
+        ref={wrapRef}
+        className="relative min-h-[52vh] flex-1 touch-none lg:min-h-0"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerLeave={() => {
+          drag.current = null;
+          setHover(null);
+        }}
+        onWheel={(e) => {
+          e.preventDefault();
+          const next = Math.max(0.55, Math.min(1.75, zoomRef.current + (e.deltaY > 0 ? -0.08 : 0.08)));
+          zoomRef.current = next;
+          setZoom(next);
+          setViewZoom(next);
+        }}
+      >
+        <canvas ref={canvasRef} className="h-full w-full" />
+        <div className="absolute top-24 right-3 z-20 flex flex-col gap-2">
+          <button className="btn btn-tiny" onClick={() => setMenu((v) => !v)}>
+            {menu ? "Menü zu" : "Menü auf"}
+          </button>
+          <button
+            className="btn btn-tiny"
+            onClick={() => {
+              const next = Math.min(1.75, Math.round((zoomRef.current + 0.1) * 100) / 100);
+              zoomRef.current = next;
+              setZoom(next);
+              setViewZoom(next);
+            }}
+          >
+            Näher
+          </button>
+          <button
+            className="btn btn-tiny"
+            onClick={() => {
+              const next = Math.max(0.55, Math.round((zoomRef.current - 0.1) * 100) / 100);
+              zoomRef.current = next;
+              setZoom(next);
+              setViewZoom(next);
+            }}
+          >
+            Weiter
+          </button>
+        </div>
+        {state.mode !== "title" && state.mode !== "victory" && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-end gap-3 bg-gradient-to-b from-ink via-ink/80 to-transparent px-3 pt-2 pb-8" style={{ opacity: panelAlpha }}>
+            <img
+              src={state.turn === 0 ? "/game/hero-red.png" : "/game/hero-blue.png"}
+              alt=""
+              className="h-16 w-16 object-contain drop-shadow"
+            />
+            <div className="pb-1">
+              <p className={`font-display text-lg leading-none ${tone}`}>{player.hero.name}</p>
+              <p className="mt-1 text-xs text-gold">
+                Stufe {player.hero.level} · Macht {power(player.hero.army)} · Marsch {player.hero.mp}
+              </p>
+              <div className="xp mt-1" title={`${player.hero.xp} von ${40 * player.hero.level} Erfahrung`}>
+                <span style={{ width: `${Math.min(100, (player.hero.xp / (40 * player.hero.level)) * 100)}%` }} />
+              </div>
+            </div>
+            <ul className="mb-1 ml-auto flex max-w-[60%] flex-wrap justify-end gap-1.5">
+              {RES_KEYS.map((key) => {
+                const Icon = ICONS[key];
+                return (
+                  <li key={key} className="hud-chip">
+                    <Icon className="size-3.5 text-gold" aria-hidden />
+                    <span>{player.resources[key]}</span>
+                    {income[key] > 0 && <span className="text-gold">+{income[key]}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        {state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
+            <div className="frame w-full max-w-md p-6">
+              <p className="text-xs tracking-[0.18em] text-gold uppercase">Stufe {player.hero.level}</p>
+              <h2 className="mt-2 font-display text-3xl">{player.hero.name}</h2>
+              <p className="mt-2 text-sm text-muted">Drei Wege. Nur einer bleibt auf dieser Stufe.</p>
+              <div className="mt-4 grid gap-2">
+                {state.deals.map((id) => {
+                  const def = SKILLS[id];
+                  const have = player.hero.skills[id] ?? 0;
+                  return (
+                    <button key={id} className="btn text-left" onClick={() => dispatch({ type: "grow", pick: id })}>
+                      <span className="block font-display">{def.name} {have + 1}/{def.max}</span>
+                      <span className="block text-xs text-muted">{def.blurb}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+        {state.event && state.mode !== "combat" && state.mode !== "handoff" && state.mode !== "title" && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
+            <div className="frame w-full max-w-md p-6">
+              {(() => {
+                const site = state.sites.find((s) => s.id === state.event);
+                if (!site) return null;
+                return (
+                  <>
+                    <p className="text-xs tracking-[0.18em] text-gold uppercase">{site.title}</p>
+                    <p className="mt-2 text-sm text-muted">{site.text}</p>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {site.kind === "shrine" && (
+                        <>
+                          <button className="btn btn-primary" onClick={() => dispatch({ type: "event", pick: "a" })}>500 Gold</button>
+                          <button className="btn" onClick={() => dispatch({ type: "event", pick: "b" })}>Marsch +2</button>
+                        </>
+                      )}
+                      {site.kind === "hermit" && (
+                        <>
+                          <button className="btn btn-primary" onClick={() => dispatch({ type: "event", pick: "a" })}>Auftrag annehmen</button>
+                          <button className="btn" onClick={() => dispatch({ type: "event", pick: "b" })}>Nur zuhören</button>
+                        </>
+                      )}
+                      {site.kind === "camp" && (
+                        <>
+                          <button className="btn btn-primary" onClick={() => dispatch({ type: "event", pick: "a" })}>4 Wölfe · 300 Gold</button>
+                          <button className="btn" onClick={() => dispatch({ type: "event", pick: "b" })}>Rasten</button>
+                        </>
+                      )}
+                      <button className="btn" onClick={() => dispatch({ type: "event", pick: "leave" })}>Weitergehen</button>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        )}
+        {state.mode === "title" && (
+          <div className="absolute inset-0 flex items-center justify-center bg-ink/80 p-4">
+            <div className="frame w-full max-w-lg p-6 sm:p-8">
+              <p className="text-xs tracking-[0.22em] text-gold uppercase">Zwei Banner</p>
+              <h1 className="mt-2 font-display text-4xl text-parchment sm:text-5xl">Kronmark</h1>
+              <p className="mt-3 max-w-md text-base leading-relaxed text-muted">
+                Eine Mark aus dem Samen {state.seed}, sechsunddreißig Felder im Quadrat. Holz zuerst, dann das Heer. Der Nebel weicht nur, wohin du siehst. Ein Bau am Tag, bis die andere Stadt fällt.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-2">
+                {(
+                  [
+                    ["off", "Ohne Fürst"],
+                    ["foe", "Fürst als Feind"],
+                    ["red", "Fürst mit Rot"],
+                    ["blue", "Fürst mit Blau"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    className={`btn btn-tiny ${stance === id ? "btn-primary" : ""}`}
+                    onClick={() => {
+                      setStance(id);
+                      dispatch({ type: "fresh", seed: state.seed, stance: id });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-6 flex flex-wrap gap-2">
+                <button className="btn btn-primary" onClick={() => dispatch({ type: "boot" })}>
+                  Feldzug beginnen
+                </button>
+                {canLoad && (
+                  <button className="btn" onClick={() => dispatch({ type: "load" })}>
+                    Weiterspielen
+                  </button>
+                )}
+              </div>
+              <p className="mt-4 text-sm text-muted">Ein Gerät, zwei Spieler. Ziehen schiebt die Karte, die Übersicht springt, Pos1 holt den Helden zurück.</p>
+            </div>
+          </div>
+        )}
+        {state.mode === "handoff" && (
+          <div className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4">
+            <div className="frame w-full max-w-md p-6 text-center">
+              <p className="text-sm text-muted">Heißer Stuhl</p>
+              <h2 className={`mt-2 font-display text-3xl ${tone}`}>{player.name}</h2>
+              <p className="mt-2 text-parchment">{player.hero.name} übernimmt den Marsch.</p>
+              <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "seat" })}>
+                Ich bin dran
+              </button>
+            </div>
+          </div>
+        )}
+        {state.mode === "victory" && state.winner != null && (
+          <div className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4">
+            <div className="frame w-full max-w-md p-6 text-center">
+              <h2 className="font-display text-3xl text-gold">Die Mark gehört {state.players[state.winner].name}</h2>
+              <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
+              <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance })}>
+                Neuer Feldzug
+              </button>
+            </div>
+          </div>
+        )}
+        {state.mode === "town" && town && (
+          <div className="absolute inset-0 flex items-end justify-center bg-ink/55 p-3 sm:items-center">
+            <div className="frame max-h-full w-full max-w-xl overflow-auto p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png"}
+                    alt=""
+                    className="h-24 w-24 object-contain"
+                  />
+                  <div>
+                    <h2 className="font-display text-2xl">{town.name}</h2>
+                    <p className="text-sm text-muted">{town.builtToday ? "Heute wurde schon gebaut." : "Ein Bau ist heute noch frei."}</p>
+                  </div>
+                </div>
+                <button className="btn" onClick={() => dispatch({ type: "leave" })}>
+                  Zurück
+                </button>
+              </div>
+              <ul className="mt-4 grid gap-2">
+                {BUILDINGS.filter((b) => b.id !== "hall").map((b) => {
+                  const owned = town.buildings.includes(b.id);
+                  const ready = b.requires.every((r) => town.buildings.includes(r));
+                  return (
+                    <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 px-3 py-2">
+                      <div>
+                        <p className="font-display">{b.name}</p>
+                        <p className="text-sm text-muted">{b.blurb}</p>
+                        <p className="text-xs text-gold">
+                          {RES_KEYS.filter((k) => b.cost[k]).map((k) => `${b.cost[k]} ${RES_LABEL[k]}`).join(" · ") || "steht"}
+                        </p>
+                      </div>
+                      <button
+                        className="btn"
+                        disabled={owned || !ready || town.builtToday || !canPay(player.resources, b.cost)}
+                        onClick={() => dispatch({ type: "build", id: b.id })}
+                      >
+                        {owned ? "Steht" : canPay(player.resources, b.cost) ? "Bauen" : "Zu teuer"}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <h3 className="mt-4 font-display text-lg">Aushebung</h3>
+              <ul className="mt-2 grid gap-2">
+                {(["pike", "bow", "rider"] as const).map((id) => {
+                  const u = UNITS[id];
+                  const pool = town.pool[id] ?? 0;
+                  const house = BUILDINGS.find((b) => b.recruits === id);
+                  const open = !!house && town.buildings.includes(house.id);
+                  return (
+                    <li key={id} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <img src={`/game/${id}.png`} alt="" className="h-14 w-10 object-contain" />
+                        <div>
+                        <p className="font-display">
+                          {u.name} <span className="text-muted">· {pool} bereit</span>
+                        </p>
+                        <p className="text-xs text-muted">
+                          {u.attack}/{u.defense} Angriff/Rüstung · {u.min}–{u.max} Schaden · {u.health} Leben
+                          {u.ranged ? " · Fernkampf" : ""}
+                          {RES_KEYS.filter((k) => u.cost[k]).map((k) => ` · ${(u.cost[k] ?? 0) * (hire[id] ?? 1)} ${RES_LABEL[k]}`).join("")}
+                        </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          className="btn"
+                          onClick={() => setHire((h) => ({ ...h, [id]: Math.max(1, (h[id] ?? 1) - 1) }))}
+                        >
+                          −
+                        </button>
+                        <span className="w-6 text-center">{hire[id] ?? 1}</span>
+                        <button className="btn" onClick={() => setHire((h) => ({ ...h, [id]: (h[id] ?? 1) + 1 }))}>
+                          +
+                        </button>
+                        <button className="btn btn-primary" disabled={!open || pool <= 0} onClick={() => dispatch({ type: "hire", id, count: hire[id] ?? 1 })}>
+                          Heuern
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {town.buildings.includes("market") && (
+                <div className="mt-4">
+                  <h3 className="font-display text-lg">Markt</h3>
+                  <ul className="mt-2 grid gap-2">
+                    {MARKET_GOODS.map((key) => {
+                      const rate = MARKET[key];
+                      return (
+                        <li key={key} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 px-3 py-2">
+                          <span className="font-display">{RES_LABEL[key]}</span>
+                          <span className="flex gap-2">
+                            <button
+                              className="btn"
+                              disabled={player.resources.gold < rate.buyGold}
+                              onClick={() => dispatch({ type: "trade", resource: key, dir: "buy" })}
+                            >
+                              Kaufen {rate.buyQty} · {rate.buyGold} Gold
+                            </button>
+                            <button
+                              className="btn"
+                              disabled={player.resources[key] < rate.sellQty}
+                              onClick={() => dispatch({ type: "trade", resource: key, dir: "sell" })}
+                            >
+                              Verkaufen {rate.sellQty} · +{rate.sellGold}
+                            </button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {state.mode === "combat" && state.combat && (
+          <div className="absolute inset-0 flex items-end justify-center bg-ink/70 p-3 sm:items-center">
+            <div className="frame max-h-full w-full max-w-2xl overflow-auto p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-2xl">Feldschlacht · Runde {state.combat.round}</h2>
+                  <p className="mt-2 text-sm text-muted">
+                    Schneller schlägt zuerst. Warten legt den Haufen ans Rundenende, danach zieht er wieder vorn. Piken fassen Reiter. Reiter fangen Bogen, Wölfe und Wegelagerer.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn" disabled={activeUnit(state.combat)?.side !== 0} onClick={() => dispatch({ type: "wait" })}>
+                    Warten
+                  </button>
+                  <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || state.combat.relicUsed} onClick={() => dispatch({ type: "relic" })}>
+                    Reliquie
+                  </button>
+                  <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || state.combat.guardUsed} onClick={() => dispatch({ type: "brace" })}>
+                    Halten
+                  </button>
+                  <button className="btn btn-danger" onClick={() => dispatch({ type: "flee" })}>
+                    Abbrechen
+                  </button>
+                </div>
+              </div>
+              <svg viewBox="0 0 640 210" className="mt-4 h-52 w-full border border-gold-dim bg-[#16110c]">
+                <defs>
+                  <pattern id="sod" patternUnits="userSpaceOnUse" width="96" height="96">
+                    <image href="/game/grass.png" width="96" height="96" />
+                  </pattern>
+                </defs>
+                {state.combat.units.map((u, i) => {
+                  if (u.count <= 0) return null;
+                  const slot = state.combat!.units.slice(0, i).filter((o) => o.side === u.side && o.count > 0).length;
+                  const left = u.side === 0;
+                  const cx = left ? 150 + slot * 28 : 490 - slot * 28;
+                  const cy = 48 + slot * 16;
+                  const tw = 78;
+                  const th = 39;
+                  const active = activeUnit(state.combat!) === u;
+                  const pts = `${cx},${cy} ${cx + tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx - tw / 2},${cy + th / 2}`;
+                  return (
+                    <g key={i}>
+                      <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 12} ${cx - tw / 2},${cy + th / 2 + 12}`} fill="#3e2916" />
+                      <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 12} ${cx},${cy + th + 12}`} fill="#8d6240" />
+                      <polygon points={pts} fill="url(#sod)" stroke={active ? "#f3e6c4" : "rgba(12,8,4,0.45)"} strokeWidth={active ? 2 : 1} />
+                      <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
+                    </g>
+                  );
+                })}
+              </svg>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {[0, 1].map((side) => (
+                  <div key={side}>
+                    <p className="mb-2 text-sm text-gold">{side === 0 ? player.hero.name : "Gegenüber"}</p>
+                    <ul className="grid gap-2">
+                      {state.combat!.units.map((u, i) => {
+                        if (u.side !== side) return null;
+                        const def = UNITS[u.unitId];
+                        const active = activeUnit(state.combat!) === u && u.count > 0;
+                        const look = side === 1 ? preview(state, i) : null;
+                        return (
+                          <li key={i}>
+                            <button
+                              className={`btn flex w-full items-center gap-2 text-left ${active ? "btn-primary" : ""}`}
+                              disabled={side !== 1 || u.count <= 0 || activeUnit(state.combat!)?.side !== 0}
+                              onClick={() => dispatch({ type: "attack", index: i })}
+                            >
+                              <img
+                                src={`/game/${u.unitId}.png`}
+                                alt=""
+                                className="size-12 shrink-0 object-contain"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                              />
+                              <span>
+                                <span className="block font-display">{u.count > 0 ? `${u.count} ${def.name}` : `${def.name} gefallen`}</span>
+                                <span className="block text-xs">
+                                  {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {def.speed}
+                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}
+                                  {look ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-sm text-muted">{state.combat.log[0]}</p>
+              {activeUnit(state.combat)?.side === 1 && <p className="mt-1 text-sm text-gold">Der Gegner handelt.</p>}
+            </div>
+          </div>
+        )}
+      </div>
+      <aside
+        className={`frame flex max-h-[48vh] w-full flex-col gap-3 overflow-auto p-4 lg:max-h-none lg:w-80 ${menu ? "" : "hidden"}`}
+        style={{ opacity: panelAlpha, zoom: uiScale }}
+      >
+        <div className="flex gap-2">
+          <button className="btn btn-tiny" onClick={() => setShowSet((v) => !v)}>
+            Anzeige
+          </button>
+          <button className="btn btn-tiny" onClick={() => setMenu(false)}>
+            Einklappen
+          </button>
+        </div>
+        {showSet && (
+          <div className="grid gap-2 border border-gold-dim/50 p-2 text-sm">
+            <label className="flex items-center justify-between gap-2">
+              Schrift
+              <input type="range" min={0.85} max={1.35} step={0.05} value={uiScale} onChange={(e) => setUiScale(Number(e.target.value))} />
+            </label>
+            <label className="flex items-center justify-between gap-2">
+              Deckkraft
+              <input type="range" min={0.45} max={1} step={0.05} value={panelAlpha} onChange={(e) => setPanelAlpha(Number(e.target.value))} />
+            </label>
+            <p className="text-xs text-muted">Karte {Math.round(zoom * 100)}%. Mausrad oder Näher und Weiter.</p>
+          </div>
+        )}
+        <div>
+          <p className="text-xs tracking-[0.18em] text-gold uppercase">
+            Monat {cal.month} · Woche {cal.week} · Tag {cal.day}
+          </p>
+          <h2 className={`font-display text-2xl ${tone}`}>{player.name}</h2>
+          <p className="text-sm text-muted">
+            {player.hero.name} · Stufe {player.hero.level} · Angriff {attackOf(player.hero)} · Rüstung {defenseOf(player.hero)} · Marsch {player.hero.mp}/{moveOf(player.hero)}
+          </p>
+          {state.lord && (
+            <p className="mt-1 text-xs text-muted">
+              {state.lord.name} · {state.lord.stance === "foe" ? "Feind" : state.lord.stance === "red" ? "mit Rot" : "mit Blau"}
+              {state.lord.alive ? "" : " · im Lager"}
+            </p>
+          )}
+          {state.quests.length > 0 && (
+            <ul className="mt-1 text-xs">
+              {state.quests.map((q) => (
+                <li key={q.id} className={q.done ? "text-gold" : "text-muted"}>
+                  {q.done ? "Erfüllt" : "Auftrag"}: {q.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <ul className="grid grid-cols-2 gap-2 text-sm">
+          {RES_KEYS.map((key) => {
+            const Icon = ICONS[key];
+            return (
+              <li key={key} className="flex items-center gap-2 border border-gold-dim/40 px-2 py-1.5">
+                <Icon className="size-4 text-gold" aria-hidden />
+                <span>{player.resources[key]}</span>
+                {income[key] > 0 && <span className="text-gold">+{income[key]}</span>}
+                <span className="text-muted">{RES_LABEL[key]}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <div>
+          <p className="text-sm text-gold">Ausrüstung</p>
+          <ul className="mt-1 grid grid-cols-5 gap-1">
+            {SLOT_IDS.map((slot) => {
+              const art = player.hero.worn[slot];
+              return (
+                <li key={slot} className="border border-gold-dim/50 p-1 text-center">
+                  <p className="text-[10px] tracking-wide text-muted uppercase">{SLOT_LABEL[slot]}</p>
+                  {art ? (
+                    <>
+                      <img src={`/game/art-${art}.png`} alt="" className="mx-auto size-8 object-contain" />
+                      <p className="truncate text-[11px]" title={ARTS[art].blurb}>{ARTS[art].name}</p>
+                      <button className="btn btn-tiny mt-1 w-full" onClick={() => dispatch({ type: "unequip", slot })}>Ab</button>
+                      <button className="btn btn-tiny mt-1 w-full" disabled={state.mode !== "map"} onClick={() => dispatch({ type: "drop", bag: null, slot })}>Weg</button>
+                    </>
+                  ) : (
+                    <p className="py-3 text-[11px] text-muted">leer</p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <ul className="mt-2 grid gap-1">
+            {player.hero.bag.length === 0 && <li className="text-xs text-muted">Beutel leer. Truhen und Lager können etwas hergeben.</li>}
+            {player.hero.bag.map((art, i) => (
+              <li key={`${art}-${i}`} className="flex items-center gap-2 text-sm">
+                <img src={`/game/art-${art}.png`} alt="" className="size-7 object-contain" />
+                <span className="min-w-0 flex-1 truncate" title={ARTS[art].blurb}>{ARTS[art].name}</span>
+                <button className="btn btn-tiny" onClick={() => dispatch({ type: "equip", index: i })}>An</button>
+                <button className="btn btn-tiny" disabled={state.mode !== "map"} onClick={() => dispatch({ type: "drop", bag: i, slot: null })}>Weg</button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-muted">
+            {Object.entries(player.hero.skills)
+              .filter(([, n]) => (n ?? 0) > 0)
+              .map(([id, n]) => `${SKILLS[id as SkillId].name} ${n}`)
+              .join(" · ") || "Noch keine Fertigkeit."}
+          </p>
+          <ul className="mt-1 grid gap-1">
+            {gearLines(player.hero).map((line) => (
+              <li key={line.name} className={`text-xs ${line.live ? "text-gold" : "text-muted"}`}>
+                {line.name}: {line.line}
+              </li>
+            ))}
+          </ul>
+          {state.mode !== "combat" && gearLines(player.hero).some((line) => line.live && ["Späher", "Feldkasse", "Eilmarsch"].includes(line.name)) && (
+            <button className="btn mt-2" onClick={() => dispatch({ type: "relic" })}>
+              Reliquie nutzen
+            </button>
+          )}
+        </div>
+        <div>
+          <p className="text-sm text-gold">Heer</p>
+          <ul className="mt-1 text-sm">
+            {player.hero.army.map((s) => (
+              <li key={s.unitId} className="flex items-center gap-2">
+                <img
+                  src={`/game/${s.unitId}.png`}
+                  alt=""
+                  className="size-8 object-contain"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+                <span>
+                  {s.count} {UNITS[s.unitId].name}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="min-h-10 text-sm text-muted">
+          {hover && state.mode === "map"
+            ? describeTile(state, hover, path, state.turn)
+            : state.note || "Klick marschiert. Eigene Stadt öffnet den Bau."}
+        </p>
+        <div className="mt-auto flex flex-wrap gap-2">
+          <button className="btn" disabled={!adjacentOwnTown(state)} onClick={() => dispatch({ type: "town" })}>
+            Stadt
+          </button>
+          <button className="btn btn-primary" disabled={state.mode !== "map"} onClick={() => dispatch({ type: "end" })}>
+            Zug beenden
+          </button>
+        </div>
+        <ul className="text-xs text-muted">
+          {state.log.slice(0, 4).map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+        {state.debug && (
+          <div className="grid gap-2 border border-gold-dim p-2">
+            <p className="text-sm text-gold">Werkbank</p>
+            <button className="btn" onClick={() => dispatch({ type: "grant" })}>
+              Vorrat und Marsch
+            </button>
+            <button className="btn" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 7) % 9000, play: true, stance })}>
+              Andere Karte
+            </button>
+          </div>
+        )}
+      </aside>
+    </main>
+  );
+}
