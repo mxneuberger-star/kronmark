@@ -22,7 +22,7 @@ import {
 
 export const MAP_W = 84;
 export const MAP_H = 84;
-export const MAP_SIZES = [36, 60, 84, 96] as const;
+export const MAP_SIZES = [36, 60, 84, 96, 160, 256] as const;
 export type MapSize = (typeof MAP_SIZES)[number];
 export const SAVE_KEY = "kronmark-v2";
 
@@ -35,6 +35,21 @@ export interface Stack {
 }
 
 export type Stance = "off" | "foe" | "red" | "blue";
+export type HeroStance = "normal" | "march" | "camp";
+export type CrownDecree = "none" | "roads" | "tax" | "muster";
+
+export const HERO_STANCES: Record<HeroStance, { name: string; blurb: string }> = {
+  normal: { name: "Normal", blurb: "Ausgewogener Marsch ohne Abzüge." },
+  march: { name: "Eilmarsch", blurb: "+30 % Marschpunkte, aber −1 Moral im Kampf." },
+  camp: { name: "Lager", blurb: "+1 Verteidigung im Kampf und +3 Mana über Nacht." },
+};
+
+export const CROWN_DECREES: Record<CrownDecree, { name: string; blurb: string }> = {
+  none: { name: "Kein Erlass", blurb: "Kein aktiver Kron-Erlass." },
+  roads: { name: "Wegbau", blurb: "+2 Marschpunkte für den eigenen Helden am Tagesanfang." },
+  tax: { name: "Kriegssteuer", blurb: "+20 % Tagesgold aus Städten und Minen." },
+  muster: { name: "Musterung", blurb: "+20 % Wochenwuchs in eigenen Städten." },
+};
 
 export interface Lord {
   name: string;
@@ -115,6 +130,7 @@ export interface Hero {
   worn: Partial<Record<SlotId, ArtId>>;
   spent: string[];
   trail: boolean;
+  marchStance?: HeroStance;
   army: Stack[];
   mana?: number;
   maxMana?: number;
@@ -125,6 +141,8 @@ export interface Player {
   name: string;
   resources: Record<ResKey, number>;
   hero: Hero;
+  decree?: CrownDecree;
+  decreeWeek?: number;
 }
 
 export interface Combatant {
@@ -590,12 +608,14 @@ export function defenseOf(h: Hero) {
   let n = h.defense;
   if (h.worn?.shield === "shield") n += 3;
   if (h.worn?.helm === "helm") n += 1;
+  if (h.marchStance === "camp") n += 1;
   return n;
 }
 
 export function moveOf(h: Hero) {
   let n = h.maxMp + rank(h, "logistics") * 3;
   if (h.worn?.boots === "boots") n += 4;
+  if (h.marchStance === "march") n = Math.round(n * 1.3);
   return n;
 }
 
@@ -1227,13 +1247,21 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     c.log = [`Langsam: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
   } else if (spellId === "bless") {
     tgt.blessed = true;
-    c.log = [`Segen liegt auf ${UNITS[tgt.unitId].name}.`, ...c.log].slice(0, 8);
+    let cleansed = false;
+    if (tgt.haste < 0) {
+      tgt.haste = 0;
+      reorderRemaining(c);
+      cleansed = true;
+    }
+    c.log = [`Segen liegt auf ${UNITS[tgt.unitId].name}${cleansed ? " (Langsam gelöst)" : ""}.`, ...c.log].slice(0, 8);
   } else if (spellId === "ward") {
     tgt.warded = true;
     c.log = [`Schutzschild umgibt ${UNITS[tgt.unitId].name}.`, ...c.log].slice(0, 8);
   } else if (spellId === "bolt") {
-    applyDamage(tgt, 24);
-    c.log = [`Blitz trifft ${UNITS[tgt.unitId].name} für 24.`, ...c.log].slice(0, 8);
+    const combo = c.exposed === targetIndex;
+    const dmg = combo ? 30 : 24;
+    applyDamage(tgt, dmg);
+    c.log = [`Blitz trifft ${UNITS[tgt.unitId].name} für ${dmg}${combo ? " (bloß +25%)" : ""}.`, ...c.log].slice(0, 8);
     if (!living(c, 1)) {
       finishCombat(g, "win");
       return g;
@@ -1653,6 +1681,34 @@ export function build(state: Game, id: BuildingId): Game {
 
 export const FORGE_COST: Partial<Record<ResKey, number>> = { gold: 400, gems: 2 };
 
+export function setHeroStance(state: Game, stance: HeroStance): Game {
+  if (state.mode !== "map" || state.winner) return state;
+  const g = structuredClone(state) as Game;
+  const h = g.players[g.turn].hero;
+  const oldMax = moveOf(h);
+  h.marchStance = stance;
+  const newMax = moveOf(h);
+  if (newMax > oldMax) h.mp += newMax - oldMax;
+  else h.mp = Math.min(h.mp, newMax);
+  pushLog(g, `${h.name} wählt Haltung: ${HERO_STANCES[stance].name}.`);
+  return g;
+}
+
+export function setCrownDecree(state: Game, decree: CrownDecree): Game {
+  if ((state.mode !== "map" && state.mode !== "town") || state.winner) return state;
+  const week = Math.floor((state.day - 1) / 7) + 1;
+  const p0 = state.players[state.turn];
+  if (p0.decreeWeek === week && p0.decree && p0.decree !== "none") {
+    return noted(state, "In dieser Woche wurde bereits ein Kron-Erlass verkündet.");
+  }
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  p.decree = decree;
+  p.decreeWeek = week;
+  pushLog(g, `${p.name} verkündet Erlass: ${CROWN_DECREES[decree].name}.`);
+  return g;
+}
+
 export function forgeEmpower(state: Game, stat: "attack" | "defense"): Game {
   if (state.mode !== "town" || state.focusTown == null) return state;
   const g = structuredClone(state) as Game;
@@ -1789,42 +1845,58 @@ function meetLord(g: Game, player: 0 | 1) {
 function lordField(g: Game, lord: Lord, stub: Hero) {
   const w = g.w;
   const h = g.h;
+  const n = w * h;
   const start = lord.y * w + lord.x;
-  const dist = new Map<number, number>([[start, 0]]);
-  const prev = new Map<number, number>();
-  const buckets: number[][] = [[start]];
+  const INF = 1_000_000;
+  const distArr = new Int32Array(n).fill(INF);
+  const prevArr = new Int32Array(n).fill(-1);
+  const townMask = new Uint8Array(n);
+  const stopMask = new Uint8Array(n);
+  for (const t of g.towns) townMask[t.y * w + t.x] = 1;
+  for (const m of g.monsters) stopMask[m.y * w + m.x] = 1;
+  for (const p of g.players) stopMask[p.hero.y * w + p.hero.x] = 1;
+  const maxCost = Math.min(200, Math.max(90, Math.floor((w + h) * 0.6)));
+  distArr[start] = 0;
+  const buckets: number[][] = Array.from({ length: maxCost + 1 }, () => []);
+  buckets[0].push(start);
   const dirs = [
     [1, 0],
     [-1, 0],
     [0, 1],
     [0, -1],
   ] as const;
-  for (let cost = 0; cost < buckets.length; cost++) {
+  for (let cost = 0; cost <= maxCost; cost++) {
     const bucket = buckets[cost];
-    if (!bucket) continue;
     for (let i = 0; i < bucket.length; i++) {
       const cur = bucket[i];
-      if (dist.get(cur) !== cost) continue;
+      if (distArr[cur] !== cost) continue;
+      if (cur !== start && stopMask[cur]) continue;
       const x = cur % w;
-      const y = Math.floor(cur / w);
-      if (cur !== start && (monsterAt(g, x, y) >= 0 || heroAt(g, x, y) != null)) continue;
+      const y = (cur - x) / w;
       for (const [dx, dy] of dirs) {
         const nx = x + dx;
         const ny = y + dy;
-        if (!inMap(nx, ny, w, h) || townAt(g, nx, ny)) continue;
-        const price = stepPrice(terrainAt(g, nx, ny), stub);
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nk = ny * w + nx;
+        if (townMask[nk]) continue;
+        const price = stepPrice(g.terrain[nk], stub);
         if (price == null) continue;
         const nd = cost + price;
-        const nk = ny * w + nx;
-        if (nd < (dist.get(nk) ?? 1e9)) {
-          dist.set(nk, nd);
-          prev.set(nk, cur);
-          if (!buckets[nd]) buckets[nd] = [];
+        if (nd <= maxCost && nd < distArr[nk]) {
+          distArr[nk] = nd;
+          prevArr[nk] = cur;
           buckets[nd].push(nk);
         }
       }
     }
   }
+  const dist = {
+    has: (k: number) => k >= 0 && k < n && distArr[k] < INF,
+    get: (k: number) => (k >= 0 && k < n && distArr[k] < INF ? distArr[k] : undefined),
+  };
+  const prev = {
+    get: (k: number) => (k >= 0 && k < n && prevArr[k] >= 0 ? prevArr[k] : undefined),
+  };
   return { dist, prev, start, w, h };
 }
 
@@ -2092,7 +2164,9 @@ export function endTurn(state: Game): Game {
   for (const side of [0, 1] as const) {
     const inc = incomeOf(g, side);
     const bag = g.players[side].resources;
-    bag.gold += weekEv.id === "harvest" ? Math.round(inc.gold * 1.25) : inc.gold;
+    let goldMul = weekEv.id === "harvest" ? 1.25 : 1;
+    if (g.players[side].decree === "tax") goldMul += 0.2;
+    bag.gold += Math.round(inc.gold * goldMul);
     bag.wood += inc.wood;
     bag.ore += inc.ore;
     bag.crystal += inc.crystal;
@@ -2105,7 +2179,9 @@ export function endTurn(state: Game): Game {
         const def = buildingById(b);
         if (!def.recruits) continue;
         const baseG = growthOf(town, def.recruits);
-        const addG = weekEv.id === "muster" ? Math.ceil(baseG * 1.2) : baseG;
+        const decreeMuster = town.owner != null && g.players[town.owner]?.decree === "muster";
+        const mul = (weekEv.id === "muster" ? 1.2 : 1) + (decreeMuster ? 0.2 : 0);
+        const addG = mul > 1 ? Math.ceil(baseG * mul) : baseG;
         town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + addG;
       }
     }
@@ -2115,9 +2191,14 @@ export function endTurn(state: Game): Game {
   }
   for (const side of [0, 1] as const) {
     const p = g.players[side];
-    p.hero.mp = moveOf(p.hero) + (weekEv.id === "march" ? 2 : 0);
+    const roadDecree = p.decree === "roads" ? 2 : 0;
+    p.hero.mp = moveOf(p.hero) + (weekEv.id === "march" ? 2 : 0) + roadDecree;
     p.hero.spent = [];
     p.hero.trail = false;
+    if (p.hero.marchStance === "camp") {
+      const cap = maxManaOf(p.hero);
+      if (cap > 0) p.hero.mana = Math.min(cap, (p.hero.mana ?? 0) + 3);
+    }
     if (g.towns.some((t) => t.owner === side && Math.abs(t.x - p.hero.x) + Math.abs(t.y - p.hero.y) <= 1)) {
       refillMana(g, side);
     }
@@ -2323,7 +2404,7 @@ function spotNear(
 }
 
 export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W): Game {
-  const w = Math.max(24, Math.min(128, Math.floor(size)));
+  const w = Math.max(24, Math.min(256, Math.floor(size)));
   const h = w;
   const scale = w / 36;
   const sc = (n: number) => Math.max(1, Math.round(n * scale));
@@ -2745,21 +2826,96 @@ function slotKey(slot: SaveSlot) {
   return `${SAVE_KEY}-slot-${slot}`;
 }
 
+const T_TO_C: Record<Terrain, string> = { grass: "g", forest: "f", sand: "s", road: "r", water: "w", mountain: "m" };
+const C_TO_T: Record<string, Terrain> = { g: "grass", f: "forest", s: "sand", r: "road", w: "water", m: "mountain" };
+
+function encodeTerrainRle(terrain: Terrain[]): string {
+  if (!terrain.length) return "";
+  let out = "";
+  let cur = T_TO_C[terrain[0]] ?? "g";
+  let run = 1;
+  for (let i = 1; i < terrain.length; i++) {
+    const ch = T_TO_C[terrain[i]] ?? "g";
+    if (ch === cur) run += 1;
+    else {
+      out += run > 1 ? `${run}${cur}` : cur;
+      cur = ch;
+      run = 1;
+    }
+  }
+  out += run > 1 ? `${run}${cur}` : cur;
+  return out;
+}
+
+function decodeTerrainRle(rle: string): Terrain[] {
+  const out: Terrain[] = [];
+  let num = 0;
+  for (let i = 0; i < rle.length; i++) {
+    const code = rle.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      num = num * 10 + (code - 48);
+    } else {
+      const t = C_TO_T[rle[i]] ?? "grass";
+      const count = num || 1;
+      for (let k = 0; k < count; k++) out.push(t);
+      num = 0;
+    }
+  }
+  return out;
+}
+
+function encodeSeenHex(seen: boolean[]): string {
+  const hex = "0123456789abcdef";
+  let out = "";
+  for (let i = 0; i < seen.length; i += 4) {
+    let v = 0;
+    if (seen[i]) v |= 1;
+    if (seen[i + 1]) v |= 2;
+    if (seen[i + 2]) v |= 4;
+    if (seen[i + 3]) v |= 8;
+    out += hex[v];
+  }
+  return out;
+}
+
+function decodeSeenHex(hex: string, len: number): boolean[] {
+  const out = Array.from({ length: len }, () => false);
+  for (let i = 0; i < hex.length; i++) {
+    const v = parseInt(hex[i], 16);
+    if (!Number.isFinite(v)) continue;
+    const base = i * 4;
+    if (base < len) out[base] = (v & 1) !== 0;
+    if (base + 1 < len) out[base + 1] = (v & 2) !== 0;
+    if (base + 2 < len) out[base + 2] = (v & 4) !== 0;
+    if (base + 3 < len) out[base + 3] = (v & 8) !== 0;
+  }
+  return out;
+}
+
+function packGame(g: Game): unknown {
+  return {
+    ...g,
+    terrain: encodeTerrainRle(g.terrain),
+    seen: [encodeSeenHex(g.seen[0]), encodeSeenHex(g.seen[1])],
+    _packed: 1,
+  };
+}
+
 function normalizeLoadedGame(parsed: unknown): Game | null {
-  const g = parsed as Game;
-  if (
-    !g ||
-    typeof g.w !== "number" ||
-    typeof g.h !== "number" ||
-    g.w < 24 ||
-    g.h < 24 ||
-    !Array.isArray(g.terrain) ||
-    g.terrain.length !== g.w * g.h ||
-    !Array.isArray(g.players) ||
-    g.players.length !== 2
-  ) {
+  const rawObj = parsed as any;
+  if (!rawObj || typeof rawObj.w !== "number" || typeof rawObj.h !== "number" || rawObj.w < 24 || rawObj.h < 24) {
     return null;
   }
+  const cellsCheck = rawObj.w * rawObj.h;
+  const terrainArr = typeof rawObj.terrain === "string" ? decodeTerrainRle(rawObj.terrain) : rawObj.terrain;
+  if (!Array.isArray(terrainArr) || terrainArr.length !== cellsCheck || !Array.isArray(rawObj.players) || rawObj.players.length !== 2) {
+    return null;
+  }
+  const g: Game = { ...rawObj, terrain: terrainArr };
+  if (Array.isArray(rawObj.seen) && typeof rawObj.seen[0] === "string" && typeof rawObj.seen[1] === "string") {
+    g.seen = [decodeSeenHex(rawObj.seen[0], cellsCheck), decodeSeenHex(rawObj.seen[1], cellsCheck)];
+  }
+  delete (g as any)._packed;
   const cells = g.w * g.h;
   if (!g.seen || g.seen.length !== 2 || g.seen[0]?.length !== cells || g.seen[1]?.length !== cells) {
     g.seen = [
@@ -2796,7 +2952,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
 
 export function saveGame(g: Game) {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(g));
+    localStorage.setItem(SAVE_KEY, JSON.stringify(packGame(g)));
   } catch {
     /* ignore quota */
   }
@@ -2823,7 +2979,7 @@ export function saveToSlot(g: Game, slot: SaveSlot, label?: string): SaveSlotMet
       seedCode: exportSeedCode(g),
       label: (label?.trim() || `Tag ${g.day} · ${g.players[g.turn]?.name ?? "Rotsiegel"}`).slice(0, 48),
     };
-    const payload: StoredSlot = { meta, game: g };
+    const payload = { meta, game: packGame(g) };
     localStorage.setItem(slotKey(slot), JSON.stringify(payload));
     return meta;
   } catch {
@@ -2865,7 +3021,7 @@ export function deleteSaveSlot(slot: SaveSlot) {
 }
 
 export function exportSaveJson(g: Game): string {
-  return JSON.stringify(g);
+  return JSON.stringify(packGame(g));
 }
 
 export function importSaveJson(raw: string): Game | null {
