@@ -529,11 +529,22 @@ export function renderWorld(
         const site = siteMap.get(tileKey);
         if (site) {
           const aura = 0.2 + 0.14 * Math.sin(time / 360 + x);
-          ctx.fillStyle = site.kind === "shrine" ? `rgba(170, 224, 255, ${aura.toFixed(2)})` : `rgba(240, 206, 128, ${aura.toFixed(2)})`;
+          ctx.fillStyle =
+            site.kind === "shrine" || site.kind === "watchtower"
+              ? `rgba(170, 224, 255, ${aura.toFixed(2)})`
+              : `rgba(240, 206, 128, ${aura.toFixed(2)})`;
           ctx.beginPath();
           ctx.ellipse(cx, foot, tw() * 0.22, th() * 0.18, 0, 0, Math.PI * 2);
           ctx.fill();
-          const icon = sheet(site.kind === "shrine" ? "/game/flowers.png" : site.kind === "hermit" ? "/game/bush.png" : "/game/boulder.png");
+          const icon = sheet(
+            site.kind === "watchtower"
+              ? "/game/peak.png"
+              : site.kind === "shrine"
+                ? "/game/flowers.png"
+                : site.kind === "hermit"
+                  ? "/game/bush.png"
+                  : "/game/boulder.png",
+          );
           if (icon) blit(ctx, icon, cx, foot, th() * 0.9);
           nameplate(ctx, cx, foot + 2, site.title);
         }

@@ -3,7 +3,14 @@ import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, type SoundKind } from "@/game/sound";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
+  FORGE_COST,
   activeUnit,
+  autoResolveCombat,
+  combatTerrainNote,
+  currentWeekEvent,
+  exportSeedCode,
+  forgeEmpower,
+  parseSeedCode,
   adjacentOwnTown,
   attackTarget,
   aiStrike,
@@ -74,6 +81,9 @@ type Action =
   | { type: "spell"; spell: SpellId; target: number }
   | { type: "ai" }
   | { type: "flee" }
+  | { type: "auto" }
+  | { type: "forge"; stat: "attack" | "defense" }
+  | { type: "title" }
   | { type: "debug" }
   | { type: "grant" }
   | { type: "boot" }
@@ -122,6 +132,15 @@ function reducer(state: Game, action: Action): Game {
       return aiStrike(state);
     case "flee":
       return fleeCombat(state);
+    case "auto":
+      return autoResolveCombat(state);
+    case "forge":
+      return forgeEmpower(state, action.stat);
+    case "title": {
+      const g = structuredClone(state) as Game;
+      g.mode = "title";
+      return g;
+    }
     case "debug":
       return toggleDebug(state);
     case "grant":
@@ -216,6 +235,8 @@ export function Kronmark() {
   const [panelAlpha, setPanelAlpha] = useState(0.94);
   const [showSet, setShowSet] = useState(false);
   const [showMainMenu, setShowMainMenu] = useState(false);
+  const [seedInput, setSeedInput] = useState("");
+  const [seedMsg, setSeedMsg] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(true);
   const [volume, setVolume] = useState(0.7);
   const [uiSfx, setUiSfx] = useState(true);
@@ -514,7 +535,7 @@ export function Kronmark() {
         }}
       >
         <canvas ref={canvasRef} className="h-full w-full" />
-        <div className="absolute top-24 right-3 z-20 flex flex-col gap-2">
+        <div className="absolute top-24 right-3 z-40 flex flex-col gap-2">
           <button className="btn btn-tiny" onClick={() => setShowMainMenu((v) => !v)}>
             Hauptmenü
           </button>
@@ -564,6 +585,14 @@ export function Kronmark() {
               </div>
             </div>
             <ul className="mb-1 ml-auto flex max-w-[60%] flex-wrap justify-end gap-1.5">
+              {(() => {
+                const we = currentWeekEvent(state);
+                return (
+                  <li className="hud-chip text-xs text-gold" title={we.blurb}>
+                    <span>{we.title}</span>
+                  </li>
+                );
+              })()}
               {RES_KEYS.map((key) => {
                 const Icon = ICONS[key];
                 return (
@@ -625,6 +654,12 @@ export function Kronmark() {
                         <>
                           <button className="btn btn-primary" onClick={() => dispatch({ type: "event", pick: "a" })}>4 Wölfe · 300 Gold</button>
                           <button className="btn" onClick={() => dispatch({ type: "event", pick: "b" })}>Rasten</button>
+                        </>
+                      )}
+                      {site.kind === "watchtower" && (
+                        <>
+                          <button className="btn btn-primary" onClick={() => { sfx("click"); dispatch({ type: "event", pick: "a" }); }}>Umland aufklären (Radius 12)</button>
+                          <button className="btn" onClick={() => { sfx("click"); dispatch({ type: "event", pick: "b" }); }}>Karten studieren (+30 XP)</button>
                         </>
                       )}
                       <button className="btn" onClick={() => dispatch({ type: "event", pick: "leave" })}>Weitergehen</button>
@@ -706,8 +741,8 @@ export function Kronmark() {
           </div>
         )}
         {showMainMenu && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/80 p-4">
-            <div className="frame w-full max-w-md p-5">
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 p-4">
+            <div className="frame max-h-[90vh] w-full max-w-md overflow-auto p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-2xl text-gold">Hauptmenü</h2>
                 <button className="btn btn-tiny" onClick={() => setShowMainMenu(false)}>
@@ -715,6 +750,56 @@ export function Kronmark() {
                 </button>
               </div>
               <div className="mt-4 grid gap-4 text-sm">
+                <section className="grid gap-2 border border-gold-dim/50 p-3">
+                  <p className="font-display text-base text-gold">Partie &amp; Spielstand</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      className="btn btn-tiny"
+                      disabled={state.mode === "title"}
+                      onClick={() => {
+                        saveGame(state);
+                        setCanLoad(true);
+                        sfx("gold");
+                        setSeedMsg("Spielstand gespeichert.");
+                      }}
+                    >
+                      Speichern
+                    </button>
+                    <button
+                      className="btn btn-tiny"
+                      disabled={!canLoad}
+                      onClick={() => {
+                        sfx("click");
+                        dispatch({ type: "load" });
+                        setShowMainMenu(false);
+                      }}
+                    >
+                      Spielstand laden
+                    </button>
+                    <button
+                      className="btn btn-tiny"
+                      onClick={() => {
+                        sfx("click");
+                        const nextSeed = ((state.seed * 31 + 17) % 8999) + 1;
+                        dispatch({ type: "fresh", seed: nextSeed, play: true, stance, size: mapSize });
+                        setShowMainMenu(false);
+                      }}
+                    >
+                      Neu beginnen
+                    </button>
+                    <button
+                      className="btn btn-tiny"
+                      onClick={() => {
+                        if (state.mode !== "title") saveGame(state);
+                        sfx("click");
+                        dispatch({ type: "title" });
+                        setShowMainMenu(false);
+                      }}
+                    >
+                      Zum Titelbildschirm
+                    </button>
+                  </div>
+                </section>
                 <section className="grid gap-2 border border-gold-dim/50 p-3">
                   <p className="font-display text-base text-gold">Ton &amp; Klang</p>
                   <div className="flex items-center justify-between gap-2">
@@ -796,6 +881,59 @@ export function Kronmark() {
                     <input type="range" min={220} max={460} step={10} value={sidebarWidth} onChange={(e) => setSidebarWidth(Number(e.target.value))} />
                   </label>
                 </section>
+                <section className="grid gap-2 border border-gold-dim/50 p-3">
+                  <p className="font-display text-base text-gold">Saat-Code &amp; Partie</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <code className="border border-gold-dim/40 bg-ink/60 px-2 py-1 text-parchment">{exportSeedCode(state)}</code>
+                    <button
+                      className="btn btn-tiny"
+                      onClick={() => {
+                        const code = exportSeedCode(state);
+                        void navigator.clipboard?.writeText(code).catch(() => {});
+                        setSeedMsg("Saat-Code kopiert.");
+                      }}
+                    >
+                      Kopieren
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={seedInput}
+                      onChange={(e) => setSeedInput(e.target.value)}
+                      placeholder="KM-42-84-foe"
+                      className="min-w-0 flex-1 border border-gold-dim/50 bg-ink/70 px-2 py-1 text-xs text-parchment"
+                    />
+                    <button
+                      className="btn btn-tiny"
+                      onClick={() => {
+                        const parsed = parseSeedCode(seedInput);
+                        if (!parsed) {
+                          setSeedMsg("Ungültiger Code (Format: KM-Saat-Größe-Haltung).");
+                          return;
+                        }
+                        setStance(parsed.stance);
+                        setMapSize(parsed.size);
+                        dispatch({ type: "fresh", seed: parsed.seed, play: true, stance: parsed.stance, size: parsed.size });
+                        setSeedMsg(`Partie ${exportSeedCode({ seed: parsed.seed, w: parsed.size, lord: parsed.stance === "off" ? null : { stance: parsed.stance } as Game["lord"] })} gestartet.`);
+                        setShowMainMenu(false);
+                      }}
+                    >
+                      Starten
+                    </button>
+                  </div>
+                  {seedMsg && <p className="text-xs text-gold">{seedMsg}</p>}
+                </section>
+                {state.chronicle && state.chronicle.length > 0 && (
+                  <section className="grid gap-1.5 border border-gold-dim/50 p-3">
+                    <p className="font-display text-base text-gold">Chronik ({state.chronicle.length})</p>
+                    <ul className="max-h-28 space-y-1 overflow-auto text-xs text-muted">
+                      {[...state.chronicle].reverse().slice(0, 15).map((entry, idx) => (
+                        <li key={idx}>{entry}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 <div className="flex flex-wrap justify-between gap-2">
                   <button
                     className="btn btn-tiny"
@@ -946,6 +1084,28 @@ export function Kronmark() {
                   </ul>
                 </div>
               )}
+              <div className="mt-4 border-t border-gold-dim/40 pt-3">
+                <h3 className="font-display text-lg">Runenschmiede</h3>
+                <p className="text-xs text-muted">
+                  Dauerhaft +1 Angriff oder +1 Rüstung für {player.hero.name} (1×/Tag · {FORGE_COST.gold ?? 400} Gold, {FORGE_COST.gems ?? 2} Edelsteine).
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    className="btn btn-tiny"
+                    disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
+                    onClick={() => { sfx("build"); dispatch({ type: "forge", stat: "attack" }); }}
+                  >
+                    +1 Angriff schmieden
+                  </button>
+                  <button
+                    className="btn btn-tiny"
+                    disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
+                    onClick={() => { sfx("build"); dispatch({ type: "forge", stat: "defense" }); }}
+                  >
+                    +1 Rüstung schmieden
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -955,6 +1115,11 @@ export function Kronmark() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="font-display text-2xl">Feldschlacht · Runde {state.combat.round}</h2>
+                  {combatTerrainNote(state.combat.terrain) && (
+                    <p className="mt-1 inline-block border border-gold-dim/60 bg-ink/70 px-2 py-0.5 text-xs text-gold">
+                      Gelände: {combatTerrainNote(state.combat.terrain)}
+                    </p>
+                  )}
                   <p className="mt-2 text-sm text-muted">
                     Schneller schlägt zuerst. Warten legt den Haufen ans Rundenende, danach zieht er wieder vorn. Piken fassen Reiter. Reiter fangen Bogen, Wölfe und Wegelagerer.
                   </p>
@@ -968,6 +1133,9 @@ export function Kronmark() {
                   </button>
                   <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || state.combat.guardUsed} onClick={() => dispatch({ type: "brace" })}>
                     Halten
+                  </button>
+                  <button className="btn btn-primary" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
+                    Schnellkampf
                   </button>
                   <button className="btn btn-danger" onClick={() => dispatch({ type: "flee" })}>
                     Abbrechen

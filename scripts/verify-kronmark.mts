@@ -23,6 +23,13 @@ import {
   loadGame,
   SAVE_KEY,
   MAP_SIZES,
+  currentWeekEvent,
+  combatTerrainNote,
+  autoResolveCombat,
+  forgeEmpower,
+  FORGE_COST,
+  exportSeedCode,
+  parseSeedCode,
   type Game,
   type Combat,
   type Combatant,
@@ -396,6 +403,158 @@ function totalHp(u: Combatant) {
   saveGame(g36);
   const loaded36 = loadGame();
   check("Großkarte: Alter 36x36-Spielstand lädt verlustfrei", !!loaded36 && loaded36.w === 36 && loaded36.h === 36 && loaded36.terrain.length === 36 * 36);
+}
+
+
+// === PASS 3 CHECKS: MECHANIK-TIEFE (GELAENDE, WOCHENEVENTS, AUSSICHTSTURM, SCHNELLKAMPF, RUNENSCHMIEDE, CHRONIK, SAAT-CODE) ===
+{
+  // 1. Geländemodifikatoren im Kampf: Hinweistexte, Wald-Deckung (Vorschau = Schlag) & Straße/Sand Initiative im echten Kampfstart
+  check(
+    "Pass 3 Gelände: Hinweistexte für Wald, Straße, Sand",
+    combatTerrainNote("forest") !== null &&
+      combatTerrainNote("road") !== null &&
+      combatTerrainNote("sand") !== null &&
+      combatTerrainNote("grass") === null
+  );
+
+  const gForest = startMapGame(5, "off");
+  gForest.mode = "combat";
+  gForest.combat = makeCombat([makeUnit(0, "pike", 15), makeUnit(1, "bandit", 12)], [0, 1]);
+  gForest.combat.terrain = "forest";
+
+  const gGrass = structuredClone(gForest) as Game;
+  gGrass.combat!.terrain = "grass";
+
+  const prevForest = preview(gForest, 1)!;
+  const prevGrass = preview(gGrass, 1)!;
+  const hpBeforeForest = totalHp(gForest.combat.units[1]);
+  const afterForest = attackTarget(gForest, 1);
+  const actualDamageForest = hpBeforeForest - totalHp(afterForest.combat!.units[1]);
+
+  check(
+    "Pass 3 Gelände: Wald-Deckung reduziert Schaden & Vorschau = Schlag exakt",
+    prevForest.hit <= prevGrass.hit &&
+      prevForest.note.includes("Wald-Deckung") &&
+      prevForest.hit === actualDamageForest,
+    `prevForest=${prevForest.hit}, prevGrass=${prevGrass.hit}, actual=${actualDamageForest}, note=${prevForest.note}`
+  );
+
+  // Real combat start on road (+1 init) vs sand (-1 init)
+  const runTerrainStart = (tile: "road" | "sand" | "grass") => {
+    const g = startMapGame(5, "off");
+    const h = g.players[0].hero;
+    const tx = h.x + 1;
+    const ty = h.y;
+    g.terrain[ty * g.w + tx] = tile;
+    g.monsters.push({ name: "Testbanditen", army: [{ unitId: "bandit", count: 5 }], x: tx, y: ty });
+    h.moves = 20;
+    const inCombat = tryMove(g, tx, ty);
+    return inCombat.combat?.units[0] ? initiative(inCombat.combat.units[0]) : -1;
+  };
+  const initGrass = runTerrainStart("grass");
+  const initRoad = runTerrainStart("road");
+  const initSand = runTerrainStart("sand");
+  check(
+    "Pass 3 Gelände: Straße (+1) und Sand (−1) wirken beim Kampfstart auf Initiative",
+    initGrass > 0 && initRoad === initGrass + 1 && initSand === Math.max(1, initGrass - 1),
+    `grass=${initGrass}, road=${initRoad}, sand=${initSand}`
+  );
+
+  // 2. Deterministische Wochenereignisse
+  const w1 = currentWeekEvent({ seed: 42, day: 1 });
+  const w2a = currentWeekEvent({ seed: 42, day: 8 });
+  const w2b = currentWeekEvent({ seed: 42, day: 8 });
+  check(
+    "Pass 3 Wochenereignis: Woche 1 ruhig, ab Woche 2 deterministisch aus Saat + Woche",
+    w1.id === "calm" && w2a.id !== "calm" && w2a.id === w2b.id,
+    `w1=${w1.id}, w2=${w2a.id}`
+  );
+
+  // Crown week event parity in preview = strike
+  let crownDay = 8;
+  for (let d = 8; d <= 140; d += 7) {
+    if (currentWeekEvent({ seed: 5, day: d }).id === "crown") {
+      crownDay = d;
+      break;
+    }
+  }
+  const gCrown = structuredClone(gGrass) as Game;
+  gCrown.day = crownDay;
+  const prevCrown = preview(gCrown, 1)!;
+  const hpBeforeCrown = totalHp(gCrown.combat!.units[1]);
+  const afterCrown = attackTarget(gCrown, 1);
+  const actualCrown = hpBeforeCrown - totalHp(afterCrown.combat!.units[1]);
+  check(
+    "Pass 3 Wochenereignis: Woche der Krone hält Vorschau = Schlag exakt",
+    currentWeekEvent(gCrown).id === "crown" && prevCrown.hit === actualCrown && prevCrown.hit >= prevGrass.hit,
+    `day=${crownDay}, prev=${prevCrown.hit}, actual=${actualCrown}`
+  );
+
+  // 3. Aussichtsturm (watchtower): gespiegelt auf 84x84, einmalig & lichtet Nebel
+  const gTower = startMapGame(3, "foe");
+  const towers = gTower.sites.filter((site) => site.kind === "watchtower");
+  const tower = towers[0];
+  let revealedBefore = 0;
+  for (const cell of gTower.seen[0]) if (cell) revealedBefore++;
+  gTower.event = tower.id;
+  const afterTower = resolveEvent(gTower, "a");
+  let revealedAfter = 0;
+  for (const cell of afterTower.seen[0]) if (cell) revealedAfter++;
+  const towerAfter = afterTower.sites.find((site) => site.id === tower.id);
+  check(
+    "Pass 3 Aussichtsturm: Auf 84x84 gespiegelt, einmalig & lichtet Nebel",
+    towers.length === 2 && !!towerAfter?.used && revealedAfter > revealedBefore,
+    `towers=${towers.length}, used=${towerAfter?.used}, seen=${revealedBefore}->${revealedAfter}`
+  );
+
+  // 4. Deterministischer Schnellkampf (autoResolveCombat)
+  const gAuto1 = structuredClone(gGrass) as Game;
+  const gAuto2 = structuredClone(gGrass) as Game;
+  const resAuto1 = autoResolveCombat(gAuto1);
+  const resAuto2 = autoResolveCombat(gAuto2);
+  check(
+    "Pass 3 Schnellkampf: Beendet Kampf deterministisch mit identischem Ausgang",
+    resAuto1.mode === "map" &&
+      resAuto2.mode === "map" &&
+      resAuto1.combat === null &&
+      JSON.stringify(resAuto1.players[0].hero.army) === JSON.stringify(resAuto2.players[0].hero.army)
+  );
+
+  // 5. Runenschmiede (forgeEmpower): Kosten, +1 Wert, max. 1x/Tag
+  const gForge = startMapGame(3, "off");
+  const ownTown = gForge.towns.find((t) => t.owner === 0)!;
+  gForge.players[0].hero.x = ownTown.x;
+  gForge.players[0].hero.y = ownTown.y;
+  gForge.players[0].resources.gold = 1000;
+  gForge.players[0].resources.gems = 4;
+  const inTown = openTown(gForge, ownTown.id);
+  const attBefore = inTown.players[0].hero.attack;
+  const forged1 = forgeEmpower(inTown, "attack");
+  const forged2 = forgeEmpower(forged1, "attack");
+  check(
+    "Pass 3 Runenschmiede: Kostet 400 Gold + 2 Edelsteine, gibt +1 Angriff, max. 1x/Tag",
+    FORGE_COST.gold === 400 &&
+      FORGE_COST.gems === 2 &&
+      forged1.players[0].hero.attack === attBefore + 1 &&
+      forged1.players[0].resources.gold === 600 &&
+      forged1.players[0].resources.gems === 2 &&
+      forged2.players[0].hero.attack === attBefore + 1
+  );
+
+  // 6. Chronik & Saat-Code Roundtrip
+  const code = exportSeedCode(gTower);
+  const parsed = parseSeedCode(code);
+  check(
+    "Pass 3 Chronik & Saat-Code: Roundtrip + Chronik wächst mit Aktionen",
+    code === "KM-3-84-foe" &&
+      parsed !== null &&
+      parsed.seed === 3 &&
+      parsed.size === 84 &&
+      parsed.stance === "foe" &&
+      Array.isArray(forged1.chronicle) &&
+      forged1.chronicle.length > 0 &&
+      parseSeedCode("ungueltig") === null
+  );
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
