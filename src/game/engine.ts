@@ -53,7 +53,7 @@ export interface Site {
   id: string;
   x: number;
   y: number;
-  kind: "shrine" | "hermit" | "camp" | "watchtower";
+  kind: "shrine" | "hermit" | "camp" | "watchtower" | "well";
   title: string;
   text: string;
   used: boolean;
@@ -138,6 +138,7 @@ export interface Combatant {
   haste: number;
   guard: boolean;
   blessed?: boolean;
+  warded?: boolean;
   moraleDone?: boolean;
 }
 
@@ -581,6 +582,7 @@ export function attackOf(h: Hero) {
   if (h.worn?.weapon === "sword") n += 2;
   if (h.worn?.weapon === "mace") n += 1;
   if (h.worn?.helm === "helm") n += 1;
+  if (h.worn?.relic === "ring") n += 1;
   return n;
 }
 
@@ -648,6 +650,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const wall = heroForSide(g, def.side);
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
   if (def.guard) raw *= 0.6;
+  if (def.warded) raw *= 0.75;
   return Math.max(1, Math.floor(raw));
 }
 
@@ -861,6 +864,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
   const forced = c.sureLuck && att.side === 0;
   const blessed = !!att.blessed;
+  const warded = !!def.warded;
   const amount = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
   if (volley) {
     c.volley = false;
@@ -869,15 +873,18 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   if (charge) c.bannerStrike = false;
   if (forced) c.sureLuck = false;
   if (blessed) att.blessed = false;
+  if (warded) def.warded = false;
   applyDamage(def, amount);
-  const tags = [volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : ""].filter(Boolean).join(", ");
+  const tags = [volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : ""].filter(Boolean).join(", ");
   const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
   c.log = [line, ...c.log].slice(0, 8);
   if (!ranged && !charge && def.count > 0 && !def.retaliated) {
     def.retaliated = true;
+    const attWarded = !!att.warded;
     const back = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"));
+    if (attWarded) att.warded = false;
     applyDamage(att, back);
-    c.log = [`Gegenschlag ${back}.`, ...c.log].slice(0, 8);
+    c.log = [`Gegenschlag ${back}${attWarded ? " (Schild)" : ""}.`, ...c.log].slice(0, 8);
   }
   att.acted = true;
   if (!living(c, 0)) {
@@ -918,6 +925,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
     charge ? "Ansturm" : "",
     forced ? "Glück" : "",
     att.blessed ? "Segen" : "",
+    def.warded ? "Schild" : "",
     c.terrain === "forest" ? "Wald-Deckung" : "",
     c.exposed === target && !ranged ? "bloß" : "",
   ].filter(Boolean);
@@ -929,6 +937,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
   if (charge) c.bannerStrike = false;
   if (forced) c.sureLuck = false;
   if (att.blessed) att.blessed = false;
+  if (def.warded) def.warded = false;
   applyDamage(def, hit);
   const back =
     !ranged && !charge && def.count > 0 && !def.retaliated
@@ -1219,6 +1228,9 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   } else if (spellId === "bless") {
     tgt.blessed = true;
     c.log = [`Segen liegt auf ${UNITS[tgt.unitId].name}.`, ...c.log].slice(0, 8);
+  } else if (spellId === "ward") {
+    tgt.warded = true;
+    c.log = [`Schutzschild umgibt ${UNITS[tgt.unitId].name}.`, ...c.log].slice(0, 8);
   } else if (spellId === "bolt") {
     applyDamage(tgt, 24);
     c.log = [`Blitz trifft ${UNITS[tgt.unitId].name} für 24.`, ...c.log].slice(0, 8);
@@ -1230,15 +1242,22 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   return g;
 }
 
+export function maxManaOf(h: Hero): number {
+  const base = h.maxMana ?? 0;
+  if (base <= 0) return 0;
+  return base + (h.worn?.relic === "ring" ? 4 : 0);
+}
+
 function refillMana(g: Game, player: 0 | 1) {
   const h = g.players[player].hero;
   const hasSpire = g.towns.some((t) => t.owner === player && t.buildings.includes("spire"));
-  if (hasSpire && (!h.spells || h.spells.length === 0)) {
+  if (hasSpire && (!h.spells || h.spells.length < SPELL_IDS.length)) {
     h.spells = [...SPELL_IDS];
     h.maxMana = Math.max(h.maxMana ?? 0, 12);
   }
-  if ((h.maxMana ?? 0) > 0) {
-    h.mana = h.maxMana;
+  const cap = maxManaOf(h);
+  if (cap > 0) {
+    h.mana = cap;
   }
 }
 
@@ -2022,6 +2041,19 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
       pushLog(g, "Die Karten des Turms geben Erfahrung.");
       tryLevel(g);
     }
+  } else if (site.kind === "well") {
+    if (pick === "a") {
+      hero.mp = Math.max(hero.mp, moveOf(hero)) + 4;
+      const cap = maxManaOf(hero);
+      if (cap > 0) hero.mana = cap;
+      pushLog(g, cap > 0 ? "Die Heilquelle füllt Marsch und Mana auf." : "Die Heilquelle frischt den Marsch auf (+4).");
+    } else {
+      res.crystal += 1;
+      res.gems += 1;
+      hero.xp += 20;
+      pushLog(g, "Die Quelle schenkt Kristall, Edelstein und Erfahrung.");
+      tryLevel(g);
+    }
   } else if (res.gold < 300 && pick === "a") {
     g.note = "Das Lager will 300 Gold.";
     return g;
@@ -2569,6 +2601,29 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W):
         },
       );
     }
+    const wells = pairAround({ x: Math.round(w * 0.28), y: Math.round(h * 0.72) }, 2, 12);
+    if (wells) {
+      sites.push(
+        {
+          id: "well-a",
+          x: wells[0].x,
+          y: wells[0].y,
+          kind: "well",
+          title: "Heilquelle",
+          text: "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.",
+          used: false,
+        },
+        {
+          id: "well-b",
+          x: wells[1].x,
+          y: wells[1].y,
+          kind: "well",
+          title: "Heilquelle",
+          text: "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.",
+          used: false,
+        },
+      );
+    }
   }
   const den = openNear({ x: cx, y: Math.max(4, Math.round(h * 0.28)) }, 1, Math.max(8, sc(8)));
   const lord: Lord | null =
@@ -2668,6 +2723,77 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W):
   return game;
 }
 
+export const SAVE_SLOTS = [1, 2, 3] as const;
+export type SaveSlot = (typeof SAVE_SLOTS)[number];
+
+export interface SaveSlotMeta {
+  slot: SaveSlot;
+  savedAt: number;
+  day: number;
+  turnName: string;
+  size: string;
+  seedCode: string;
+  label: string;
+}
+
+interface StoredSlot {
+  meta: SaveSlotMeta;
+  game: Game;
+}
+
+function slotKey(slot: SaveSlot) {
+  return `${SAVE_KEY}-slot-${slot}`;
+}
+
+function normalizeLoadedGame(parsed: unknown): Game | null {
+  const g = parsed as Game;
+  if (
+    !g ||
+    typeof g.w !== "number" ||
+    typeof g.h !== "number" ||
+    g.w < 24 ||
+    g.h < 24 ||
+    !Array.isArray(g.terrain) ||
+    g.terrain.length !== g.w * g.h ||
+    !Array.isArray(g.players) ||
+    g.players.length !== 2
+  ) {
+    return null;
+  }
+  const cells = g.w * g.h;
+  if (!g.seen || g.seen.length !== 2 || g.seen[0]?.length !== cells || g.seen[1]?.length !== cells) {
+    g.seen = [
+      Array.from({ length: cells }, () => false),
+      Array.from({ length: cells }, () => false),
+    ];
+  }
+  if (g.offer === undefined) g.offer = null;
+  if (!g.deals) g.deals = [];
+  if (!g.sites) g.sites = [];
+  if (!g.quests) g.quests = [];
+  if (!g.chronicle) g.chronicle = [...(g.log ?? [])];
+  if (g.event === undefined) g.event = null;
+  if (g.lord === undefined) g.lord = null;
+  for (const p of g.players) {
+    if (p.hero.xp == null) p.hero.xp = 0;
+    if (p.hero.mana == null) p.hero.mana = 0;
+    if (p.hero.maxMana == null) p.hero.maxMana = 0;
+    if (!p.hero.spells) p.hero.spells = [];
+    if ((p.hero.maxMana ?? 0) > 0 && p.hero.spells.length > 0 && !p.hero.spells.includes("ward")) {
+      p.hero.spells = [...p.hero.spells, "ward"];
+    }
+    if (p.hero.level == null) p.hero.level = 1;
+    if (!p.hero.skills) p.hero.skills = {};
+    if (!p.hero.bag) p.hero.bag = [];
+    if (!p.hero.worn) p.hero.worn = {};
+    if (!p.hero.spent) p.hero.spent = [];
+    if (p.hero.trail == null) p.hero.trail = false;
+  }
+  reveal(g, 0);
+  reveal(g, 1);
+  return g;
+}
+
 export function saveGame(g: Game) {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(g));
@@ -2680,49 +2806,72 @@ export function loadGame(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    const g = JSON.parse(raw) as Game;
-    if (
-      !g ||
-      typeof g.w !== "number" ||
-      typeof g.h !== "number" ||
-      g.w < 24 ||
-      g.h < 24 ||
-      !Array.isArray(g.terrain) ||
-      g.terrain.length !== g.w * g.h ||
-      !Array.isArray(g.players) ||
-      g.players.length !== 2
-    ) {
+    return normalizeLoadedGame(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function saveToSlot(g: Game, slot: SaveSlot, label?: string): SaveSlotMeta | null {
+  try {
+    const meta: SaveSlotMeta = {
+      slot,
+      savedAt: Date.now(),
+      day: g.day,
+      turnName: g.players[g.turn]?.name ?? "Rotsiegel",
+      size: `${g.w}×${g.h}`,
+      seedCode: exportSeedCode(g),
+      label: (label?.trim() || `Tag ${g.day} · ${g.players[g.turn]?.name ?? "Rotsiegel"}`).slice(0, 48),
+    };
+    const payload: StoredSlot = { meta, game: g };
+    localStorage.setItem(slotKey(slot), JSON.stringify(payload));
+    return meta;
+  } catch {
+    return null;
+  }
+}
+
+export function listSaveSlots(): (SaveSlotMeta | null)[] {
+  return SAVE_SLOTS.map((slot) => {
+    try {
+      const raw = localStorage.getItem(slotKey(slot));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as StoredSlot;
+      if (!parsed?.meta || !parsed?.game) return null;
+      return parsed.meta;
+    } catch {
       return null;
     }
-    const cells = g.w * g.h;
-    if (!g.seen || g.seen.length !== 2 || g.seen[0]?.length !== cells || g.seen[1]?.length !== cells) {
-      g.seen = [
-        Array.from({ length: cells }, () => false),
-        Array.from({ length: cells }, () => false),
-      ];
-    }
-    if (g.offer === undefined) g.offer = null;
-    if (!g.deals) g.deals = [];
-    if (!g.sites) g.sites = [];
-    if (!g.quests) g.quests = [];
-    if (!g.chronicle) g.chronicle = [...(g.log ?? [])];
-    if (g.event === undefined) g.event = null;
-    if (g.lord === undefined) g.lord = null;
-    for (const p of g.players) {
-      if (p.hero.xp == null) p.hero.xp = 0;
-      if (p.hero.mana == null) p.hero.mana = 0;
-      if (p.hero.maxMana == null) p.hero.maxMana = 0;
-      if (!p.hero.spells) p.hero.spells = [];
-      if (p.hero.level == null) p.hero.level = 1;
-      if (!p.hero.skills) p.hero.skills = {};
-      if (!p.hero.bag) p.hero.bag = [];
-      if (!p.hero.worn) p.hero.worn = {};
-      if (!p.hero.spent) p.hero.spent = [];
-      if (p.hero.trail == null) p.hero.trail = false;
-    }
-    reveal(g, 0);
-    reveal(g, 1);
-    return g;
+  });
+}
+
+export function loadFromSlot(slot: SaveSlot): Game | null {
+  try {
+    const raw = localStorage.getItem(slotKey(slot));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredSlot;
+    return normalizeLoadedGame(parsed?.game);
+  } catch {
+    return null;
+  }
+}
+
+export function deleteSaveSlot(slot: SaveSlot) {
+  try {
+    localStorage.removeItem(slotKey(slot));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function exportSaveJson(g: Game): string {
+  return JSON.stringify(g);
+}
+
+export function importSaveJson(raw: string): Game | null {
+  try {
+    if (!raw || !raw.trim()) return null;
+    return normalizeLoadedGame(JSON.parse(raw));
   } catch {
     return null;
   }

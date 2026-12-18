@@ -637,16 +637,25 @@ export function renderWorld(
         if (site) {
           const aura = 0.2 + 0.14 * Math.sin(time / 360 + x);
           ctx.fillStyle =
-            site.kind === "shrine" || site.kind === "watchtower"
-              ? `rgba(170, 224, 255, ${aura.toFixed(2)})`
-              : `rgba(240, 206, 128, ${aura.toFixed(2)})`;
+            site.kind === "well"
+              ? `rgba(110, 231, 183, ${(aura + 0.12).toFixed(2)})`
+              : site.kind === "shrine" || site.kind === "watchtower"
+                ? `rgba(170, 224, 255, ${aura.toFixed(2)})`
+                : `rgba(240, 206, 128, ${aura.toFixed(2)})`;
           ctx.beginPath();
           ctx.ellipse(cx, foot, tw() * 0.22, th() * 0.18, 0, 0, Math.PI * 2);
           ctx.fill();
+          if (site.kind === "well") {
+            ctx.strokeStyle = `rgba(103, 232, 249, ${(0.45 + 0.3 * Math.sin(time / 240 + y)).toFixed(2)})`;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(cx, foot, tw() * 0.27, th() * 0.21, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
           const icon = sheet(
             site.kind === "watchtower"
               ? "/game/peak.png"
-              : site.kind === "shrine"
+              : site.kind === "shrine" || site.kind === "well"
                 ? "/game/flowers.png"
                 : site.kind === "hermit"
                   ? "/game/bush.png"

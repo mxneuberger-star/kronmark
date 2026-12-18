@@ -30,6 +30,14 @@ import {
   FORGE_COST,
   exportSeedCode,
   parseSeedCode,
+  SAVE_SLOTS,
+  saveToSlot,
+  listSaveSlots,
+  loadFromSlot,
+  deleteSaveSlot,
+  exportSaveJson,
+  importSaveJson,
+  maxManaOf,
   type Game,
   type Combat,
   type Combatant,
@@ -297,7 +305,7 @@ function totalHp(u: Combatant) {
   const opened = openTown(g);
   const builtSpire = build(opened, "spire");
   const hero = builtSpire.players[0].hero;
-  check("Magie: Magierturm schaltet Zauberbuch & 12/12 Mana frei", (hero.spells?.length ?? 0) === 4 && hero.maxMana === 12 && hero.mana === 12, `spells=${hero.spells?.length}, mana=${hero.mana}/${hero.maxMana}`);
+  check("Magie: Magierturm schaltet Zauberbuch & 12/12 Mana frei", (hero.spells?.length ?? 0) === Object.keys(SPELLS).length && hero.maxMana === 12 && hero.mana === 12, `spells=${hero.spells?.length}, mana=${hero.mana}/${hero.maxMana}`);
 
   // Combat with Haste, Slow, Bolt, Bless + 1/round + preview=strike
   const gSpell = structuredClone(builtSpire);
@@ -554,6 +562,109 @@ function totalHp(u: Combatant) {
       Array.isArray(forged1.chronicle) &&
       forged1.chronicle.length > 0 &&
       parseSeedCode("ungueltig") === null
+  );
+}
+
+
+// === PASS 4 CHECKS: SPEICHER-SLOTS, EXPORT/IMPORT, SCHUTZSCHILD (WARD), HEILQUELLE (WELL) & RUNENRING ===
+{
+  const store = new Map<string, string>();
+  (globalThis as unknown as { localStorage: Storage }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+    clear: () => { store.clear(); },
+    key: () => null,
+    length: 0,
+  };
+
+  // 1. 3 manuelle Speicher-Slots: save, list, load, delete
+  const gSlot = startMapGame(7, "foe");
+  const meta1 = saveToSlot(gSlot, 1, "Testpartie");
+  const listed1 = listSaveSlots();
+  const loaded1 = loadFromSlot(1);
+  deleteSaveSlot(1);
+  const listedAfter = listSaveSlots();
+  check(
+    "Pass 4 Speicher-Slots: 3 Slots, Speichern/Listen/Laden/Löschen",
+    SAVE_SLOTS.length === 3 &&
+      !!meta1 &&
+      listed1[0]?.label === "Testpartie" &&
+      loaded1?.seed === 7 &&
+      listedAfter[0] === null
+  );
+
+  // 2. Export/Import JSON (inkl. Fehlerfall)
+  const rawJson = exportSaveJson(gSlot);
+  const imported = importSaveJson(rawJson);
+  const badImport = importSaveJson("{kaputt");
+  check(
+    "Pass 4 Export/Import: Sauberer JSON-Roundtrip & Abweisung ungültiger Eingaben",
+    !!imported && imported.seed === 7 && imported.w === gSlot.w && badImport === null
+  );
+
+  // 3. Zauber Schutzschild (ward): −25% Schaden & Vorschau = Schlag exakt
+  const gWard = startMapGame(5, "off");
+  gWard.players[0].hero.spells = ["haste", "slow", "bolt", "bless", "ward"];
+  gWard.players[0].hero.mana = 12;
+  gWard.players[0].hero.maxMana = 12;
+  gWard.mode = "combat";
+  gWard.combat = makeCombat([makeUnit(0, "pike", 20), makeUnit(1, "bandit", 15)], [0, 1]);
+  const prevNoWard = preview(gWard, 1)!;
+  const gWithWard = castSpell(gWard, "ward", 0);
+  const prevWithWard = preview(gWithWard, 1)!;
+  const attHpBefore = totalHp(gWithWard.combat!.units[0]);
+  const afterWardAttack = attackTarget(gWithWard, 1);
+  const actualBackWard = attHpBefore - totalHp(afterWardAttack.combat!.units[0]);
+  check(
+    "Pass 4 Schutzschild (ward): Senkt Gegenschlag (−25%) & Vorschau = Schlag exakt",
+    gWithWard.players[0].hero.mana === 9 &&
+      prevWithWard.back !== null &&
+      prevNoWard.back !== null &&
+      prevWithWard.back < prevNoWard.back &&
+      prevWithWard.back === actualBackWard,
+    `noWard=${prevNoWard.back}, withWard=${prevWithWard.back}, actual=${actualBackWard}`
+  );
+
+  // 4. Alt-Spielstand mit Zauberbuch erhält ward automatisch beim Laden
+  const gLegacySpell = startMapGame(3, "off");
+  gLegacySpell.players[0].hero.spells = ["haste", "slow", "bolt", "bless"];
+  gLegacySpell.players[0].hero.maxMana = 12;
+  gLegacySpell.players[0].hero.mana = 12;
+  const importedLegacy = importSaveJson(exportSaveJson(gLegacySpell));
+  check(
+    "Pass 4 Rückwärtskompatibilität: Alt-Zauberbuch erhält Schutzschild (ward) automatisch",
+    !!importedLegacy && importedLegacy.players[0].hero.spells.includes("ward")
+  );
+
+  // 5. Großkarten-Objekt Heilquelle (well): paarweise gespiegelt & einmalig (Marsch + Mana)
+  const gWell = startMapGame(3, "foe");
+  const wells = gWell.sites.filter((site) => site.kind === "well");
+  const well = wells[0];
+  gWell.players[0].hero.mp = 2;
+  gWell.players[0].hero.maxMana = 12;
+  gWell.players[0].hero.mana = 3;
+  gWell.event = well.id;
+  const afterWell = resolveEvent(gWell, "a");
+  const wellAfter = afterWell.sites.find((site) => site.id === well.id);
+  check(
+    "Pass 4 Heilquelle (well): Auf 84x84 gespiegelt, einmalig & füllt Marsch + Mana auf",
+    wells.length === 2 &&
+      !!wellAfter?.used &&
+      afterWell.players[0].hero.mp > 2 &&
+      afterWell.players[0].hero.mana === maxManaOf(afterWell.players[0].hero)
+  );
+
+  // 6. Relikt Runenring (ring): +4 Max-Mana über maxManaOf(hero)
+  const gRing = startMapGame(3, "off");
+  gRing.players[0].hero.maxMana = 12;
+  const baseMax = maxManaOf(gRing.players[0].hero);
+  gRing.players[0].hero.worn.relic = "ring";
+  const ringMax = maxManaOf(gRing.players[0].hero);
+  check(
+    "Pass 4 Runenring (ring): Erhöht Max-Mana um +4 über maxManaOf",
+    ringMax === baseMax + 4,
+    `base=${baseMax}, ring=${ringMax}`
   );
 }
 

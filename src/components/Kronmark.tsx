@@ -44,7 +44,16 @@ import {
   reachable,
   recruit,
   resolveEvent,
+  SAVE_SLOTS,
+  deleteSaveSlot,
+  exportSaveJson,
+  importSaveJson,
+  listSaveSlots,
+  loadFromSlot,
   saveGame,
+  saveToSlot,
+  type SaveSlot,
+  type SaveSlotMeta,
   takeSeat,
   tileName,
   toggleDebug,
@@ -88,6 +97,7 @@ type Action =
   | { type: "grant" }
   | { type: "boot" }
   | { type: "load" }
+  | { type: "replace"; game: Game }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -152,6 +162,8 @@ function reducer(state: Game, action: Action): Game {
     }
     case "load":
       return loadGame() ?? state;
+    case "replace":
+      return action.game;
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
@@ -235,6 +247,10 @@ export function Kronmark() {
   const [panelAlpha, setPanelAlpha] = useState(0.94);
   const [showSet, setShowSet] = useState(false);
   const [showMainMenu, setShowMainMenu] = useState(false);
+  const [slots, setSlots] = useState<(SaveSlotMeta | null)[]>(() => listSaveSlots());
+  const [importText, setImportText] = useState("");
+  const [slotNotice, setSlotNotice] = useState<string | null>(null);
+  const refreshSlots = () => setSlots(listSaveSlots());
   const [seedInput, setSeedInput] = useState("");
   const [seedMsg, setSeedMsg] = useState<string | null>(null);
   const [yieldLens, setYieldLens] = useState(true);
@@ -677,6 +693,12 @@ export function Kronmark() {
                           <button className="btn" onClick={() => { sfx("click"); dispatch({ type: "event", pick: "b" }); }}>Karten studieren (+30 XP)</button>
                         </>
                       )}
+                      {site.kind === "well" && (
+                        <>
+                          <button className="btn btn-primary" onClick={() => { sfx("spell"); dispatch({ type: "event", pick: "a" }); }}>Trinken (Marsch +4 &amp; volles Mana)</button>
+                          <button className="btn" onClick={() => { sfx("gold"); dispatch({ type: "event", pick: "b" }); }}>Schöpfen (+1 Kristall, +1 Edelstein, +20 XP)</button>
+                        </>
+                      )}
                       <button className="btn" onClick={() => dispatch({ type: "event", pick: "leave" })}>Weitergehen</button>
                     </div>
                   </>
@@ -813,6 +835,106 @@ export function Kronmark() {
                     >
                       Zum Titelbildschirm
                     </button>
+                  </div>
+                  <div className="mt-2 grid gap-1.5 border-t border-gold-dim/40 pt-2">
+                    <p className="text-xs uppercase tracking-wider text-muted">Speicher-Slots (1–3)</p>
+                    {SAVE_SLOTS.map((slot, idx) => {
+                      const meta = slots[idx];
+                      return (
+                        <div key={slot} className="flex flex-wrap items-center justify-between gap-1.5 border border-gold-dim/30 px-2 py-1 text-xs">
+                          <div className="min-w-0 flex-1">
+                            <span className="font-semibold text-parchment">Slot {slot}</span>
+                            <span className="ml-1.5 text-muted">
+                              {meta ? `Tag ${meta.day} · ${meta.turnName} · ${meta.size}` : "Leer"}
+                            </span>
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              className="btn btn-tiny"
+                              disabled={state.mode === "title"}
+                              onClick={() => {
+                                saveToSlot(state, slot);
+                                refreshSlots();
+                                sfx("gold");
+                                setSlotNotice(`In Slot ${slot} gespeichert.`);
+                              }}
+                            >
+                              Speichern
+                            </button>
+                            <button
+                              className="btn btn-tiny"
+                              disabled={!meta}
+                              onClick={() => {
+                                const loaded = loadFromSlot(slot);
+                                if (loaded) {
+                                  sfx("click");
+                                  dispatch({ type: "replace", game: loaded });
+                                  setShowMainMenu(false);
+                                }
+                              }}
+                            >
+                              Laden
+                            </button>
+                            {meta && (
+                              <button
+                                className="btn btn-tiny"
+                                onClick={() => {
+                                  deleteSaveSlot(slot);
+                                  refreshSlots();
+                                  sfx("click");
+                                  setSlotNotice(`Slot ${slot} geleert.`);
+                                }}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      <button
+                        className="btn btn-tiny"
+                        disabled={state.mode === "title"}
+                        onClick={() => {
+                          const json = exportSaveJson(state);
+                          if (navigator.clipboard?.writeText) {
+                            navigator.clipboard.writeText(json).catch(() => {});
+                          }
+                          setImportText(json);
+                          sfx("click");
+                          setSlotNotice("Spielstand-JSON kopiert.");
+                        }}
+                      >
+                        JSON exportieren
+                      </button>
+                      <button
+                        className="btn btn-tiny"
+                        disabled={!importText.trim()}
+                        onClick={() => {
+                          const loaded = importSaveJson(importText.trim());
+                          if (loaded) {
+                            sfx("gold");
+                            dispatch({ type: "replace", game: loaded });
+                            setImportText("");
+                            setSlotNotice("Spielstand importiert.");
+                            setShowMainMenu(false);
+                          } else {
+                            setSlotNotice("Ungültiges Spielstand-JSON.");
+                          }
+                        }}
+                      >
+                        JSON importieren
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={importText}
+                      onChange={(e) => setImportText(e.target.value)}
+                      placeholder="Spielstand-JSON hier einfügen…"
+                      className="w-full border border-gold-dim/50 bg-ink/80 px-2 py-1 text-xs text-parchment"
+                    />
+                    {slotNotice && <p className="text-xs text-gold">{slotNotice}</p>}
                   </div>
                 </section>
                 <section className="grid gap-2 border border-gold-dim/50 p-3">
@@ -1330,7 +1452,7 @@ export function Kronmark() {
                                 <span className="block font-display">{u.count > 0 ? `${u.count} ${def.name}` : `${def.name} gefallen`}</span>
                                 <span className="block text-xs">
                                   {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {initiative(u)}
-                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{u.blessed ? " · Segen" : ""}
+                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}
                                   {look ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
                                 </span>
                               </span>

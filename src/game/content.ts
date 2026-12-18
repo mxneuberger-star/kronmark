@@ -255,7 +255,7 @@ export const SLOT_LABEL: Record<SlotId, string> = {
   relic: "Reliquie",
 };
 
-export type ArtId = "sword" | "mace" | "shield" | "helm" | "boots" | "glass" | "ledger" | "string" | "banner" | "clover";
+export type ArtId = "sword" | "mace" | "shield" | "helm" | "boots" | "glass" | "ledger" | "string" | "banner" | "clover" | "ring";
 
 export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string }> = {
   sword: { name: "Klinge", slot: "weapon", blurb: "+2 Angriff. Passiv." },
@@ -268,6 +268,7 @@ export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string }> 
   string: { name: "Bogensehne", slot: "relic", blurb: "Mit Bogenkunst +15% Fernkampf und einmal Salve." },
   banner: { name: "Pikenbanner", slot: "relic", blurb: "Piken +25%. Mit Angriff +10% dazu. Einmal Ansturm." },
   clover: { name: "Klee", slot: "relic", blurb: "Ein Rang Glück. Mit Glück den nächsten Treffer erzwingen." },
+  ring: { name: "Runenring", slot: "relic", blurb: "+1 Angriff und +4 Max-Mana (mit Zauberbuch). Passiv." },
 };
 
 export const BAG_MAX = 6;
@@ -276,7 +277,7 @@ export function buildingById(id: BuildingId): BuildingDef {
   return BUILDINGS.find((b) => b.id === id)!;
 }
 
-export const SPELL_IDS = ["haste", "slow", "bolt", "bless"] as const;
+export const SPELL_IDS = ["haste", "slow", "bolt", "bless", "ward"] as const;
 export type SpellId = (typeof SPELL_IDS)[number];
 
 export interface SpellDef {
@@ -292,4 +293,5 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   slow: { id: "slow", name: "Langsam", cost: 3, target: "enemy", blurb: "−2 Initiative für einen feindlichen Haufen." },
   bolt: { id: "bolt", name: "Blitz", cost: 4, target: "enemy", blurb: "24 direkter Schaden auf einen feindlichen Haufen." },
   bless: { id: "bless", name: "Segen", cost: 3, target: "ally", blurb: "+25% Schaden auf den nächsten Hieb." },
+  ward: { id: "ward", name: "Schutzschild", cost: 3, target: "ally", blurb: "−25% erlittener Schaden beim nächsten Treffer." },
 };
