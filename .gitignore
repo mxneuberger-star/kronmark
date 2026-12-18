@@ -10,3 +10,6 @@ screenshots
 *.log
 .env
 .env.*
+.project_id
+.node_modules.lock
+AGENTS.md
