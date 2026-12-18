@@ -52,14 +52,14 @@ function liftOf(t: Terrain) {
   return 18 * zoom;
 }
 
-export function minimapAt(sx: number, sy: number, viewW: number, viewH: number) {
+export function minimapAt(sx: number, sy: number, viewW: number, viewH: number, mapW = MAP_W, mapH = MAP_H) {
   const box = 168;
   const ox = 12;
   const oy = viewH - box - 12;
   if (sx < ox || sy < oy || sx >= ox + box || sy >= oy + box) return null;
-  const x = Math.floor(((sx - ox) / box) * MAP_W);
-  const y = Math.floor(((sy - oy) / box) * MAP_H);
-  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return null;
+  const x = Math.floor(((sx - ox) / box) * mapW);
+  const y = Math.floor(((sy - oy) / box) * mapH);
+  if (x < 0 || y < 0 || x >= mapW || y >= mapH) return null;
   return { x, y };
 }
 
@@ -70,10 +70,12 @@ function pointInDiamond(sx: number, sy: number, topX: number, topY: number) {
 }
 
 export function pickTile(sx: number, sy: number, cam: { x: number; y: number }, game: Game) {
-  for (let sum = MAP_W + MAP_H - 2; sum >= 0; sum--) {
-    for (let x = MAP_W - 1; x >= 0; x--) {
+  const mapW = game.w || MAP_W;
+  const mapH = game.h || MAP_H;
+  for (let sum = mapW + mapH - 2; sum >= 0; sum--) {
+    for (let x = mapW - 1; x >= 0; x--) {
       const y = sum - x;
-      if (y < 0 || y >= MAP_H) continue;
+      if (y < 0 || y >= mapH) continue;
       if (!explored(game, x, y)) continue;
       const p = iso(x, y, cam);
       const top = p.y - liftOf(terrainAt(game, x, y));
@@ -226,8 +228,8 @@ function paintWall(ctx: CanvasRenderingContext2D, pts: [number, number][], src: 
 }
 
 function drawWalls(ctx: CanvasRenderingContext2D, game: Game, x: number, y: number, px: number, py: number, lift: number, t: Terrain) {
-  const sw = y + 1 < MAP_H ? liftOf(terrainAt(game, x, y + 1)) : 0;
-  const se = x + 1 < MAP_W ? liftOf(terrainAt(game, x + 1, y)) : 0;
+  const sw = y + 1 < game.h ? liftOf(terrainAt(game, x, y + 1)) : 0;
+  const se = x + 1 < game.w ? liftOf(terrainAt(game, x + 1, y)) : 0;
   const src = t === "mountain" || t === "sand" ? "/game/rock.png" : "/game/road.png";
   const left = t === "mountain" ? "rgba(12,10,8,0.45)" : "rgba(28,14,6,0.5)";
   const right = t === "mountain" ? "rgba(20,16,12,0.22)" : "rgba(40,22,8,0.28)";
@@ -279,9 +281,9 @@ function drawTop(
   if (t === "road") {
     const wet =
       (x > 0 && terrainAt(game, x - 1, y) === "water") ||
-      (x + 1 < MAP_W && terrainAt(game, x + 1, y) === "water") ||
+      (x + 1 < game.w && terrainAt(game, x + 1, y) === "water") ||
       (y > 0 && terrainAt(game, x, y - 1) === "water") ||
-      (y + 1 < MAP_H && terrainAt(game, x, y + 1) === "water");
+      (y + 1 < game.h && terrainAt(game, x, y + 1) === "water");
     if (wet) {
       ctx.save();
       diamond(ctx, px, py);
@@ -339,12 +341,14 @@ export function renderWorld(
 
   const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
   const scroll = Math.floor(time / 80);
+  const mapW = game.w || MAP_W;
+  const mapH = game.h || MAP_H;
 
   for (let pass = 0; pass < 2; pass++) {
-    for (let sum = 0; sum < MAP_W + MAP_H - 1; sum++) {
-      for (let x = 0; x < MAP_W; x++) {
+    for (let sum = 0; sum < mapW + mapH - 1; sum++) {
+      for (let x = 0; x < mapW; x++) {
         const y = sum - x;
-        if (y < 0 || y >= MAP_H) continue;
+        if (y < 0 || y >= mapH) continue;
         const t = terrainAt(game, x, y);
         const base = iso(x, y, cam);
         if (!explored(game, x, y)) {
@@ -485,14 +489,14 @@ export function renderWorld(
   const box = 168;
   const ox = 12;
   const oy = viewH - box - 12;
-  const cw = box / MAP_W;
-  const ch = box / MAP_H;
+  const cw = box / mapW;
+  const ch = box / mapH;
   ctx.fillStyle = "rgba(20,14,9,0.88)";
   ctx.fillRect(ox - 4, oy - 4, box + 8, box + 8);
   ctx.strokeStyle = "#8a6a32";
   ctx.strokeRect(ox - 4, oy - 4, box + 8, box + 8);
-  for (let y = 0; y < MAP_H; y++) {
-    for (let x = 0; x < MAP_W; x++) {
+  for (let y = 0; y < mapH; y++) {
+    for (let x = 0; x < mapW; x++) {
       if (!explored(game, x, y)) {
         ctx.fillStyle = "#100c09";
         ctx.fillRect(ox + x * cw, oy + y * ch, cw + 0.4, ch + 0.4);

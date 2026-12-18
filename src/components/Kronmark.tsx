@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, UNITS, type BuildingId, type SkillId, type SlotId, type UnitId } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
   activeUnit,
   adjacentOwnTown,
   attackTarget,
   aiStrike,
   build,
+  castSpell,
   attackOf,
   calendar,
   canPay,
@@ -70,8 +71,9 @@ type Action =
   | { type: "grant" }
   | { type: "boot" }
   | { type: "load" }
-  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance }
+  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number }
   | { type: "event"; pick: "a" | "b" | "leave" }
+  | { type: "spell"; id: SpellId; target: number }
   | { type: "replace"; game: Game };
 
 function reducer(state: Game, action: Action): Game {
@@ -124,12 +126,14 @@ function reducer(state: Game, action: Action): Game {
     case "load":
       return loadGame() ?? state;
     case "fresh": {
-      const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe");
+      const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
       return g;
     }
     case "event":
       return resolveEvent(state, action.pick);
+    case "spell":
+      return castSpell(state, action.id, action.target);
     case "replace":
       return action.game;
     default:
@@ -205,6 +209,7 @@ export function Kronmark() {
   const [panelAlpha, setPanelAlpha] = useState(0.94);
   const [showSet, setShowSet] = useState(false);
   const [stance, setStance] = useState<Stance>("foe");
+  const [span, setSpan] = useState(36);
   const zoomRef = useRef(1);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -364,7 +369,7 @@ export function Kronmark() {
     if (!rect) return;
     setViewZoom(zoomRef.current);
     const local = pickTile(e.clientX - rect.left, e.clientY - rect.top, camRef.current, stateRef.current);
-    const glance = minimapAt(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+    const glance = minimapAt(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, state.w, state.h);
     if (glance) {
       lookRef.current = true;
       camRef.current = cameraOn(glance.x, glance.y, rect.width, rect.height);
@@ -523,9 +528,23 @@ export function Kronmark() {
               <p className="text-xs tracking-[0.22em] text-gold uppercase">Zwei Banner</p>
               <h1 className="mt-2 font-display text-4xl text-parchment sm:text-5xl">Kronmark</h1>
               <p className="mt-3 max-w-md text-base leading-relaxed text-muted">
-                Eine Mark aus dem Samen {state.seed}, sechsunddreißig Felder im Quadrat. Holz zuerst, dann das Heer. Der Nebel weicht nur, wohin du siehst. Ein Bau am Tag, bis die andere Stadt fällt.
+                Eine Mark aus dem Samen {state.seed}, {state.w} Felder im Quadrat. Holz zuerst, dann das Heer. Der Nebel weicht nur, wohin du siehst. Ein Bau am Tag, bis die andere Stadt fällt.
               </p>
-              <div className="mt-6 flex flex-wrap gap-2">
+              <div className="mt-3 flex flex-wrap gap-2">
+                {[36, 48, 64].map((n) => (
+                  <button
+                    key={n}
+                    className={`btn btn-tiny ${span === n ? "btn-primary" : ""}`}
+                    onClick={() => {
+                      setSpan(n);
+                      dispatch({ type: "fresh", seed: state.seed, stance, size: n });
+                    }}
+                  >
+                    {n}×{n}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
                 {(
                   [
                     ["off", "Ohne Fürst"],
@@ -539,7 +558,7 @@ export function Kronmark() {
                     className={`btn btn-tiny ${stance === id ? "btn-primary" : ""}`}
                     onClick={() => {
                       setStance(id);
-                      dispatch({ type: "fresh", seed: state.seed, stance: id });
+                      dispatch({ type: "fresh", seed: state.seed, stance: id, size: span });
                     }}
                   >
                     {label}
@@ -577,7 +596,7 @@ export function Kronmark() {
             <div className="frame w-full max-w-md p-6 text-center">
               <h2 className="font-display text-3xl text-gold">Die Mark gehört {state.players[state.winner].name}</h2>
               <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
-              <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance })}>
+              <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: span })}>
                 Neuer Feldzug
               </button>
             </div>
@@ -715,6 +734,19 @@ export function Kronmark() {
                   <button className="btn" disabled={activeUnit(state.combat)?.side !== 0} onClick={() => dispatch({ type: "wait" })}>
                     Warten
                   </button>
+                  {(Object.keys(SPELLS) as SpellId[]).map((id) => (
+                    <button
+                      key={id}
+                      className="btn btn-tiny"
+                      disabled={!state.combat || activeUnit(state.combat)?.side !== 0 || state.combat.spellUsed || (player.hero.mana ?? 0) < 3}
+                      onClick={() => {
+                        const foe = state.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+                        dispatch({ type: "spell", id, target: foe < 0 ? 0 : foe });
+                      }}
+                    >
+                      {SPELLS[id].name}
+                    </button>
+                  ))}
                   <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || state.combat.relicUsed} onClick={() => dispatch({ type: "relic" })}>
                     Reliquie
                   </button>
@@ -831,6 +863,7 @@ export function Kronmark() {
           <h2 className={`font-display text-2xl ${tone}`}>{player.name}</h2>
           <p className="text-sm text-muted">
             {player.hero.name} · Stufe {player.hero.level} · Angriff {attackOf(player.hero)} · Rüstung {defenseOf(player.hero)} · Marsch {player.hero.mp}/{moveOf(player.hero)}
+            {(player.hero.manaMax ?? 0) > 0 ? ` · Mana ${player.hero.mana}/${player.hero.manaMax}` : ""}
           </p>
           {state.lord && (
             <p className="mt-1 text-xs text-muted">
@@ -957,7 +990,7 @@ export function Kronmark() {
             <button className="btn" onClick={() => dispatch({ type: "grant" })}>
               Vorrat und Marsch
             </button>
-            <button className="btn" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 7) % 9000, play: true, stance })}>
+            <button className="btn" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 7) % 9000, play: true, stance, size: span })}>
               Andere Karte
             </button>
           </div>

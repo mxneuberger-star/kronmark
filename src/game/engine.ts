@@ -6,6 +6,9 @@ import {
   RES_LABEL,
   SKILL_IDS,
   SKILLS,
+  MANA_MAX,
+  SPELL_COST,
+  SPELLS,
   UNITS,
   buildingById,
   type ArtId,
@@ -14,11 +17,14 @@ import {
   type ResKey,
   type SkillId,
   type SlotId,
+  type SpellId,
   type UnitId,
 } from "./content";
 
 export const MAP_W = 36;
 export const MAP_H = 36;
+let GW = MAP_W;
+let GH = MAP_H;
 export const SAVE_KEY = "kronmark-v2";
 
 export type Terrain = "grass" | "forest" | "water" | "mountain" | "road" | "sand";
@@ -111,6 +117,8 @@ export interface Hero {
   spent: string[];
   trail: boolean;
   army: Stack[];
+  mana: number;
+  manaMax: number;
 }
 
 export interface Player {
@@ -151,6 +159,9 @@ export interface Combat {
   bannerStrike: boolean;
   sureLuck: boolean;
   exposed: number | null;
+  spellUsed: boolean;
+  bless: boolean;
+  mood: ["high" | "low" | "steady", "high" | "low" | "steady"];
 }
 
 export interface Game {
@@ -196,15 +207,20 @@ function rng32(seed: number) {
 }
 
 function idx(x: number, y: number) {
-  return y * MAP_W + x;
+  return y * GW + x;
 }
 
 export function inMap(x: number, y: number) {
-  return x >= 0 && y >= 0 && x < MAP_W && y < MAP_H;
+  return x >= 0 && y >= 0 && x < GW && y < GH;
+}
+
+function bind(g: { w?: number; h?: number }) {
+  if (g.w) GW = g.w;
+  if (g.h) GH = g.h;
 }
 
 export function terrainAt(g: Game, x: number, y: number): Terrain {
-  return g.terrain[idx(x, y)] ?? "grass";
+  return g.terrain[y * (g.w || GW) + x] ?? "grass";
 }
 
 export function current(g: Game): Player {
@@ -275,8 +291,8 @@ function heroAt(g: Game, x: number, y: number, not?: 0 | 1) {
 }
 
 function blocked(g: Game, x: number, y: number, dest: { x: number; y: number }, mover: 0 | 1) {
-  if (!inMap(x, y)) return true;
-  if (g.seen && !g.seen[mover][idx(x, y)]) return true;
+  if (x < 0 || y < 0 || x >= g.w || y >= g.h) return true;
+  if (g.seen && !g.seen[mover][y * g.w + x]) return true;
   if (stepPrice(terrainAt(g, x, y), g.players[mover].hero) == null) return true;
   const isDest = x === dest.x && y === dest.y;
   if (monsterAt(g, x, y) >= 0 && !isDest) return true;
@@ -339,7 +355,8 @@ function spread(g: Game, goal: { x: number; y: number } | null) {
 }
 
 export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
-  if (!inMap(tx, ty)) return null;
+  bind(g);
+  if (tx < 0 || ty < 0 || tx >= g.w || ty >= g.h) return null;
   const hero = current(g).hero;
   if (hero.x === tx && hero.y === ty) return [];
   const dest = { x: tx, y: ty };
@@ -558,6 +575,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const target = g.combat?.units.indexOf(def) ?? -1;
   if (g.combat && target >= 0 && g.combat.exposed === target && !A.ranged) heroPct += 0.25;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
+  if (g.combat?.bless && att.side === 0) raw *= 1.25;
   raw *= factor;
   const wall = heroForSide(g, def.side);
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
@@ -570,6 +588,22 @@ function edge(att: UnitId, def: UnitId) {
   if (att === "rider" && (def === "bow" || def === "wolf" || def === "bandit")) return 1.3;
   if (att === "bow" && (def === "pike" || def === "ogre")) return 1.15;
   return 1;
+}
+
+export function armyMood(army: Stack[]): "high" | "low" | "steady" {
+  const live = army.filter((s) => s.count > 0);
+  if (live.length === 0) return "steady";
+  const faction = (id: UnitId) => (id === "wolf" || id === "bandit" || id === "ogre" || id === "wyrm" ? "wild" : "crown");
+  const kinds = new Set(live.map((s) => faction(s.unitId)));
+  return kinds.size === 1 ? "high" : "low";
+}
+
+export function moraleRoll(seed: number, round: number, index: number, mood: "high" | "low" | "steady"): "extra" | "skip" | "hold" {
+  if (mood === "steady") return "hold";
+  const n = (seed * 17 + round * 13 + index * 5) % 100;
+  if (n < 0) return "hold";
+  if (mood === "high") return n < 20 ? "extra" : "hold";
+  return n < 20 ? "skip" : "hold";
 }
 
 export function power(army: Stack[]) {
@@ -663,6 +697,7 @@ function advance(c: Combat) {
     }
   }
   c.round += 1;
+  c.spellUsed = false;
   c.cursor = 0;
   c.order = orderOf(c.units);
   park();
@@ -761,6 +796,8 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
   const forced = c.sureLuck && att.side === 0;
   const amount = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
+  const blessed = !!(c.bless && att.side === 0);
+  if (blessed) c.bless = false;
   if (volley) {
     c.volley = false;
     c.exposed = c.units.indexOf(def);
@@ -768,7 +805,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   if (charge) c.bannerStrike = false;
   if (forced) c.sureLuck = false;
   applyDamage(def, amount);
-  const tags = [volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : ""].filter(Boolean).join(", ");
+  const tags = [volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : ""].filter(Boolean).join(", ");
   const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
   c.log = [line, ...c.log].slice(0, 8);
   if (!ranged && !charge && def.count > 0 && !def.retaliated) {
@@ -804,6 +841,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
     state.combat.volley && ranged ? "Salve" : "",
     charge ? "Ansturm" : "",
     state.combat.sureLuck ? "Glück" : "",
+    state.combat.bless ? "Segen" : "",
     state.combat.exposed === target && !ranged ? "bloß" : "",
   ].filter(Boolean);
   return { hit, back, note: notes.length ? notes.join(" · ") : null };
@@ -824,6 +862,55 @@ export function waitTurn(state: Game): Game {
   att.acted = true;
   c.log = [`${UNITS[att.unitId].name} wartet.`, ...c.log].slice(0, 8);
   advance(c);
+  return g;
+}
+
+export function castSpell(state: Game, spell: SpellId, target = 0): Game {
+  if (state.mode !== "combat" || !state.combat) return noted(state, "Kein Feld.");
+  const c0 = state.combat;
+  const h0 = state.players[state.turn].hero;
+  if ((h0.manaMax ?? 0) < MANA_MAX) return noted(state, "Ohne Magierturm kein Spruch.");
+  if (c0.spellUsed) return noted(state, "Ein Spruch pro Runde.");
+  if ((h0.mana ?? 0) < SPELL_COST) return noted(state, "Zu wenig Mana.");
+  const att0 = activeUnit(c0);
+  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
+  if ((spell === "slow" || spell === "bolt") && (!c0.units[target] || c0.units[target].side !== 1 || c0.units[target].count <= 0)) {
+    return noted(state, "Kein Ziel.");
+  }
+  const g = structuredClone(state) as Game;
+  const c = g.combat!;
+  const h = g.players[g.turn].hero;
+  const att = activeUnit(c)!;
+  h.mana -= SPELL_COST;
+  c.spellUsed = true;
+  if (spell === "haste") {
+    att.haste += 2;
+    c.log = [`Eile. Initiative ${initiative(att)}.`, ...c.log].slice(0, 8);
+  } else if (spell === "slow") {
+    const def = c.units[target];
+    def.haste -= 2;
+    c.log = [`Bannen. ${UNITS[def.unitId].name} Initiative ${initiative(def)}.`, ...c.log].slice(0, 8);
+  } else if (spell === "bolt") {
+    const def = c.units[target];
+    applyDamage(def, 12);
+    c.log = [`Blitz trifft ${UNITS[def.unitId].name} für 12.`, ...c.log].slice(0, 8);
+    if (!living(c, 1)) finishCombat(g, "win");
+  } else {
+    c.bless = true;
+    c.log = ["Segen liegt auf dem nächsten Hieb.", ...c.log].slice(0, 8);
+  }
+  g.note = SPELLS[spell].name;
+  return g;
+}
+
+export function startSkirmish(state: Game, enemy: Stack[] = [{ unitId: "wolf", count: 6 }]): Game {
+  const g = structuredClone(state) as Game;
+  g.mode = "map";
+  g.winner = null;
+  g.offer = null;
+  g.event = null;
+  const h = g.players[g.turn].hero;
+  beginCombat(g, "monster", enemy, null, h.x, h.y, h.x, h.y);
   return g;
 }
 
@@ -959,7 +1046,7 @@ export function invokeRelic(state: Game): Game {
       const g = structuredClone(state) as Game;
       const h = g.players[g.turn].hero;
       h.spent.push("glass");
-      paintSight(g.seen[g.turn], h.x, h.y, heroSight(g, g.turn) + 3);
+      paintSight(g.seen[g.turn], h.x, h.y, heroSight(g, g.turn) + 3, g.w, g.h);
       g.note = "Das Fernglas öffnet den nächsten Ring.";
       return g;
     }
@@ -1075,6 +1162,9 @@ function beginCombat(
     bannerStrike: false,
     sureLuck: false,
     exposed: null,
+    spellUsed: false,
+    bless: false,
+    mood: [armyMood(g.players[g.turn].hero.army), armyMood(enemy)],
   };
   g.mode = "combat";
   const first = activeUnit(g.combat);
@@ -1169,6 +1259,10 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   if (town && town.owner === g.turn) {
     g.mode = "town";
     g.focusTown = town.id;
+    if (town.buildings.includes("spire")) {
+      hero.manaMax = MANA_MAX;
+      hero.mana = MANA_MAX;
+    }
   }
   const site = g.sites.find((s) => !s.used && s.x === dest.x && s.y === dest.y);
   if (site) {
@@ -1184,11 +1278,11 @@ function growthOf(town: Town, id: UnitId) {
   return town.buildings.includes("citadel") ? Math.ceil(base * 1.5) : base;
 }
 
-function paintSight(seen: boolean[], cx: number, cy: number, radius: number) {
+function paintSight(seen: boolean[], cx: number, cy: number, radius: number, w: number, h: number) {
   for (let y = cy - radius; y <= cy + radius; y++) {
     for (let x = cx - radius; x <= cx + radius; x++) {
-      if (!inMap(x, y)) continue;
-      if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) <= radius) seen[idx(x, y)] = true;
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) <= radius) seen[y * w + x] = true;
     }
   }
 }
@@ -1208,13 +1302,13 @@ function townSight(town: Town) {
 export function reveal(g: Game, player: 0 | 1) {
   if (!g.seen?.[player]) return;
   const h = g.players[player].hero;
-  paintSight(g.seen[player], h.x, h.y, heroSight(g, player));
+  paintSight(g.seen[player], h.x, h.y, heroSight(g, player), g.w, g.h);
   const town = g.towns.find((t) => t.owner === player);
-  if (town) paintSight(g.seen[player], town.x, town.y, townSight(town));
+  if (town) paintSight(g.seen[player], town.x, town.y, townSight(town), g.w, g.h);
 }
 
 export function explored(g: Game, x: number, y: number) {
-  return !!g.seen?.[g.turn]?.[idx(x, y)];
+  return !!g.seen?.[g.turn]?.[y * (g.w || GW) + x];
 }
 
 export function inSight(g: Game, x: number, y: number) {
@@ -1339,6 +1433,10 @@ export function openTown(state: Game): Game {
   }
   g.mode = "town";
   g.focusTown = town.id;
+  if (town.buildings.includes("spire")) {
+    hero.manaMax = MANA_MAX;
+    hero.mana = MANA_MAX;
+  }
   return g;
 }
 
@@ -1377,7 +1475,11 @@ export function build(state: Game, id: BuildingId): Game {
   if (def.recruits) {
     town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + growthOf(town, def.recruits);
   }
-  if (id === "spire") g.players[g.turn].hero.attack += 2;
+  if (id === "spire") {
+    g.players[g.turn].hero.attack += 2;
+    g.players[g.turn].hero.manaMax = MANA_MAX;
+    g.players[g.turn].hero.mana = MANA_MAX;
+  }
   if (id === "watch") reveal(g, g.turn);
   pushLog(g, `${town.name}: ${def.name} steht.`);
   return g;
@@ -1494,7 +1596,8 @@ function meetLord(g: Game, player: 0 | 1) {
 }
 
 function lordField(g: Game, lord: Lord, stub: Hero) {
-  const start = lord.y * MAP_W + lord.x;
+  bind(g);
+  const start = lord.y * g.w + lord.x;
   const dist = new Map<number, number>([[start, 0]]);
   const prev = new Map<number, number>();
   const buckets: number[][] = [[start]];
@@ -1510,8 +1613,8 @@ function lordField(g: Game, lord: Lord, stub: Hero) {
     for (let i = 0; i < bucket.length; i++) {
       const cur = bucket[i];
       if (dist.get(cur) !== cost) continue;
-      const x = cur % MAP_W;
-      const y = Math.floor(cur / MAP_W);
+      const x = cur % GW;
+      const y = Math.floor(cur / GW);
       if (cur !== start && (monsterAt(g, x, y) >= 0 || heroAt(g, x, y) != null)) continue;
       for (const [dx, dy] of dirs) {
         const nx = x + dx;
@@ -1520,7 +1623,7 @@ function lordField(g: Game, lord: Lord, stub: Hero) {
         const price = stepPrice(terrainAt(g, nx, ny), stub);
         if (price == null) continue;
         const nd = cost + price;
-        const nk = ny * MAP_W + nx;
+        const nk = ny * GW + nx;
         if (nd < (dist.get(nk) ?? 1e9)) {
           dist.set(nk, nd);
           prev.set(nk, cur);
@@ -1535,11 +1638,11 @@ function lordField(g: Game, lord: Lord, stub: Hero) {
 
 function lordStep(g: Game, lord: Lord, goal: { x: number; y: number }, stub: Hero) {
   const { dist, prev, start } = lordField(g, lord, stub);
-  const key = goal.y * MAP_W + goal.x;
+  const key = goal.y * GW + goal.x;
   if (!dist.has(key) || key === start) return null;
   let k = key;
   let guard = 0;
-  while (prev.get(k) !== start && guard < MAP_W * MAP_H) {
+  while (prev.get(k) !== start && guard < GW * GH) {
     const back = prev.get(k);
     if (back == null) return null;
     k = back;
@@ -1548,7 +1651,7 @@ function lordStep(g: Game, lord: Lord, goal: { x: number; y: number }, stub: Her
   if (prev.get(k) !== start) return null;
   const price = dist.get(k) ?? 99;
   if (price > lord.mp) return null;
-  return { x: k % MAP_W, y: Math.floor(k / MAP_W) };
+  return { x: k % GW, y: Math.floor(k / GW) };
 }
 
 function actLord(g: Game) {
@@ -1822,7 +1925,7 @@ export function debugGrant(state: Game): Game {
 type Pt = { x: number; y: number };
 
 function mirrorPt(p: Pt): Pt {
-  return { x: MAP_W - 1 - p.x, y: MAP_H - 1 - p.y };
+  return { x: GW - 1 - p.x, y: GH - 1 - p.y };
 }
 
 function cheb(a: Pt, b: Pt) {
@@ -1830,7 +1933,7 @@ function cheb(a: Pt, b: Pt) {
 }
 
 function route(start: Pt, goal: Pt, priceAt: (x: number, y: number) => number): Pt[] {
-  const key = (x: number, y: number) => y * MAP_W + x;
+  const key = (x: number, y: number) => y * GW + x;
   const startK = key(start.x, start.y);
   const goalK = key(goal.x, goal.y);
   const dist = new Map<number, number>([[startK, 0]]);
@@ -1852,19 +1955,19 @@ function route(start: Pt, goal: Pt, priceAt: (x: number, y: number) => number): 
         const path: Pt[] = [];
         let k: number | undefined = goalK;
         while (k !== undefined) {
-          path.push({ x: k % MAP_W, y: Math.floor(k / MAP_W) });
+          path.push({ x: k % GW, y: Math.floor(k / GW) });
           if (k === startK) break;
           k = prev.get(k);
         }
         path.reverse();
         return path;
       }
-      const x = cur % MAP_W;
-      const y = Math.floor(cur / MAP_W);
+      const x = cur % GW;
+      const y = Math.floor(cur / GW);
       for (const [dx, dy] of dirs) {
         const nx = x + dx;
         const ny = y + dy;
-        if (nx <= 0 || ny <= 0 || nx >= MAP_W - 1 || ny >= MAP_H - 1) continue;
+        if (nx <= 0 || ny <= 0 || nx >= GW - 1 || ny >= GH - 1) continue;
         const price = priceAt(nx, ny);
         const nd = cost + price;
         const nk = key(nx, ny);
@@ -1880,17 +1983,19 @@ function route(start: Pt, goal: Pt, priceAt: (x: number, y: number) => number): 
   return [start, goal];
 }
 
-function buildMap(rand: () => number) {
-  const red: Pt = { x: 5, y: 30 };
+function buildMap(rand: () => number, span = 36) {
+  GW = span;
+  GH = span;
+  const red: Pt = { x: Math.max(4, Math.round(span * 0.14)), y: span - 6 };
   const blue = mirrorPt(red);
-  const terrain: Terrain[] = Array.from({ length: MAP_W * MAP_H }, () => "grass" as Terrain);
+  const terrain: Terrain[] = Array.from({ length: GW * GH }, () => "grass" as Terrain);
   const gw = 7;
   const gh = 7;
   const grid: number[] = [];
   for (let i = 0; i < gw * gh; i++) grid.push(rand());
   const sample = (x: number, y: number) => {
-    const fx = (x / (MAP_W - 1)) * (gw - 1);
-    const fy = (y / (MAP_H - 1)) * (gh - 1);
+    const fx = (x / (GW - 1)) * (gw - 1);
+    const fy = (y / (GH - 1)) * (gh - 1);
     const x0 = Math.floor(fx);
     const y0 = Math.floor(fy);
     const x1 = Math.min(gw - 1, x0 + 1);
@@ -1902,11 +2007,11 @@ function buildMap(rand: () => number) {
     const b = at(x0, y1) * (1 - tx) + at(x1, y1) * tx;
     return a * (1 - ty) + b * ty;
   };
-  const field = (x: number, y: number) => (sample(x, y) + sample(MAP_W - 1 - x, MAP_H - 1 - y)) / 2;
+  const field = (x: number, y: number) => (sample(x, y) + sample(GW - 1 - x, GH - 1 - y)) / 2;
   const home = (x: number, y: number) => Math.min(cheb({ x, y }, red), cheb({ x, y }, blue));
-  for (let y = 0; y < MAP_H; y++) {
-    for (let x = 0; x < MAP_W; x++) {
-      if (x === 0 || y === 0 || x === MAP_W - 1 || y === MAP_H - 1) {
+  for (let y = 0; y < GH; y++) {
+    for (let x = 0; x < GW; x++) {
+      if (x === 0 || y === 0 || x === GW - 1 || y === GH - 1) {
         terrain[idx(x, y)] = "mountain";
         continue;
       }
@@ -1929,11 +2034,11 @@ function buildMap(rand: () => number) {
   const door: Pt[] = [mid, { x: 18, y: 18 }, { x: 18, y: 17 }];
   const road = [...first, ...door, ...first.map(mirrorPt).reverse()];
   for (const p of road) {
-    if (p.x <= 0 || p.y <= 0 || p.x >= MAP_W - 1 || p.y >= MAP_H - 1) continue;
+    if (p.x <= 0 || p.y <= 0 || p.x >= GW - 1 || p.y >= GH - 1) continue;
     terrain[idx(p.x, p.y)] = "road";
   }
-  for (let y = 1; y < MAP_H - 1; y++) {
-    for (let x = 1; x < MAP_W - 1; x++) {
+  for (let y = 1; y < GH - 1; y++) {
+    for (let x = 1; x < GW - 1; x++) {
       if (terrain[idx(x, y)] !== "grass") continue;
       if (
         terrain[idx(x - 1, y)] === "water" ||
@@ -1963,7 +2068,7 @@ function spotNear(
     for (let y = origin.y - d; y <= origin.y + d; y++) {
       for (let x = origin.x - d; x <= origin.x + d; x++) {
         if (Math.max(Math.abs(x - origin.x), Math.abs(y - origin.y)) !== d) continue;
-        if (x <= 0 || y <= 0 || x >= MAP_W - 1 || y >= MAP_H - 1) continue;
+        if (x <= 0 || y <= 0 || x >= GW - 1 || y >= GH - 1) continue;
         if (cheb({ x, y }, origin) > cheb({ x, y }, other)) continue;
         const t = terrain[idx(x, y)];
         if (t === "water" || t === "mountain") continue;
@@ -1980,9 +2085,10 @@ function spotNear(
   return null;
 }
 
-export function newGame(seed = 3, stance: Stance = "foe"): Game {
+export function newGame(seed = 3, stance: Stance = "foe", size = 36): Game {
   const rand = rng32(seed);
-  const { terrain, red, blue } = buildMap(rand);
+  const span = Math.max(24, Math.min(96, Math.round(size)));
+  const { terrain, red, blue } = buildMap(rand, span);
 
   const occupied = new Set([`${red.x},${red.y}`, `${blue.x},${blue.y}`]);
   const claim = (p: Pt) => {
@@ -2052,7 +2158,7 @@ export function newGame(seed = 3, stance: Stance = "foe"): Game {
       for (let y = origin.y - d; y <= origin.y + d; y++) {
         for (let x = origin.x - d; x <= origin.x + d; x++) {
           if (Math.max(Math.abs(x - origin.x), Math.abs(y - origin.y)) !== d) continue;
-          if (x <= 0 || y <= 0 || x >= MAP_W - 1 || y >= MAP_H - 1) continue;
+          if (x <= 0 || y <= 0 || x >= GW - 1 || y >= GH - 1) continue;
           const t = terrain[idx(x, y)];
           if (t === "water" || t === "mountain") continue;
           const key = `${x},${y}`;
@@ -2149,15 +2255,17 @@ export function newGame(seed = 3, stance: Stance = "foe"): Game {
     worn: {},
     spent: [],
     trail: false,
+    mana: 0,
+    manaMax: 0,
     army: [{ unitId: "pike", count: 14 }],
   });
   const seen: [boolean[], boolean[]] = [
-    Array.from({ length: MAP_W * MAP_H }, () => false),
-    Array.from({ length: MAP_W * MAP_H }, () => false),
+    Array.from({ length: GW * GH }, () => false),
+    Array.from({ length: GW * GH }, () => false),
   ];
   const game: Game = {
-    w: MAP_W,
-    h: MAP_H,
+    w: GW,
+    h: GH,
     terrain,
     mines,
     monsters,
@@ -2219,36 +2327,52 @@ export function saveGame(g: Game) {
   }
 }
 
+export function restoreGame(raw: unknown): Game | null {
+  if (!raw || typeof raw !== "object") return null;
+  const g = raw as Game;
+  if (!Array.isArray(g.players) || g.players.length !== 2) return null;
+  if (typeof g.w !== "number" || typeof g.h !== "number" || g.w < 8 || g.h < 8) return null;
+  if (!Array.isArray(g.terrain) || g.terrain.length !== g.w * g.h) return null;
+  bind(g);
+  if (!g.seen || g.seen.length !== 2 || g.seen[0]?.length !== g.w * g.h) {
+    g.seen = [Array.from({ length: g.w * g.h }, () => false), Array.from({ length: g.w * g.h }, () => false)];
+  }
+  if (g.offer === undefined) g.offer = null;
+  if (!g.deals) g.deals = [];
+  if (!g.sites) g.sites = [];
+  if (!g.quests) g.quests = [];
+  if (g.event === undefined) g.event = null;
+  if (g.lord === undefined) g.lord = null;
+  if (!g.mines) g.mines = [];
+  if (!g.monsters) g.monsters = [];
+  if (!g.chests) g.chests = [];
+  if (!g.log) g.log = [];
+  for (const p of g.players) {
+    if (p.hero.xp == null) p.hero.xp = 0;
+    if (p.hero.level == null) p.hero.level = 1;
+    if (!p.hero.skills) p.hero.skills = {};
+    if (!p.hero.bag) p.hero.bag = [];
+    if (!p.hero.worn) p.hero.worn = {};
+    if (!p.hero.spent) p.hero.spent = [];
+    if (p.hero.trail == null) p.hero.trail = false;
+    if (p.hero.mana == null) p.hero.mana = 0;
+    if (p.hero.manaMax == null) p.hero.manaMax = 0;
+  }
+  if (g.combat) {
+    if (g.combat.spellUsed == null) g.combat.spellUsed = false;
+    if (g.combat.bless == null) g.combat.bless = false;
+    if (!g.combat.mood) g.combat.mood = ["steady", "steady"];
+  }
+  reveal(g, 0);
+  reveal(g, 1);
+  return g;
+}
+
 export function loadGame(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    const g = JSON.parse(raw) as Game;
-    if (!g || g.w !== MAP_W || !Array.isArray(g.players) || g.players.length !== 2) return null;
-    if (!g.seen || g.seen.length !== 2) {
-      g.seen = [
-        Array.from({ length: MAP_W * MAP_H }, () => false),
-        Array.from({ length: MAP_W * MAP_H }, () => false),
-      ];
-    }
-    if (g.offer === undefined) g.offer = null;
-    if (!g.deals) g.deals = [];
-    if (!g.sites) g.sites = [];
-    if (!g.quests) g.quests = [];
-    if (g.event === undefined) g.event = null;
-    if (g.lord === undefined) g.lord = null;
-    for (const p of g.players) {
-      if (p.hero.xp == null) p.hero.xp = 0;
-      if (p.hero.level == null) p.hero.level = 1;
-      if (!p.hero.skills) p.hero.skills = {};
-      if (!p.hero.bag) p.hero.bag = [];
-      if (!p.hero.worn) p.hero.worn = {};
-      if (!p.hero.spent) p.hero.spent = [];
-      if (p.hero.trail == null) p.hero.trail = false;
-    }
-    reveal(g, 0);
-    reveal(g, 1);
-    return g;
+    return restoreGame(JSON.parse(raw));
   } catch {
     return null;
   }

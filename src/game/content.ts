@@ -185,7 +185,7 @@ export const BUILDINGS: BuildingDef[] = [
   {
     id: "spire",
     name: "Magierturm",
-    blurb: "Der Bannerherr schlägt härter (+2 Angriff).",
+    blurb: "Der Bannerherr schlägt härter (+2 Angriff) und führt 12 Mana.",
     cost: { gold: 2000, ore: 5, crystal: 2 },
     requires: ["watch"],
   },
@@ -261,6 +261,19 @@ export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string }> 
 };
 
 export const BAG_MAX = 6;
+
+export const MANA_MAX = 12;
+export const SPELL_COST = 3;
+
+export const SPELL_IDS = ["haste", "slow", "bolt", "bless"] as const;
+export type SpellId = (typeof SPELL_IDS)[number];
+
+export const SPELLS: Record<SpellId, { name: string; blurb: string }> = {
+  haste: { name: "Eile", blurb: "+2 Initiative auf den eigenen Haufen." },
+  slow: { name: "Bannen", blurb: "−2 Initiative auf einen feindlichen Haufen." },
+  bolt: { name: "Blitz", blurb: "12 Schaden, ohne Gegenschlag." },
+  bless: { name: "Segen", blurb: "Der nächste eigene Schlag trifft um ein Viertel härter." },
+};
 
 export function buildingById(id: BuildingId): BuildingDef {
   return BUILDINGS.find((b) => b.id === id)!;
