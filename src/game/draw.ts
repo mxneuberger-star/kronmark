@@ -14,7 +14,7 @@ const BASE_W = 112;
 const BASE_H = 56;
 let zoom = 1;
 export function setViewZoom(n: number) {
-  zoom = Math.max(0.55, Math.min(1.75, n));
+  zoom = Math.max(0.35, Math.min(1.75, n));
 }
 export function getViewZoom() {
   return zoom;
@@ -339,6 +339,87 @@ function drawTop(
   }
 }
 
+interface EntityIndex {
+  townMap: Map<number, Game["towns"][number]>;
+  mineMap: Map<number, Game["mines"][number]>;
+  monsterMap: Map<number, Game["monsters"][number]>;
+  chestMap: Map<number, Game["chests"][number]>;
+  siteMap: Map<number, NonNullable<Game["sites"]>[number]>;
+}
+
+const indexCache = new WeakMap<Game, EntityIndex>();
+
+function getEntityIndex(game: Game): EntityIndex {
+  const hit = indexCache.get(game);
+  if (hit) return hit;
+  const W = game.w;
+  const townMap = new Map<number, Game["towns"][number]>();
+  for (const tn of game.towns) townMap.set(tn.y * W + tn.x, tn);
+  const mineMap = new Map<number, Game["mines"][number]>();
+  for (const m of game.mines) mineMap.set(m.y * W + m.x, m);
+  const monsterMap = new Map<number, Game["monsters"][number]>();
+  for (const m of game.monsters) monsterMap.set(m.y * W + m.x, m);
+  const chestMap = new Map<number, Game["chests"][number]>();
+  for (const ch of game.chests) chestMap.set(ch.y * W + ch.x, ch);
+  const siteMap = new Map<number, NonNullable<Game["sites"]>[number]>();
+  if (game.sites) {
+    for (const s of game.sites) {
+      if (!s.used) siteMap.set(s.y * W + s.x, s);
+    }
+  }
+  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap };
+  indexCache.set(game, idx);
+  return idx;
+}
+
+const MINI_BOX = 168;
+let miniCanvas: HTMLCanvasElement | null = null;
+let miniGameRef: Game | null = null;
+
+function getMinimapCanvas(game: Game): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  if (!miniCanvas) {
+    miniCanvas = document.createElement("canvas");
+    miniCanvas.width = MINI_BOX;
+    miniCanvas.height = MINI_BOX;
+  }
+  if (miniGameRef === game) return miniCanvas;
+  miniGameRef = game;
+  const mctx = miniCanvas.getContext("2d");
+  if (!mctx) return miniCanvas;
+  const W = game.w;
+  const H = game.h;
+  const img = mctx.createImageData(MINI_BOX, MINI_BOX);
+  const data = img.data;
+  for (let py = 0; py < MINI_BOX; py++) {
+    const gy = Math.min(H - 1, Math.floor((py / MINI_BOX) * H));
+    for (let px = 0; px < MINI_BOX; px++) {
+      const gx = Math.min(W - 1, Math.floor((px / MINI_BOX) * W));
+      const off = (py * MINI_BOX + px) * 4;
+      if (!explored(game, gx, gy)) {
+        data[off] = 16;
+        data[off + 1] = 12;
+        data[off + 2] = 9;
+        data[off + 3] = 255;
+        continue;
+      }
+      const t = terrainAt(game, gx, gy);
+      let r = 61, g = 106, b = 52;
+      if (t === "water") { r = 27; g = 78; b = 104; }
+      else if (t === "mountain") { r = 106; g = 103; b = 95; }
+      else if (t === "forest") { r = 36; g = 88; b = 40; }
+      else if (t === "road") { r = 196; g = 154; b = 98; }
+      else if (t === "sand") { r = 210; g = 188; b = 120; }
+      data[off] = r;
+      data[off + 1] = g;
+      data[off + 2] = b;
+      data[off + 3] = 255;
+    }
+  }
+  mctx.putImageData(img, 0, 0);
+  return miniCanvas;
+}
+
 export function renderWorld(
   ctx: CanvasRenderingContext2D,
   viewW: number,
@@ -364,20 +445,7 @@ export function renderWorld(
   const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
   const scroll = Math.floor(time / 80);
 
-  const townMap = new Map<number, (typeof game.towns)[number]>();
-  for (const tn of game.towns) townMap.set(tn.y * W + tn.x, tn);
-  const mineMap = new Map<number, (typeof game.mines)[number]>();
-  for (const m of game.mines) mineMap.set(m.y * W + m.x, m);
-  const monsterMap = new Map<number, (typeof game.monsters)[number]>();
-  for (const m of game.monsters) monsterMap.set(m.y * W + m.x, m);
-  const chestMap = new Map<number, (typeof game.chests)[number]>();
-  for (const ch of game.chests) chestMap.set(ch.y * W + ch.x, ch);
-  const siteMap = new Map<number, NonNullable<typeof game.sites>[number]>();
-  if (game.sites) {
-    for (const s of game.sites) {
-      if (!s.used) siteMap.set(s.y * W + s.x, s);
-    }
-  }
+  const { townMap, mineMap, monsterMap, chestMap, siteMap } = getEntityIndex(game);
 
   const cTL = fromIso(-180, -260, cam);
   const cTR = fromIso(viewW + 180, -260, cam);
@@ -572,7 +640,7 @@ export function renderWorld(
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, viewW, viewH);
 
-  const box = 168;
+  const box = MINI_BOX;
   const ox = 12;
   const oy = viewH - box - 12;
   const cw = box / W;
@@ -581,19 +649,8 @@ export function renderWorld(
   ctx.fillRect(ox - 4, oy - 4, box + 8, box + 8);
   ctx.strokeStyle = "#8a6a32";
   ctx.strokeRect(ox - 4, oy - 4, box + 8, box + 8);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (!explored(game, x, y)) {
-        ctx.fillStyle = "#100c09";
-        ctx.fillRect(ox + x * cw, oy + y * ch, cw + 0.4, ch + 0.4);
-        continue;
-      }
-      const t = terrainAt(game, x, y);
-      ctx.fillStyle =
-        t === "water" ? "#1b4e68" : t === "mountain" ? "#6a675f" : t === "forest" ? "#245828" : t === "road" ? "#c49a62" : t === "sand" ? "#d2bc78" : "#3d6a34";
-      ctx.fillRect(ox + x * cw, oy + y * ch, cw + 0.4, ch + 0.4);
-    }
-  }
+  const mc = getMinimapCanvas(game);
+  if (mc) ctx.drawImage(mc, ox, oy);
   for (const mine of game.mines) {
     if (!explored(game, mine.x, mine.y)) continue;
     ctx.fillStyle = mine.owner == null ? "#d4bc74" : mine.owner === 0 ? "#c85848" : "#5690c8";
@@ -614,9 +671,14 @@ export function renderWorld(
     ctx.fillStyle = town.owner === 0 ? "#e07068" : "#7eb0e0";
     ctx.fillRect(ox + town.x * cw, oy + town.y * ch, Math.max(3, cw + 1), Math.max(3, ch + 1));
   }
-  const seen = fromIso(viewW / 2, viewH / 2, cam);
   ctx.strokeStyle = "rgba(243,230,196,0.85)";
-  ctx.strokeRect(ox + (seen.x - 4) * cw, oy + (seen.y - 3) * ch, 8 * cw, 6 * ch);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(
+    ox + minX * cw,
+    oy + minY * ch,
+    Math.max(4, (maxX - minX + 1) * cw),
+    Math.max(4, (maxY - minY + 1) * ch),
+  );
   const h = game.players[game.turn].hero;
   ctx.fillStyle = "#f0ddb0";
   ctx.fillRect(ox + h.x * cw - 0.5, oy + h.y * ch - 0.5, Math.max(3, cw + 1), Math.max(3, ch + 1));
