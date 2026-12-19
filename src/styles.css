@@ -158,3 +158,46 @@
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
   animation: floatUpFade 1.05s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }
+
+@keyframes combatLungeRight {
+  0% { transform: translate(0, 0) scale(1); }
+  35% { transform: translate(44px, -6px) scale(1.09); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+@keyframes combatLungeLeft {
+  0% { transform: translate(0, 0) scale(1); }
+  35% { transform: translate(-44px, -6px) scale(1.09); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+@keyframes combatHitShake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-6px, 2px); }
+  45% { transform: translate(6px, -2px); }
+  70% { transform: translate(-4px, 1px); }
+}
+@keyframes combatArenaShake {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, 2px); }
+  55% { transform: translate(3px, -2px); }
+  80% { transform: translate(-2px, 0); }
+}
+@keyframes combatBeamFlash {
+  0% { opacity: 0; stroke-width: 2; }
+  25% { opacity: 1; stroke-width: 5.5; }
+  100% { opacity: 0; stroke-width: 1; }
+}
+@keyframes combatShockwave {
+  0% { opacity: 0.95; r: 8; stroke-width: 3.5; }
+  100% { opacity: 0; r: 40; stroke-width: 0.5; }
+}
+@keyframes combatIdleBreathe {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+.combat-lunge-right { animation: combatLungeRight 0.38s cubic-bezier(0.22, 1, 0.36, 1); }
+.combat-lunge-left { animation: combatLungeLeft 0.38s cubic-bezier(0.22, 1, 0.36, 1); }
+.combat-hit-shake { animation: combatHitShake 0.34s ease-out; }
+.combat-arena-shake { animation: combatArenaShake 0.28s ease-out; }
+.combat-beam { animation: combatBeamFlash 0.38s ease-out forwards; }
+.combat-shockwave { animation: combatShockwave 0.44s ease-out forwards; }
+.combat-idle { animation: combatIdleBreathe 2.6s ease-in-out infinite; }

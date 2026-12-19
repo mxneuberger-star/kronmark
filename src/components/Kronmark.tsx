@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, type SoundKind } from "@/game/sound";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -13,6 +13,10 @@ import {
   FORGE_COST,
   BRANCH_COST,
   HERO_SPECS,
+  abilityPreview,
+  useUnitAbility,
+  type CombatAction,
+  type HeroConfig,
   MAP_EVENTS,
   chooseUnitBranch,
   resolveMapEvent,
@@ -125,6 +129,7 @@ type Action =
   | { type: "brace" }
   | { type: "attack"; index: number }
   | { type: "spell"; spell: SpellId; target: number }
+  | { type: "ability"; target?: number }
   | { type: "ai" }
   | { type: "flee" }
   | { type: "auto" }
@@ -132,7 +137,7 @@ type Action =
   | { type: "title" }
   | { type: "debug" }
   | { type: "grant" }
-  | { type: "boot" }
+  | { type: "boot"; heroCfg?: HeroConfig; stance?: Stance; size?: number; difficulty?: Difficulty }
   | { type: "load" }
   | { type: "replace"; game: Game }
   | { type: "heroStance"; stance: HeroStance }
@@ -146,7 +151,7 @@ type Action =
   | { type: "branch"; unitId: UnitId; branch: UnitBranch }
   | { type: "mapEvent" }
   | { type: "resolveMapEvent"; choice: number }
-  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty }
+  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
 
@@ -189,6 +194,8 @@ function reducer(state: Game, action: Action): Game {
       return attackTarget(state, action.index);
     case "spell":
       return castSpell(state, action.spell, action.target);
+    case "ability":
+      return useUnitAbility(state, action.target);
     case "ai":
       return aiStrike(state);
     case "flee":
@@ -207,7 +214,15 @@ function reducer(state: Game, action: Action): Game {
     case "grant":
       return debugGrant(state);
     case "boot": {
-      const g = structuredClone(state) as Game;
+      const g = action.heroCfg
+        ? newGame(
+            state.seed,
+            action.stance ?? state.lord?.stance ?? "foe",
+            action.size ?? state.w,
+            action.difficulty ?? state.difficulty ?? "kronmark",
+            action.heroCfg,
+          )
+        : (structuredClone(state) as Game);
       g.mode = "handoff";
       return g;
     }
@@ -238,7 +253,7 @@ function reducer(state: Game, action: Action): Game {
     case "resolveMapEvent":
       return resolveMapEvent(state, action.choice);
     case "fresh": {
-      const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
+      const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg);
       if (action.play) g.mode = "handoff";
       return g;
     }
@@ -344,6 +359,15 @@ export function Kronmark() {
   const [sidebarWidth, setSidebarWidth] = useState(320);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
+  const [armedAbility, setArmedAbility] = useState(false);
+  const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
+  const lastSeqRef = useRef<number>(0);
+  const [townTab, setTownTab] = useState<"build" | "army" | "garrison">("build");
+  const [heroNameInput, setHeroNameInput] = useState("Vaelen Ascheklinge");
+  const [heroSigil, setHeroSigil] = useState("👑");
+  const [startFaction, setStartFaction] = useState<PlayableFactionId>("crown");
+  const [startOrigin, setStartOrigin] = useState<HeroOriginId>("warlord");
+  const [startTraits, setStartTraits] = useState<HeroTraitId[]>(["tactician", "bloodblade"]);
   const [combatPopups, setCombatPopups] = useState<{ id: number; idx: number; text: string; tone: "hit" | "spell" }[]>([]);
   const pushPopup = (idx: number, text: string, tone: "hit" | "spell") => {
     const id = Date.now() + Math.random();
@@ -371,6 +395,33 @@ export function Kronmark() {
   volumeRef.current = volume;
   uiSfxRef.current = uiSfx;
   combatSfxRef.current = combatSfx;
+  useEffect(() => {
+    const la = state.combat?.lastAction;
+    if (!la || la.seq === lastSeqRef.current) return;
+    lastSeqRef.current = la.seq;
+    setActiveAnim(la);
+    if (la.targetIdx != null) {
+      const tone: "hit" | "spell" = la.kind === "spell" || la.kind === "ability" ? "spell" : "hit";
+      setFlashUnit({ idx: la.targetIdx, kind: tone });
+      const tag =
+        la.kind === "ability"
+          ? `⚡ -${la.dmg}${la.killed > 0 ? ` (☠${la.killed})` : ""}`
+          : la.kind === "spell"
+            ? (la.dmg > 0 ? `⚡ -${la.dmg}` : "✦ Zauber")
+            : `${la.flanking ? "⚔ Flanke -" : "⚔ -"}${la.dmg}${la.killed > 0 ? ` (☠${la.killed})` : ""}`;
+      pushPopup(la.targetIdx, tag, tone);
+    }
+    const tid = window.setTimeout(() => {
+      setActiveAnim((cur) => (cur?.seq === la.seq ? null : cur));
+      setFlashUnit(null);
+    }, 440);
+    return () => window.clearTimeout(tid);
+  }, [state.combat?.lastAction?.seq]);
+
+  useEffect(() => {
+    setArmedAbility(false);
+  }, [state.combat?.lastAction?.seq, state.combat?.round, state.mode]);
+
   useEffect(() => {
     const active = soundOn && ambientOn && state.mode !== "title";
     const mode =
@@ -950,84 +1001,238 @@ export function Kronmark() {
         )}
         {state.mode === "title" && (
           <div
-            className="absolute inset-0 flex items-center justify-center bg-ink bg-cover bg-center p-4"
+            className="absolute inset-0 flex items-center justify-center overflow-auto bg-ink bg-cover bg-center p-3 sm:p-5"
             style={{
               backgroundImage:
-                'linear-gradient(180deg, rgba(9,6,8,0.58) 0%, rgba(18,7,10,0.72) 55%, rgba(9,6,8,0.92) 100%), url("/game/title-bg.jpg")',
+                'linear-gradient(180deg, rgba(9,6,8,0.58) 0%, rgba(18,7,10,0.78) 55%, rgba(9,6,8,0.94) 100%), url("/game/title-bg.jpg")',
             }}
           >
-            <div className="frame w-full max-w-lg p-6 sm:p-8">
-              <p className="text-xs tracking-[0.22em] text-gold uppercase">Zwei Banner</p>
-              <h1 className="mt-2 font-display text-4xl text-parchment sm:text-5xl">Kronmark</h1>
-              <p className="mt-3 max-w-md text-base leading-relaxed text-muted">
-                Eine Mark aus dem Samen {state.seed}, {state.w}×{state.h} Felder. Holz zuerst, dann das Heer. Der Nebel weicht nur, wohin du siehst. Ein Bau am Tag, bis die andere Stadt fällt.
-              </p>
-              <div className="mt-6 flex flex-wrap gap-2">
-                {(
-                  [
-                    ["off", "Ohne Fürst"],
-                    ["foe", "Fürst als Feind"],
-                    ["red", "Fürst mit Rot"],
-                    ["blue", "Fürst mit Blau"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    className={`btn btn-tiny ${stance === id ? "btn-primary" : ""}`}
-                    onClick={() => {
-                      setStance(id);
-                      dispatch({ type: "fresh", seed: state.seed, stance: id, size: mapSize });
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
+            <div className="frame max-h-full w-full max-w-4xl overflow-auto p-4 sm:p-6">
+              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-gold-dim/40 pb-3">
+                <div>
+                  <p className="text-xs tracking-[0.22em] text-gold uppercase">Rundenbasierte Grimdark-Strategie</p>
+                  <h1 className="mt-0.5 font-display text-4xl text-parchment sm:text-5xl">Kronmark</h1>
+                </div>
+                <p className="max-w-xs text-xs leading-relaxed text-muted">
+                  Saat {state.seed} · {state.w}×{state.h} Felder. Erschaffe deinen Feldherrn, wähle Fraktion, Herkunft &amp; 2 Start-Perks.
+                </p>
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="text-xs text-muted">Karte:</span>
-                {MAP_SIZES.map((sz) => (
-                  <button
-                    key={sz}
-                    className={`btn btn-tiny ${mapSize === sz ? "btn-primary" : ""}`}
-                    onClick={() => {
-                      setMapSize(sz);
-                      dispatch({ type: "fresh", seed: state.seed, stance, size: sz, difficulty });
-                    }}
-                  >
-                    {sz}×{sz}
-                  </button>
-                ))}
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <div className="grid gap-3 border border-gold-dim/40 bg-ink/55 p-3.5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gold">⚔ Charaktereditor &amp; Fraktion</p>
+                  <label className="block text-xs text-muted">
+                    Heldenname &amp; Wappen
+                    <div className="mt-1 flex gap-1.5">
+                      <input
+                        type="text"
+                        value={heroNameInput}
+                        maxLength={28}
+                        onChange={(e) => setHeroNameInput(e.target.value)}
+                        className="w-full border border-gold-dim/60 bg-ink/85 px-2.5 py-1.5 text-sm text-parchment outline-none focus:border-gold"
+                        placeholder="Name deines Helden"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-tiny shrink-0"
+                        title="Zufälligen Grimdark-Namen würfeln"
+                        onClick={() => {
+                          const names = [
+                            "Vaelen Ascheklinge",
+                            "Morvath der Eiserne",
+                            "Seraphina Blutdorn",
+                            "Kaelen Rabenwacht",
+                            "Draven Eisenherz",
+                            "Isolde Nachtklinge",
+                            "Balthazar Kronenbrecher",
+                            "Lyra Glutsturm",
+                          ];
+                          setHeroNameInput(names[Math.floor(Math.random() * names.length)]);
+                        }}
+                      >
+                        🎲
+                      </button>
+                    </div>
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ["👑", "Blutkrone"],
+                        ["🐺", "Eisenwolf"],
+                        ["🔥", "Asche-Phönix"],
+                        ["🦅", "Schattenrabe"],
+                      ] as const
+                    ).map(([sig, label]) => (
+                      <button
+                        key={sig}
+                        type="button"
+                        className={`btn btn-tiny ${heroSigil === sig ? "btn-primary" : ""}`}
+                        onClick={() => setHeroSigil(sig)}
+                      >
+                        {sig} {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">Fraktion (3 spielbare Völker)</p>
+                    <div className="mt-1 grid gap-1.5">
+                      {PLAYABLE_FACTION_IDS.map((fid) => {
+                        const f = PLAYABLE_FACTIONS[fid];
+                        return (
+                          <button
+                            key={fid}
+                            type="button"
+                            className={`btn flex flex-col items-start px-2.5 py-1.5 text-left ${startFaction === fid ? "btn-primary" : ""}`}
+                            onClick={() => setStartFaction(fid)}
+                          >
+                            <span className="text-xs font-semibold">
+                              {fid === "crown" ? "🏰 " : fid === "ash" ? "🔮 " : "🐺 "}
+                              {f.name} — <span className="opacity-80">{f.title}</span>
+                            </span>
+                            <span className="text-[11px] opacity-85">{f.blurb}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-col justify-between gap-3 border border-gold-dim/40 bg-ink/55 p-3.5">
+                  <div className="grid gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-gold">🧭 Herkunft &amp; Start-Perks</p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {HERO_ORIGIN_IDS.map((oid) => {
+                          const o = HERO_ORIGINS[oid];
+                          return (
+                            <button
+                              key={oid}
+                              type="button"
+                              title={o.blurb}
+                              className={`btn flex flex-col items-start px-2 py-1.5 text-left ${startOrigin === oid ? "btn-primary" : ""}`}
+                              onClick={() => setStartOrigin(oid)}
+                            >
+                              <span className="text-xs font-semibold">{o.name}</span>
+                              <span className="text-[10px] leading-tight opacity-80">{o.blurb}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted">Start-Perks ({startTraits.length}/2 gewählt)</p>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {HERO_TRAIT_IDS.map((tid) => {
+                          const tr = HERO_TRAITS[tid];
+                          const picked = startTraits.includes(tid);
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              title={tr.blurb}
+                              className={`btn btn-tiny ${picked ? "btn-primary" : ""}`}
+                              onClick={() => {
+                                setStartTraits((prev) =>
+                                  prev.includes(tid)
+                                    ? prev.filter((x) => x !== tid)
+                                    : prev.length >= 2
+                                      ? [prev[1], tid]
+                                      : [...prev, tid],
+                                );
+                              }}
+                            >
+                              {picked ? "✦ " : ""}{tr.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-1 text-[11px] text-gold">
+                        {startTraits.map((t) => `${HERO_TRAITS[t].name}: ${HERO_TRAITS[t].blurb}`).join(" · ") || "Wähle bis zu 2 Perks"}
+                      </p>
+                    </div>
+                    <div className="border-t border-gold-dim/30 pt-2">
+                      <p className="text-xs text-muted">Karte, Schwierigkeit &amp; Fürst Calder</p>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {MAP_SIZES.map((sz) => (
+                          <button
+                            key={sz}
+                            className={`btn btn-tiny ${mapSize === sz ? "btn-primary" : ""}`}
+                            onClick={() => {
+                              setMapSize(sz);
+                              dispatch({ type: "fresh", seed: state.seed, stance, size: sz, difficulty });
+                            }}
+                          >
+                            {sz}×{sz}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {(["relaxed", "kronmark", "iron"] as const).map((diff) => (
+                          <button
+                            key={diff}
+                            className={`btn btn-tiny ${difficulty === diff ? "btn-primary" : ""}`}
+                            title={DIFFICULTIES[diff].blurb}
+                            onClick={() => {
+                              setDifficulty(diff);
+                              dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty: diff });
+                            }}
+                          >
+                            {DIFFICULTIES[diff].name}
+                          </button>
+                        ))}
+                        {(
+                          [
+                            ["foe", "Fürst Feind"],
+                            ["off", "Ohne Fürst"],
+                            ["red", "Fürst Rot"],
+                            ["blue", "Fürst Blau"],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            className={`btn btn-tiny ${stance === id ? "btn-primary" : ""}`}
+                            onClick={() => {
+                              setStance(id);
+                              dispatch({ type: "fresh", seed: state.seed, stance: id, size: mapSize, difficulty });
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2 border-t border-gold-dim/30 pt-3">
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        sfx("spec");
+                        const cleanName = heroNameInput.trim() ? `${heroSigil} ${heroNameInput.trim()}` : undefined;
+                        dispatch({
+                          type: "boot",
+                          stance,
+                          size: mapSize,
+                          difficulty,
+                          heroCfg: {
+                            name: cleanName,
+                            faction: startFaction,
+                            origin: startOrigin,
+                            traits: startTraits,
+                          },
+                        });
+                      }}
+                    >
+                      ⚔ Feldzug beginnen
+                    </button>
+                    <button className="btn" onClick={() => setShowMainMenu(true)}>
+                      ☰ Hauptmenü
+                    </button>
+                    {canLoad && (
+                      <button className="btn" onClick={() => dispatch({ type: "load" })}>
+                        Weiterspielen
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="text-xs text-muted">Schwierigkeit:</span>
-                {(["relaxed", "kronmark", "iron"] as const).map((diff) => (
-                  <button
-                    key={diff}
-                    className={`btn btn-tiny ${difficulty === diff ? "btn-primary" : ""}`}
-                    title={DIFFICULTIES[diff].blurb}
-                    onClick={() => {
-                      setDifficulty(diff);
-                      dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty: diff });
-                    }}
-                  >
-                    {DIFFICULTIES[diff].name}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-6 flex flex-wrap gap-2">
-                <button className="btn btn-primary" onClick={() => dispatch({ type: "boot" })}>
-                  Feldzug beginnen
-                </button>
-                <button className="btn" onClick={() => setShowMainMenu(true)}>
-                  ☰ Hauptmenü &amp; Optionen
-                </button>
-                {canLoad && (
-                  <button className="btn" onClick={() => dispatch({ type: "load" })}>
-                    Weiterspielen
-                  </button>
-                )}
-              </div>
-              <p className="mt-4 text-sm text-muted">Ein Gerät, zwei Spieler. Ziehen schiebt die Karte, die Übersicht springt, Pos1 holt den Helden zurück.</p>
             </div>
           </div>
         )}
@@ -1545,321 +1750,384 @@ export function Kronmark() {
         )}
         {state.mode === "town" && town && (
           <div
-            className="absolute inset-0 flex items-end justify-center bg-ink/75 bg-cover bg-center p-3 sm:items-center"
+            className="absolute inset-0 flex items-end justify-center bg-ink/80 bg-cover bg-center p-3 sm:items-center"
             style={{
               backgroundImage:
-                'linear-gradient(180deg, rgba(9,6,8,0.68) 0%, rgba(16,9,12,0.82) 100%), url("/game/town-bg.jpg")',
+                'linear-gradient(180deg, rgba(9,6,8,0.68) 0%, rgba(16,9,12,0.88) 100%), url("/game/town-bg.jpg")',
             }}
           >
-            <div className="frame max-h-full w-full max-w-xl overflow-auto p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png"}
-                    alt=""
-                    className="h-24 w-24 object-contain"
-                  />
-                  <div>
-                    <h2 className="font-display text-2xl">{town.name}</h2>
-                    <p className="text-sm text-muted">{town.builtToday ? "Heute wurde schon gebaut." : "Ein Bau ist heute noch frei."}</p>
+            <div className="frame max-h-full w-full max-w-3xl overflow-auto p-4">
+              <div
+                className="relative overflow-hidden border border-gold-dim/60 bg-cover bg-center p-4"
+                style={{
+                  backgroundImage:
+                    'linear-gradient(90deg, rgba(12,7,10,0.92) 0%, rgba(22,10,14,0.72) 55%, rgba(12,7,10,0.92) 100%), url("/game/town-bg.jpg")',
+                }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png"}
+                      alt=""
+                      className="h-20 w-20 object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]"
+                    />
+                    <div>
+                      <p className="text-[11px] uppercase tracking-[0.2em] text-gold">Festungs-Übersicht · Tag {state.day}</p>
+                      <h2 className="font-display text-2xl text-parchment">{town.name}</h2>
+                      <p className="text-xs text-muted">
+                        {town.builtToday ? "Heute wurde bereits gebaut." : "✦ Ein Bauvorhaben ist heute noch frei."}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                        {RES_KEYS.map((k) => (
+                          <span key={k} className="border border-gold-dim/40 bg-ink/75 px-1.5 py-0.5 text-parchment">
+                            {RES_LABEL[k]}: <strong>{player.resources[k]}</strong>
+                            {income[k] > 0 && <span className="text-gold"> (+{income[k]})</span>}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                   </div>
+                  <button className="btn" onClick={() => dispatch({ type: "leave" })}>
+                    Zur Karte
+                  </button>
                 </div>
-                <button className="btn" onClick={() => dispatch({ type: "leave" })}>
-                  Zurück
+                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-gold-dim/30 pt-2.5">
+                  {BUILDINGS.map((b) => {
+                    const built = town.buildings.includes(b.id);
+                    const icon =
+                      b.id === "hall" ? "🏛" :
+                      b.id === "sawmill" ? "🪵" :
+                      b.id === "foundry" ? "⛏" :
+                      b.id === "silo" ? "💎" :
+                      b.id === "market" ? "⚖" :
+                      b.id === "citadel" ? "🏰" :
+                      b.id === "spire" ? "🔮" :
+                      b.id === "barracks" ? "⚔" :
+                      b.id === "range" ? "🏹" :
+                      b.id === "stable" ? "🐎" : "🗼";
+                    return (
+                      <span
+                        key={`sky-${b.id}`}
+                        title={b.blurb}
+                        className={`border px-2 py-0.5 text-[11px] ${
+                          built
+                            ? "border-gold/70 bg-gold/15 text-parchment shadow-[0_0_8px_rgba(212,162,76,0.2)]"
+                            : "border-gold-dim/25 bg-ink/50 text-muted opacity-55"
+                        }`}
+                      >
+                        {icon} {b.name}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2 border-b border-gold-dim/40 pb-2">
+                <button className={`btn btn-tiny ${townTab === "build" ? "btn-primary" : ""}`} onClick={() => setTownTab("build")}>
+                  🏛 Ausbau, Rohstoffe &amp; Markt
+                </button>
+                <button className={`btn btn-tiny ${townTab === "army" ? "btn-primary" : ""}`} onClick={() => setTownTab("army")}>
+                  ⚔ Aushebung, Elite &amp; Überbäume
+                </button>
+                <button className={`btn btn-tiny ${townTab === "garrison" ? "btn-primary" : ""}`} onClick={() => setTownTab("garrison")}>
+                  🛡 Stadt-Garnison ({(town.garrison ?? []).reduce((a, s) => a + s.count, 0)})
                 </button>
               </div>
-              <ul className="mt-4 grid gap-2">
-                {BUILDINGS.filter((b) => b.id !== "hall").map((b) => {
-                  const owned = town.buildings.includes(b.id);
-                  const ready = b.requires.every((r) => town.buildings.includes(r));
-                  return (
-                    <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 px-3 py-2">
-                      <div>
-                        <p className="font-display">{b.name}</p>
-                        <p className="text-sm text-muted">{b.blurb}</p>
-                        <p className="text-xs text-gold">
-                          {RES_KEYS.filter((k) => b.cost[k]).map((k) => `${b.cost[k]} ${RES_LABEL[k]}`).join(" · ") || "steht"}
-                        </p>
-                      </div>
-                      <button
-                        className="btn"
-                        disabled={owned || !ready || town.builtToday || !canPay(player.resources, b.cost)}
-                        onClick={() => { sfx("build"); dispatch({ type: "build", id: b.id }); }}
-                      >
-                        {owned ? "Steht" : canPay(player.resources, b.cost) ? "Bauen" : "Zu teuer"}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              <h3 className="mt-4 font-display text-lg">Aushebung</h3>
-              <ul className="mt-2 grid gap-2">
-                {(["pike", "bow", "rider"] as const).map((id) => {
-                  const u = UNITS[id];
-                  const pool = town.pool[id] ?? 0;
-                  const house = BUILDINGS.find((b) => b.recruits === id);
-                  const open = !!house && town.buildings.includes(house.id);
-                  return (
-                    <li key={id} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 px-3 py-2">
-                      <div className="flex items-center gap-2">
-                        <img src={`/game/${id}.png`} alt="" className="h-14 w-10 object-contain" />
-                        <div>
-                        <p className="font-display">
-                          {u.name} <span className="text-muted">· {pool} bereit</span>
-                        </p>
-                        <p className="text-xs text-muted">
-                          {u.attack}/{u.defense} Angriff/Rüstung · {u.min}–{u.max} Schaden · {u.health} Leben
-                          {u.ranged ? " · Fernkampf" : ""}
-                          {RES_KEYS.filter((k) => u.cost[k]).map((k) => ` · ${(u.cost[k] ?? 0) * (hire[id] ?? 1)} ${RES_LABEL[k]}`).join("")}
-                        </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          className="btn"
-                          onClick={() => setHire((h) => ({ ...h, [id]: Math.max(1, (h[id] ?? 1) - 1) }))}
-                        >
-                          −
-                        </button>
-                        <span className="w-6 text-center">{hire[id] ?? 1}</span>
-                        <button className="btn" onClick={() => setHire((h) => ({ ...h, [id]: (h[id] ?? 1) + 1 }))}>
-                          +
-                        </button>
-                        <button className="btn btn-primary" disabled={!open || pool <= 0} onClick={() => dispatch({ type: "hire", id, count: hire[id] ?? 1 })}>
-                          Heuern
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              {town.buildings.includes("market") && (
-                <div className="mt-4">
-                  <h3 className="font-display text-lg">Markt</h3>
-                  <ul className="mt-2 grid gap-2">
-                    {MARKET_GOODS.map((key) => {
-                      const rate = MARKET[key];
+
+              {townTab === "build" && (
+                <div className="mt-3 grid gap-4">
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {BUILDINGS.filter((b) => b.id !== "hall").map((b) => {
+                      const owned = town.buildings.includes(b.id);
+                      const ready = b.requires.every((r) => town.buildings.includes(r));
                       return (
-                        <li key={key} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 px-3 py-2">
-                          <span className="font-display">{RES_LABEL[key]}</span>
-                          <span className="flex gap-2">
-                            <button
-                              className="btn"
-                              disabled={player.resources.gold < rate.buyGold}
-                              onClick={() => { sfx("gold"); dispatch({ type: "trade", resource: key, dir: "buy" }); }}
-                            >
-                              Kaufen {rate.buyQty} · {rate.buyGold} Gold
-                            </button>
-                            <button
-                              className="btn"
-                              disabled={player.resources[key] < rate.sellQty}
-                              onClick={() => { sfx("gold"); dispatch({ type: "trade", resource: key, dir: "sell" }); }}
-                            >
-                              Verkaufen {rate.sellQty} · +{rate.sellGold}
-                            </button>
-                          </span>
+                        <li
+                          key={b.id}
+                          className={`flex flex-col justify-between gap-2 border px-3 py-2.5 ${
+                            owned ? "border-gold/55 bg-gold/10" : "border-gold-dim/40 bg-ink/50"
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="font-display text-parchment">{b.name}</p>
+                              {owned && <span className="text-[11px] text-gold">✦ Errichtet</span>}
+                            </div>
+                            <p className="mt-0.5 text-xs text-muted">{b.blurb}</p>
+                            <p className="mt-1 text-xs text-gold">
+                              {RES_KEYS.filter((k) => b.cost[k]).map((k) => `${b.cost[k]} ${RES_LABEL[k]}`).join(" · ") || "steht"}
+                            </p>
+                          </div>
+                          <button
+                            className={`btn btn-tiny self-end ${!owned && ready && !town.builtToday && canPay(player.resources, b.cost) ? "btn-primary" : ""}`}
+                            disabled={owned || !ready || town.builtToday || !canPay(player.resources, b.cost)}
+                            onClick={() => { sfx("build"); dispatch({ type: "build", id: b.id }); }}
+                          >
+                            {owned ? "Steht" : !ready ? "Voraussetzung fehlt" : canPay(player.resources, b.cost) ? "Bauen" : "Zu teuer"}
+                          </button>
                         </li>
                       );
                     })}
                   </ul>
-                </div>
-              )}
-              <div className="mt-4 border-t border-gold-dim/40 pt-3">
-                <h3 className="font-display text-lg">Runenschmiede</h3>
-                <p className="text-xs text-muted">
-                  Dauerhaft +1 Angriff oder +1 Rüstung für {player.hero.name} (1×/Tag · {FORGE_COST.gold ?? 400} Gold, {FORGE_COST.gems ?? 2} Edelsteine).
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    className="btn btn-tiny"
-                    disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
-                    onClick={() => { sfx("forge"); dispatch({ type: "forge", stat: "attack" }); }}
-                  >
-                    +1 Angriff schmieden
-                  </button>
-                  <button
-                    className="btn btn-tiny"
-                    disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
-                    onClick={() => { sfx("forge"); dispatch({ type: "forge", stat: "defense" }); }}
-                  >
-                    +1 Rüstung schmieden
-                  </button>
-                </div>
-              </div>
-              {player.hero.army.length > 0 && (
-                <div className="mt-4 border-t border-gold-dim/40 pt-3">
-                  <h3 className="font-display text-lg">Truppen-Drill (Veteranen ★)</h3>
-                  <p className="text-xs text-muted">
-                    Bis Veteranen-Rang 3 (+10 % / +20 % / +30 % Schaden · 300 Gold, 1 Erz).
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {player.hero.army.map((st) => {
-                      const v = st.vet ?? 0;
-                      return (
-                        <button
-                          key={st.unitId}
-                          className="btn btn-tiny"
-                          disabled={v >= 3 || !canPay(player.resources, { gold: 300, ore: 1 })}
-                          onClick={() => {
-                            sfx("forge");
-                            dispatch({ type: "drill", unitId: st.unitId });
-                          }}
-                        >
-                          {unitLabel(st.unitId, st.upgraded)} {v > 0 ? "★".repeat(v) : ""} {v < 3 ? `→ ★${v + 1}` : "(Max)"}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <h3 className="mt-4 font-display text-lg text-gold">Elite-Aufwertung (✦)</h3>
-                  <p className="text-xs text-muted">
-                    Wertet einen Haufen dauerhaft zur Elite-Stufe auf (+2 Angriff, +2 Rüstung, +20 % LP).
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {player.hero.army.map((st) => {
-                      const cost = upgradeCost(st.unitId, st.count);
-                      const costStr = [
-                        cost.gold ? `${cost.gold} G` : "",
-                        cost.ore ? `${cost.ore} Erz` : "",
-                        cost.crystal ? `${cost.crystal} Kr` : "",
-                      ].filter(Boolean).join(" · ");
-                      return (
-                        <button
-                          key={`up-${st.unitId}`}
-                          className="btn btn-tiny"
-                          disabled={Boolean(st.upgraded) || !canPay(player.resources, cost)}
-                          onClick={() => {
-                            sfx("forge");
-                            dispatch({ type: "upgrade", unitId: st.unitId });
-                          }}
-                        >
-                          {st.upgraded
-                            ? `✦ ${unitLabel(st.unitId, true)} (Elite)`
-                            : `${UNITS[st.unitId].name} → ✦ ${UNITS[st.unitId].upgradedName} (${costStr})`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {player.hero.army.some((st) => st.upgraded) && (
-                    <div className="mt-3 border-t border-gold-dim/30 pt-2">
-                      <p className="text-xs font-semibold text-gold">
-                        ⚔ Fraktions-Überbaum (Stufe III · 250 Gold, 2 Erz, 1 Krist.)
-                      </p>
-                      <div className="mt-1.5 grid gap-1.5">
-                        {player.hero.army
-                          .filter((st) => st.upgraded)
-                          .map((st) => {
-                            const branches = UNIT_BRANCHES[st.unitId];
-                            if (st.branch) {
-                              const chosen = branches[st.branch];
-                              return (
-                                <div key={`br-done-${st.unitId}`} className="text-xs text-gold">
-                                  ✦ {chosen.name} ({chosen.blurb})
-                                </div>
-                              );
-                            }
-                            const canPayBr =
-                              player.resources.gold >= (BRANCH_COST.gold ?? 0) &&
-                              player.resources.ore >= (BRANCH_COST.ore ?? 0) &&
-                              player.resources.crystal >= (BRANCH_COST.crystal ?? 0);
-                            return (
-                              <div key={`br-pick-${st.unitId}`} className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-xs text-muted">{UNITS[st.unitId].upgradedName}:</span>
-                                {(["bulwark", "reaper"] as const).map((br) => (
-                                  <button
-                                    key={br}
-                                    className="btn btn-tiny"
-                                    disabled={!canPayBr}
-                                    title={branches[br].blurb}
-                                    onClick={() => {
-                                      sfx("branch");
-                                      dispatch({ type: "branch", unitId: st.unitId, branch: br });
-                                    }}
-                                  >
-                                    ⚔ {branches[br].name}
-                                  </button>
-                                ))}
-                              </div>
-                            );
-                          })}
-                      </div>
+                  {town.buildings.includes("market") && (
+                    <div className="border-t border-gold-dim/40 pt-3">
+                      <h3 className="font-display text-lg">⚖ Marktplatz</h3>
+                      <ul className="mt-2 grid gap-2">
+                        {MARKET_GOODS.map((key) => {
+                          const rate = MARKET[key];
+                          return (
+                            <li key={key} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 bg-ink/45 px-3 py-2">
+                              <span className="font-display">{RES_LABEL[key]}</span>
+                              <span className="flex gap-2">
+                                <button
+                                  className="btn btn-tiny"
+                                  disabled={player.resources.gold < rate.buyGold}
+                                  onClick={() => { sfx("gold"); dispatch({ type: "trade", resource: key, dir: "buy" }); }}
+                                >
+                                  Kaufen {rate.buyQty} · {rate.buyGold} Gold
+                                </button>
+                                <button
+                                  className="btn btn-tiny"
+                                  disabled={player.resources[key] < rate.sellQty}
+                                  onClick={() => { sfx("gold"); dispatch({ type: "trade", resource: key, dir: "sell" }); }}
+                                >
+                                  Verkaufen {rate.sellQty} · +{rate.sellGold}
+                                </button>
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </div>
                   )}
+                  <div className="border-t border-gold-dim/40 pt-3">
+                    <h3 className="font-display text-lg">🔥 Runenschmiede</h3>
+                    <p className="text-xs text-muted">
+                      Dauerhaft +1 Angriff oder +1 Rüstung für {player.hero.name} (1×/Tag · {FORGE_COST.gold ?? 400} Gold, {FORGE_COST.gems ?? 2} Edelsteine).
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        className="btn btn-tiny"
+                        disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
+                        onClick={() => { sfx("forge"); dispatch({ type: "forge", stat: "attack" }); }}
+                      >
+                        +1 Angriff schmieden
+                      </button>
+                      <button
+                        className="btn btn-tiny"
+                        disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
+                        onClick={() => { sfx("forge"); dispatch({ type: "forge", stat: "defense" }); }}
+                      >
+                        +1 Rüstung schmieden
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
-              <div className="mt-4 border-t border-gold-dim/40 pt-3">
-                <h3 className="font-display text-lg">Stadt-Garnison</h3>
-                <p className="text-xs text-muted">
-                  Stationiere Haufen zum Schutz deiner Festung oder hole sie zurück ins Heer.
-                </p>
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+
+              {townTab === "army" && (
+                <div className="mt-3 grid gap-4">
                   <div>
-                    <p className="text-[11px] uppercase tracking-wider text-gold">Im Heer → Garnison</p>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {player.hero.army.map((st) => (
-                        <button
-                          key={`to-gar-${st.unitId}`}
-                          className="btn btn-tiny"
-                          disabled={player.hero.army.length <= 1 && st.count <= 1}
-                          onClick={() => {
-                            sfx("garrison");
-                            dispatch({ type: "garrison", unitId: st.unitId, toGarrison: true });
-                          }}
+                    <h3 className="font-display text-lg">Aushebung</h3>
+                    <ul className="mt-2 grid gap-2">
+                      {(["pike", "bow", "rider"] as const).map((id) => {
+                        const u = UNITS[id];
+                        const pool = town.pool[id] ?? 0;
+                        const house = BUILDINGS.find((b) => b.recruits === id);
+                        const open = !!house && town.buildings.includes(house.id);
+                        return (
+                          <li key={id} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 bg-ink/45 px-3 py-2">
+                            <div className="flex items-center gap-2.5">
+                              <img src={`/game/${id}.png`} alt="" className="h-14 w-10 object-contain" />
+                              <div>
+                                <p className="font-display">
+                                  {u.name} <span className="text-muted">· {pool} bereit</span>
+                                </p>
+                                <p className="text-xs text-muted">
+                                  {u.attack}/{u.defense} Ang/Rüst · {u.min}–{u.max} Schaden · {u.health} LP
+                                  {u.ranged ? " · Fernkampf" : ""}
+                                  {RES_KEYS.filter((k) => u.cost[k]).map((k) => ` · ${(u.cost[k] ?? 0) * (hire[id] ?? 1)} ${RES_LABEL[k]}`).join("")}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button className="btn btn-tiny" onClick={() => setHire((h) => ({ ...h, [id]: Math.max(1, (h[id] ?? 1) - 1) }))}>−</button>
+                              <span className="w-6 text-center text-sm">{hire[id] ?? 1}</span>
+                              <button className="btn btn-tiny" onClick={() => setHire((h) => ({ ...h, [id]: Math.min(Math.max(1, pool), (h[id] ?? 1) + 1) }))}>+</button>
+                              {pool > 1 && (
+                                <button className="btn btn-tiny" onClick={() => setHire((h) => ({ ...h, [id]: pool }))}>Max</button>
+                              )}
+                              <button className="btn btn-primary btn-tiny" disabled={!open || pool <= 0} onClick={() => dispatch({ type: "hire", id, count: hire[id] ?? 1 })}>
+                                Heuern
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                  {player.hero.army.length > 0 && (
+                    <div className="border-t border-gold-dim/40 pt-3">
+                      <h3 className="font-display text-lg">Truppen-Drill (Veteranen ★) &amp; Elite-Aufwertung (✦)</h3>
+                      <p className="text-xs text-muted">
+                        Drill bis ★3 (+30 % Schaden · 300 Gold, 1 Erz) · Elite (+2 Ang, +2 Rüst, +20 % LP).
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {player.hero.army.map((st) => {
+                          const v = st.vet ?? 0;
+                          return (
+                            <button
+                              key={st.unitId}
+                              className="btn btn-tiny"
+                              disabled={v >= 3 || !canPay(player.resources, { gold: 300, ore: 1 })}
+                              onClick={() => { sfx("forge"); dispatch({ type: "drill", unitId: st.unitId }); }}
+                            >
+                              {unitLabel(st.unitId, st.upgraded)} {v > 0 ? "★".repeat(v) : ""} {v < 3 ? `→ ★${v + 1}` : "(Max)"}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {player.hero.army.map((st) => {
+                          const cost = upgradeCost(st.unitId, st.count);
+                          const costStr = [
+                            cost.gold ? `${cost.gold} G` : "",
+                            cost.ore ? `${cost.ore} Erz` : "",
+                            cost.crystal ? `${cost.crystal} Kr` : "",
+                          ].filter(Boolean).join(" · ");
+                          return (
+                            <button
+                              key={`up-${st.unitId}`}
+                              className="btn btn-tiny"
+                              disabled={Boolean(st.upgraded) || !canPay(player.resources, cost)}
+                              onClick={() => { sfx("upgrade"); dispatch({ type: "upgrade", unitId: st.unitId }); }}
+                            >
+                              {st.upgraded
+                                ? `✦ ${unitLabel(st.unitId, true)} (Elite)`
+                                : `${UNITS[st.unitId].name} → ✦ ${UNITS[st.unitId].upgradedName} (${costStr})`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {player.hero.army.some((st) => st.upgraded) && (
+                        <div className="mt-3 border-t border-gold-dim/30 pt-2">
+                          <p className="text-xs font-semibold text-gold">
+                            ⚔ Fraktions-Überbaum (Stufe III · 250 Gold, 2 Erz, 1 Krist.)
+                          </p>
+                          <div className="mt-1.5 grid gap-1.5">
+                            {player.hero.army
+                              .filter((st) => st.upgraded)
+                              .map((st) => {
+                                const branches = UNIT_BRANCHES[st.unitId];
+                                if (st.branch) {
+                                  const chosen = branches[st.branch];
+                                  return (
+                                    <div key={`br-done-${st.unitId}`} className="text-xs text-gold">
+                                      ✦ {chosen.name} ({chosen.blurb})
+                                    </div>
+                                  );
+                                }
+                                const canPayBr =
+                                  player.resources.gold >= (BRANCH_COST.gold ?? 0) &&
+                                  player.resources.ore >= (BRANCH_COST.ore ?? 0) &&
+                                  player.resources.crystal >= (BRANCH_COST.crystal ?? 0);
+                                return (
+                                  <div key={`br-pick-${st.unitId}`} className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-xs text-muted">{UNITS[st.unitId].upgradedName}:</span>
+                                    {(["bulwark", "reaper"] as const).map((br) => (
+                                      <button
+                                        key={br}
+                                        className="btn btn-tiny"
+                                        disabled={!canPayBr}
+                                        title={branches[br].blurb}
+                                        onClick={() => {
+                                          sfx("branch");
+                                          dispatch({ type: "branch", unitId: st.unitId, branch: br });
+                                        }}
+                                      >
+                                        ⚔ {branches[br].name}
+                                      </button>
+                                    ))}
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div className="border-t border-gold-dim/40 pt-3">
+                    <h3 className="font-display text-lg">⚔ Fraktions-Truppenbaum &amp; Konter</h3>
+                    <p className="text-xs text-muted">
+                      Konter: Pike &gt; Reiter · Reiter &gt; Fernkampf &amp; Wildnis · Basis → ✦ Elite → Stufe-III-Überbaum.
+                    </p>
+                    <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                      {(Object.values(UNITS) as (typeof UNITS)[UnitId][]).map((u) => (
+                        <div
+                          key={`tree-${u.id}`}
+                          className="flex items-center justify-between gap-2 border border-gold-dim/35 bg-ink/55 px-2 py-1.5 text-xs"
                         >
-                          {st.count} {unitLabel(st.unitId, st.upgraded)} →
-                        </button>
+                          <div>
+                            <span className="font-semibold text-parchment">{u.name}</span>
+                            <span className="mx-1 text-gold">→</span>
+                            <span className="text-gold">✦ {u.upgradedName}</span>
+                            <div className="text-[11px] text-muted">
+                              {u.faction === "crown" ? "Krone" : "Wildnis"} · {u.ranged ? "Fernkampf" : "Nahkampf"} · Wuchs {u.growth}/W
+                            </div>
+                          </div>
+                          <div className="text-right text-[11px] text-muted">
+                            <div>A{u.attack}/V{u.defense} · {u.min}–{u.max}</div>
+                            <div>LP {u.health} · Ini {u.speed}</div>
+                          </div>
+                        </div>
                       ))}
                     </div>
                   </div>
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wider text-gold">Garnison → Ins Heer</p>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {(town.garrison ?? []).length === 0 ? (
-                        <span className="text-xs text-muted">Keine Truppen stationiert.</span>
-                      ) : (
-                        (town.garrison ?? []).map((st) => (
+                </div>
+              )}
+
+              {townTab === "garrison" && (
+                <div className="mt-3">
+                  <h3 className="font-display text-lg">🛡 Stadt-Garnison</h3>
+                  <p className="text-xs text-muted">
+                    Stationiere Haufen zum Schutz deiner Festung (+2 Verteidigung hinter Festungsmauern bei Belagerung) oder hole sie zurück ins Heer.
+                  </p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="border border-gold-dim/35 bg-ink/45 p-3">
+                      <p className="text-[11px] uppercase tracking-wider text-gold">Im Heer → Garnison</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {player.hero.army.map((st) => (
                           <button
-                            key={`from-gar-${st.unitId}`}
+                            key={`to-gar-${st.unitId}`}
                             className="btn btn-tiny"
-                            onClick={() => {
-                              sfx("garrison");
-                              dispatch({ type: "garrison", unitId: st.unitId, toGarrison: false });
-                            }}
+                            disabled={player.hero.army.length <= 1 && st.count <= 1}
+                            onClick={() => { sfx("garrison"); dispatch({ type: "garrison", unitId: st.unitId, toGarrison: true }); }}
                           >
-                            ← {st.count} {unitLabel(st.unitId, st.upgraded)}
+                            {st.count} {unitLabel(st.unitId, st.upgraded)} →
                           </button>
-                        ))
-                      )}
+                        ))}
+                      </div>
+                    </div>
+                    <div className="border border-gold-dim/35 bg-ink/45 p-3">
+                      <p className="text-[11px] uppercase tracking-wider text-gold">Garnison → Ins Heer</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {(town.garrison ?? []).length === 0 ? (
+                          <span className="text-xs text-muted">Keine Truppen stationiert.</span>
+                        ) : (
+                          (town.garrison ?? []).map((st) => (
+                            <button
+                              key={`from-gar-${st.unitId}`}
+                              className="btn btn-tiny"
+                              onClick={() => { sfx("garrison"); dispatch({ type: "garrison", unitId: st.unitId, toGarrison: false }); }}
+                            >
+                              ← {st.count} {unitLabel(st.unitId, st.upgraded)}
+                            </button>
+                          ))
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-              <div className="mt-4 border-t border-gold-dim/40 pt-3">
-                <h3 className="font-display text-lg">⚔ Fraktions-Truppenbaum &amp; Konter</h3>
-                <p className="text-xs text-muted">
-                  Basis → ✦ Elite (+2 Ang, +2 Vert, +25 % LP) · Konter: Pike &gt; Reiter · Reiter &gt; Fernkampf &amp; Wildnis · Veteran ★–★★★ bis +30 %.
-                </p>
-                <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                  {(Object.values(UNITS) as (typeof UNITS)[UnitId][]).map((u) => (
-                    <div
-                      key={`tree-${u.id}`}
-                      className="flex items-center justify-between gap-2 border border-gold-dim/35 bg-ink/55 px-2 py-1.5 text-xs"
-                    >
-                      <div>
-                        <span className="font-semibold text-parchment">{u.name}</span>
-                        <span className="mx-1 text-gold">→</span>
-                        <span className="text-gold">✦ {u.upgradedName}</span>
-                        <div className="text-[11px] text-muted">
-                          {u.faction === "crown" ? "Krone" : "Wildnis"} · {u.ranged ? "Fernkampf" : "Nahkampf"} · Wuchs {u.growth}/W
-                        </div>
-                      </div>
-                      <div className="text-right text-[11px] text-muted">
-                        <div>A{u.attack}/V{u.defense} · {u.min}–{u.max}</div>
-                        <div>LP {u.health} · Ini {u.speed}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              )}
             </div>
           </div>
         )}
@@ -2004,66 +2272,207 @@ export function Kronmark() {
                   </div>
                 </div>
               )}
-              <svg viewBox="0 0 640 210" className="mt-4 h-52 w-full border border-gold-dim bg-[#16110c]">
+              {(() => {
+                const au = activeUnit(state.combat!);
+                if (!au || au.side !== 0) return null;
+                const ab = UNIT_ABILITIES[au.unitId];
+                const cd = au.abilityCd ?? 0;
+                return (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border border-purple-500/45 bg-ink/70 px-3 py-2 text-xs">
+                    <div>
+                      <span className="font-display text-gold">⚡ Einheiten-Fähigkeit: {ab.name}</span>
+                      <span className="ml-2 text-muted">{ab.blurb}</span>
+                    </div>
+                    <button
+                      className={`btn btn-tiny ${armedAbility ? "btn-primary" : ""}`}
+                      disabled={cd > 0}
+                      onClick={() => {
+                        if (ab.kind === "self") {
+                          sfx("spell");
+                          setArmedSpell(null);
+                          setArmedAbility(false);
+                          dispatch({ type: "ability" });
+                        } else {
+                          setArmedSpell(null);
+                          setArmedAbility((v) => !v);
+                        }
+                      }}
+                    >
+                      {cd > 0
+                        ? `Lädt (${cd} Rd.)`
+                        : ab.kind === "self"
+                          ? `⚡ ${ab.name} wirken`
+                          : armedAbility
+                            ? `Ziel wählen: ${ab.name}`
+                            : `⚡ ${ab.name} bereit`}
+                    </button>
+                  </div>
+                );
+              })()}
+              <svg
+                viewBox="0 0 640 232"
+                className={`mt-3 h-60 w-full border border-gold-dim bg-[#140e0b] ${activeAnim && activeAnim.kind !== "wait" ? "combat-arena-shake" : ""}`}
+              >
                 <defs>
                   <pattern id="sod" patternUnits="userSpaceOnUse" width="96" height="96">
                     <image href="/game/grass.png" width="96" height="96" />
                   </pattern>
+                  <radialGradient id="arenaVignette" cx="50%" cy="48%" r="65%">
+                    <stop offset="0%" stopColor="rgba(180, 120, 60, 0.14)" />
+                    <stop offset="70%" stopColor="rgba(18, 8, 12, 0.45)" />
+                    <stop offset="100%" stopColor="rgba(6, 3, 5, 0.86)" />
+                  </radialGradient>
                 </defs>
-                {state.combat.units.map((u, i) => {
-                  if (u.count <= 0) return null;
-                  const slot = state.combat!.units.slice(0, i).filter((o) => o.side === u.side && o.count > 0).length;
-                  const left = u.side === 0;
-                  const cx = left ? 150 + slot * 28 : 490 - slot * 28;
-                  const cy = 48 + slot * 16;
-                  const tw = 78;
-                  const th = 39;
-                  const active = activeUnit(state.combat!) === u;
-                  const pts = `${cx},${cy} ${cx + tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx - tw / 2},${cy + th / 2}`;
+                <rect x="0" y="0" width="640" height="232" fill="url(#arenaVignette)" />
+                <line x1="320" y1="14" x2="320" y2="218" stroke="rgba(212,162,76,0.16)" strokeDasharray="4 6" />
+                {(() => {
+                  const coords = new Map<number, { cx: number; cy: number }>();
+                  state.combat!.units.forEach((u, i) => {
+                    if (u.count <= 0) return;
+                    const slot = state.combat!.units.slice(0, i).filter((o) => o.side === u.side && o.count > 0).length;
+                    const left = u.side === 0;
+                    const cx = left ? 130 + slot * 34 : 510 - slot * 34;
+                    const cy = 54 + slot * 20;
+                    coords.set(i, { cx, cy });
+                  });
+                  const curAct = activeUnit(state.combat!);
                   return (
-                    <g key={i}>
-                      <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 12} ${cx - tw / 2},${cy + th / 2 + 12}`} fill="#3e2916" />
-                      <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 12} ${cx},${cy + th + 12}`} fill="#8d6240" />
-                      <polygon
-                        points={pts}
-                        fill="url(#sod)"
-                        stroke={
-                          flashUnit?.idx === i
-                            ? flashUnit.kind === "spell"
-                              ? "#7dd3fc"
-                              : "#f87171"
-                            : hoverUnitIdx === i || active
-                              ? "#f3e6c4"
-                              : "rgba(12,8,4,0.45)"
-                        }
-                        strokeWidth={flashUnit?.idx === i || hoverUnitIdx === i || active ? 2.5 : 1}
-                      />
-                      {flashUnit?.idx === i && (
-                        <g>
-                          {flashUnit.kind === "hit" && (
-                            <>
-                              <circle cx={cx} cy={cy + th * 0.45} r="13" fill="rgba(159, 24, 28, 0.78)" />
-                              <circle cx={cx - 12} cy={cy + th * 0.35} r="4.5" fill="#dc2626" />
-                              <circle cx={cx + 14} cy={cy + th * 0.55} r="3.5" fill="#991b1b" />
-                              <circle cx={cx + 6} cy={cy + th * 0.25} r="3" fill="#ef4444" />
-                            </>
-                          )}
-                          <text
-                            x={cx}
-                            y={cy - 6}
-                            textAnchor="middle"
-                            fontSize="11"
-                            fontWeight="700"
-                            fill={flashUnit.kind === "spell" ? "#67e8f9" : "#fecaca"}
+                    <>
+                      {state.combat!.units.map((u, i) => {
+                        if (u.count <= 0) return null;
+                        const { cx, cy } = coords.get(i)!;
+                        const tw = 80;
+                        const th = 38;
+                        const def = UNITS[u.unitId];
+                        const active = curAct === u;
+                        const isAttacker = activeAnim?.actorIdx === i && activeAnim.kind !== "wait";
+                        const isTarget = activeAnim?.targetIdx === i;
+                        const canTarget =
+                          curAct?.side === 0 &&
+                          (armedSpell
+                            ? (SPELLS[armedSpell].target === "ally" ? u.side === 0 : u.side === 1)
+                            : u.side === 1);
+                        const pts = `${cx},${cy} ${cx + tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx - tw / 2},${cy + th / 2}`;
+                        const hpRatio = Math.max(0.05, Math.min(1, u.topHp / Math.max(1, def.health)));
+                        const groupAnim = isAttacker
+                          ? u.side === 0
+                            ? "combat-lunge-right"
+                            : "combat-lunge-left"
+                          : isTarget
+                            ? "combat-hit-shake"
+                            : "combat-idle";
+                        return (
+                          <g
+                            key={i}
+                            className={canTarget ? "cursor-pointer" : ""}
+                            onMouseEnter={() => setHoverUnitIdx(i)}
+                            onMouseLeave={() => setHoverUnitIdx((cur) => (cur === i ? null : cur))}
+                            onClick={() => {
+                              if (!canTarget) return;
+                              if (armedSpell) {
+                                sfx("spell");
+                                dispatch({ type: "spell", spell: armedSpell, target: i });
+                                setArmedSpell(null);
+                              } else if (armedAbility) {
+                                sfx("spell");
+                                dispatch({ type: "ability", target: i });
+                                setArmedAbility(false);
+                              } else {
+                                sfx("hit");
+                                dispatch({ type: "attack", index: i });
+                              }
+                            }}
                           >
-                            {flashUnit.kind === "spell" ? "✦ Zauber" : "🩸 Treffer"}
-                          </text>
-                        </g>
+                            <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 12} ${cx - tw / 2},${cy + th / 2 + 12}`} fill="#3a2515" />
+                            <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 12} ${cx},${cy + th + 12}`} fill="#7c5638" />
+                            <polygon
+                              points={pts}
+                              fill="url(#sod)"
+                              stroke={
+                                flashUnit?.idx === i
+                                  ? flashUnit.kind === "spell"
+                                    ? "#c084fc"
+                                    : "#f87171"
+                                  : canTarget && hoverUnitIdx === i
+                                    ? (armedAbility ? "#c084fc" : "#ef4444")
+                                    : active
+                                      ? "#f5c25b"
+                                      : "rgba(12,8,4,0.55)"
+                              }
+                              strokeWidth={flashUnit?.idx === i || hoverUnitIdx === i || active ? 2.6 : 1}
+                            />
+                            {active && (
+                              <ellipse cx={cx} cy={cy + th / 2} rx={tw * 0.42} ry={th * 0.36} fill="rgba(245, 194, 91, 0.16)" />
+                            )}
+                            <g className={groupAnim}>
+                              <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
+                            </g>
+                            <rect x={cx - 26} y={cy + th + 1} width="52" height="5" rx="2" fill="rgba(10,6,8,0.88)" stroke="rgba(212,162,76,0.45)" strokeWidth="0.7" />
+                            <rect x={cx - 25} y={cy + th + 2} width={50 * hpRatio} height="3" rx="1" fill={u.side === 0 ? "#22c55e" : "#ef4444"} />
+                            <rect x={cx - 20} y={cy + th + 8} width="40" height="13" rx="2" fill={u.side === 0 ? "rgba(38,24,14,0.92)" : "rgba(48,14,16,0.92)"} stroke={u.side === 0 ? "#d4a24c" : "#dc2626"} strokeWidth="0.8" />
+                            <text x={cx} y={cy + th + 17.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#f3e6c4">
+                              {u.count}{u.upgraded ? "✦" : ""}{(u.bleeding ?? 0) > 0 ? "🩸" : ""}{(u.burning ?? 0) > 0 ? "🔥" : ""}
+                            </text>
+                            {flashUnit?.idx === i && (
+                              <g>
+                                <circle
+                                  cx={cx}
+                                  cy={cy + th * 0.35}
+                                  r="14"
+                                  fill="none"
+                                  stroke={flashUnit.kind === "spell" ? "#c084fc" : "#ef4444"}
+                                  className="combat-shockwave"
+                                />
+                                {flashUnit.kind === "hit" && (
+                                  <>
+                                    <circle cx={cx} cy={cy + th * 0.45} r="12" fill="rgba(159, 24, 28, 0.78)" />
+                                    <circle cx={cx - 12} cy={cy + th * 0.35} r="4.5" fill="#dc2626" />
+                                    <circle cx={cx + 14} cy={cy + th * 0.55} r="3.5" fill="#991b1b" />
+                                  </>
+                                )}
+                                <text
+                                  x={cx}
+                                  y={cy - 8}
+                                  textAnchor="middle"
+                                  fontSize="11"
+                                  fontWeight="700"
+                                  fill={flashUnit.kind === "spell" ? "#e9d5ff" : "#fecaca"}
+                                >
+                                  {activeAnim?.kind === "ability" ? "⚡ Fähigkeit" : flashUnit.kind === "spell" ? "✦ Zauber" : activeAnim?.flanking ? "⚔ Flanke!" : "🩸 Treffer"}
+                                </text>
+                              </g>
+                            )}
+                          </g>
+                        );
+                      })}
+                      {activeAnim && activeAnim.targetIdx != null && coords.get(activeAnim.actorIdx) && coords.get(activeAnim.targetIdx) && (
+                        (() => {
+                          const a = coords.get(activeAnim.actorIdx)!;
+                          const t = coords.get(activeAnim.targetIdx)!;
+                          return (
+                            <line
+                              x1={a.cx}
+                              y1={a.cy - 14}
+                              x2={t.cx}
+                              y2={t.cy - 8}
+                              stroke={
+                                activeAnim.kind === "ability"
+                                  ? "#c084fc"
+                                  : activeAnim.kind === "spell"
+                                    ? "#67e8f9"
+                                    : activeAnim.kind === "ranged"
+                                      ? "#fbbf24"
+                                      : "#f87171"
+                              }
+                              strokeLinecap="round"
+                              className="combat-beam"
+                            />
+                          );
+                        })()
                       )}
-                      <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
-                    </g>
+                    </>
                   );
-                })}
+                })()}
               </svg>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {[0, 1].map((side) => (
@@ -2086,6 +2495,7 @@ export function Kronmark() {
                         const active = activeUnit(state.combat!) === u && u.count > 0;
                         const look = side === 1 ? preview(state, i) : null;
                         const spLook = armedSpell && u.count > 0 ? spellPreview(state, armedSpell, i) : null;
+                        const abLook = armedAbility && side === 1 && u.count > 0 ? abilityPreview(state, i) : null;
                         return (
                           <li key={i} className="relative">
                             {combatPopups
@@ -2118,16 +2528,14 @@ export function Kronmark() {
                               onClick={() => {
                                 if (armedSpell) {
                                   sfx("spell");
-                                  setFlashUnit({ idx: i, kind: "spell" });
-                                  if (spLook) pushPopup(i, spLook.dmg != null ? `⚡ -${spLook.dmg}` : `✦ ${spLook.note}`, "spell");
-                                  window.setTimeout(() => setFlashUnit((cur) => (cur?.idx === i ? null : cur)), 360);
                                   dispatch({ type: "spell", spell: armedSpell, target: i });
                                   setArmedSpell(null);
+                                } else if (armedAbility) {
+                                  sfx("spell");
+                                  dispatch({ type: "ability", target: i });
+                                  setArmedAbility(false);
                                 } else {
                                   sfx("hit");
-                                  setFlashUnit({ idx: i, kind: "hit" });
-                                  if (look) pushPopup(i, `⚔ -${look.hit}`, "hit");
-                                  window.setTimeout(() => setFlashUnit((cur) => (cur?.idx === i ? null : cur)), 360);
                                   dispatch({ type: "attack", index: i });
                                 }
                               }}
@@ -2147,7 +2555,8 @@ export function Kronmark() {
                                 <span className="block text-xs">
                                   {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {initiative(u)}
                                   {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{(u.vet ?? 0) > 0 ? ` · ${"★".repeat(u.vet ?? 0)}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}{(u.bleeding ?? 0) > 0 ? ` · 🩸 Blutung (${u.bleeding})` : ""}{(u.burning ?? 0) > 0 ? ` · 🔥 Brand (${u.burning})` : ""}
-                                  {look && !spLook ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
+                                  {look && !spLook && !abLook ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
+                                  {abLook ? <span className="text-purple-300">{` · ⚡ ${abLook.ability.name}: -${abLook.hit}${abLook.back != null ? `, Gegen ${abLook.back}` : ""} · ${abLook.note}`}</span> : null}
                                   {spLook ? <span className="text-sky-300">{` · ⚡ ${spLook.dmg != null ? `-${spLook.dmg} · ` : ""}${spLook.note}`}</span> : null}
                                 </span>
                               </span>
