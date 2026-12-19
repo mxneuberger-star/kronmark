@@ -143,6 +143,7 @@ export interface Player {
   hero: Hero;
   decree?: CrownDecree;
   decreeWeek?: number;
+  exploredTier?: number;
 }
 
 export interface Combatant {
@@ -378,43 +379,66 @@ export interface PathNode {
 }
 
 function spread(g: Game, goal: { x: number; y: number } | null) {
-  const hero = current(g).hero;
-  const startKey = `${hero.x},${hero.y}`;
-  const dist = new Map<string, number>([[startKey, 0]]);
-  const prev = new Map<string, string>();
-  const buckets: string[][] = Array.from({ length: hero.mp + 1 }, () => []);
-  buckets[0].push(startKey);
+  const w = g.w;
+  const h = g.h;
+  const mover = g.turn;
+  const hero = g.players[mover].hero;
+  const maxMp = Math.max(0, Math.floor(hero.mp));
+  const seen = g.seen?.[mover];
+  const stopCells = new Set<number>();
+  for (const m of g.monsters) stopCells.add(m.y * w + m.x);
+  const other = g.players[mover === 0 ? 1 : 0].hero;
+  stopCells.add(other.y * w + other.x);
+  for (const t of g.towns) if (t.owner !== mover) stopCells.add(t.y * w + t.x);
+  let friendLordCell = -1;
+  if (g.lord?.alive) {
+    const lc = g.lord.y * w + g.lord.x;
+    const friend = (g.lord.stance === "red" && mover === 0) || (g.lord.stance === "blue" && mover === 1);
+    if (friend) friendLordCell = lc;
+    else stopCells.add(lc);
+  }
+  const start = hero.y * w + hero.x;
+  const goalCell = goal ? goal.y * w + goal.x : -1;
+  const dist = new Map<number, number>([[start, 0]]);
+  const prev = new Map<number, number>();
+  const buckets: number[][] = Array.from({ length: maxMp + 1 }, () => []);
+  buckets[0].push(start);
   const dirs = [
     [1, 0],
     [-1, 0],
     [0, 1],
     [0, -1],
   ] as const;
-  for (let cost = 0; cost <= hero.mp; cost++) {
+  for (let cost = 0; cost <= maxMp; cost++) {
     const bucket = buckets[cost];
     for (let i = 0; i < bucket.length; i++) {
       const cur = bucket[i];
       if (dist.get(cur) !== cost) continue;
-      const [cx, cy] = cur.split(",").map(Number);
-      if (goal && cx === goal.x && cy === goal.y) return { dist, prev };
+      if (goalCell >= 0 && cur === goalCell) return { dist, prev, w };
+      if (cur !== start && stopCells.has(cur)) continue;
+      const cx = cur % w;
+      const cy = (cur - cx) / w;
       for (const [dx, dy] of dirs) {
         const nx = cx + dx;
         const ny = cy + dy;
-        if (blocked(g, nx, ny, goal ?? { x: nx, y: ny }, g.turn)) continue;
-        const price = stepPrice(terrainAt(g, nx, ny), hero);
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nk = ny * w + nx;
+        if (seen && !seen[nk]) continue;
+        if (nk === friendLordCell) continue;
+        if (goalCell >= 0 && nk !== goalCell && stopCells.has(nk)) continue;
+        const price = stepPrice(g.terrain[nk], hero);
         if (price == null) continue;
         const nd = cost + price;
-        if (nd > hero.mp) continue;
-        const key = `${nx},${ny}`;
-        if (nd < (dist.get(key) ?? 1e9)) {
-          dist.set(key, nd);
-          prev.set(key, cur);
-          buckets[nd].push(key);
+        if (nd > maxMp) continue;
+        if (nd < (dist.get(nk) ?? 1e9)) {
+          dist.set(nk, nd);
+          prev.set(nk, cur);
+          buckets[nd].push(nk);
         }
       }
     }
   }
-  return { dist, prev };
+  return { dist, prev, w };
 }
 
 export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
@@ -423,17 +447,18 @@ export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
   if (hero.x === tx && hero.y === ty) return [];
   const dest = { x: tx, y: ty };
   if (blocked(g, tx, ty, dest, g.turn)) return null;
-  const { dist, prev } = spread(g, dest);
-  const endKey = `${tx},${ty}`;
-  if (!dist.has(endKey)) return null;
+  const { dist, prev, w } = spread(g, dest);
+  const endCell = ty * w + tx;
+  if (!dist.has(endCell)) return null;
   const nodes: PathNode[] = [];
-  let k = endKey;
-  const startKey = `${hero.x},${hero.y}`;
-  while (k !== startKey) {
-    const [x, y] = k.split(",").map(Number);
+  let k = endCell;
+  const startCell = hero.y * w + hero.x;
+  while (k !== startCell) {
+    const x = k % w;
+    const y = (k - x) / w;
     nodes.push({ x, y, cost: dist.get(k)! });
     const p = prev.get(k);
-    if (!p) return null;
+    if (p == null) return null;
     k = p;
   }
   nodes.reverse();
@@ -444,10 +469,13 @@ export function reachable(g: Game): Map<string, number> {
   const map = new Map<string, number>();
   if (g.mode !== "map") return map;
   const hero = current(g).hero;
-  const { dist } = spread(g, null);
-  for (const [key, cost] of dist) {
-    if (key === `${hero.x},${hero.y}`) continue;
-    map.set(key, cost);
+  const startCell = hero.y * g.w + hero.x;
+  const { dist, w } = spread(g, null);
+  for (const [cell, cost] of dist) {
+    if (cell === startCell) continue;
+    const x = cell % w;
+    const y = (cell - x) / w;
+    map.set(`${x},${y}`, cost);
   }
   return map;
 }
@@ -493,6 +521,57 @@ export function moraleOf(army: Stack[]): number {
   if (factions.size === 1) return 1;
   if (factions.size > 1) return -1;
   return 0;
+}
+
+export function provinceControl(g: Game, player: 0 | 1): { held: number; needed: number; active: boolean } {
+  const needed = Math.max(4, Math.min(8, Math.ceil(g.mines.length * 0.4)));
+  let held = 0;
+  for (const m of g.mines) if (m.owner === player && !m.lordHold) held += 1;
+  return { held, needed, active: held >= needed };
+}
+
+export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
+  let m = moraleOf(armyOf(c.units, side));
+  const ownerSide: 0 | 1 | null = side === 0 ? g.turn : c.kind === "hero" ? (g.turn === 0 ? 1 : 0) : null;
+  if (ownerSide != null) {
+    if (g.players[ownerSide].hero.marchStance === "march") m -= 1;
+    if (provinceControl(g, ownerSide).active) m += 1;
+  }
+  return m;
+}
+
+export const EXPLORATION_MILESTONES = [
+  { pct: 10, gold: 200, crystals: 0, gems: 0, xp: 15, title: "Erste Kartierung" },
+  { pct: 25, gold: 350, crystals: 1, gems: 0, xp: 25, title: "Grenzland-Kundschafter" },
+  { pct: 50, gold: 500, crystals: 0, gems: 2, xp: 40, title: "Meister-Kartograph" },
+  { pct: 75, gold: 800, crystals: 2, gems: 2, xp: 60, title: "Herr der Weltkarte" },
+] as const;
+
+export function explorationStats(g: Game, player: 0 | 1): { pct: number; tier: number; nextPct: number | null } {
+  const seen = g.seen?.[player];
+  if (!seen || seen.length === 0) return { pct: 0, tier: g.players[player].exploredTier ?? 0, nextPct: 10 };
+  let count = 0;
+  for (let i = 0; i < seen.length; i++) if (seen[i]) count += 1;
+  const pct = Math.floor((count * 100) / seen.length);
+  const tier = g.players[player].exploredTier ?? 0;
+  const nextPct = tier < EXPLORATION_MILESTONES.length ? EXPLORATION_MILESTONES[tier].pct : null;
+  return { pct, tier, nextPct };
+}
+
+export function checkExplorationMilestones(g: Game, player: 0 | 1): void {
+  const p = g.players[player];
+  const { pct } = explorationStats(g, player);
+  let tier = p.exploredTier ?? 0;
+  while (tier < EXPLORATION_MILESTONES.length && pct >= EXPLORATION_MILESTONES[tier].pct) {
+    const ms = EXPLORATION_MILESTONES[tier];
+    p.resources.gold += ms.gold;
+    p.resources.crystal += ms.crystals;
+    p.resources.gems += ms.gems;
+    p.hero.xp += ms.xp;
+    tier += 1;
+    p.exploredTier = tier;
+    pushLog(g, `Entdecker-Meilenstein (${ms.pct} %): ${ms.title} (+${ms.gold} Gold, +${ms.xp} XP).`);
+  }
 }
 
 export function moraleRoll(
@@ -740,14 +819,14 @@ export function chooseGrowth(state: Game, pick: SkillId): Game {
   return g;
 }
 
-function advance(c: Combat, seed?: number) {
+function advance(c: Combat, seed?: number, g?: Game) {
   c.cursor += 1;
   const park = () => {
     while (c.cursor < c.order.length) {
       const u = c.units[c.order[c.cursor]];
       if (u && u.count > 0 && !u.acted) {
         if (seed != null && !u.moraleDone) {
-          const m = moraleOf(armyOf(c.units, u.side));
+          const m = g ? combatMoraleOf(g, c, u.side) : moraleOf(armyOf(c.units, u.side));
           if (m < 0 && moraleRoll(seed, c.round, u.unitId, u.side, m) === "low") {
             u.moraleDone = true;
             u.acted = true;
@@ -916,7 +995,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     return;
   }
   if (att.count > 0 && !att.moraleDone) {
-    const m = moraleOf(armyOf(c.units, att.side));
+    const m = combatMoraleOf(g, c, att.side);
     if (m > 0 && moraleRoll(g.seed, c.round, att.unitId, att.side, m) === "high") {
       att.moraleDone = true;
       att.acted = false;
@@ -924,7 +1003,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       return;
     }
   }
-  advance(c, g.seed);
+  advance(c, g.seed, g);
 }
 
 export function preview(state: Game, target: number): { hit: number; back: number | null; note: string | null } | null {
@@ -980,7 +1059,7 @@ export function waitTurn(state: Game): Game {
   att.waited = true;
   att.acted = true;
   c.log = [`${UNITS[att.unitId].name} wartet.`, ...c.log].slice(0, 8);
-  advance(c, g.seed);
+  advance(c, g.seed, g);
   return g;
 }
 
@@ -1009,7 +1088,7 @@ export function aiStrike(state: Game): Game {
     att.waited = true;
     att.acted = true;
     c.log = [`${UNITS[att.unitId].name} wartet die schnellere Seite ab.`, ...c.log].slice(0, 8);
-    advance(c, g.seed);
+    advance(c, g.seed, g);
     return g;
   }
   const foes = c.units
@@ -1200,7 +1279,7 @@ export function brace(state: Game): Game {
   att.acted = true;
   c.guardUsed = true;
   c.log = [`${UNITS[att.unitId].name} hält.` , ...c.log].slice(0, 8);
-  advance(c, g.seed);
+  advance(c, g.seed, g);
   return g;
 }
 
@@ -1553,7 +1632,7 @@ function grantTrophy(g: Game, name: string, x: number, y: number) {
 function retune(g: Game, before: number, sight: boolean) {
   const h = g.players[g.turn].hero;
   h.mp = Math.max(0, h.mp + moveOf(h) - before);
-  if (sight) reveal(g, g.turn);
+  if (sight) { reveal(g, g.turn); checkExplorationMilestones(g, g.turn); }
 }
 
 export function equipItem(state: Game, index: number): Game {
@@ -1673,7 +1752,7 @@ export function build(state: Game, id: BuildingId): Game {
     g.players[g.turn].hero.attack += 2;
     refillMana(g, g.turn);
   }
-  if (id === "watch") reveal(g, g.turn);
+  if (id === "watch") { reveal(g, g.turn); checkExplorationMilestones(g, g.turn); }
   pushLog(g, `${town.name}: ${def.name} steht.`);
   return g;
 }
@@ -1779,6 +1858,7 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   const hero = g.players[player].hero;
   out.gold += rank(hero, "estates") * 200;
   if (hero.worn?.relic === "ledger") out.gold += 300;
+  if (provinceControl(g, player).active) out.gold += 150;
   return out;
 }
 
