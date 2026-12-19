@@ -2603,6 +2603,7 @@ export function Kronmark() {
                     <stop offset="100%" stopColor="rgba(6, 3, 5, 0.86)" />
                   </radialGradient>
                 </defs>
+                <image href="/game/combat-bg.jpg" x="0" y="0" width="640" height="232" preserveAspectRatio="xMidYMid slice" opacity="0.52" />
                 <rect x="0" y="0" width="640" height="232" fill="url(#arenaVignette)" />
                 <line x1="320" y1="14" x2="320" y2="218" stroke="rgba(212,162,76,0.16)" strokeDasharray="4 6" />
                 {(() => {
@@ -2682,11 +2683,44 @@ export function Kronmark() {
                               strokeWidth={flashUnit?.idx === i || hoverUnitIdx === i || active ? 2.6 : 1}
                             />
                             {active && (
-                              <ellipse cx={cx} cy={cy + th / 2} rx={tw * 0.42} ry={th * 0.36} fill="rgba(245, 194, 91, 0.16)" />
+                              <>
+                                <ellipse cx={cx} cy={cy + th / 2} rx={tw * 0.44} ry={th * 0.38} fill="rgba(245, 194, 91, 0.18)" />
+                                <ellipse
+                                  cx={cx}
+                                  cy={cy + th / 2}
+                                  rx={tw * 0.5}
+                                  ry={th * 0.43}
+                                  fill="none"
+                                  stroke={u.side === 0 ? "#38bdf8" : "#f87171"}
+                                  strokeDasharray="6 4"
+                                  className="combat-turn-ring"
+                                />
+                              </>
                             )}
                             <g className={groupAnim}>
                               <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
                             </g>
+                            {isTarget && activeAnim && (
+                              <g className="combat-svg-float" pointerEvents="none">
+                                <text
+                                  x={cx}
+                                  y={cy - 62}
+                                  textAnchor="middle"
+                                  fontSize="13"
+                                  fontWeight="800"
+                                  fill={activeAnim.kind === "spell" || activeAnim.kind === "ability" ? "#38bdf8" : activeAnim.flanking ? "#fbbf24" : "#fca5a5"}
+                                  stroke="#080406"
+                                  strokeWidth="3"
+                                  paintOrder="stroke"
+                                >
+                                  {activeAnim.kind === "ability"
+                                    ? `⚡ -${activeAnim.dmg}${activeAnim.killed > 0 ? ` (☠${activeAnim.killed})` : ""}`
+                                    : activeAnim.kind === "spell"
+                                      ? (activeAnim.dmg > 0 ? `⚡ -${activeAnim.dmg}` : "✦ Zauber")
+                                      : `${activeAnim.flanking ? "⚔ FLANKE -" : "⚔ -"}${activeAnim.dmg}${activeAnim.killed > 0 ? ` (☠${activeAnim.killed})` : ""}`}
+                                </text>
+                              </g>
+                            )}
                             <rect x={cx - 26} y={cy + th + 1} width="52" height="5" rx="2" fill="rgba(10,6,8,0.88)" stroke="rgba(212,162,76,0.45)" strokeWidth="0.7" />
                             <rect x={cx - 25} y={cy + th + 2} width={50 * hpRatio} height="3" rx="1" fill={u.side === 0 ? "#22c55e" : "#ef4444"} />
                             <rect x={cx - 20} y={cy + th + 8} width="40" height="13" rx="2" fill={u.side === 0 ? "rgba(38,24,14,0.92)" : "rgba(48,14,16,0.92)"} stroke={u.side === 0 ? "#d4a24c" : "#dc2626"} strokeWidth="0.8" />

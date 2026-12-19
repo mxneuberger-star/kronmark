@@ -201,3 +201,29 @@
 .combat-beam { animation: combatBeamFlash 0.38s ease-out forwards; }
 .combat-shockwave { animation: combatShockwave 0.44s ease-out forwards; }
 .combat-idle { animation: combatIdleBreathe 2.6s ease-in-out infinite; }
+
+/* Dark-Fantasy x Cyberpunk x Steampunk UI & Combat FX */
+.frame {
+  box-shadow:
+    0 22px 60px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(56, 189, 248, 0.16),
+    inset 0 0 0 1px rgba(212, 162, 76, 0.18);
+}
+
+.btn-primary {
+  box-shadow:
+    0 0 14px rgba(212, 162, 76, 0.24),
+    inset 0 1px 0 rgba(255, 243, 199, 0.25);
+}
+
+@keyframes combatTurnPulse {
+  0%, 100% { opacity: 0.35; stroke-width: 1.6; }
+  50% { opacity: 0.92; stroke-width: 2.8; }
+}
+@keyframes combatSvgFloat {
+  0% { opacity: 0; transform: translateY(6px); }
+  20% { opacity: 1; transform: translateY(-4px); }
+  100% { opacity: 0; transform: translateY(-28px); }
+}
+.combat-turn-ring { animation: combatTurnPulse 1.6s ease-in-out infinite; }
+.combat-svg-float { animation: combatSvgFloat 0.65s cubic-bezier(0.18, 0.85, 0.3, 1) forwards; }
