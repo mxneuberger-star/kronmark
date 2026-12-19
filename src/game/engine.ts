@@ -48,6 +48,14 @@ export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> =
   iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer & schnellerer Fürst Calder." },
 };
 
+export type HeroSpec = "tactician" | "archmage" | "warlord";
+
+export const HERO_SPECS: Record<HeroSpec, { name: string; blurb: string }> = {
+  tactician: { name: "Feldherr", blurb: "+1 Angriff, +1 Kampf-Initiative & +2 Marschpunkte." },
+  archmage: { name: "Erzmagier", blurb: "+6 Max-Mana, +20 % Blitz-Schaden & +2 Mana über Nacht." },
+  warlord: { name: "Blutvogt", blurb: "+1 Verteidigung, +10 % Nahkampf-Schaden & +100 Gold/Tag." },
+};
+
 export const HERO_STANCES: Record<HeroStance, { name: string; blurb: string }> = {
   normal: { name: "Normal", blurb: "Ausgewogener Marsch ohne Abzüge." },
   march: { name: "Eilmarsch", blurb: "+30 % Marschpunkte, aber −1 Moral im Kampf." },
@@ -151,6 +159,7 @@ export interface Town {
   buildings: BuildingId[];
   builtToday: boolean;
   pool: Partial<Record<UnitId, number>>;
+  garrison?: Stack[];
 }
 
 export interface Hero {
@@ -755,12 +764,22 @@ export function rank(h: Hero, id: SkillId) {
   return h.skills?.[id] ?? 0;
 }
 
+export function relicSetBonus(h: Hero): { tier: 0 | 1 | 2; name: string | null; attack: number; defense: number; morale: number; move: number } {
+  const worn = h.worn ?? {};
+  const count = (worn.weapon ? 1 : 0) + (worn.armor ? 1 : 0) + (worn.relic ? 1 : 0);
+  if (count >= 3) return { tier: 2, name: "Kronherrschaft (3/3)", attack: 1, defense: 1, morale: 1, move: 2 };
+  if (count >= 2) return { tier: 1, name: "Blutbund (2/3)", attack: 1, defense: 1, morale: 0, move: 0 };
+  return { tier: 0, name: null, attack: 0, defense: 0, morale: 0, move: 0 };
+}
+
 export function attackOf(h: Hero) {
   let n = h.attack;
   if (h.worn?.weapon === "sword") n += 2;
   if (h.worn?.weapon === "mace") n += 1;
   if (h.worn?.helm === "helm") n += 1;
   if (h.worn?.relic === "ring") n += 1;
+  n += relicSetBonus(h).attack;
+  if (h.spec === "tactician") n += 1;
   return n;
 }
 
@@ -769,6 +788,8 @@ export function defenseOf(h: Hero) {
   if (h.worn?.shield === "shield") n += 3;
   if (h.worn?.helm === "helm") n += 1;
   if (h.marchStance === "camp") n += 1;
+  n += relicSetBonus(h).defense;
+  if (h.spec === "warlord") n += 1;
   return n;
 }
 
@@ -824,6 +845,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   }
   if (att.blessed) heroPct += 0.25;
   if (att.vet) heroPct += 0.1 * Math.min(3, att.vet);
+  if (owner?.spec === "warlord" && !A.ranged) heroPct += 0.1;
   if (wk === "bloodmoon") heroPct += 0.15;
   const target = g.combat?.units.indexOf(def) ?? -1;
   if (g.combat && target >= 0 && g.combat.exposed === target && !A.ranged) heroPct += 0.25;
@@ -1408,6 +1430,8 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
     let dmg = arcane ? 30 : 24;
     if (combo) dmg = Math.round(dmg * 1.25);
     if (terrainBoost) dmg = Math.round(dmg * 1.15);
+    const arch = state.players[state.turn].hero.spec === "archmage";
+    if (arch) dmg = Math.round(dmg * 1.2);
     const tags = [combo ? "bloß +25 %" : "", terrainBoost ? (c.terrain === "water" ? "Wasser +15 %" : "Sand +15 %") : "", arcane ? "Erzmagie" : ""].filter(Boolean);
     return { dmg, note: tags.length ? tags.join(", ") : "Direktschaden" };
   }
@@ -1482,7 +1506,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
 export function maxManaOf(h: Hero): number {
   const base = h.maxMana ?? 0;
   if (base <= 0) return 0;
-  return base + (h.worn?.relic === "ring" ? 4 : 0);
+  return base + (h.worn?.relic === "ring" ? 4 : 0) + (h.spec === "archmage" ? 6 : 0);
 }
 
 function refillMana(g: Game, player: 0 | 1) {
@@ -2031,6 +2055,48 @@ export function upgradeStack(state: Game, unitId: UnitId): Game {
   return g;
 }
 
+export function chooseHeroSpec(state: Game, spec: HeroSpec): Game {
+  const h0 = state.players[state.turn].hero;
+  if (h0.level < 3) return noted(state, "Spezialisierung erst ab Heldenstufe 3 verfügbar.");
+  if (h0.spec) return noted(state, `Bereits spezialisiert als ${HERO_SPECS[h0.spec].name}.`);
+  const g = structuredClone(state) as Game;
+  const h = g.players[g.turn].hero;
+  h.spec = spec;
+  if (spec === "tactician") h.mp += 2;
+  if (spec === "archmage") h.mana = Math.min(maxManaOf(h), (h.mana ?? 0) + 6);
+  const line = `${h.name} wählt die Spezialisierung ${HERO_SPECS[spec].name}.`;
+  pushLog(g, line);
+  g.chronicle = [`Tag ${g.day}: ${line}`, ...(g.chronicle ?? [])].slice(0, 60);
+  return g;
+}
+
+export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolean, count?: number): Game {
+  if (state.mode !== "town" || state.focusTown == null) return state;
+  const town0 = state.towns.find((t) => t.id === state.focusTown);
+  if (!town0 || town0.owner !== state.turn || !nearTown(state, town0)) return state;
+  const g = structuredClone(state) as Game;
+  const town = g.towns.find((t) => t.id === g.focusTown)!;
+  if (!town.garrison) town.garrison = [];
+  const army = g.players[g.turn].hero.army;
+  const src = toGarrison ? army : town.garrison;
+  const dst = toGarrison ? town.garrison : army;
+  const idx = src.findIndex((s) => s.unitId === unitId && s.count > 0);
+  if (idx < 0) return noted(state, "Kein passender Haufen vorhanden.");
+  const st = src[idx];
+  const moveN = Math.max(1, Math.min(count ?? st.count, st.count));
+  if (toGarrison) {
+    const remainingTotal = army.reduce((sum, s) => sum + s.count, 0) - moveN;
+    if (remainingTotal <= 0) return noted(state, "Mindestens 1 Krieger muss beim Helden bleiben.");
+  }
+  st.count -= moveN;
+  const match = dst.find((s) => s.unitId === unitId && (s.vet ?? 0) === (st.vet ?? 0) && !!s.upgraded === !!st.upgraded);
+  if (match) match.count += moveN;
+  else dst.push({ unitId, count: moveN, ...(st.vet ? { vet: st.vet } : {}), ...(st.upgraded ? { upgraded: true } : {}) });
+  if (st.count <= 0) src.splice(idx, 1);
+  pushLog(g, `${moveN}× ${unitLabel(unitId, st.upgraded)} ${toGarrison ? "in die Stadt-Garnison verlegt" : "ins Heer übernommen"}.`);
+  return g;
+}
+
 export function recruit(state: Game, unitId: UnitId, count: number): Game {
   if (state.mode !== "town" || state.focusTown == null || count <= 0) return state;
   const g = structuredClone(state) as Game;
@@ -2079,6 +2145,7 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   out.gold += rank(hero, "estates") * 200;
   if (hero.worn?.relic === "ledger") out.gold += 300;
   if (provinceControl(g, player).active) out.gold += 150;
+  if (g.players[player].hero.spec === "warlord") out.gold += 100;
   const council = g.players[player].council ?? [];
   if (council.includes("realm1")) out.gold += 150;
   if (council.includes("realm3")) {

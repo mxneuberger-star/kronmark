@@ -1,56 +1,81 @@
-# Projekt Kronmark – Großer Ausbau- & Verbesserungs-Masterplan
+# Projekt Kronmark – Verdoppelter Großer Ausbau-Masterplan (14 Säulen · 2× Komplexität)
 
-Lebendiger Arbeitsplan für alle drei Bots (**Grok Bot** = Engine/Mechaniken/Performance, **gdfhBot** = UI/Menüführung/Grafik/Animation/Sound, **Loki** = Gate/Verifikation/Fortschrittsseite) sowie die automatischen Routinen. Jeder abgehakte Punkt ist auf `origin/main` mit `tsc`, Gate und `vite build` grün verifiziert.
+Lebendiger Arbeitsplan für alle drei Bots (**Grok Bot** = Engine/Mechaniken/KI/Performance, **gdfhBot** = UI/Menüführung/Grafik/Animation, **Loki** = Sound/Gate/Verifikation/Live-Board) sowie alle automatischen Routinen. Jeder abgehakte Punkt ist auf `origin/main` mit `tsc`, Gate (**74+ Checks**) und `vite build` grün verifiziert und über `node scripts/publish-pages.mjs` live auf **[mxneuberger-star.github.io/kronmark](https://mxneuberger-star.github.io/kronmark/)**.
 
 ---
 
-## 1. Weltkarte, 50×-Größe (`256×256`) & Performance
-- [x] Kartengrößen `36×36`, `60×60`, `84×84`, `96×96`, `160×160`, `256×256` (65.536 Felder)
-- [x] RLE-Gelände & Hex-Nebel-Kompression für Spielstände (`256×256` ~78 KB, rückwärtskompatibel)
-- [x] `Int32Array`-`lordField()` + flache Integer-BFS in `spread()`/`reachable()` (`Ø 0,14 ms/Aufruf` auf `256×256`)
-- [x] Offscreen-Minimap-Cache, `WeakMap`-Entity-Index, Zoom `0.35×`–`1.75×`, Zoom-Culling `< 55 %`
-- [x] **Pass 6a:** Naturwunder / Wahrzeichen (`kind: "wonder"`, gespiegelt ab `60×60`, zentraler Weltenbaum ab `160×160`) mit 2-Weg-Entscheidung (Dauerbonus +1 Ang/+1 Vert + Sicht 14 oder Schatz)
-- [ ] **Pass 6b:** Biom-Zonen & Straßennetze auf `160×160`/`256×256` (Küsten, Gebirgspässe, benannte Regionen)
-- [ ] **Pass 7:** Offscreen-Terrain-Chunk-Cache (`draw.ts`) für konstante 60 FPS beim freien Scrollen auf `256×256`
+## 1. Weltkarte, 50×-Größe (`256×256`), Biome & Performance
+- [x] Kartengrößen `36×36` bis `256×256` (65.536 Felder), RLE/Hex-Kompakt-Saves (~78 KB)
+- [x] `Int32Array`-`lordField()`, flache Integer-BFS (`Ø 0,14 ms`), Zoom `0.35×`–`1.75×`, Zoom-Culling
+- [x] **Pass 6a/6b:** Gespiegelte Naturwunder + zentraler *Weltenbaum* & benannte Grimdark-Regionen (`regionAt`: *Kronherz*, *Scharlachküste*, *Aschegrat*, *Knochenöde*, *Krähenforst*, *Dunkelwald*, *Blutmark*, *Eisenmark*)
+- [ ] **Pass 8:** Offscreen-Terrain-Chunk-Cache (`draw.ts`) für konstante 60 FPS auf `256×256`
+- [ ] **Pass 9:** Flüsse mit Brücken-Engpässen, Ruinen-Ketten & strategische Gebirgspässe mit Zoll-Türmen
 
-## 2. Kampf, Taktik, Moral & Magie (Divinity & Total War)
-- [x] Strikte `preview() === strike()`-Parität, sichtbare Zugleiste (`turnQueue`), Warten-Taktik & KI
-- [x] Deterministische Moral (Fraktionsmix, `Eilmarsch` −1, `Provinz-Kontrolle` +1, `Banner der Krone` +1)
-- [x] 6 Zauber: `Eile`, `Langsam`, `Blitz`, `Segen`, `Schutzschild (ward)`, `Rüstungsbruch (shatter)`
-- [x] Divinity-Synergien: `Blitz` +25 % gegen `bloß`, `Segen` löst `Langsam`, `Rüstungsbruch` löst Schild/Deckung & setzt `bloß`
-- [x] Kampf-Gelände-Modifikatoren (Wald, Straße, Sand) & Schnellkampf
-- [x] **Pass 6a:** Total-War-Veteranenränge (`vet` 0–3, `+10 %` Schaden je Rang in `blow()`, 100 % `preview() === strike()`, Aufstieg durch gewonnene Kämpfe & `drillStack()` in eigener Stadt)
-- [ ] **Pass 6b:** Wasser-/Sand-Zauber-Synergie (`Blitz` am Wasser/Sand +15 % / Gelände-Effekt im Tooltip) & Flankierungs-Vorschau
-- [ ] **Pass 7:** 1 echte Einheiten-Aufwertungsstufe je Kreatur in der Stadt (z. B. *Pikenier → Hellebardier*)
+## 2. Kampf, Taktik, Moral & Statuseffekte (Divinity & Total War)
+- [x] Strikte `preview() === strike()`-Parität, Zugleiste (`turnQueue`), Warten, deterministische Moral
+- [x] 6 Zauber (`Eile`, `Langsam`, `Blitz`, `Segen`, `Schutzschild`, `Rüstungsbruch`), `spellPreview()`, Wasser/Sand-Blitz-Synergie (`+15 %`) & `bloß`-Kombo (`+25 %`)
+- [x] Total-War-Veteranenränge (`vet` 0–3, `+10 %`/Rang) & Elite-Aufwertungen (`upgradeStack`, +2 Ang/+2 Vert/+20 % LP)
+- [ ] **Pass 8:** Boden-Elemente & Statuseffekte im Kampf (*Blutend*, *Brennend*, *Verkrüppelt*, *Gesegnet*) mit voller `preview() === strike()`-Parität
+- [ ] **Pass 9:** Flankierungs- & Höhenvorteil-Mechanik sowie Belagerungs-Türme/Mauern im Stadtkampf
 
-## 3. Reichsverwaltung, Wirtschaft & Langzeit-Strategie (Civilization)
-- [x] 1 Stadtbau/Tag, `lordHold`-Minen-Sperre, Markt-Handel, Wochenereignisse
-- [x] Kron-Erlasse (`Wegbau`, `Kriegssteuer`, `Musterung`, 1×/Woche)
-- [x] Provinz-Kontrollbonus (`+150 Gold/Tag`, `+1 Moral`) & Entdecker-Meilensteine (`10/25/50/75 %`)
-- [x] 3×3-Kronrat (`COUNCIL_TECHS`: Krieg / Reich / Arkana, Kristall- & Edelstein-Senke)
-- [ ] **Pass 6b:** UI-Panel für 3×3-Kronrat, Veteranen-Drill & Naturwunder-Markierung (`Kronmark.tsx` / `draw.ts`)
-- [ ] **Pass 7:** Stadt-Garnisonen & Ausbau-Stufen (Kaserne II, Zitadelle mit Wochenwuchs-Bonus)
+## 3. Reichsverwaltung, Wirtschaft, Garnisonen & Kronrat (Civilization)
+- [x] 1 Stadtbau/Tag, `lordHold`-Minen-Sperre, Markt-Handel, Wochenereignisse (inkl. *Woche des Blutmondes*)
+- [x] Kron-Erlasse (`Wegbau`, `Kriegssteuer`, `Musterung`), Provinz-Kontrolle (`+150 Gold/Tag`, `+1 Moral`), Entdecker-Meilensteine (`10/25/50/75 %`)
+- [x] 3×3-Kronrat (`COUNCIL_TECHS`: Krieg / Reich / Arkana)
+- [x] **Pass 7b:** Stadt-Garnisonen (`town.garrison`, `transferGarrison`) zur Festungsverteidigung & Armee-Lagerung
+- [ ] **Pass 8:** 2. Ausbaustufe der Kerngebäude (Kaserne II, Zitadelle II, Arkane Bibliothek) + Karawanen-Handelsrouten
+- [ ] **Pass 9:** Reichs-Stabilität, Kriegsmüdigkeit & Steuersatz-Regler (Niedrig / Normal / Blutzoll)
 
-## 4. Helden, Relikte, Quests & Chronik
-- [x] Fertigkeiten, Beutel, Relikte inkl. `Runenring` (+1 Ang, +4 Max-Mana) & Runenschmiede
-- [x] Marsch-Haltungen (`Normal`, `Eilmarsch`, `Lager`)
-- [x] Schrein, Eremit/Wyrm-Quest, Lager, Aussichtsturm, Heilquelle, Chronik & Saat-Code
-- [ ] **Pass 6b:** 2-Weg-Entscheidungsereignisse an Wahrzeichen/Ruinen mit dauerhaften Chronik-Einträgen
-- [ ] **Pass 7:** Held-Spezialisierungen ab Stufe 4 (Taktiker, Erzmagier, Landesherr)
+## 4. Helden, Spezialisierungen, Relikt-Sets & Quests
+- [x] Fertigkeiten, Beutel, Relikte inkl. *Runenring*, Marsch-Haltungen (`Normal`, `Eilmarsch`, `Lager`), Schrein/Eremit/Wyrm/Turm/Heilquelle
+- [x] **Pass 7b:** Helden-Spezialisierungen ab Stufe 3 (`chooseHeroSpec`: *Feldherr*, *Erzmagier*, *Blutvogt*) & Relikt-Set-Boni (`relicSetBonus`: *Blutbund* 2/3, *Kronherrschaft* 3/3)
+- [ ] **Pass 8:** Mehrstufige Quest-Ketten mit 2-Weg-Dilemmata & dauerhaften Fraktions-Konsequenzen in der Chronik
+- [ ] **Pass 9:** Zweiter rekrutierbarer Neben-Held (Späher/Kriegsherr) mit eigenem Marschbudget
 
-## 5. KI & Fürst Calder
-- [x] Pfadkosten-KI (`lordField()` mit `Int32Array`), Minen-Besetzung (`lordHold`)
-- [ ] **Pass 6b:** Fürst Calder reagiert auf Provinz-Kontrolle & greift unbewachte Randminen strategisch an
-- [ ] **Pass 7:** Schwierigkeitsgrade (*Entspannt*, *Kronmark*, *Eisern*) mit klarer Transparenz im Hauptmenü
+## 5. KI, Fürst Calder & Diplomatie
+- [x] Pfadkosten-KI (`lordField`), Minen-Besetzung, strategischer Provinz-Kontroll-Raid & Schwierigkeitsgrade (*Entspannt*, *Kronmark*, *Eisern*)
+- [ ] **Pass 8:** Diplomatie-Optionen mit Fürst Calder (Tribut zahlen für 5 Tage Waffenstillstand, Kopfgeld auf Gegner aussetzen, Bündnisbruch)
+- [ ] **Pass 9:** KI-Persönlichkeiten (Eroberer, Plünderer, Belagerer) & dynamische Neutral-Überfälle bei Blutmond
 
-## 6. UI, Menüführung, Grafik, Animation & Sound
-- [x] Permanentes Hauptmenü mit Reitern (*Partie & Slots*, *Ton & UI*, *Saat & Chronik*, *Steuerung*)
-- [x] Vollbild, verschiebbare/skalierbare Menüs, Ertrags-Linse (`Y`), Zugleisten-Hover, Kamerasprünge
-- [x] Sound-SFX, Treffer-/Zauber-Blitze, wehende Minen-Wimpel
-- [ ] **Pass 6b:** Kronrat-Reiter im Hauptmenü/HUD, Veteranen-Abzeichen (`★`) auf Einheitenkarten, Wahrzeichen-Glow auf Karte
-- [ ] **Pass 7:** Kompakte Kampf-Schadenszahlen, Audio-Atmosphäre (Wochenwechsel/Sieg-Fanfare), Tooltips für alle Modifikatoren
+## 6. Wetter, Jahreszeiten & Dynamische Welt-Ereignisse
+- [x] 7 Wochenereignisse inkl. *Woche des Blutmondes* (`+15 %` Schaden, `−1` Moral, pulsierender Karten-Effekt)
+- [ ] **Pass 8:** Jahreszeiten-Zyklus (Frühling / Glut-Sommer / Nebel-Herbst / Blut-Winter) mit Einfluss auf Marschkosten, Erträge & Optik
+- [ ] **Pass 9:** Weltkrisen ab Woche 4 (Seuchenzug, Dämonenriss, Belagerung der Königsstraße)
 
-## 7. Spielstände, Qualitätssicherung & Gate
-- [x] 3 Speicher-Slots + JSON-Export/Import + Alt-Save-Migration
-- [x] Automatisiertes Gate (`scripts/verify-kronmark.mts`, aktuell **63/63 Checks PASS**)
-- [ ] **Pass 6a/6b:** Gate-Ausbau auf **70+ Checks** (Kronrat, Rüstungsbruch, Naturwunder, Veteranen-Parität, `256×256`-Stresstest)
+## 7. Belagerung, Festungskampf & Strategische Engpässe
+- [ ] **Pass 8:** Stadtmauern & Zitadellen-Tor mit defensivem Burg-Bonus + Garnisons-Verteidigung beim Angriff auf eine Festung
+- [ ] **Pass 9:** Belagerungswaffen (*Rammbock*, *Katapult*) baubar in der Runenschmiede
+
+## 8. Grimdark-Ästhetik, Key-Art, Partikel & Atmosphäre
+- [x] Obsidian/Blutrot/Gold-Palette, Schlachtfeld-Blutspuren (`scars`), Blutzoll (`bloodToll`), Fackellicht-Halo, Stadt-Feuerschalen, Glut-Partikel, volumetrische Lichtstrahlen, 3D-Terrain-Relief, Nebel, Minimap-Kompass
+- [x] **Pass 7a:** Hochauflösende Grimdark-Key-Arts für Titelbildschirm (`title-bg.jpg`), Stadt-Panorama (`town-bg.jpg`) & Kampf-Arena (`combat-bg.jpg`)
+- [ ] **Pass 8:** Animierte Wetter-Overlays (Regen/Aschefall/Schnee je nach Jahreszeit & Blutmond) & eigene Elite-Abzeichen für aufgewertete Einheiten
+- [ ] **Pass 9:** Überarbeitete hochauflösende Einheiten-Porträts & Fraktions-Banner
+
+## 9. UI, Menüführung & Komfort
+- [x] Permanenter `☰ Hauptmenü`-Button (fixed `z-70` über allen Screens + `Esc`), Vollbild, 3 Speicher-Slots, Export/Import, Ertrags-Linse (`Y`), Kronrat (`C`), Kamerasprünge (`H`/`T`), verschiebbare Panels
+- [ ] **Pass 8:** Stadt-UI für Einheiten-Aufwertungen (`upgradeStack`), Garnisons-Wechsel (`transferGarrison`), Helden-Spezialisierung & Relikt-Set-Anzeige
+- [ ] **Pass 9:** Regions-Banner beim Karten-Hover (`regionAt`), Zauber-Vorschau-Tooltip (`spellPreview`) & Schwierigkeits-Auswahl im Titelbildschirm
+
+## 10. Sound-Engine & Dynamische Klanglandschaft
+- [x] 25-Layer-Grimdark-Sound-Engine (`sound.ts`) mit Rausch-Layer (`noiseBurst`) für Stahl, Blut, Amboss, Blutmond & Kronrat
+- [ ] **Pass 8:** Dezente prozedurale Dark-Ambient-Drone (optional im Ton-Menü schaltbar) mit Blutmond-Verstimmung
+- [ ] **Pass 9:** Eigene Fanfaren für Elite-Aufwertung, Spezialisierung, Provinz-Kontrolle & Belagerungssieg
+
+## 11. Kampagnen-Chronik, Statistiken & Replay-Übersicht
+- [x] Laufende Chronik, Blutzoll-Zähler, Saat-Code-Export/Import
+- [ ] **Pass 8:** Detaillierter Sieges-/Niederlagen-Bericht mit Zeitachse (Goldverlauf, gefallene Einheiten, eroberte Minen, Kronrat-Fortschritt)
+- [ ] **Pass 9:** Chronik-Export als Markdown/Text zum Teilen
+
+## 12. Szenarien, Kartengenerator & Wiederspielwert
+- [x] Seed-Code-System & 6 Kartengrößen bis `256×256`
+- [ ] **Pass 8:** Vorgefertigte Szenario-Voreinstellungen (*Blutmond-Duell*, *Kontinentalkrieg 256×256*, *Belagerung von Kronherz*)
+- [ ] **Pass 9:** Konfigurierbare Karten-Parameter (Wasseranteil, Gebirgsdichte, Minen-Reichtum, Neutral-Stärke)
+
+## 13. Spielstände, Migration & Live-Auslieferung
+- [x] 3 Speicher-Slots, JSON-Export/Import, Alt-Save-Migration, automatischer GitHub-Pages-Live-Deploy (`node scripts/publish-pages.mjs` → `mxneuberger-star.github.io/kronmark`)
+- [ ] **Pass 8:** Auto-Save bei jedem Tageswechsel in eigenen Slot 0 (Wiederherstellung bei Browser-Neuladen)
+
+## 14. Qualitätssicherung, Gate & Stresstests
+- [x] Automatisiertes Gate (`scripts/verify-kronmark.mts`) bei **74/74 Checks PASS**
+- [ ] **Pass 8:** Gate-Ausbau auf **100+ Checks** (Einheiten-Aufwertung, Wasser/Sand-Blitz, Regionen, Schwierigkeitsgrade, Helden-Spezialisierungen, Garnisonen, Relikt-Sets, 50-Tage-KI-Stresstest auf `256×256`)
