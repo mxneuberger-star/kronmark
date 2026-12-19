@@ -11,14 +11,19 @@ export type SoundKind =
   | "build"
   | "gold"
   | "hit"
+  | "crit"
+  | "kill"
+  | "shatter"
   | "spell"
   | "wait"
   | "day"
+  | "bloodmoon"
   | "victory"
   | "forge"
   | "well"
   | "watchtower"
   | "decree"
+  | "council"
   | "stance"
   | "ward"
   | "milestone"
@@ -28,6 +33,7 @@ export type SoundKind =
   | "error";
 
 let ctx: AudioContext | null = null;
+let noiseBuf: AudioBuffer | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -42,6 +48,18 @@ function getAudioContext(): AudioContext | null {
   return ctx;
 }
 
+function getNoiseBuffer(audio: AudioContext): AudioBuffer {
+  if (noiseBuf && noiseBuf.sampleRate === audio.sampleRate) return noiseBuf;
+  const len = Math.floor(audio.sampleRate * 0.45);
+  const buf = audio.createBuffer(1, len, audio.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  noiseBuf = buf;
+  return buf;
+}
+
 function tone(
   audio: AudioContext,
   freq: number,
@@ -50,7 +68,7 @@ function tone(
   type: OscillatorType = "triangle",
   delay = 0,
   endFreq?: number,
-  cutoffHz = 1850
+  cutoffHz = 1800
 ) {
   const now = audio.currentTime + delay;
   const osc = audio.createOscillator();
@@ -63,9 +81,9 @@ function tone(
   }
   filter.type = "lowpass";
   filter.frequency.setValueAtTime(cutoffHz, now);
-  filter.Q.setValueAtTime(1.2, now);
+  filter.Q.setValueAtTime(1.35, now);
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.linearRampToValueAtTime(Math.max(0.0001, gainPeak), now + 0.012);
+  gain.gain.linearRampToValueAtTime(Math.max(0.0001, gainPeak), now + 0.01);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
   osc.connect(filter);
   filter.connect(gain);
@@ -74,9 +92,39 @@ function tone(
   osc.stop(now + duration + 0.03);
 }
 
-const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "spell", "wait", "ward", "morale"]);
+function noiseBurst(
+  audio: AudioContext,
+  duration: number,
+  gainPeak: number,
+  filterType: BiquadFilterType,
+  freqHz: number,
+  q = 1.4,
+  delay = 0
+) {
+  const now = audio.currentTime + delay;
+  const src = audio.createBufferSource();
+  src.buffer = getNoiseBuffer(audio);
+  const filter = audio.createBiquadFilter();
+  filter.type = filterType;
+  filter.frequency.setValueAtTime(freqHz, now);
+  filter.Q.setValueAtTime(q, now);
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(Math.max(0.0001, gainPeak), now + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(audio.destination);
+  src.start(now);
+  src.stop(now + duration + 0.02);
+}
 
-/** Grimdark / Diablo- & Warhammer-inspiriertes Klangprofil (tief, metallisch, Moll-/Tritonus-Klangfarben). */
+const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale"]);
+
+/**
+ * Grimdark / Diablo- & Warhammer-40k-inspiriertes Layer-Klangprofil:
+ * Tiefpass-Oszillatoren + Sub-Bass + gefilterte Rausch-Bursts (Stahl, Stein, Blut, Amboss).
+ */
 export function playSound(kind: SoundKind, settings: SoundSettings): void {
   if (!settings.enabled || settings.volume <= 0) return;
   const isCombat = COMBAT_SOUNDS.has(kind);
@@ -89,89 +137,106 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
 
   switch (kind) {
     case "click":
-      // Dunkler Eisen-/Stein-Klick
-      tone(audio, 280, 0.05, v * 0.65, "triangle", 0, 165, 1100);
+      tone(audio, 270, 0.048, v * 0.6, "triangle", 0, 155, 1100);
+      noiseBurst(audio, 0.022, v * 0.25, "bandpass", 1800, 2.5);
       break;
     case "step":
-      // Schwerer Stiefeltritt
-      tone(audio, 118, 0.075, v * 0.7, "sine", 0, 62, 650);
+      tone(audio, 112, 0.075, v * 0.68, "sine", 0, 56, 620);
+      noiseBurst(audio, 0.045, v * 0.3, "lowpass", 680, 1.0, 0.005);
       break;
     case "build":
-      // Schwerer Hammer auf Stein & Eisen
-      tone(audio, 146, 0.12, v * 0.9, "sawtooth", 0, 92, 950);
-      tone(audio, 220, 0.18, v * 0.75, "triangle", 0.09, 174, 1400);
+      tone(audio, 146, 0.13, v * 0.9, "sawtooth", 0, 88, 920);
+      noiseBurst(audio, 0.07, v * 0.45, "bandpass", 950, 1.8, 0.01);
+      tone(audio, 220, 0.19, v * 0.75, "triangle", 0.09, 174, 1380);
       break;
     case "gold":
-      // Schweres Münzklimpern in dunklerer Lage
-      tone(audio, 587, 0.08, v * 0.6, "triangle", 0, 659, 2400);
-      tone(audio, 784, 0.15, v * 0.55, "sine", 0.06, 880, 2600);
+      tone(audio, 587, 0.08, v * 0.6, "triangle", 0, 659, 2300);
+      tone(audio, 784, 0.15, v * 0.55, "sine", 0.06, 880, 2500);
+      noiseBurst(audio, 0.035, v * 0.18, "highpass", 3200, 1.2, 0.02);
       break;
     case "hit":
-      // Wuchtiger Blut-/Stahl-Einschlag mit Sub-Bass
-      tone(audio, 132, 0.15, v * 1.1, "sawtooth", 0, 38, 920);
-      tone(audio, 78, 0.19, v * 0.95, "sine", 0.01, 30, 420);
+      // Wuchtiger Stahl-/Blut-Einschlag (Saw + Sub-Bass + Rausch-Knall)
+      tone(audio, 134, 0.15, v * 1.1, "sawtooth", 0, 38, 920);
+      tone(audio, 76, 0.2, v * 0.95, "sine", 0.008, 28, 420);
+      noiseBurst(audio, 0.085, v * 0.6, "bandpass", 1150, 1.3);
+      break;
+    case "crit":
+      // Vernichtender Treffer mit Metall-Klirren
+      tone(audio, 150, 0.18, v * 1.15, "sawtooth", 0, 34, 1200);
+      tone(audio, 68, 0.24, v * 1.05, "sine", 0.01, 26, 380);
+      noiseBurst(audio, 0.11, v * 0.7, "bandpass", 1900, 2.0);
+      tone(audio, 740, 0.14, v * 0.4, "triangle", 0.03, 520, 2600);
+      break;
+    case "kill":
+      // Schwerer Fall + dunkler Nachhall
+      tone(audio, 96, 0.26, v * 1.05, "sawtooth", 0, 32, 680);
+      tone(audio, 58, 0.34, v * 0.95, "sine", 0.02, 24, 340);
+      noiseBurst(audio, 0.14, v * 0.55, "lowpass", 720, 1.1, 0.015);
+      break;
+    case "shatter":
+      // Rüstungsbruch: berstendes Eisen + dunkler Fall
+      noiseBurst(audio, 0.13, v * 0.75, "bandpass", 2400, 2.4);
+      tone(audio, 220, 0.18, v * 0.95, "sawtooth", 0, 62, 1450);
+      tone(audio, 92, 0.24, v * 0.85, "sine", 0.04, 36, 480);
       break;
     case "spell":
-      // Düsterer arkaner Impuls mit Tritonus-Obertönen
       tone(audio, 196, 0.22, v * 0.8, "sawtooth", 0, 277, 1350);
       tone(audio, 294, 0.28, v * 0.6, "triangle", 0.07, 415, 1900);
+      noiseBurst(audio, 0.16, v * 0.35, "bandpass", 1600, 2.6, 0.03);
       break;
     case "ward":
-      // Tiefe Eisen-Aegis-Resonanz
       tone(audio, 185, 0.2, v * 0.75, "triangle", 0, 247, 1200);
       tone(audio, 277, 0.26, v * 0.55, "sine", 0.08, 370, 1600);
+      noiseBurst(audio, 0.09, v * 0.22, "highpass", 2200, 1.8, 0.04);
       break;
     case "morale":
-      // Kriegshorn in D-Moll
       tone(audio, 147, 0.16, v * 0.8, "sawtooth", 0, 147, 980);
       tone(audio, 220, 0.18, v * 0.75, "triangle", 0.11, 220, 1300);
       tone(audio, 294, 0.28, v * 0.8, "triangle", 0.22, 262, 1500);
       break;
     case "wait":
-      tone(audio, 210, 0.1, v * 0.55, "sine", 0, 155, 800);
+      tone(audio, 205, 0.1, v * 0.55, "sine", 0, 150, 780);
       break;
     case "forge":
-      // Glühender Runen-Amboss
       tone(audio, 165, 0.12, v * 0.95, "sawtooth", 0, 98, 1200);
+      noiseBurst(audio, 0.09, v * 0.5, "bandpass", 2600, 3.0, 0.015);
       tone(audio, 622, 0.22, v * 0.55, "triangle", 0.04, 740, 2400);
       tone(audio, 932, 0.26, v * 0.4, "sine", 0.11, 880, 2600);
       break;
     case "drill":
-      // Schwert- & Schild-Takt des Veteranen-Drills
       tone(audio, 130, 0.1, v * 0.9, "sawtooth", 0, 82, 1050);
+      noiseBurst(audio, 0.05, v * 0.4, "bandpass", 2100, 2.2, 0.01);
       tone(audio, 260, 0.12, v * 0.7, "triangle", 0.08, 196, 1500);
       tone(audio, 392, 0.18, v * 0.65, "triangle", 0.16, 330, 1800);
       break;
     case "wonder":
-      // Tiefes Monolith-/Wahrzeichen-Dröhnen
-      tone(audio, 98, 0.34, v * 0.85, "sine", 0, 110, 700);
-      tone(audio, 147, 0.38, v * 0.7, "triangle", 0.08, 175, 1200);
-      tone(audio, 294, 0.42, v * 0.55, "sine", 0.18, 330, 1600);
+      tone(audio, 98, 0.36, v * 0.85, "sine", 0, 110, 700);
+      tone(audio, 147, 0.4, v * 0.7, "triangle", 0.08, 175, 1200);
+      tone(audio, 294, 0.45, v * 0.55, "sine", 0.18, 330, 1600);
+      noiseBurst(audio, 0.25, v * 0.2, "lowpass", 520, 1.2, 0.05);
       break;
     case "well":
-      // Gedämpfte dunkle Quell-Harfe
       tone(audio, 294, 0.16, v * 0.55, "sine", 0, 349, 1600);
       tone(audio, 392, 0.18, v * 0.55, "sine", 0.09, 440, 1800);
       tone(audio, 587, 0.26, v * 0.45, "sine", 0.18, 659, 2000);
       break;
     case "watchtower":
-      // Tiefes Späher-Horn
       tone(audio, 165, 0.18, v * 0.75, "triangle", 0, 196, 1100);
       tone(audio, 247, 0.32, v * 0.75, "triangle", 0.14, 247, 1300);
       break;
     case "decree":
-      // Schwerer Kathedralen-/Kronrat-Akkord (D-Moll)
-      tone(audio, 110, 0.24, v * 0.85, "sawtooth", 0, 110, 820);
-      tone(audio, 165, 0.26, v * 0.7, "triangle", 0.09, 165, 1150);
-      tone(audio, 220, 0.36, v * 0.75, "triangle", 0.18, 208, 1400);
+    case "council":
+      // Schwerer Kathedralen-/Kronrat-Akkord (D-Moll + Eisen-Glocke)
+      tone(audio, 110, 0.26, v * 0.85, "sawtooth", 0, 110, 820);
+      tone(audio, 165, 0.28, v * 0.7, "triangle", 0.09, 165, 1150);
+      tone(audio, 220, 0.38, v * 0.75, "triangle", 0.18, 208, 1400);
+      noiseBurst(audio, 0.06, v * 0.22, "bandpass", 1400, 2.0, 0.02);
       break;
     case "stance":
-      // Rüstungs- & Marschwechsel
       tone(audio, 190, 0.08, v * 0.7, "triangle", 0, 240, 1100);
       tone(audio, 260, 0.1, v * 0.55, "sine", 0.06, 220, 1200);
       break;
     case "milestone":
-      // Dunkle Entdecker-Fanfare (Moll -> Quinte)
       tone(audio, 220, 0.14, v * 0.75, "triangle", 0, 220, 1300);
       tone(audio, 262, 0.14, v * 0.75, "triangle", 0.1, 262, 1400);
       tone(audio, 330, 0.18, v * 0.8, "triangle", 0.2, 330, 1600);
@@ -181,17 +246,22 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 135, 0.15, v * 0.8, "sawtooth", 0, 84, 720);
       break;
     case "day":
-      // Tiefe Kriegsglocke zum Tagesanbruch (D-Moll)
-      tone(audio, 147, 0.2, v * 0.8, "triangle", 0, 147, 1000);
-      tone(audio, 175, 0.24, v * 0.7, "triangle", 0.13, 175, 1150);
-      tone(audio, 220, 0.32, v * 0.75, "sine", 0.26, 220, 1400);
+      tone(audio, 147, 0.22, v * 0.8, "triangle", 0, 147, 1000);
+      tone(audio, 175, 0.26, v * 0.7, "triangle", 0.13, 175, 1150);
+      tone(audio, 220, 0.34, v * 0.75, "sine", 0.26, 220, 1400);
+      break;
+    case "bloodmoon":
+      // Bedrohliches Blutmond-Omen (tiefer Sub-Bass + Tritonus)
+      tone(audio, 73, 0.48, v * 0.95, "sawtooth", 0, 69, 540);
+      tone(audio, 104, 0.44, v * 0.75, "triangle", 0.12, 98, 860);
+      tone(audio, 155, 0.42, v * 0.6, "sine", 0.24, 147, 1100);
+      noiseBurst(audio, 0.3, v * 0.28, "lowpass", 420, 1.0, 0.04);
       break;
     case "victory":
-      // Düstere Imperiale Siegesfanfare
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);
       tone(audio, 220, 0.18, v * 0.8, "triangle", 0.14, 220, 1300);
       tone(audio, 262, 0.22, v * 0.8, "triangle", 0.28, 262, 1500);
-      tone(audio, 294, 0.44, v * 0.9, "triangle", 0.42, 294, 1700);
+      tone(audio, 294, 0.46, v * 0.9, "triangle", 0.42, 294, 1700);
       break;
   }
 }

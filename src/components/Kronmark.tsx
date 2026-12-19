@@ -850,7 +850,13 @@ export function Kronmark() {
           </div>
         )}
         {state.mode === "title" && (
-          <div className="absolute inset-0 flex items-center justify-center bg-ink/80 p-4">
+          <div
+            className="absolute inset-0 flex items-center justify-center bg-ink bg-cover bg-center p-4"
+            style={{
+              backgroundImage:
+                'linear-gradient(180deg, rgba(9,6,8,0.58) 0%, rgba(18,7,10,0.72) 55%, rgba(9,6,8,0.92) 100%), url("/game/title-bg.jpg")',
+            }}
+          >
             <div className="frame w-full max-w-lg p-6 sm:p-8">
               <p className="text-xs tracking-[0.22em] text-gold uppercase">Zwei Banner</p>
               <h1 className="mt-2 font-display text-4xl text-parchment sm:text-5xl">Kronmark</h1>
@@ -1369,7 +1375,13 @@ export function Kronmark() {
           </div>
         )}
         {state.mode === "town" && town && (
-          <div className="absolute inset-0 flex items-end justify-center bg-ink/55 p-3 sm:items-center">
+          <div
+            className="absolute inset-0 flex items-end justify-center bg-ink/75 bg-cover bg-center p-3 sm:items-center"
+            style={{
+              backgroundImage:
+                'linear-gradient(180deg, rgba(9,6,8,0.68) 0%, rgba(16,9,12,0.82) 100%), url("/game/town-bg.jpg")',
+            }}
+          >
             <div className="frame max-h-full w-full max-w-xl overflow-auto p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -1535,7 +1547,13 @@ export function Kronmark() {
           </div>
         )}
         {state.mode === "combat" && state.combat && (
-          <div className="absolute inset-0 flex items-end justify-center bg-ink/70 p-3 sm:items-center">
+          <div
+            className="absolute inset-0 flex items-end justify-center bg-ink/80 bg-cover bg-center p-3 sm:items-center"
+            style={{
+              backgroundImage:
+                'linear-gradient(180deg, rgba(12,6,8,0.66) 0%, rgba(22,8,11,0.84) 100%), url("/game/combat-bg.jpg")',
+            }}
+          >
             <div className="frame max-h-full w-full max-w-2xl overflow-auto p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>

@@ -47,6 +47,10 @@ import {
   combatMoraleOf,
   explorationStats,
   checkExplorationMilestones,
+  COUNCIL_TECHS,
+  canEnactCouncilTech,
+  enactCouncilTech,
+  drillStack,
   type Game,
   type Combat,
   type Combatant,
@@ -874,6 +878,246 @@ function totalHp(u: Combatant) {
   check(
     "Pass 5b Rückwärtskompatibilität: Alt-Save ohne exploredTier lädt sauber",
     !!loadedExp && explorationStats(loadedExp, 0).tier === 0
+  );
+}
+
+
+// === PASS 5C CHECKS: 3x3-KRONRAT (COUNCIL) & RUESTUNGSBRUCH (SHATTER) ===
+{
+  // 1. 3x3-Kronrat: Voraussetzungen, Kosten & Stufen-Kette (war1 -> war2 -> war3)
+  const gCouncil = startMapGame(3, "off");
+  gCouncil.players[0].resources = { gold: 2000, wood: 10, ore: 10, crystal: 10, gems: 10 };
+  const canWar2Before = canEnactCouncilTech(gCouncil, "war2");
+  const attBefore = gCouncil.players[0].hero.attack;
+  const gWar1 = enactCouncilTech(gCouncil, "war1");
+  const canWar1Again = canEnactCouncilTech(gWar1, "war1");
+  const canWar2After = canEnactCouncilTech(gWar1, "war2");
+  check(
+    "Pass 5c Kronrat: 9 Beschlüsse, Voraussetzungen, Kosten & Waffenschmiede (+1 Ang)",
+    COUNCIL_TECHS.length === 9 &&
+      !canWar2Before &&
+      gWar1.players[0].hero.attack === attBefore + 1 &&
+      gWar1.players[0].resources.ore === 8 &&
+      gWar1.players[0].resources.crystal === 9 &&
+      !canWar1Again &&
+      canWar2After
+  );
+
+  // 2. Kronrat Reich & Arkana Effekte: realm1 (+150 Gold), arcane1 (+4 Max-Mana), war3 (+1 Moral)
+  const baseGold = incomeOf(gCouncil, 0).gold;
+  const gRealm1 = enactCouncilTech(gCouncil, "realm1");
+  const goldAfterRealm1 = incomeOf(gRealm1, 0).gold;
+  gCouncil.players[0].hero.maxMana = 12;
+  const baseMana = maxManaOf(gCouncil.players[0].hero);
+  const gArc1 = enactCouncilTech(gCouncil, "arcane1");
+  const manaAfterArc1 = maxManaOf(gArc1.players[0].hero);
+  const gWar3 = enactCouncilTech(enactCouncilTech(gWar1, "war2"), "war3");
+  gWar3.mode = "combat";
+  const cWar3 = makeCombat([makeUnit(0, "pike", 10), makeUnit(1, "bandit", 10)], [0, 1]);
+  gWar3.combat = cWar3;
+  const gNoWar3 = structuredClone(gCouncil) as Game;
+  gNoWar3.mode = "combat";
+  gNoWar3.combat = structuredClone(cWar3);
+  check(
+    "Pass 5c Kronrat: Zollrecht (+150 Gold), Runenstudium (+4 Max-Mana) & Banner (+1 Moral)",
+    goldAfterRealm1 === baseGold + 150 &&
+      manaAfterArc1 === baseMana + 4 &&
+      combatMoraleOf(gWar3, cWar3, 0) === combatMoraleOf(gNoWar3, gNoWar3.combat!, 0) + 1
+  );
+
+  // 3. Divinity 6. Zauber Rüstungsbruch (shatter): exposed + bricht ward/guard + Vorschau = Schlag exakt
+  const gShatter = startMapGame(5, "off");
+  gShatter.players[0].hero.spells = ["haste", "slow", "bolt", "bless", "ward", "shatter"];
+  gShatter.players[0].hero.mana = 12;
+  gShatter.players[0].hero.maxMana = 12;
+  gShatter.mode = "combat";
+  gShatter.combat = makeCombat([makeUnit(0, "pike", 15), makeUnit(1, "bandit", 12, { guard: true, warded: true })], [0, 1]);
+  const prevBeforeShatter = preview(gShatter, 1)!;
+  const afterShatter = castSpell(gShatter, "shatter", 1);
+  const prevAfterShatter = preview(afterShatter, 1)!;
+  const hpBefore = totalHp(afterShatter.combat!.units[1]);
+  const afterHit = attackTarget(afterShatter, 1);
+  const actualHit = hpBefore - totalHp(afterHit.combat!.units[1]);
+  check(
+    "Pass 5c Divinity: Rüstungsbruch (shatter) macht bloß, bricht Schild/Deckung & Vorschau = Schlag",
+    afterShatter.players[0].hero.mana === 9 &&
+      afterShatter.combat!.exposed === 1 &&
+      !afterShatter.combat!.units[1].guard &&
+      !afterShatter.combat!.units[1].warded &&
+      prevAfterShatter.hit > prevBeforeShatter.hit &&
+      prevAfterShatter.hit === actualHit,
+    `before=${prevBeforeShatter.hit}, after=${prevAfterShatter.hit}, actual=${actualHit}`
+  );
+
+  // 4. Erzmagie (arcane3) + Blitz: +6 Grundschaden (30 statt 24)
+  const gArc3 = enactCouncilTech(enactCouncilTech(gArc1, "arcane2"), "arcane3");
+  gArc3.players[0].hero.spells = ["haste", "slow", "bolt", "bless", "ward", "shatter"];
+  gArc3.players[0].hero.mana = 12;
+  gArc3.players[0].hero.maxMana = 12;
+  gArc3.mode = "combat";
+  gArc3.combat = makeCombat([makeUnit(0, "pike", 10), makeUnit(1, "bandit", 10)], [0, 1]);
+  const hpBeforeArcBolt = totalHp(gArc3.combat.units[1]);
+  const afterArcBolt = castSpell(gArc3, "bolt", 1);
+  const arcBoltDmg = hpBeforeArcBolt - totalHp(afterArcBolt.combat!.units[1]);
+  check(
+    "Pass 5c Kronrat × Magie: Erzmagie (arcane3) hebt Blitz auf 30 Grundschaden",
+    arcBoltDmg === 30,
+    `dmg=${arcBoltDmg}`
+  );
+
+  // 5. Alt-Save mit Zauberbuch erhält shatter automatisch beim Laden
+  const gOldShatter = startMapGame(3, "off");
+  gOldShatter.players[0].hero.spells = ["haste", "slow", "bolt", "bless", "ward"];
+  gOldShatter.players[0].hero.maxMana = 12;
+  gOldShatter.players[0].hero.mana = 12;
+  delete (gOldShatter.players[0] as Partial<typeof gOldShatter.players[0]>).council;
+  const loadedShatter = importSaveJson(exportSaveJson(gOldShatter));
+  check(
+    "Pass 5c Rückwärtskompatibilität: Alt-Zauberbuch erhält Rüstungsbruch (shatter) automatisch",
+    !!loadedShatter && loadedShatter.players[0].hero.spells.includes("shatter")
+  );
+}
+
+
+// === PASS 6A CHECKS: NATURWUNDER (WONDER) & VETERANEN-RAENGE (VET 0-3 / DRILL) ===
+{
+  // 1. Naturwunder: ab 60x60 gespiegelt (2), ab 160x160 inkl. zentralem Weltenbaum (3)
+  const g60 = newGame(7, "off", 60); g60.mode = "map";
+  const g160 = newGame(7, "off", 160); g160.mode = "map";
+  const wonders60 = g60.sites.filter((st) => st.kind === "wonder");
+  const wonders160 = g160.sites.filter((st) => st.kind === "wonder");
+  check(
+    "Pass 6a Naturwunder: 2 gespiegelte Wahrzeichen ab 60x60 & 3 inkl. Weltenbaum ab 160x160",
+    wonders60.length === 2 &&
+      wonders160.length === 3 &&
+      wonders160.some((w) => w.title.includes("Weltenbaum")),
+    `60=${wonders60.length}, 160=${wonders160.length}`
+  );
+
+  // 2. Naturwunder 2-Weg-Entscheidung in resolveEvent: Weihe (a) vs. Schatz bergen (b)
+  const gWonderA = newGame(7, "off", 60); gWonderA.mode = "map";
+  const wA = gWonderA.sites.find((st) => st.kind === "wonder")!;
+  gWonderA.mode = "event";
+  gWonderA.event = wA.id;
+  const att0 = gWonderA.players[0].hero.attack;
+  const def0 = gWonderA.players[0].hero.defense;
+  const afterA = resolveEvent(gWonderA, "a");
+
+  const gWonderB = newGame(7, "off", 60); gWonderB.mode = "map";
+  const wB = gWonderB.sites.find((st) => st.kind === "wonder")!;
+  gWonderB.mode = "event";
+  gWonderB.event = wB.id;
+  const gold0 = gWonderB.players[0].resources.gold;
+  const cry0 = gWonderB.players[0].resources.crystal;
+  const gem0 = gWonderB.players[0].resources.gems;
+  const afterB = resolveEvent(gWonderB, "b");
+  check(
+    "Pass 6a Naturwunder: 2-Weg-Entscheidung Weihe (+1 Ang/+1 Vert) vs. Schatz (+600 Gold/+2 Kristall/+2 Edelstein)",
+    afterA.players[0].hero.attack === att0 + 1 &&
+      afterA.players[0].hero.defense === def0 + 1 &&
+      afterA.sites.find((st) => st.id === wA.id)!.used === true &&
+      afterB.players[0].resources.gold === gold0 + 600 &&
+      afterB.players[0].resources.crystal === cry0 + 2 &&
+      afterB.players[0].resources.gems === gem0 + 2 &&
+      afterB.sites.find((st) => st.id === wB.id)!.used === true
+  );
+
+  // 3. Total War Truppen-Drill (drillStack): 300 Gold + 1 Erz pro Rang bis max. Rang 3
+  let gDrill = startMapGame(3, "off");
+  const town0 = gDrill.towns.find((t) => t.owner === 0)!;
+  gDrill.players[0].hero.x = town0.x;
+  gDrill.players[0].hero.y = town0.y;
+  gDrill.players[0].resources.gold = 2000;
+  gDrill.players[0].resources.ore = 5;
+  gDrill.mode = "town";
+  gDrill.focusTown = town0.id;
+  const unitToDrill = gDrill.players[0].hero.army[0].unitId;
+  gDrill = drillStack(gDrill, unitToDrill);
+  const vet1 = gDrill.players[0].hero.army.find((st) => st.unitId === unitToDrill)!.vet ?? 0;
+  gDrill = drillStack(drillStack(gDrill, unitToDrill), unitToDrill);
+  const vet3 = gDrill.players[0].hero.army.find((st) => st.unitId === unitToDrill)!.vet ?? 0;
+  const goldBefore4 = gDrill.players[0].resources.gold;
+  const gDrill4 = drillStack(gDrill, unitToDrill);
+  check(
+    "Pass 6a Total War: drillStack kostet 300 Gold + 1 Erz, steigert Veteranen-Rang 1->3 & deckelt bei 3",
+    vet1 === 1 &&
+      vet3 === 3 &&
+      gDrill.players[0].resources.gold === 1100 &&
+      gDrill.players[0].resources.ore === 2 &&
+      gDrill4.players[0].resources.gold === goldBefore4
+  );
+
+  // 4. Veteranen-Schaden (+30 % bei Rang 3) & exakte Vorschau = Schlag Parität
+  const gVet0 = startMapGame(3, "off");
+  gVet0.mode = "combat";
+  gVet0.combat = makeCombat([makeUnit(0, "pike", 20, { vet: 0 }), makeUnit(1, "bandit", 20)], [0, 1]);
+  const prevVet0 = preview(gVet0, 1)!;
+
+  const gVet3 = startMapGame(3, "off");
+  gVet3.mode = "combat";
+  gVet3.combat = makeCombat([makeUnit(0, "pike", 20, { vet: 3 }), makeUnit(1, "bandit", 20)], [0, 1]);
+  const prevVet3 = preview(gVet3, 1)!;
+  const hpBeforeVet = totalHp(gVet3.combat.units[1]);
+  const afterVetHit = attackTarget(gVet3, 1);
+  const actualVetHit = hpBeforeVet - totalHp(afterVetHit.combat!.units[1]);
+  check(
+    "Pass 6a Total War: Veteranen-Rang 3 (+30 % Schaden) hält Vorschau = Schlag exakt ein",
+    prevVet3.hit > prevVet0.hit &&
+      Math.abs(prevVet3.hit / prevVet0.hit - 1.3) < 0.05 &&
+      prevVet3.hit === actualVetHit,
+    `vet0=${prevVet0.hit}, vet3=${prevVet3.hit}, actual=${actualVetHit}`
+  );
+}
+
+
+// === GRIMDARK CHECKS: BLUTMOND (BLOODMOON), SCHLACHTFELD-NARBEN (SCARS) & BLUTZOLL ===
+{
+  // 1. Woche des Blutmondes: +15 % Schaden in Vorschau = Schlag & -1 Kampfmoral
+  let bmSeed = 1;
+  let bmDay = 8;
+  outer: for (let seed = 1; seed <= 40; seed++) {
+    for (let day = 8; day <= 56; day += 7) {
+      if (currentWeekEvent({ seed, day }).id === "bloodmoon") {
+        bmSeed = seed;
+        bmDay = day;
+        break outer;
+      }
+    }
+  }
+  const gCalm = startMapGame(bmSeed, "off");
+  gCalm.day = 1;
+  gCalm.mode = "combat";
+  gCalm.combat = makeCombat([makeUnit(0, "pike", 20), makeUnit(1, "bandit", 20)], [0, 1]);
+  const prevCalm = preview(gCalm, 1)!;
+  const moraleCalm = combatMoraleOf(gCalm, gCalm.combat, 0);
+
+  const gBlood = startMapGame(bmSeed, "off");
+  gBlood.day = bmDay;
+  gBlood.mode = "combat";
+  gBlood.combat = makeCombat([makeUnit(0, "pike", 20), makeUnit(1, "bandit", 20)], [0, 1]);
+  const prevBlood = preview(gBlood, 1)!;
+  const moraleBlood = combatMoraleOf(gBlood, gBlood.combat, 0);
+  const hpBeforeBm = totalHp(gBlood.combat.units[1]);
+  const afterBmHit = attackTarget(gBlood, 1);
+  const actualBmHit = hpBeforeBm - totalHp(afterBmHit.combat!.units[1]);
+  check(
+    "Grimdark Blutmond: +15 % Schaden (Vorschau = Schlag exakt) & −1 Kampfmoral",
+    currentWeekEvent(gBlood).id === "bloodmoon" &&
+      prevBlood.hit > prevCalm.hit &&
+      prevBlood.hit === actualBmHit &&
+      moraleBlood === moraleCalm - 1,
+    `calm=${prevCalm.hit}, blood=${prevBlood.hit}, actual=${actualBmHit}, m=${moraleCalm}->${moraleBlood}`
+  );
+
+  // 2. Dauerhafte Schlachtfeld-Blutspuren (scars) & Kampagnen-Blutzoll (bloodToll) nach Kampfende
+  const gScar = startMapGame(3, "off");
+  gScar.mode = "combat";
+  gScar.combat = makeCombat([makeUnit(0, "pike", 30), makeUnit(1, "bandit", 12)], [0, 1]);
+  const afterBattle = autoResolveCombat(gScar);
+  check(
+    "Grimdark Schlachtfeld-Spuren: Beendeter Kampf erzeugt Narbe (scars) & erhöht Blutzoll (bloodToll)",
+    (afterBattle.scars?.length ?? 0) >= 1 && (afterBattle.bloodToll ?? 0) >= 1,
+    `scars=${afterBattle.scars?.length ?? 0}, bloodToll=${afterBattle.bloodToll ?? 0}`
   );
 }
 
