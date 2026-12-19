@@ -3,7 +3,11 @@ import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, type SoundKind } from "@/game/sound";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
+  COUNCIL_TECHS,
   CROWN_DECREES,
+  canEnactCouncilTech,
+  enactCouncilTech,
+  type CouncilTechId,
   explorationStats,
   provinceControl,
   FORGE_COST,
@@ -108,6 +112,7 @@ type Action =
   | { type: "replace"; game: Game }
   | { type: "heroStance"; stance: HeroStance }
   | { type: "decree"; decree: CrownDecree }
+  | { type: "council"; techId: CouncilTechId }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -178,6 +183,8 @@ function reducer(state: Game, action: Action): Game {
       return setHeroStance(state, action.stance);
     case "decree":
       return setCrownDecree(state, action.decree);
+    case "council":
+      return enactCouncilTech(state, action.techId);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
@@ -261,6 +268,7 @@ export function Kronmark() {
   const [panelAlpha, setPanelAlpha] = useState(0.94);
   const [showSet, setShowSet] = useState(false);
   const [showMainMenu, setShowMainMenu] = useState(false);
+  const [showCouncil, setShowCouncil] = useState(false);
   const [menuTab, setMenuTab] = useState<"game" | "audio" | "chronicle" | "help">("game");
   const [slots, setSlots] = useState<(SaveSlotMeta | null)[]>(() => listSaveSlots());
   const [importText, setImportText] = useState("");
@@ -430,6 +438,9 @@ export function Kronmark() {
       }
       if ((e.key === "m" || e.key === "M") && document.activeElement?.tagName !== "INPUT") {
         setMenu((v) => !v);
+      }
+      if ((e.key === "c" || e.key === "C") && document.activeElement?.tagName !== "INPUT") {
+        if (stateRef.current.mode === "map" || stateRef.current.mode === "town") setShowCouncil((v) => !v);
       }
       if ((e.key === "t" || e.key === "T") && document.activeElement?.tagName !== "INPUT") {
         const own = stateRef.current.towns.find((t) => t.owner === stateRef.current.turn);
@@ -646,6 +657,17 @@ export function Kronmark() {
             }}
           >
             Stadt{state.towns.some((t) => t.owner === state.turn && !t.builtToday) ? " · Bau!" : ""}
+          </button>
+          <button
+            className={`btn btn-tiny ${COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id)) ? "btn-primary" : ""}`}
+            title="3×3-Kronrat öffnen (Taste C)"
+            disabled={state.mode !== "map" && state.mode !== "town"}
+            onClick={() => {
+              sfx("click");
+              setShowCouncil((v) => !v);
+            }}
+          >
+            Kronrat{COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id)) ? " · Neu!" : ""}
           </button>
           <button className="btn btn-tiny" onClick={toggleFullscreen}>
             {isFullscreen ? "Fenster" : "Vollbild"}
@@ -865,6 +887,76 @@ export function Kronmark() {
               <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "seat" })}>
                 Ich bin dran
               </button>
+            </div>
+          </div>
+        )}
+        {showCouncil && (state.mode === "map" || state.mode === "town") && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 p-4">
+            <div className="frame max-h-[90vh] w-full max-w-3xl overflow-auto p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-2xl text-gold">3×3-Kronrat · {player.name}</h2>
+                  <p className="text-xs text-muted">
+                    Beschlossene Zweige: {(player.council ?? []).length}/{COUNCIL_TECHS.length} · Dauerhafte Reichsboni für Kristalle, Edelsteine, Holz &amp; Erz.
+                  </p>
+                </div>
+                <button className="btn btn-tiny" onClick={() => setShowCouncil(false)}>
+                  Schließen
+                </button>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                {(
+                  [
+                    ["war", "Krieg"],
+                    ["realm", "Reich"],
+                    ["arcane", "Arkana"],
+                  ] as const
+                ).map(([pillar, title]) => (
+                  <div key={pillar} className="grid gap-2 border border-gold-dim/50 p-3">
+                    <p className="font-display text-base text-gold">{title}</p>
+                    {COUNCIL_TECHS.filter((t) => t.pillar === pillar).map((tech) => {
+                      const owned = (player.council ?? []).includes(tech.id);
+                      const ready = canEnactCouncilTech(state, tech.id);
+                      const costText = Object.entries(tech.cost)
+                        .map(([k, v]) => `${v} ${RES_LABEL[k as keyof typeof RES_LABEL] ?? k}`)
+                        .join(" · ");
+                      return (
+                        <div
+                          key={tech.id}
+                          className={`grid gap-1 border p-2 text-xs ${
+                            owned
+                              ? "border-gold bg-gold/10"
+                              : ready
+                                ? "border-gold-dim/80 bg-ink/60"
+                                : "border-gold-dim/30 bg-ink/40 opacity-80"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-semibold text-parchment">
+                              {tech.tier}. {tech.name}
+                            </span>
+                            {owned && <span className="text-[10px] font-semibold text-gold">Aktiv</span>}
+                          </div>
+                          <p className="text-[11px] text-muted">{tech.blurb}</p>
+                          <p className="text-[10px] text-gold-dim">Kosten: {costText}</p>
+                          {!owned && (
+                            <button
+                              className={`btn btn-tiny mt-1 ${ready ? "btn-primary" : ""}`}
+                              disabled={!ready}
+                              onClick={() => {
+                                sfx("build");
+                                dispatch({ type: "council", techId: tech.id });
+                              }}
+                            >
+                              Beschließen
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -1199,6 +1291,7 @@ export function Kronmark() {
                   <ul className="grid gap-1.5 text-muted">
                     <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / schließen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Civilization-Ertrags-Linse umschalten</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">C</span><span>3×3-Kronrat öffnen / schließen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pos1 / T</span><span>Kamera auf Held bzw. eigene Stadt zentrieren</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">M / Enter</span><span>Seitenleiste umschalten / Tag beenden</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">+ / − / 0</span><span>Rein-, Rauszoomen oder 100 %-Ansicht</span></li>

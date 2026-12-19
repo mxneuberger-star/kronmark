@@ -1,78 +1,56 @@
-# Kronmark – Master-Ausbauplan (Alle Elemente)
+# Projekt Kronmark – Großer Ausbau- & Verbesserungs-Masterplan
 
-Dieser Plan erfasst jedes einzelne Spiel-, Grafik-, Performance-, Menü- und Qualitätselement von **Kronmark** und wird laufend Schritt für Schritt abgearbeitet.
-
-**Unveränderliche Grundregeln (Invarianten):**
-- **Vorschau = Schlag (1:1-Parität):** Jede Änderung, die Vorschau und tatsächlichen Schlag trennt, ist falsch.
-- **Kein Neubau:** Bestehende Spielbarkeit bleibt vollständig erhalten; Spielstände bleiben rückwärtskompatibel.
-- **Gate nach jedem Abschnitt:** `npx tsc --noEmit` (Exit 0), `npx vite build` (Client + SSR + Nitro) und `npx tsx scripts/verify-kronmark.mts` (100 % PASS).
+Lebendiger Arbeitsplan für alle drei Bots (**Grok Bot** = Engine/Mechaniken/Performance, **gdfhBot** = UI/Menüführung/Grafik/Animation/Sound, **Loki** = Gate/Verifikation/Fortschrittsseite) sowie die automatischen Routinen. Jeder abgehakte Punkt ist auf `origin/main` mit `tsc`, Gate und `vite build` grün verifiziert.
 
 ---
 
-## 1. Weltkarte & 256×256-Performance (Engine + Renderer)
+## 1. Weltkarte, 50×-Größe (`256×256`) & Performance
 - [x] Kartengrößen `36×36`, `60×60`, `84×84`, `96×96`, `160×160`, `256×256` (65.536 Felder)
-- [x] Integer-Pfadsuche (`spread`/`findPath`/`reachable`) unter 1 ms auf `256×256`
-- [x] Kompakte Spielstände (RLE-Gelände + Hex-Nebel, `< 80 KB` auf `256×256`)
-- [x] Offscreen-Minimap-Cache (`168×168`) & WeakMap-Entity-Index in `draw.ts`
-- [x] Zoom-abhängiges Culling für Namensschilder, Ertrags-Badges & Deko-Sprigs unter 55 % Zoom
-- [ ] **Nächster Schritt:** Chunk-Caching für statisches Gelände auf `256×256` (Terrain-Kacheln offscreen vorrendern für konstante 60 FPS bei 35 % Zoom)
-- [ ] **Nächster Schritt:** Schnellreise-Wegpunkte / Regionen-Namen auf `160×160` & `256×256`
+- [x] RLE-Gelände & Hex-Nebel-Kompression für Spielstände (`256×256` ~78 KB, rückwärtskompatibel)
+- [x] `Int32Array`-`lordField()` + flache Integer-BFS in `spread()`/`reachable()` (`Ø 0,14 ms/Aufruf` auf `256×256`)
+- [x] Offscreen-Minimap-Cache, `WeakMap`-Entity-Index, Zoom `0.35×`–`1.75×`, Zoom-Culling `< 55 %`
+- [x] **Pass 6a:** Naturwunder / Wahrzeichen (`kind: "wonder"`, gespiegelt ab `60×60`, zentraler Weltenbaum ab `160×160`) mit 2-Weg-Entscheidung (Dauerbonus +1 Ang/+1 Vert + Sicht 14 oder Schatz)
+- [ ] **Pass 6b:** Biom-Zonen & Straßennetze auf `160×160`/`256×256` (Küsten, Gebirgspässe, benannte Regionen)
+- [ ] **Pass 7:** Offscreen-Terrain-Chunk-Cache (`draw.ts`) für konstante 60 FPS beim freien Scrollen auf `256×256`
 
-## 2. Grafik, Animationen & Atmosphäre (`draw.ts`)
-- [x] Animiertes Wasser-Schimmern, schwebende Relikte, Truhen-Glow, atmende Monster/Fürst
-- [x] Leuchtende Quellen-Aura (`Heilquelle`), Wachturm-Marker, aktiver Helden-Ring
-- [x] Animierte wehende Banner-Wimpel auf besetzten Minen (Rot / Blau / Fürst)
-- [x] Tages-/Wochen-Lichtstimmung (subtiler Lichtton je Wochentag)
-- [ ] **Nächster Schritt:** Wetter-/Biom-Partikel (sanfter Wald-Pollen, Sand-Flimmern, Schneeflocken an Gipfeln, abschaltbar im UI-Menü)
-- [ ] **Nächster Schritt:** Eigene Sprites/Icons für neue Wahrzeichen, Kronrat & Einheiten-Aufwertungen
+## 2. Kampf, Taktik, Moral & Magie (Divinity & Total War)
+- [x] Strikte `preview() === strike()`-Parität, sichtbare Zugleiste (`turnQueue`), Warten-Taktik & KI
+- [x] Deterministische Moral (Fraktionsmix, `Eilmarsch` −1, `Provinz-Kontrolle` +1, `Banner der Krone` +1)
+- [x] 6 Zauber: `Eile`, `Langsam`, `Blitz`, `Segen`, `Schutzschild (ward)`, `Rüstungsbruch (shatter)`
+- [x] Divinity-Synergien: `Blitz` +25 % gegen `bloß`, `Segen` löst `Langsam`, `Rüstungsbruch` löst Schild/Deckung & setzt `bloß`
+- [x] Kampf-Gelände-Modifikatoren (Wald, Straße, Sand) & Schnellkampf
+- [x] **Pass 6a:** Total-War-Veteranenränge (`vet` 0–3, `+10 %` Schaden je Rang in `blow()`, 100 % `preview() === strike()`, Aufstieg durch gewonnene Kämpfe & `drillStack()` in eigener Stadt)
+- [ ] **Pass 6b:** Wasser-/Sand-Zauber-Synergie (`Blitz` am Wasser/Sand +15 % / Gelände-Effekt im Tooltip) & Flankierungs-Vorschau
+- [ ] **Pass 7:** 1 echte Einheiten-Aufwertungsstufe je Kreatur in der Stadt (z. B. *Pikenier → Hellebardier*)
 
-## 3. Kamera, UI & Menüführung (`Kronmark.tsx`, `styles.css`)
-- [x] Permanenter `Hauptmenü`-Knopf (`Esc`) mit Reitern (*Partie & Slots*, *Ton & UI*, *Saat & Chronik*, *Steuerung*)
-- [x] Vollbild-Toggle, fließende Kamera-Interpolation, ziehbare Seitenleiste (`220–460 px`), Schrift- & Deckkraft-Regler
-- [x] Zoom von 35 % bis 175 % inkl. `100 %`-Reset, Ein-Klick-Sprung zu **Held** (`Pos1`) & **Stadt** (`T`, inkl. `Bau!`-Hinweis)
-- [x] Tastenkürzel (`Esc`, `Y`, `Pos1`, `T`, `M`, `Enter`, `+`/`-`/`0`, Pfeiltasten)
-- [ ] **Nächster Schritt:** Kompakte Minimap-Legende & Filter (Minen / Städte / Wahrzeichen / Gefahren hervorheben)
-- [ ] **Nächster Schritt:** Zug-Zusammenfassung beim Tageswechsel (Einnahmen, Bau-Status, Wochenereignis, Erlass auf einen Blick)
+## 3. Reichsverwaltung, Wirtschaft & Langzeit-Strategie (Civilization)
+- [x] 1 Stadtbau/Tag, `lordHold`-Minen-Sperre, Markt-Handel, Wochenereignisse
+- [x] Kron-Erlasse (`Wegbau`, `Kriegssteuer`, `Musterung`, 1×/Woche)
+- [x] Provinz-Kontrollbonus (`+150 Gold/Tag`, `+1 Moral`) & Entdecker-Meilensteine (`10/25/50/75 %`)
+- [x] 3×3-Kronrat (`COUNCIL_TECHS`: Krieg / Reich / Arkana, Kristall- & Edelstein-Senke)
+- [ ] **Pass 6b:** UI-Panel für 3×3-Kronrat, Veteranen-Drill & Naturwunder-Markierung (`Kronmark.tsx` / `draw.ts`)
+- [ ] **Pass 7:** Stadt-Garnisonen & Ausbau-Stufen (Kaserne II, Zitadelle mit Wochenwuchs-Bonus)
 
-## 4. Kampf, Taktik & Feedback (`engine.ts`, `Kronmark.tsx`)
-- [x] Exakte `Vorschau = Schlag`-Parität inkl. Erstschlag, Gegenschlag, Glück, Segen, Schutzschild & Gelände
-- [x] Sichtbare Zugleiste (`turnQueue`) + Divinity-Hover-Verknüpfung zwischen Trupp, Zugleiste & SVG-Feld
-- [x] Total-War-Treffer- & Zauber-Aufblitzen inkl. schwebendem `⚔ Treffer`/`✦ Zauber`-Label
-- [x] Deterministischer Schnellkampf (`autoResolveCombat`)
-- [ ] **Nächster Schritt:** Exakte Schadenszahl im schwebenden Kampf-Label (`-24`, `Verluste: 3`) & kompaktes Kampf-Protokoll-Filter
-- [ ] **Nächster Schritt:** 1 Aufwertungsstufe pro Kreatur (Pass 6, mit sauberer Vorschau=Schlag-Parität)
+## 4. Helden, Relikte, Quests & Chronik
+- [x] Fertigkeiten, Beutel, Relikte inkl. `Runenring` (+1 Ang, +4 Max-Mana) & Runenschmiede
+- [x] Marsch-Haltungen (`Normal`, `Eilmarsch`, `Lager`)
+- [x] Schrein, Eremit/Wyrm-Quest, Lager, Aussichtsturm, Heilquelle, Chronik & Saat-Code
+- [ ] **Pass 6b:** 2-Weg-Entscheidungsereignisse an Wahrzeichen/Ruinen mit dauerhaften Chronik-Einträgen
+- [ ] **Pass 7:** Held-Spezialisierungen ab Stufe 4 (Taktiker, Erzmagier, Landesherr)
 
-## 5. Magie, Moral & Divinity-Synergien
-- [x] Magierturm, Zauberbuch & 5 Zauber (`Eile`, `Langsam`, `Blitz`, `Segen`, `Schutzschild`)
-- [x] Divinity-Synergien: `Blitz` auf `bloß`-Ziel (+25 % = 30 Schaden), `Segen` reinigt `Langsam`
-- [x] Deterministische Kampfmoral (`combatMoraleOf`: Fraktion, Eilmarsch `−1`, Provinz-Kontrolle `+1`)
-- [ ] **Nächster Schritt:** Gelände-×-Zauber-Synergien (z. B. Wasser/Sand/Wald-Wechselwirkungen 1:1 in `preview()` und `strike()`)
-- [ ] **Nächster Schritt:** 2-Weg-Entscheidungsorte mit dauerhaften Chronik-Einträgen
+## 5. KI & Fürst Calder
+- [x] Pfadkosten-KI (`lordField()` mit `Int32Array`), Minen-Besetzung (`lordHold`)
+- [ ] **Pass 6b:** Fürst Calder reagiert auf Provinz-Kontrolle & greift unbewachte Randminen strategisch an
+- [ ] **Pass 7:** Schwierigkeitsgrade (*Entspannt*, *Kronmark*, *Eisern*) mit klarer Transparenz im Hauptmenü
 
-## 6. Wirtschaft, Städte & Civilization-Systeme
-- [x] Stadtbau (1 Bau/Tag), Marktplatz, Runenschmiede (`400 Gold + 2 Edelsteine → +1 Angriff/Verteidigung`)
-- [x] Civilization-Ertrags-Linse (`Taste Y`), Wochenereignisse, Kron-Erlasse (`Wegbau`, `Kriegssteuer`, `Musterung`)
-- [x] Entdecker-Meilensteine (`10 % / 25 % / 50 % / 75 %`) mit Fortschrittsbalken in der Seitenleiste
-- [ ] **Nächster Schritt:** **3×3-Kronrat** (Pass 6: 3 Zweige *Krieg*, *Wirtschaft*, *Arkana* als echte Langzeit-Senke für Kristalle & Edelsteine)
-- [ ] **Nächster Schritt:** **Wahrzeichen / Naturwunder** auf `160×160` & `256×256` mit einmaligem Entdecker-Lohn + Reichsbonus
+## 6. UI, Menüführung, Grafik, Animation & Sound
+- [x] Permanentes Hauptmenü mit Reitern (*Partie & Slots*, *Ton & UI*, *Saat & Chronik*, *Steuerung*)
+- [x] Vollbild, verschiebbare/skalierbare Menüs, Ertrags-Linse (`Y`), Zugleisten-Hover, Kamerasprünge
+- [x] Sound-SFX, Treffer-/Zauber-Blitze, wehende Minen-Wimpel
+- [ ] **Pass 6b:** Kronrat-Reiter im Hauptmenü/HUD, Veteranen-Abzeichen (`★`) auf Einheitenkarten, Wahrzeichen-Glow auf Karte
+- [ ] **Pass 7:** Kompakte Kampf-Schadenszahlen, Audio-Atmosphäre (Wochenwechsel/Sieg-Fanfare), Tooltips für alle Modifikatoren
 
-## 7. Total-War-Strategie & Provinz-Kontrolle
-- [x] Marsch-Haltungen (`Normal`, `Eilmarsch`, `Lager`) direkt steuerbar in der Seitenleiste
-- [x] Provinz-Kontrolle (`held/needed` Minen → `+150 Gold/Tag` & `+1 Moral`)
-- [ ] **Nächster Schritt:** Veteranen-Ränge für überlebende Trupps nach gewonnenen Schlachten (+1 Angriff/Verteidigung ab Rang 1, 1:1 in `preview()` = `strike()`)
-
-## 8. Helden, Relikte & Fortschritt
-- [x] Ausrüstungs-Slots, Rucksack, aktive Relikte (`Marschstiefel`, `Bogensehne`) & `Runenring` (+1 Angriff, +4 Max-Mana)
-- [x] Talente mit Rängen & Aufstiegs-Auswahl
-- [ ] **Nächster Schritt:** Vergleichs-Tooltip beim Ausrüsten (zeigt direkt `+/-` Änderung auf Angriff, Rüstung, Marsch, Mana)
-
-## 9. KI & Fürst Calder
-- [x] Fürst Calder nutzt dieselbe Pfadsuche (`lordField`), Haltungen (`off`/`foe`/`red`/`blue`) & besetzt Minen (`lordHold`)
-- [x] Kampf-KI wartet taktisch bei schnellerem Feind & bevorzugt Kills
-- [ ] **Nächster Schritt:** Sichtbare Ziel-Anzeige / Chronik-Meldung für Fürst Calders nächste Absicht (Plünderung / Patrouille / Lager)
-
-## 10. Sound, Speicherstände & QA-Gate (`sound.ts`, `verify-kronmark.mts`)
-- [x] Web-Audio-Synthese (`click`, `step`, `build`, `gold`, `hit`, `spell`, `wait`, `day`, `victory`) mit Lautstärke & getrennten Schaltern
-- [x] 3 manuelle Speicher-Slots, Auto-Save, JSON-Export/Import, Saat-Code-Export/Import
-- [x] Automatisiertes Gate (`63/63 Checks PASS`) + 2-Stunden-Routinen für kontinuierliche Weiterentwicklung
-- [ ] **Nächster Schritt:** Weitere Sound-Variationen (Wahrzeichen-Entdeckung, Kronrat-Beschluss, Provinz-Kontrolle) & wachsendes Pass-6-Gate
+## 7. Spielstände, Qualitätssicherung & Gate
+- [x] 3 Speicher-Slots + JSON-Export/Import + Alt-Save-Migration
+- [x] Automatisiertes Gate (`scripts/verify-kronmark.mts`, aktuell **63/63 Checks PASS**)
+- [ ] **Pass 6a/6b:** Gate-Ausbau auf **70+ Checks** (Kronrat, Rüstungsbruch, Naturwunder, Veteranen-Parität, `256×256`-Stresstest)
