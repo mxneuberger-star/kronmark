@@ -357,8 +357,25 @@ export function currentWeekEvent(g: Pick<Game, "seed" | "day">): WeekEventDef {
 export function combatTerrainNote(t?: Terrain): string | null {
   if (t === "forest") return "Wald: +1 Rüstung (Deckung)";
   if (t === "road") return "Straße: +1 Initiative";
-  if (t === "sand") return "Sand: −1 Initiative";
+  if (t === "sand") return "Sand: −1 Initiative, Blitz-Zauber +15 %";
+  if (t === "water") return "Wasser: Blitz-Zauber +15 % Elementar-Schaden";
   return null;
+}
+
+export function regionAt(g: Pick<Game, "w" | "h" | "terrain" | "seed">, x: number, y: number): { name: string; trait: string } {
+  const t = inMap(x, y, g.w, g.h) ? g.terrain[y * g.w + x] : "grass";
+  const cx = g.w / 2;
+  const cy = g.h / 2;
+  const distCenter = Math.hypot(x - cx, y - cy) / Math.max(1, g.w * 0.5);
+  if (distCenter < 0.2) return { name: "Kronherz", trait: "Umkämpftes Zentrum der Mark" };
+  if (t === "water") return { name: "Scharlachküste", trait: "Blitz-Zauber +15 %" };
+  if (t === "mountain") return { name: "Aschegrat", trait: "Karge Höhen & Erzadern" };
+  if (t === "sand") return { name: "Knochenöde", trait: "Schwerer Marsch, Blitz +15 %" };
+  if (t === "forest") return y < cy ? { name: "Krähenforst", trait: "+1 Kampf-Rüstung" } : { name: "Dunkelwald", trait: "+1 Kampf-Rüstung" };
+  if (t === "road") return { name: "Königsstraße", trait: "Schneller Marsch, +1 Initiative" };
+  if (x < cx && y < cy) return { name: "Blutmark", trait: "Rotes Kernland" };
+  if (x >= cx && y >= cy) return { name: "Eisenmark", trait: "Blaues Kernland" };
+  return y < cy ? { name: "Dornenmark", trait: "Umstrittene Nordgrenze" } : { name: "Nebelmoor", trait: "Umstrittene Südgrenze" };
 }
 
 export function exportSeedCode(g: Pick<Game, "seed" | "w" | "lord">): string {
