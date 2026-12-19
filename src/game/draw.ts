@@ -615,6 +615,11 @@ export function renderWorld(
         }
         const monster = monsterMap.get(tileKey);
         if (monster && live) {
+          const mGlow = 0.24 + 0.14 * Math.sin(time / 300 + x + y);
+          ctx.fillStyle = `rgba(159, 24, 28, ${mGlow.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(cx, foot + 1, tw() * 0.2, th() * 0.15, 0, 0, Math.PI * 2);
+          ctx.fill();
           const beast = sheet(beastSrc(monster.name));
           if (beast) {
             const breath = Math.sin(time / 340 + (hash(x, y) % 10)) * 1.4;
@@ -659,15 +664,23 @@ export function renderWorld(
         if (site) {
           const aura = 0.2 + 0.14 * Math.sin(time / 360 + x);
           ctx.fillStyle =
-            site.kind === "well"
-              ? `rgba(110, 231, 183, ${(aura + 0.12).toFixed(2)})`
+            site.kind === "wonder"
+              ? `rgba(220, 38, 38, ${(aura + 0.18).toFixed(2)})`
+              : site.kind === "well"
+                ? `rgba(110, 231, 183, ${(aura + 0.12).toFixed(2)})`
               : site.kind === "shrine" || site.kind === "watchtower"
                 ? `rgba(170, 224, 255, ${aura.toFixed(2)})`
                 : `rgba(240, 206, 128, ${aura.toFixed(2)})`;
           ctx.beginPath();
           ctx.ellipse(cx, foot, tw() * 0.22, th() * 0.18, 0, 0, Math.PI * 2);
           ctx.fill();
-          if (site.kind === "well") {
+          if (site.kind === "wonder") {
+            ctx.strokeStyle = `rgba(212, 162, 76, ${(0.55 + 0.32 * Math.sin(time / 220 + x)).toFixed(2)})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(cx, foot, tw() * 0.31, th() * 0.24, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (site.kind === "well") {
             ctx.strokeStyle = `rgba(103, 232, 249, ${(0.45 + 0.3 * Math.sin(time / 240 + y)).toFixed(2)})`;
             ctx.lineWidth = 1.6;
             ctx.beginPath();
@@ -675,7 +688,7 @@ export function renderWorld(
             ctx.stroke();
           }
           const icon = sheet(
-            site.kind === "watchtower"
+            site.kind === "watchtower" || site.kind === "wonder"
               ? "/game/peak.png"
               : site.kind === "shrine" || site.kind === "well"
                 ? "/game/flowers.png"
@@ -697,16 +710,17 @@ export function renderWorld(
         }
         if (!live) {
           diamond(ctx, p.x, p.y);
-          ctx.fillStyle = "rgba(8, 6, 4, 0.5)";
+          ctx.fillStyle = "rgba(6, 3, 7, 0.62)";
           ctx.fill();
         }
       }
     }
   }
 
-  const vig = ctx.createRadialGradient(viewW / 2, viewH * 0.48, viewH * 0.28, viewW / 2, viewH * 0.5, viewH * 0.78);
+  const vig = ctx.createRadialGradient(viewW / 2, viewH * 0.48, viewH * 0.24, viewW / 2, viewH * 0.5, viewH * 0.8);
   vig.addColorStop(0, "rgba(0,0,0,0)");
-  vig.addColorStop(1, "rgba(0,0,0,0.38)");
+  vig.addColorStop(0.7, "rgba(26, 6, 10, 0.28)");
+  vig.addColorStop(1, "rgba(7, 2, 5, 0.68)");
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, viewW, viewH);
 

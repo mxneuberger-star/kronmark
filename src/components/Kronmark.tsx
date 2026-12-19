@@ -35,6 +35,7 @@ import {
   closeTown,
   current,
   debugGrant,
+  drillStack,
   defenseOf,
   dropItem,
   endTurn,
@@ -113,6 +114,7 @@ type Action =
   | { type: "heroStance"; stance: HeroStance }
   | { type: "decree"; decree: CrownDecree }
   | { type: "council"; techId: CouncilTechId }
+  | { type: "drill"; unitId: UnitId }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -185,6 +187,8 @@ function reducer(state: Game, action: Action): Game {
       return setCrownDecree(state, action.decree);
     case "council":
       return enactCouncilTech(state, action.techId);
+    case "drill":
+      return drillStack(state, action.unitId);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
@@ -802,14 +806,20 @@ export function Kronmark() {
                       )}
                       {site.kind === "watchtower" && (
                         <>
-                          <button className="btn btn-primary" onClick={() => { sfx("click"); dispatch({ type: "event", pick: "a" }); }}>Umland aufklären (Radius 12)</button>
+                          <button className="btn btn-primary" onClick={() => { sfx("watchtower"); dispatch({ type: "event", pick: "a" }); }}>Umland aufklären (Radius 12)</button>
                           <button className="btn" onClick={() => { sfx("click"); dispatch({ type: "event", pick: "b" }); }}>Karten studieren (+30 XP)</button>
                         </>
                       )}
                       {site.kind === "well" && (
                         <>
-                          <button className="btn btn-primary" onClick={() => { sfx("spell"); dispatch({ type: "event", pick: "a" }); }}>Trinken (Marsch +4 &amp; volles Mana)</button>
+                          <button className="btn btn-primary" onClick={() => { sfx("well"); dispatch({ type: "event", pick: "a" }); }}>Trinken (Marsch +4 &amp; volles Mana)</button>
                           <button className="btn" onClick={() => { sfx("gold"); dispatch({ type: "event", pick: "b" }); }}>Schöpfen (+1 Kristall, +1 Edelstein, +20 XP)</button>
+                        </>
+                      )}
+                      {site.kind === "wonder" && (
+                        <>
+                          <button className="btn btn-primary" onClick={() => { sfx("milestone"); dispatch({ type: "event", pick: "a" }); }}>Weihe (+1 Ang, +1 Vert, Sicht 14)</button>
+                          <button className="btn" onClick={() => { sfx("gold"); dispatch({ type: "event", pick: "b" }); }}>Schatz bergen (+600 Gold, +2 Kr, +2 Ed, +45 XP)</button>
                         </>
                       )}
                       <button className="btn" onClick={() => dispatch({ type: "event", pick: "leave" })}>Weitergehen</button>
@@ -1460,19 +1470,45 @@ export function Kronmark() {
                   <button
                     className="btn btn-tiny"
                     disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
-                    onClick={() => { sfx("build"); dispatch({ type: "forge", stat: "attack" }); }}
+                    onClick={() => { sfx("forge"); dispatch({ type: "forge", stat: "attack" }); }}
                   >
                     +1 Angriff schmieden
                   </button>
                   <button
                     className="btn btn-tiny"
                     disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
-                    onClick={() => { sfx("build"); dispatch({ type: "forge", stat: "defense" }); }}
+                    onClick={() => { sfx("forge"); dispatch({ type: "forge", stat: "defense" }); }}
                   >
                     +1 Rüstung schmieden
                   </button>
                 </div>
               </div>
+              {player.hero.army.length > 0 && (
+                <div className="mt-4 border-t border-gold-dim/40 pt-3">
+                  <h3 className="font-display text-lg">Truppen-Drill (Veteranen ★)</h3>
+                  <p className="text-xs text-muted">
+                    Bis Veteranen-Rang 3 (+10 % / +20 % / +30 % Schaden · 300 Gold, 1 Erz).
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {player.hero.army.map((st) => {
+                      const v = st.vet ?? 0;
+                      return (
+                        <button
+                          key={st.unitId}
+                          className="btn btn-tiny"
+                          disabled={v >= 3 || !canPay(player.resources, { gold: 300, ore: 1 })}
+                          onClick={() => {
+                            sfx("forge");
+                            dispatch({ type: "drill", unitId: st.unitId });
+                          }}
+                        >
+                          {UNITS[st.unitId].name} {v > 0 ? "★".repeat(v) : ""} {v < 3 ? `→ ★${v + 1}` : "(Max)"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1612,16 +1648,26 @@ export function Kronmark() {
                         strokeWidth={flashUnit?.idx === i || hoverUnitIdx === i || active ? 2.5 : 1}
                       />
                       {flashUnit?.idx === i && (
-                        <text
-                          x={cx}
-                          y={cy - 6}
-                          textAnchor="middle"
-                          fontSize="11"
-                          fontWeight="700"
-                          fill={flashUnit.kind === "spell" ? "#67e8f9" : "#fca5a5"}
-                        >
-                          {flashUnit.kind === "spell" ? "✦ Zauber" : "⚔ Treffer"}
-                        </text>
+                        <g>
+                          {flashUnit.kind === "hit" && (
+                            <>
+                              <circle cx={cx} cy={cy + th * 0.45} r="13" fill="rgba(159, 24, 28, 0.78)" />
+                              <circle cx={cx - 12} cy={cy + th * 0.35} r="4.5" fill="#dc2626" />
+                              <circle cx={cx + 14} cy={cy + th * 0.55} r="3.5" fill="#991b1b" />
+                              <circle cx={cx + 6} cy={cy + th * 0.25} r="3" fill="#ef4444" />
+                            </>
+                          )}
+                          <text
+                            x={cx}
+                            y={cy - 6}
+                            textAnchor="middle"
+                            fontSize="11"
+                            fontWeight="700"
+                            fill={flashUnit.kind === "spell" ? "#67e8f9" : "#fecaca"}
+                          >
+                            {flashUnit.kind === "spell" ? "✦ Zauber" : "🩸 Treffer"}
+                          </text>
+                        </g>
                       )}
                       <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
                     </g>
@@ -1694,7 +1740,7 @@ export function Kronmark() {
                                 <span className="block font-display">{u.count > 0 ? `${u.count} ${def.name}` : `${def.name} gefallen`}</span>
                                 <span className="block text-xs">
                                   {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {initiative(u)}
-                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}
+                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{(u.vet ?? 0) > 0 ? ` · ${"★".repeat(u.vet ?? 0)}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}
                                   {look ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
                                 </span>
                               </span>
@@ -1815,7 +1861,7 @@ export function Kronmark() {
                     title={HERO_STANCES[st].blurb}
                     disabled={state.mode !== "map"}
                     onClick={() => {
-                      sfx("click");
+                      sfx("stance");
                       dispatch({ type: "heroStance", stance: st });
                     }}
                   >
@@ -1849,7 +1895,7 @@ export function Kronmark() {
                           title={CROWN_DECREES[dec].blurb}
                           disabled={locked || (state.mode !== "map" && state.mode !== "town")}
                           onClick={() => {
-                            sfx("gold");
+                            sfx("decree");
                             dispatch({ type: "decree", decree: dec });
                           }}
                         >
