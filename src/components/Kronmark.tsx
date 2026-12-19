@@ -2207,6 +2207,12 @@ export function Kronmark() {
                             player.resources.crystal >= nextCost.crystal;
                           const inBag = player.hero.bag.includes(artId);
                           const sellVal = Math.round(GEAR_PRICES[artId] * 0.5) + tier * 200;
+                          const statLabel =
+                            art.slot === "weapon"
+                              ? "Ang"
+                              : art.slot === "boots"
+                                ? "Marsch"
+                                : "Vert";
                           return (
                             <div key={`smith-${artId}`} className="border border-gold-dim/40 bg-ink/50 p-2.5">
                               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2217,7 +2223,14 @@ export function Kronmark() {
                                       {art.name} {tier > 0 ? <span className="text-gold">+{tier}</span> : null}
                                       {runeId ? <span className="ml-1.5 text-xs text-purple-300">✦ {GEAR_RUNES[runeId].name}</span> : null}
                                     </p>
-                                    <p className="text-[11px] text-muted">{SLOT_LABEL[art.slot]} · {art.blurb}</p>
+                                    <p className="text-[11px] text-muted">
+                                      {SLOT_LABEL[art.slot]} · {art.blurb}
+                                      {tier < MAX_GEAR_TIER ? (
+                                        <span className="ml-1.5 text-emerald-300">
+                                          (Schmiede-Vorschau: {statLabel} +{tier} → +{tier + 1})
+                                        </span>
+                                      ) : null}
+                                    </p>
                                   </div>
                                 </div>
                                 <div className="flex flex-wrap gap-1.5">
@@ -2564,7 +2577,7 @@ export function Kronmark() {
                       <span className="ml-2 text-muted">{ab.blurb}</span>
                     </div>
                     <button
-                      className={`btn btn-tiny ${armedAbility ? "btn-primary" : ""}`}
+                      className={`btn btn-tiny ${armedAbility ? "btn-primary" : ""} ${cd === 0 && !armedAbility ? "ability-ready-pulse" : ""}`}
                       disabled={cd > 0}
                       onClick={() => {
                         if (ab.kind === "self") {
