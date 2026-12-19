@@ -56,6 +56,14 @@ import {
   spellPreview,
   regionAt,
   DIFFICULTIES,
+  HERO_SPECS,
+  chooseHeroSpec,
+  transferGarrison,
+  relicSetBonus,
+  SEASONS,
+  seasonOfWeek,
+  diplomacyAction,
+  applyCombatStatus,
   type Game,
   type Combat,
   type Combatant,
@@ -1262,6 +1270,177 @@ function totalHp(u: Combatant) {
     "Pass 6b/7a Calder-KI: Tageswechsel mit aktiver Provinz-Kontrolle läuft stabil auf Eisern (60x60)",
     gCalderNext.day === gCalder.day + 1,
     `day=${gCalderNext.day}`
+  );
+}
+
+
+// ── Pass 7b & 8a: Spezialisierungen, Garnison, Relikt-Sets, Jahreszeiten, Diplomatie & Statuseffekte ──
+{
+  // 1. chooseHeroSpec ab Stufe 3 (Erzmagier +6 Mana & +20 % Blitz-Schaden, Blutvogt +100 Gold/Tag)
+  const gSpec = newGame(29, "off", 60);
+  gSpec.players[0].hero.level = 3;
+  gSpec.players[0].hero.maxMana = 12;
+  const gWar = chooseHeroSpec(gSpec, "warlord");
+  const incBase = incomeOf(gSpec, 0).gold;
+  const incWar = incomeOf(gWar, 0).gold;
+  check(
+    "Pass 7b Spezialisierung: Blutvogt (+100 Gold/Tag, einmalig wählbar ab Stufe 3)",
+    gWar.players[0].hero.spec === "warlord" && incWar === incBase + 100 && chooseHeroSpec(gWar, "tactician").players[0].hero.spec === "warlord",
+    `spec=${gWar.players[0].hero.spec}, incBase=${incBase}, incWar=${incWar}`
+  );
+
+  // 2. transferGarrison (Stadt-Garnison einlagern & zurückholen)
+  const gGar = newGame(31, "off", 60);
+  const tGar = gGar.towns.find((t) => t.owner === 0)!;
+  gGar.players[0].hero.x = tGar.x;
+  gGar.players[0].hero.y = tGar.y;
+  gGar.mode = "town";
+  gGar.focusTown = tGar.id;
+  const pBefore = gGar.players[0].hero.army.find((a) => a.unitId === "pike")!.count;
+  const gGarIn = transferGarrison(gGar, "pike", true, 5);
+  const garCount = gGarIn.towns.find((t) => t.id === tGar.id)!.garrison?.find((a) => a.unitId === "pike")?.count ?? 0;
+  const gGarOut = transferGarrison(gGarIn, "pike", false, 5);
+  const pAfter = gGarOut.players[0].hero.army.find((a) => a.unitId === "pike")!.count;
+  check(
+    "Pass 7b Garnison: transferGarrison lagert Truppen verlustfrei ein und wieder aus",
+    garCount > 0 && pAfter === pBefore,
+    `before=${pBefore}, inGarrison=${garCount}, after=${pAfter}`
+  );
+
+  // 3. relicSetBonus (2 Slots = Blutbund, 3+ Slots = Kronherrschaft)
+  const gRel = newGame(33, "off", 60);
+  gRel.players[0].hero.worn = { weapon: "mace", armor: "mail" };
+  const b2 = relicSetBonus(gRel.players[0].hero);
+  gRel.players[0].hero.worn = { weapon: "mace", armor: "mail", boots: "boots" };
+  const b3 = relicSetBonus(gRel.players[0].hero);
+  check(
+    "Pass 7b Relikt-Set: 2 Slots -> Blutbund (+1/+1), 3+ Slots -> Kronherrschaft (+1/+1/+1 Moral/+2 MP)",
+    b2.name === "Blutbund (2/3)" && b2.attack === 1 && b3.name === "Kronherrschaft (3/3)" && b3.morale === 1 && b3.move === 2,
+    `b2=${b2.name}, b3=${b3.name}`
+  );
+
+  // 4. SEASONS & seasonOfWeek (4-Wochen-Zyklus + Erntezeit-Gold/Holz)
+  const s1 = seasonOfWeek(1).id;
+  const s2 = seasonOfWeek(8).id;
+  const s3 = seasonOfWeek(15).id;
+  const s4 = seasonOfWeek(22).id;
+  const gHarv = newGame(37, "off", 60);
+  const incThaw = incomeOf(gHarv, 0);
+  gHarv.day = 8;
+  const incHarv = incomeOf(gHarv, 0);
+  check(
+    "Pass 8a Jahreszeiten: 4-Wochen-Zyklus & Erntezeit erhöht Stadt-Gold (+15 %) und Holz (+1)",
+    s1 === "thaw" && s2 === "harvest" && s3 === "bloodfrost" && s4 === "ashstorm" && incHarv.gold > incThaw.gold && incHarv.wood === incThaw.wood + 1,
+    `cycle=${s1}/${s2}/${s3}/${s4}, gold=${incThaw.gold}->${incHarv.gold}, wood=${incThaw.wood}->${incHarv.wood}`
+  );
+
+  // 5. Blutfrost + Erzmagier: spellPreview === castSpell exakt
+  const gFrost = startMapGame(43, "off");
+  gFrost.day = 15; // bloodfrost
+  gFrost.players[0].hero.level = 3;
+  gFrost.players[0].hero.spec = "archmage";
+  gFrost.players[0].hero.spells = ["bolt"];
+  gFrost.players[0].hero.mana = 18;
+  gFrost.mode = "combat";
+  gFrost.combat = {
+    units: [
+      { side: 0, unitId: "pike", count: 10, topHp: UNITS.pike.health, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+      { side: 1, unitId: "ogre", count: 4, topHp: UNITS.ogre.health, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+    ],
+    order: [0, 1],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 100,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "forest",
+  };
+  const spFrost = spellPreview(gFrost, "bolt", 1)!;
+  const hpBeforeF = totalHp(gFrost.combat.units[1]);
+  const gFrostAfter = castSpell(gFrost, "bolt", 1);
+  const dealtF = hpBeforeF - totalHp(gFrostAfter.combat!.units[1]);
+  check(
+    "Pass 8a Magie/Status: Blutfrost + Erzmagier spellPreview === castSpell & Wald-Blitz entzündet Brennend",
+    spFrost.dmg === dealtF && (gFrostAfter.combat!.units[1].burning ?? 0) === 2,
+    `preview=${spFrost.dmg}, dealt=${dealtF}, burning=${gFrostAfter.combat!.units[1].burning}`
+  );
+
+  // 6. Aschesturm Fernkampf -10 % hält preview() === strike() exakt ein
+  const gAsh = startMapGame(47, "off");
+  gAsh.day = 22; // ashstorm
+  gAsh.mode = "combat";
+  gAsh.combat = {
+    units: [
+      { side: 0, unitId: "bow", count: 12, topHp: UNITS.bow.health, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+      { side: 1, unitId: "ogre", count: 5, topHp: UNITS.ogre.health, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+    ],
+    order: [0, 1],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 100,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass",
+  };
+  const pvAsh = preview(gAsh, 1)!;
+  const hpBeforeAsh = totalHp(gAsh.combat.units[1]);
+  const gAshAfter = attackTarget(gAsh, 1);
+  const dealtAsh = hpBeforeAsh - totalHp(gAshAfter.combat!.units[1]);
+  check(
+    "Pass 8a Aschesturm: Fernkampf-Malus hält preview() === strike() exakt ein",
+    pvAsh.hit === dealtAsh,
+    `preview=${pvAsh.hit}, dealt=${dealtAsh}`
+  );
+
+  // 7. Statuseffekt-Tick am Rundenwechsel (bleeding + burning)
+  const gStat = applyCombatStatus(gAsh, 1, "bleeding", 2);
+  const gStat2 = applyCombatStatus(gStat, 1, "burning", 2);
+  const hpStart = totalHp(gStat2.combat!.units[1]);
+  let gDef1 = gStat2; for (let k = 0; k < 6 && gDef1.combat && gDef1.combat.round === 1; k++) { const au = gDef1.combat.units[gDef1.combat.order[gDef1.combat.cursor]]; gDef1 = au?.side === 0 ? attackTarget(gDef1, 1) : aiStrike(gDef1); }
+  const hpR2 = gDef1.combat ? totalHp(gDef1.combat.units[1]) : 0;
+  check(
+    "Pass 8a Status-Tick: Blutung & Brand ziehen am Rundenwechsel deterministisch LP ab",
+    hpR2 < hpStart && (gDef1.combat?.units[1].bleeding ?? 0) === 1 && (gDef1.combat?.units[1].burning ?? 0) === 1,
+    `hp=${hpStart}->${hpR2}, bleed=${gDef1.combat?.units[1].bleeding}, burn=${gDef1.combat?.units[1].burning}`
+  );
+
+  // 8. Calder-Diplomatie: Tribut setzt Waffenstillstand (truceUntilDay), Herausforderung bricht ihn (+150 EP)
+  const gDip = newGame(53, "foe", 60);
+  gDip.players[0].resources.gold = 1000;
+  const gTruce = diplomacyAction(gDip, "tribute");
+  const xpBefore = gTruce.players[0].hero.xp;
+  const gProv = diplomacyAction(gTruce, "provoke");
+  check(
+    "Pass 8a Diplomatie: Tribut (−450 Gold) setzt 4-Tage-Waffenstillstand, Herausforderung bricht ihn (+150 EP)",
+    gTruce.players[0].resources.gold === 550 &&
+      gTruce.truceUntilDay === gDip.day + 4 &&
+      gProv.truceUntilDay == null &&
+      gProv.players[0].hero.xp === xpBefore + 150,
+    `gold=${gTruce.players[0].resources.gold}, truce=${gTruce.truceUntilDay}, xp=${xpBefore}->${gProv.players[0].hero.xp}`
   );
 }
 

@@ -35,6 +35,8 @@ export interface Stack {
   count: number;
   vet?: number;
   upgraded?: boolean;
+  bleeding?: number;
+  burning?: number;
 }
 
 export type Stance = "off" | "foe" | "red" | "blue";
@@ -210,6 +212,8 @@ export interface Combatant {
   moraleDone?: boolean;
   vet?: number;
   upgraded?: boolean;
+  bleeding?: number;
+  burning?: number;
 }
 
 export interface Combat {
@@ -263,6 +267,7 @@ export interface Game {
   scars?: BattleScar[];
   bloodToll?: number;
   difficulty?: Difficulty;
+  truceUntilDay?: number;
   note: string;
   debug: boolean;
   winner: 0 | 1 | null;
@@ -848,6 +853,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (att.vet) heroPct += 0.1 * Math.min(3, att.vet);
   if (owner?.spec === "warlord" && !A.ranged) heroPct += 0.1;
   if (wk === "bloodmoon") heroPct += 0.15;
+  if (seasonOfWeek(g.day).id === "ashstorm" && A.ranged) heroPct -= 0.1;
   const target = g.combat?.units.indexOf(def) ?? -1;
   if (g.combat && target >= 0 && g.combat.exposed === target && !A.ranged) heroPct += 0.25;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
@@ -962,6 +968,20 @@ function advance(c: Combat, seed?: number, g?: Game) {
   c.waitPhase = false;
   c.spellUsed = false;
   for (const u of c.units) {
+    if (u.count > 0) {
+      if ((u.bleeding ?? 0) > 0) {
+        const bd = Math.max(1, Math.round(unitHealth(u.unitId, u.upgraded) * 0.08));
+        applyDamage(u, bd);
+        u.bleeding = Math.max(0, (u.bleeding ?? 0) - 1);
+        c.log = [`Blutung: ${unitLabel(u.unitId, u.upgraded)} verliert ${bd} LP.`, ...c.log].slice(0, 8);
+      }
+      if (u.count > 0 && (u.burning ?? 0) > 0) {
+        const fd = Math.max(1, Math.round(unitHealth(u.unitId, u.upgraded) * 0.1));
+        applyDamage(u, fd);
+        u.burning = Math.max(0, (u.burning ?? 0) - 1);
+        c.log = [`Brand: ${unitLabel(u.unitId, u.upgraded)} verliert ${fd} LP.`, ...c.log].slice(0, 8);
+      }
+    }
     if (u.count > 0) {
       u.acted = false;
       u.retaliated = false;
@@ -1433,7 +1453,15 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
     if (terrainBoost) dmg = Math.round(dmg * 1.15);
     const arch = state.players[state.turn].hero.spec === "archmage";
     if (arch) dmg = Math.round(dmg * 1.2);
-    const tags = [combo ? "bloß +25 %" : "", terrainBoost ? (c.terrain === "water" ? "Wasser +15 %" : "Sand +15 %") : "", arcane ? "Erzmagie" : ""].filter(Boolean);
+    const frost = seasonOfWeek(state.day).id === "bloodfrost";
+    if (frost) dmg = Math.round(dmg * 1.1);
+    const tags = [
+      combo ? "bloß +25 %" : "",
+      terrainBoost ? (c.terrain === "water" ? "Wasser +15 %" : "Sand +15 %") : "",
+      arcane ? "Erzmagie" : "",
+      arch ? "Erzmagier +20 %" : "",
+      frost ? "Blutfrost +10 %" : "",
+    ].filter(Boolean);
     return { dmg, note: tags.length ? tags.join(", ") : "Direktschaden" };
   }
   if (spellId === "shatter") return { dmg: null, note: "Löst Schild/Deckung & setzt bloß" };
@@ -1495,7 +1523,9 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     const prev = spellPreview(g, "bolt", targetIndex)!;
     const dmg = prev.dmg ?? 24;
     applyDamage(tgt, dmg);
-    c.log = [`Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}.`, ...c.log].slice(0, 8);
+    const ignited = tgt.count > 0 && (c.terrain === "sand" || c.terrain === "forest");
+    if (ignited) tgt.burning = Math.max(tgt.burning ?? 0, 2);
+    c.log = [`Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`, ...c.log].slice(0, 8);
     if (!living(c, 1)) {
       finishCombat(g, "win");
       return g;
@@ -2137,10 +2167,12 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   for (const mine of g.mines) {
     if (mine.owner === player && !mine.lordHold) out[mine.resource] += mine.yield;
   }
+  const isHarvest = seasonOfWeek(g.day).id === "harvest";
   for (const town of g.towns) {
     if (town.owner !== player) continue;
-    out.gold += 500;
-    if (town.buildings.includes("market")) out.gold += 250;
+    const baseGold = 500 + (town.buildings.includes("market") ? 250 : 0);
+    out.gold += isHarvest ? Math.round(baseGold * 1.15) : baseGold;
+    if (isHarvest) out.wood += 1;
   }
   const hero = g.players[player].hero;
   out.gold += rank(hero, "estates") * 200;
@@ -2328,7 +2360,8 @@ function actLord(g: Game) {
     })();
     const foe = g.players[preyIndex].hero;
     const distFoe = Math.abs(lord.x - foe.x) + Math.abs(lord.y - foe.y);
-    if (distFoe === 1 && power(lord.army) >= power(foe.army) * 0.9) {
+    const truceActive = preyIndex === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+    if (!truceActive && distFoe === 1 && power(lord.army) >= power(foe.army) * 0.9) {
       const ap = Math.max(1, power(lord.army));
       const dp = Math.max(1, power(foe.army));
       if (ap >= dp) {
@@ -3495,4 +3528,57 @@ export function adjacentOwnTown(g: Game) {
   if (g.mode !== "map") return false;
   const h = current(g).hero;
   return g.towns.some((t) => t.owner === g.turn && Math.abs(t.x - h.x) + Math.abs(t.y - h.y) <= 1);
+}
+
+export type SeasonId = "thaw" | "harvest" | "bloodfrost" | "ashstorm";
+
+export interface SeasonInfo {
+  id: SeasonId;
+  name: string;
+  effect: string;
+}
+
+export const SEASONS: Record<SeasonId, SeasonInfo> = {
+  thaw: { id: "thaw", name: "Tauwetter", effect: "Klare Wege, ausgewogene Erträge." },
+  harvest: { id: "harvest", name: "Erntezeit", effect: "+15 % Stadt-Gold & +1 Holz je Stadt/Tag." },
+  bloodfrost: { id: "bloodfrost", name: "Blutfrost", effect: "+10 % Blitz-Zauberschaden im Kampf." },
+  ashstorm: { id: "ashstorm", name: "Aschesturm", effect: "Fernkämpfer −10 % Schaden im Aschenebel." },
+};
+
+const SEASON_ORDER: SeasonId[] = ["thaw", "harvest", "bloodfrost", "ashstorm"];
+
+export function seasonOfWeek(day: number): SeasonInfo {
+  const weekIdx = Math.floor((Math.max(1, day) - 1) / 7);
+  return SEASONS[SEASON_ORDER[weekIdx % SEASON_ORDER.length]];
+}
+
+export type DiplomacyKind = "tribute" | "provoke";
+
+export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
+  if (!state.lord || !state.lord.alive) return noted(state, "Fürst Calder ist derzeit nicht im Feld.");
+  if (state.turn !== 0) return state;
+  const g = structuredClone(state) as Game;
+  const p = g.players[0];
+  if (kind === "tribute") {
+    if (p.resources.gold < 450) return noted(state, "Fürst Calder fordert 450 Gold Tribut.");
+    p.resources.gold -= 450;
+    g.truceUntilDay = g.day + 4;
+    pushLog(g, `Tribut an ${g.lord!.name} (450 Gold): Waffenstillstand bis Tag ${g.truceUntilDay}.`);
+    return g;
+  }
+  g.truceUntilDay = undefined;
+  p.hero.xp += 150;
+  g.lord!.mp += 2;
+  pushLog(g, `Herausforderung an ${g.lord!.name}: Waffenstillstand gebrochen (+150 EP).`);
+  return g;
+}
+
+export function applyCombatStatus(state: Game, targetIndex: number, kind: "bleeding" | "burning", rounds = 2): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  const tgt0 = state.combat.units[targetIndex];
+  if (!tgt0 || tgt0.count <= 0) return state;
+  const g = structuredClone(state) as Game;
+  const tgt = g.combat!.units[targetIndex];
+  tgt[kind] = Math.max(tgt[kind] ?? 0, Math.max(1, rounds));
+  return g;
 }
