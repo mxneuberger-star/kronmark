@@ -9,6 +9,7 @@ import {
   SPELL_IDS,
   SPELLS,
   UNITS,
+  unitLabel,
   buildingById,
   type ArtId,
   type BuildingId,
@@ -33,11 +34,19 @@ export interface Stack {
   unitId: UnitId;
   count: number;
   vet?: number;
+  upgraded?: boolean;
 }
 
 export type Stance = "off" | "foe" | "red" | "blue";
 export type HeroStance = "normal" | "march" | "camp";
 export type CrownDecree = "none" | "roads" | "tax" | "muster";
+export type Difficulty = "relaxed" | "kronmark" | "iron";
+
+export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> = {
+  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder." },
+  kronmark: { name: "Kronmark", blurb: "Ausgewogene Standard-Balance der Mark." },
+  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer & schnellerer Fürst Calder." },
+};
 
 export const HERO_STANCES: Record<HeroStance, { name: string; blurb: string }> = {
   normal: { name: "Normal", blurb: "Ausgewogener Marsch ohne Abzüge." },
@@ -190,6 +199,7 @@ export interface Combatant {
   warded?: boolean;
   moraleDone?: boolean;
   vet?: number;
+  upgraded?: boolean;
 }
 
 export interface Combat {
@@ -242,6 +252,7 @@ export interface Game {
   chronicle?: string[];
   scars?: BattleScar[];
   bloodToll?: number;
+  difficulty?: Difficulty;
   note: string;
   debug: boolean;
   winner: 0 | 1 | null;
@@ -538,6 +549,11 @@ function pay(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>)
   for (const k of Object.keys(cost) as ResKey[]) res[k] -= cost[k] ?? 0;
 }
 
+export function unitHealth(unitId: UnitId, upgraded?: boolean): number {
+  const base = UNITS[unitId].health;
+  return upgraded ? Math.round(base * 1.2) : base;
+}
+
 function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
   return army
     .filter((s) => s.count > 0)
@@ -545,13 +561,14 @@ function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
       side,
       unitId: s.unitId,
       count: s.count,
-      topHp: UNITS[s.unitId].health,
+      topHp: unitHealth(s.unitId, s.upgraded),
       acted: false,
       retaliated: false,
       waited: false,
       haste,
       guard: false,
       ...(s.vet ? { vet: Math.min(3, s.vet) } : {}),
+      ...(s.upgraded ? { upgraded: true } : {}),
     }));
 }
 
@@ -680,7 +697,9 @@ export function turnQueue(c: Combat): TurnSlot[] {
 }
 
 function armyOf(units: Combatant[], side: 0 | 1): Stack[] {
-  return units.filter((u) => u.side === side && u.count > 0).map((u) => ({ unitId: u.unitId, count: u.count, ...(u.vet ? { vet: u.vet } : {}) }));
+  return units
+    .filter((u) => u.side === side && u.count > 0)
+    .map((u) => ({ unitId: u.unitId, count: u.count, ...(u.vet ? { vet: u.vet } : {}), ...(u.upgraded ? { upgraded: true } : {}) }));
 }
 
 export function activeUnit(c: Combat): Combatant | null {
@@ -697,7 +716,7 @@ function living(c: Combat, side: 0 | 1) {
 
 function applyDamage(target: Combatant, amount: number) {
   let left = amount;
-  const max = UNITS[target.unitId].health;
+  const max = unitHealth(target.unitId, target.upgraded);
   if (target.topHp <= 0) target.topHp = max;
   while (left > 0 && target.count > 0) {
     if (left >= target.topHp) {
@@ -765,8 +784,8 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const terrainDef = g.combat?.terrain === "forest" ? 1 : 0;
   const weekAtk = wk === "crown" && A.faction === "crown" ? 1 : 0;
   const weekDef = wk === "frost" && D.faction === "wild" ? -1 : 0;
-  const a = A.attack + atkBonus + weekAtk;
-  const d = Math.max(0, D.defense + defBonus + terrainDef + weekDef);
+  const a = A.attack + (att.upgraded ? 2 : 0) + atkBonus + weekAtk;
+  const d = Math.max(0, D.defense + (def.upgraded ? 2 : 0) + defBonus + terrainDef + weekDef);
   let factor = a >= d ? 1 + 0.05 * (a - d) : 1 / (1 + 0.05 * (d - a));
   factor = Math.max(0.3, Math.min(5, factor));
   const owner = heroForSide(g, att.side);
@@ -812,7 +831,7 @@ export function power(army: Stack[]) {
   for (const s of army) {
     if (s.count <= 0) continue;
     const u = UNITS[s.unitId];
-    n += s.count * (u.min + u.max) * (u.attack + u.defense);
+    n += s.count * (u.min + u.max) * (u.attack + u.defense + (s.upgraded ? 4 : 0));
   }
   return Math.round(n / 10);
 }
@@ -1089,6 +1108,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
     volley ? "Salve" : "",
     charge ? "Ansturm" : "",
     forced ? "Glück" : "",
+    att.upgraded ? "Aufgewertet" : "",
     att.blessed ? "Segen" : "",
     def.warded ? "Schild" : "",
     c.terrain === "forest" ? "Wald-Deckung" : "",
@@ -1359,6 +1379,28 @@ function reorderRemaining(c: Combat) {
   c.order = [...before, ...rest];
 }
 
+export function spellPreview(state: Game, spellId: SpellId, targetIndex: number): { dmg: number | null; note: string } | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const c = state.combat;
+  const tgt = c.units[targetIndex];
+  if (!tgt || tgt.count <= 0) return null;
+  if (spellId === "bolt") {
+    const combo = c.exposed === targetIndex;
+    const arcane = !!state.players[state.turn].council?.includes("arcane3");
+    const terrainBoost = c.terrain === "water" || c.terrain === "sand";
+    let dmg = arcane ? 30 : 24;
+    if (combo) dmg = Math.round(dmg * 1.25);
+    if (terrainBoost) dmg = Math.round(dmg * 1.15);
+    const tags = [combo ? "bloß +25 %" : "", terrainBoost ? (c.terrain === "water" ? "Wasser +15 %" : "Sand +15 %") : "", arcane ? "Erzmagie" : ""].filter(Boolean);
+    return { dmg, note: tags.length ? tags.join(", ") : "Direktschaden" };
+  }
+  if (spellId === "shatter") return { dmg: null, note: "Löst Schild/Deckung & setzt bloß" };
+  if (spellId === "bless") return { dmg: null, note: "+25 % Schaden & löst Langsam" };
+  if (spellId === "ward") return { dmg: null, note: "−25 % nächster Treffer" };
+  if (spellId === "haste") return { dmg: null, note: "+2 Initiative" };
+  return { dmg: null, note: "−2 Initiative" };
+}
+
 export function castSpell(state: Game, spellId: SpellId, targetIndex: number): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const h0 = state.players[state.turn].hero;
@@ -1408,12 +1450,10 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     tgt.warded = false;
     c.log = [`Rüstungsbruch macht ${UNITS[tgt.unitId].name} bloß (Schild & Deckung gelöst).`, ...c.log].slice(0, 8);
   } else if (spellId === "bolt") {
-    const combo = c.exposed === targetIndex;
-    const arcane = !!g.players[g.turn].council?.includes("arcane3");
-    const base = arcane ? 30 : 24;
-    const dmg = combo ? Math.round(base * 1.25) : base;
+    const prev = spellPreview(g, "bolt", targetIndex)!;
+    const dmg = prev.dmg ?? 24;
     applyDamage(tgt, dmg);
-    c.log = [`Blitz trifft ${UNITS[tgt.unitId].name} für ${dmg}${combo ? " (bloß +25%)" : ""}${arcane ? " (Erzmagie)" : ""}.`, ...c.log].slice(0, 8);
+    c.log = [`Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}.`, ...c.log].slice(0, 8);
     if (!living(c, 1)) {
       finishCombat(g, "win");
       return g;
@@ -1939,7 +1979,38 @@ export function drillStack(state: Game, unitId: UnitId): Game {
   pay(p.resources, { gold: 300, ore: 1 });
   const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
   st.vet = Math.min(3, (st.vet ?? 0) + 1);
-  pushLog(g, `${UNITS[unitId].name} erreicht Veteranen-Rang ${st.vet} (+${st.vet * 10} % Schaden).`);
+  pushLog(g, `${unitLabel(unitId, st.upgraded)} erreicht Veteranen-Rang ${st.vet} (+${st.vet * 10} % Schaden).`);
+  return g;
+}
+
+export function upgradeCost(unitId: UnitId, count: number): Partial<Record<ResKey, number>> {
+  const n = Math.max(1, count);
+  const baseGold = Math.max(25, Math.round((UNITS[unitId].cost.gold ?? 80) * 0.45));
+  const cost: Partial<Record<ResKey, number>> = { gold: baseGold * n, ore: Math.max(1, Math.ceil(n / 6)) };
+  if (unitId === "rider" || unitId === "wyrm") cost.crystal = 1;
+  return cost;
+}
+
+export function upgradeStack(state: Game, unitId: UnitId): Game {
+  if (state.mode !== "town" || state.focusTown == null) return state;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return state;
+  const built = BUILDINGS.find((b) => b.recruits === unitId);
+  if (built && !town.buildings.includes(built.id)) return noted(state, `Für die Aufwertung fehlt noch ${built.name}.`);
+  const p0 = state.players[state.turn];
+  const st0 = p0.hero.army.find((s) => s.unitId === unitId && s.count > 0);
+  if (!st0) return noted(state, "Dieser Haufen steht nicht im Heer.");
+  if (st0.upgraded) return noted(state, `${unitLabel(unitId, true)} ist bereits aufgewertet.`);
+  const cost = upgradeCost(unitId, st0.count);
+  if (!canPay(p0.resources, cost)) return noted(state, "Nicht genug Mittel für die Aufwertung.");
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  pay(p.resources, cost);
+  const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
+  st.upgraded = true;
+  const msg = `${UNITS[unitId].name} aufgewertet zu ${UNITS[unitId].upgradedName} (+2 Ang, +2 Vert, +20 % LP).`;
+  pushLog(g, msg);
+  g.chronicle = [`Tag ${g.day}: ${p.name} wertet ${st.count}× ${UNITS[unitId].upgradedName} auf.`, ...(g.chronicle ?? [])].slice(0, 60);
   return g;
 }
 
@@ -2200,15 +2271,25 @@ function actLord(g: Game) {
       }
     }
     if (best > 12) {
+      const friend = lord.stance === "red" ? 0 : lord.stance === "blue" ? 1 : null;
+      const raidTarget: 0 | 1 | null =
+        friend != null
+          ? otherIndex(friend)
+          : provinceControl(g, preyIndex).active
+            ? preyIndex
+            : provinceControl(g, otherIndex(preyIndex)).active
+              ? otherIndex(preyIndex)
+              : null;
       for (const mine of g.mines) {
-        const friend = lord.stance === "red" ? 0 : lord.stance === "blue" ? 1 : null;
         if (friend != null && mine.owner === friend) continue;
         if (mine.lordHold && lord.stance === "foe") continue;
-        if (mine.owner != null && !mine.lordHold && friend == null) continue;
+        const isRaid = raidTarget != null && mine.owner === raidTarget && !mine.lordHold;
+        if (mine.owner != null && !mine.lordHold && friend == null && !isRaid) continue;
         const d = pathCost(mine);
         if (d == null) continue;
-        if (d < best) {
-          best = d;
+        const score = isRaid ? Math.max(0, d - 4) : d;
+        if (score < best) {
+          best = score;
           goal = mine;
         }
       }
@@ -2637,7 +2718,7 @@ function spotNear(
   return null;
 }
 
-export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W): Game {
+export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, difficulty: Difficulty = "kronmark"): Game {
   const w = Math.max(24, Math.min(256, Math.floor(size)));
   const h = w;
   const scale = w / 36;
@@ -3020,6 +3101,7 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W):
     Array.from({ length: w * h }, () => false),
   ];
   const game: Game = {
+    difficulty,
     w,
     h,
     terrain,
@@ -3070,6 +3152,25 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W):
     quests: [],
     event: null,
   };
+  if (difficulty === "relaxed") {
+    for (const p of game.players) {
+      p.resources.gold += 1000;
+      p.resources.wood += 4;
+      p.resources.ore += 4;
+    }
+    if (game.lord) {
+      game.lord.maxMp = 10;
+      game.lord.mp = 10;
+      game.lord.army = game.lord.army.map((s) => ({ ...s, count: Math.max(2, Math.round(s.count * 0.8)) }));
+    }
+  } else if (difficulty === "iron") {
+    for (const p of game.players) p.resources.gold = Math.max(500, p.resources.gold - 500);
+    if (game.lord) {
+      game.lord.maxMp = 14;
+      game.lord.mp = 14;
+      game.lord.army = game.lord.army.map((s) => ({ ...s, count: Math.round(s.count * 1.25) }));
+    }
+  }
   reveal(game, 0);
   reveal(game, 1);
   return game;

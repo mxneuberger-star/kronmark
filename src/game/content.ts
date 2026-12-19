@@ -17,6 +17,7 @@ export type FactionId = "crown" | "wild";
 export interface UnitDef {
   id: UnitId;
   name: string;
+  upgradedName: string;
   faction: FactionId;
   attack: number;
   defense: number;
@@ -43,6 +44,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     id: "pike",
     faction: "crown",
     name: "Pikenwache",
+    upgradedName: "Blut-Hellebardier",
     attack: 4,
     defense: 5,
     min: 1,
@@ -57,6 +59,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     id: "bow",
     faction: "crown",
     name: "Langbogen",
+    upgradedName: "Scharfschütze",
     attack: 6,
     defense: 3,
     min: 2,
@@ -71,6 +74,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     id: "rider",
     faction: "crown",
     name: "Rittmeister",
+    upgradedName: "Eisengardist",
     attack: 8,
     defense: 6,
     min: 3,
@@ -85,6 +89,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     id: "wolf",
     faction: "wild",
     name: "Wolf",
+    upgradedName: "Schattenwolf",
     attack: 3,
     defense: 2,
     min: 1,
@@ -99,6 +104,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     id: "bandit",
     faction: "wild",
     name: "Wegelagerer",
+    upgradedName: "Henker",
     attack: 4,
     defense: 3,
     min: 2,
@@ -113,6 +119,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     id: "ogre",
     faction: "wild",
     name: "Oger",
+    upgradedName: "Kriegsschlächter",
     attack: 8,
     defense: 4,
     min: 4,
@@ -127,6 +134,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     id: "wyrm",
     faction: "wild",
     name: "Wyrm",
+    upgradedName: "Aschewyrm",
     attack: 9,
     defense: 7,
     min: 5,
@@ -296,3 +304,7 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   ward: { id: "ward", name: "Schutzschild", cost: 3, target: "ally", blurb: "−25% erlittener Schaden beim nächsten Treffer." },
   shatter: { id: "shatter", name: "Rüstungsbruch", cost: 3, target: "enemy", blurb: "Macht Ziel bloß und löst Schild & Deckung." },
 };
+
+export function unitLabel(id: UnitId, upgraded?: boolean): string {
+  return upgraded ? UNITS[id].upgradedName : UNITS[id].name;
+}
