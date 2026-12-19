@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, type SoundKind } from "@/game/sound";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, unitLabel, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -14,12 +14,18 @@ import {
   HERO_STANCES,
   setCrownDecree,
   setHeroStance,
+  DIFFICULTIES,
   type CrownDecree,
+  type Difficulty,
   type HeroStance,
   activeUnit,
   autoResolveCombat,
   combatTerrainNote,
   currentWeekEvent,
+  regionAt,
+  spellPreview,
+  upgradeCost,
+  upgradeStack,
   exportSeedCode,
   forgeEmpower,
   parseSeedCode,
@@ -115,7 +121,8 @@ type Action =
   | { type: "decree"; decree: CrownDecree }
   | { type: "council"; techId: CouncilTechId }
   | { type: "drill"; unitId: UnitId }
-  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number }
+  | { type: "upgrade"; unitId: UnitId }
+  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
 
@@ -189,6 +196,8 @@ function reducer(state: Game, action: Action): Game {
       return enactCouncilTech(state, action.techId);
     case "drill":
       return drillStack(state, action.unitId);
+    case "upgrade":
+      return upgradeStack(state, action.unitId);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
@@ -292,6 +301,7 @@ export function Kronmark() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
   const [stance, setStance] = useState<Stance>("foe");
+  const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
   const [mapSize, setMapSize] = useState<number>(MAP_W);
   const zoomRef = useRef(1);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -741,8 +751,12 @@ export function Kronmark() {
               {(() => {
                 const we = currentWeekEvent(state);
                 const isBm = we.id === "bloodmoon";
+                const reg = regionAt(state, player.hero.x, player.hero.y);
                 return (
                   <>
+                    <li className="hud-chip border-gold-dim/70 text-xs text-parchment" title={`${reg.name}: ${reg.trait}`}>
+                      <span>⚔ {reg.name}</span>
+                    </li>
                     <li
                       className={`hud-chip text-xs ${isBm ? "border-crimson bg-crimson/30 font-semibold text-red-200" : "text-gold"}`}
                       title={we.blurb}
@@ -892,10 +906,26 @@ export function Kronmark() {
                     className={`btn btn-tiny ${mapSize === sz ? "btn-primary" : ""}`}
                     onClick={() => {
                       setMapSize(sz);
-                      dispatch({ type: "fresh", seed: state.seed, stance, size: sz });
+                      dispatch({ type: "fresh", seed: state.seed, stance, size: sz, difficulty });
                     }}
                   >
                     {sz}×{sz}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted">Schwierigkeit:</span>
+                {(["relaxed", "kronmark", "iron"] as const).map((diff) => (
+                  <button
+                    key={diff}
+                    className={`btn btn-tiny ${difficulty === diff ? "btn-primary" : ""}`}
+                    title={DIFFICULTIES[diff].blurb}
+                    onClick={() => {
+                      setDifficulty(diff);
+                      dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty: diff });
+                    }}
+                  >
+                    {DIFFICULTIES[diff].name}
                   </button>
                 ))}
               </div>
@@ -1536,7 +1566,36 @@ export function Kronmark() {
                             dispatch({ type: "drill", unitId: st.unitId });
                           }}
                         >
-                          {UNITS[st.unitId].name} {v > 0 ? "★".repeat(v) : ""} {v < 3 ? `→ ★${v + 1}` : "(Max)"}
+                          {unitLabel(st.unitId, st.upgraded)} {v > 0 ? "★".repeat(v) : ""} {v < 3 ? `→ ★${v + 1}` : "(Max)"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <h3 className="mt-4 font-display text-lg text-gold">Elite-Aufwertung (✦)</h3>
+                  <p className="text-xs text-muted">
+                    Wertet einen Haufen dauerhaft zur Elite-Stufe auf (+2 Angriff, +2 Rüstung, +20 % LP).
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {player.hero.army.map((st) => {
+                      const cost = upgradeCost(st.unitId, st.count);
+                      const costStr = [
+                        cost.gold ? `${cost.gold} G` : "",
+                        cost.ore ? `${cost.ore} Erz` : "",
+                        cost.crystal ? `${cost.crystal} Kr` : "",
+                      ].filter(Boolean).join(" · ");
+                      return (
+                        <button
+                          key={`up-${st.unitId}`}
+                          className="btn btn-tiny"
+                          disabled={Boolean(st.upgraded) || !canPay(player.resources, cost)}
+                          onClick={() => {
+                            sfx("forge");
+                            dispatch({ type: "upgrade", unitId: st.unitId });
+                          }}
+                        >
+                          {st.upgraded
+                            ? `✦ ${unitLabel(st.unitId, true)} (Elite)`
+                            : `${UNITS[st.unitId].name} → ✦ ${UNITS[st.unitId].upgradedName} (${costStr})`}
                         </button>
                       );
                     })}
@@ -1734,6 +1793,7 @@ export function Kronmark() {
                         const def = UNITS[u.unitId];
                         const active = activeUnit(state.combat!) === u && u.count > 0;
                         const look = side === 1 ? preview(state, i) : null;
+                        const spLook = armedSpell && u.count > 0 ? spellPreview(state, armedSpell, i) : null;
                         return (
                           <li key={i}>
                             <button
@@ -1777,11 +1837,14 @@ export function Kronmark() {
                                 }}
                               />
                               <span>
-                                <span className="block font-display">{u.count > 0 ? `${u.count} ${def.name}` : `${def.name} gefallen`}</span>
+                                <span className="block font-display">
+                                  {u.count > 0 ? `${u.count} ${u.upgraded ? "✦ " : ""}${unitLabel(u.unitId, u.upgraded)}` : `${unitLabel(u.unitId, u.upgraded)} gefallen`}
+                                </span>
                                 <span className="block text-xs">
                                   {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {initiative(u)}
                                   {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{(u.vet ?? 0) > 0 ? ` · ${"★".repeat(u.vet ?? 0)}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}
-                                  {look ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
+                                  {look && !spLook ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
+                                  {spLook ? <span className="text-sky-300">{` · ⚡ ${spLook.dmg != null ? `-${spLook.dmg} · ` : ""}${spLook.note}`}</span> : null}
                                 </span>
                               </span>
                             </button>
