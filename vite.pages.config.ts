@@ -1,22 +1,37 @@
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-const rootDir = import.meta.dirname;
+const BASE = "/kronmark/";
+
+function rewriteGameAssetPaths(): Plugin {
+  return {
+    name: "kronmark-pages-asset-base",
+    transform(code, id) {
+      if (!/\.(tsx?|jsx?)$/.test(id) || id.includes("node_modules")) return null;
+      if (!code.includes("/game/")) return null;
+      return code
+        .replaceAll('"/game/', `"${BASE}game/`)
+        .replaceAll("'/game/", `'${BASE}game/`)
+        .replaceAll("`/game/", `\`${BASE}game/`);
+    },
+  };
+}
 
 export default defineConfig({
-  root: resolve(rootDir, "pages"),
-  base: "./",
-  publicDir: resolve(rootDir, "public"),
+  base: BASE,
   resolve: {
     alias: {
-      "@": resolve(rootDir, "src"),
+      "@": resolve(import.meta.dirname, "src"),
     },
   },
-  plugins: [tailwindcss(), viteReact()],
+  plugins: [rewriteGameAssetPaths(), tailwindcss(), viteReact()],
   build: {
-    outDir: resolve(rootDir, "dist-pages"),
+    outDir: "dist-pages",
     emptyOutDir: true,
+    rollupOptions: {
+      input: resolve(import.meta.dirname, "pages.html"),
+    },
   },
 });
