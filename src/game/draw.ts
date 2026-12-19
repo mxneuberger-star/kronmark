@@ -944,18 +944,24 @@ export function renderWorld(
           ctx.ellipse(cx, foot, tw() * 0.28, th() * 0.2, 0, 0, Math.PI * 2);
           ctx.fill();
           const mbob = Math.sin(time / 340 + x) * 1.8;
-          // Caravan canopy silhouette
-          ctx.fillStyle = "#5c2d16";
-          ctx.strokeStyle = "#fbbf24";
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.roundRect(cx - tw() * 0.18, foot - th() * 0.48 + mbob, tw() * 0.36, th() * 0.36, 5);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#fef3c7";
-          ctx.font = "700 11px Source Sans 3, sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText("⚖", cx, foot - th() * 0.22 + mbob);
+          const caravanImg = sheet("/game/merchant-caravan.png");
+          if (caravanImg) {
+            const cw = tw() * 0.72;
+            const ch = cw * (caravanImg.height / Math.max(1, caravanImg.width));
+            ctx.drawImage(caravanImg, cx - cw / 2, foot - ch * 0.86 + mbob, cw, ch);
+          } else {
+            ctx.fillStyle = "#5c2d16";
+            ctx.strokeStyle = "#fbbf24";
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.roundRect(cx - tw() * 0.18, foot - th() * 0.48 + mbob, tw() * 0.36, th() * 0.36, 5);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#fef3c7";
+            ctx.font = "700 11px Source Sans 3, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("⚖", cx, foot - th() * 0.22 + mbob);
+          }
           nameplate(ctx, cx, foot + 2, `⚖ ${merch.name} (-${merch.discountPct}%)`);
         }
         const lord = game.lord;

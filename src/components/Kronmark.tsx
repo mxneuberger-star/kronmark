@@ -2130,6 +2130,19 @@ export function Kronmark() {
 
               {townTab === "gear" && (
                 <div className="mt-3 grid gap-4">
+                  <div
+                    className="relative overflow-hidden border border-gold-dim/60 bg-cover bg-center p-4"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(90deg, rgba(10,7,9,0.92), rgba(14,9,11,0.55) 55%, rgba(10,7,9,0.88)), url(/game/forge-bg.jpg)",
+                    }}
+                  >
+                    <p className="text-[11px] uppercase tracking-[0.22em] text-gold">Dunkle Runenschmiede &amp; Gilden-Basar</p>
+                    <h3 className="mt-0.5 font-display text-xl text-parchment">Waffen, Rüstungen, Schmiede (+1–+{MAX_GEAR_TIER}) &amp; 5 Runen</h3>
+                    <p className="mt-1 max-w-xl text-xs text-parchment/80">
+                      Schmiede Stahl mit Erz und Kristall, präge Runen der Blut-, Asche- oder Bastionsmacht ein und handle mit wöchentlichen Relikten.
+                    </p>
+                  </div>
                   <div>
                     <h3 className="font-display text-lg">🛒 Stadt-Ausrüstungshändler (Wochen-Angebot)</h3>
                     <p className="text-xs text-muted">
@@ -2341,9 +2354,16 @@ export function Kronmark() {
             <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4 backdrop-blur-xs">
               <div className="frame max-h-full w-full max-w-xl overflow-auto p-5">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · -{merch.discountPct}% Rabatt</p>
-                    <h2 className="mt-1 font-display text-2xl text-parchment">⚖ {merch.name}</h2>
+                  <div className="flex items-center gap-3">
+                    <img
+                      src="/game/merchant-caravan.png"
+                      alt={merch.name}
+                      className="size-16 shrink-0 rounded-xs border border-gold/60 bg-ink/80 object-contain p-1 shadow-[0_0_16px_rgba(251,191,36,0.28)]"
+                    />
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · -{merch.discountPct}% Rabatt</p>
+                      <h2 className="mt-1 font-display text-2xl text-parchment">⚖ {merch.name}</h2>
+                    </div>
                   </div>
                   <button className="btn btn-tiny" onClick={() => dispatch({ type: "closeMerchant" })}>
                     Weiterziehen
