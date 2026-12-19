@@ -13,3 +13,4 @@ screenshots
 .project_id
 .node_modules.lock
 AGENTS.md
+dist-pages/
