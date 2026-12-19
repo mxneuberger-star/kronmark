@@ -75,7 +75,12 @@ import {
   deleteSaveSlot,
   exportSaveJson,
   importSaveJson,
+  campaignStats,
+  getAutosaveMeta,
   listSaveSlots,
+  loadAutosave,
+  saveAutosave,
+  type AutosaveMeta,
   loadFromSlot,
   saveGame,
   saveToSlot,
@@ -141,8 +146,11 @@ function reducer(state: Game, action: Action): Game {
   switch (action.type) {
     case "move":
       return tryMove(state, action.x, action.y);
-    case "end":
-      return endTurn(state);
+    case "end": {
+      const next = endTurn(state);
+      saveAutosave(next);
+      return next;
+    }
     case "seat":
       return takeSeat(state);
     case "town":
@@ -301,9 +309,13 @@ export function Kronmark() {
   const [showCouncil, setShowCouncil] = useState(false);
   const [menuTab, setMenuTab] = useState<"game" | "audio" | "chronicle" | "help">("game");
   const [slots, setSlots] = useState<(SaveSlotMeta | null)[]>(() => listSaveSlots());
+  const [autoMeta, setAutoMeta] = useState<AutosaveMeta | null>(() => getAutosaveMeta());
   const [importText, setImportText] = useState("");
   const [slotNotice, setSlotNotice] = useState<string | null>(null);
-  const refreshSlots = () => setSlots(listSaveSlots());
+  const refreshSlots = () => {
+    setSlots(listSaveSlots());
+    setAutoMeta(getAutosaveMeta());
+  };
   const [seedInput, setSeedInput] = useState("");
   const [seedMsg, setSeedMsg] = useState<string | null>(null);
   const [yieldLens, setYieldLens] = useState(true);
@@ -1117,6 +1129,23 @@ export function Kronmark() {
                       Spielstand laden
                     </button>
                     <button
+                      className="btn btn-tiny col-span-2"
+                      disabled={!autoMeta}
+                      title={autoMeta ? `${autoMeta.label} (${autoMeta.size})` : "Noch kein Autosave vorhanden"}
+                      onClick={() => {
+                        const loaded = loadAutosave();
+                        if (!loaded) {
+                          setSlotNotice("Autosave-Slot 0 konnte nicht geladen werden.");
+                          return;
+                        }
+                        sfx("click");
+                        dispatch({ type: "replace", game: loaded });
+                        setShowMainMenu(false);
+                      }}
+                    >
+                      {autoMeta ? `⟳ Autosave laden (${autoMeta.label})` : "⟳ Autosave (noch leer)"}
+                    </button>
+                    <button
                       className="btn btn-tiny"
                       onClick={() => {
                         sfx("click");
@@ -1328,6 +1357,34 @@ export function Kronmark() {
                 )}
                 {menuTab === "chronicle" && (
                 <>
+                {(() => {
+                  const cs = campaignStats(state);
+                  return (
+                    <section className="grid gap-2 border border-gold-dim/50 p-3">
+                      <p className="font-display text-base text-gold">Kampagnen-Analyse</p>
+                      <div className="grid grid-cols-2 gap-1.5 text-xs">
+                        <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
+                          <span className="text-muted">Zeit:</span> Tag {cs.day} · W{cs.week} ({cs.season.name})
+                        </div>
+                        <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
+                          <span className="text-muted">Erkundung:</span> {cs.exploredPct} % · Fortschritt {cs.winProgress} %
+                        </div>
+                        <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
+                          <span className="text-muted">Reich:</span> {cs.townsOwned}/{cs.townsTotal} Städte · {cs.minesOwned}/{cs.minesTotal} Minen
+                        </div>
+                        <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
+                          <span className="text-muted">Macht:</span> Heer {cs.armyPower} · Garnison {cs.garrisonPower}
+                        </div>
+                        <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
+                          <span className="text-muted">Blutzoll:</span> 🩸 {cs.bloodToll} · {cs.scarsCount} Narben
+                        </div>
+                        <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
+                          <span className="text-muted">Held:</span> St. {cs.heroLevel}{cs.heroSpec ? ` · ${HERO_SPECS[cs.heroSpec].name}` : ""}{cs.relicSet ? ` · ${cs.relicSet}` : ""}
+                        </div>
+                      </div>
+                    </section>
+                  );
+                })()}
                 <section className="grid gap-2 border border-gold-dim/50 p-3">
                   <p className="font-display text-base text-gold">Saat-Code &amp; Partie</p>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1647,7 +1704,7 @@ export function Kronmark() {
                           className="btn btn-tiny"
                           disabled={player.hero.army.length <= 1 && st.count <= 1}
                           onClick={() => {
-                            sfx("click");
+                            sfx("garrison");
                             dispatch({ type: "garrison", unitId: st.unitId, toGarrison: true });
                           }}
                         >
@@ -1667,7 +1724,7 @@ export function Kronmark() {
                             key={`from-gar-${st.unitId}`}
                             className="btn btn-tiny"
                             onClick={() => {
-                              sfx("click");
+                              sfx("garrison");
                               dispatch({ type: "garrison", unitId: st.unitId, toGarrison: false });
                             }}
                           >
@@ -1693,7 +1750,14 @@ export function Kronmark() {
             <div className="frame max-h-full w-full max-w-2xl overflow-auto p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-2xl">Feldschlacht · Runde {state.combat.round}</h2>
+                  <h2 className="font-display text-2xl">
+                    {state.combat.kind === "siege" ? "🏰 Belagerung" : "Feldschlacht"} · Runde {state.combat.round}
+                  </h2>
+                  {state.combat.kind === "siege" && state.combat.siegeWall && (
+                    <p className="mt-1 mr-1.5 inline-block border border-crimson/70 bg-crimson/20 px-2 py-0.5 text-xs text-red-200">
+                      🏰 Festungsmauer: +2 Verteidigung für Garnison
+                    </p>
+                  )}
                   {combatTerrainNote(state.combat.terrain) && (
                     <p className="mt-1 inline-block border border-gold-dim/60 bg-ink/70 px-2 py-0.5 text-xs text-gold">
                       Gelände: {combatTerrainNote(state.combat.terrain)}
@@ -2030,7 +2094,7 @@ export function Kronmark() {
                         className="btn btn-tiny btn-primary"
                         title={HERO_SPECS[sp].blurb}
                         onClick={() => {
-                          sfx("milestone");
+                          sfx("spec");
                           dispatch({ type: "spec", spec: sp });
                         }}
                       >
@@ -2070,7 +2134,7 @@ export function Kronmark() {
                     disabled={player.resources.gold < 450}
                     title="450 Gold zahlen für 4 Tage Waffenstillstand mit Fürst Calder"
                     onClick={() => {
-                      sfx("click");
+                      sfx("tribute");
                       dispatch({ type: "diplomacy", kind: "tribute" });
                     }}
                   >
@@ -2080,7 +2144,7 @@ export function Kronmark() {
                     className="btn btn-tiny"
                     title="Waffenstillstand brechen & Fürst Calder herausfordern (+150 EP)"
                     onClick={() => {
-                      sfx("hit");
+                      sfx("provoke");
                       dispatch({ type: "diplomacy", kind: "provoke" });
                     }}
                   >
