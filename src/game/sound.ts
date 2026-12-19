@@ -30,7 +30,24 @@ export type SoundKind =
   | "morale"
   | "drill"
   | "wonder"
+  | "upgrade"
+  | "spec"
+  | "garrison"
+  | "setbonus"
+  | "season"
+  | "tribute"
+  | "provoke"
+  | "burn"
+  | "bleed"
   | "error";
+
+export const SOUND_KINDS: readonly SoundKind[] = [
+  "click", "step", "build", "gold", "hit", "crit", "kill", "shatter",
+  "spell", "wait", "day", "bloodmoon", "victory", "forge", "well",
+  "watchtower", "decree", "council", "stance", "ward", "milestone",
+  "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
+  "season", "tribute", "provoke", "burn", "bleed", "error",
+] as const;
 
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
@@ -256,6 +273,59 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 104, 0.44, v * 0.75, "triangle", 0.12, 98, 860);
       tone(audio, 155, 0.42, v * 0.6, "sine", 0.24, 147, 1100);
       noiseBurst(audio, 0.3, v * 0.28, "lowpass", 420, 1.0, 0.04);
+      break;
+    case "upgrade":
+      // Elite-Aufwertung: schwerer Amboss-Schlag + aufsteigender Gold-Akkord
+      noiseBurst(audio, 0.09, v * 0.48, "bandpass", 2400, 3.0);
+      tone(audio, 147, 0.14, v * 0.85, "sawtooth", 0, 165, 1100);
+      tone(audio, 294, 0.2, v * 0.78, "triangle", 0.08, 330, 1600);
+      tone(audio, 440, 0.28, v * 0.7, "sine", 0.16, 440, 2000);
+      break;
+    case "spec":
+      // Helden-Spezialisierung: feierliches dunkles Horn + Quint-Glocke
+      tone(audio, 110, 0.28, v * 0.9, "sawtooth", 0, 110, 760);
+      tone(audio, 165, 0.3, v * 0.78, "triangle", 0.12, 165, 1200);
+      tone(audio, 220, 0.36, v * 0.75, "sine", 0.24, 220, 1600);
+      break;
+    case "garrison":
+      // Truppen-Garnison: gedämpfter Marschschritt + Eisentor
+      noiseBurst(audio, 0.07, v * 0.38, "lowpass", 640, 1.4);
+      tone(audio, 120, 0.11, v * 0.7, "triangle", 0, 92, 680);
+      tone(audio, 160, 0.12, v * 0.65, "triangle", 0.09, 130, 820);
+      break;
+    case "setbonus":
+      // Relikt-Set-Aktivierung: kristalliner Blut-Resonanz-Akkord
+      tone(audio, 220, 0.2, v * 0.72, "sine", 0, 220, 1600);
+      tone(audio, 330, 0.24, v * 0.74, "triangle", 0.08, 330, 1900);
+      tone(audio, 440, 0.32, v * 0.76, "sine", 0.16, 494, 2200);
+      break;
+    case "season":
+      // Jahreszeiten-Wechsel: tiefer Windstoß + getragenes Mark-Horn
+      noiseBurst(audio, 0.28, v * 0.24, "bandpass", 520, 1.2);
+      tone(audio, 131, 0.34, v * 0.8, "triangle", 0.04, 147, 940);
+      tone(audio, 196, 0.36, v * 0.68, "sine", 0.18, 196, 1300);
+      break;
+    case "tribute":
+      // Diplomatie-Tribut: schwerer Münz-Sack + gedämpfter Siegel-Ton
+      tone(audio, 520, 0.07, v * 0.65, "triangle", 0, 480, 1900);
+      tone(audio, 680, 0.09, v * 0.6, "sine", 0.06, 640, 2100);
+      tone(audio, 196, 0.22, v * 0.7, "triangle", 0.14, 175, 1100);
+      break;
+    case "provoke":
+      // Herausforderung: schneidendes Kriegshorn + Stahlklirren
+      noiseBurst(audio, 0.08, v * 0.45, "highpass", 2200, 2.2);
+      tone(audio, 98, 0.32, v * 0.95, "sawtooth", 0, 110, 720);
+      tone(audio, 147, 0.28, v * 0.8, "sawtooth", 0.1, 139, 980);
+      break;
+    case "burn":
+      // Brand-Tick: heißes Knistern + Zischen
+      noiseBurst(audio, 0.14, v * 0.42, "bandpass", 1850, 1.6);
+      tone(audio, 180, 0.12, v * 0.5, "sawtooth", 0, 95, 920);
+      break;
+    case "bleed":
+      // Blutungs-Tick: dunkler, dumpfer Puls
+      noiseBurst(audio, 0.06, v * 0.35, "lowpass", 780, 1.8);
+      tone(audio, 96, 0.12, v * 0.75, "sine", 0, 62, 520);
       break;
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);

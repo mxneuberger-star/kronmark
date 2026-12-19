@@ -73,6 +73,7 @@ import {
   type Combatant,
 } from "../src/game/engine.ts";
 import { UNITS, SPELLS, unitLabel } from "../src/game/content.ts";
+import { SOUND_KINDS } from "../src/game/sound.ts";
 
 let passed = 0;
 let failed = 0;
@@ -1526,6 +1527,144 @@ function totalHp(u: Combatant) {
     `newGame=${dtNew.toFixed(1)}ms, findPath=${dtPath.toFixed(2)}ms`
   );
 }
+
+// ── Pass 8b Analyse, Performance-Optimierung, Stress & 100/100-Gate ──
+{
+  // 91. Sound-Synthese: Alle 34 Grimdark-SFX inkl. Pass 7b/8a registriert
+  const reqSfx = ["upgrade", "spec", "garrison", "setbonus", "season", "tribute", "provoke", "burn", "bleed"] as const;
+  const sfxOk = SOUND_KINDS.length >= 34 && reqSfx.every((k) => SOUND_KINDS.includes(k));
+  check("Analyse Sound: 34 Grimdark-Layer-SFX inkl. Pass 7b/8a vollständig registriert", sfxOk, `count=${SOUND_KINDS.length}`);
+
+  // 92. Performance-Budget 256x256: Generierung < 400 ms & reachable < 5 ms/Aufruf
+  const t0 = performance.now();
+  let g256 = newGame(77, "foe", 256, "iron");
+  g256.mode = "map";
+  const genMs = performance.now() - t0;
+  const t1 = performance.now();
+  for (let i = 0; i < 20; i++) reachable(g256, g256.players[0].hero);
+  const reachMs = (performance.now() - t1) / 20;
+  check(
+    "Analyse Performance 256x256: Generierung < 400 ms & Pfadsuche < 5 ms/Aufruf",
+    genMs < 400 && reachMs < 5,
+    `gen=${genMs.toFixed(1)}ms, reach=${reachMs.toFixed(2)}ms`
+  );
+
+  // 93. 10-Tage-Langzeit-Stresstest auf 256x256 (Eisern) + Save < 200 KB & Roundtrip
+  const t2 = performance.now();
+  for (let d = 0; d < 10; d++) g256 = endTurn(takeSeat(endTurn(g256)));
+  const tenDaysMs = performance.now() - t2;
+  const save256 = exportSaveJson(g256);
+  const saveKB = save256.length / 1024;
+  const re256 = importSaveJson(save256);
+  check(
+    "Analyse Stresstest 256x256: 10 volle Tage (Eisern) stabil, Save < 200 KB & verlustfreier Reload",
+    g256.day >= 6 && saveKB < 200 && Boolean(re256 && re256.w === 256 && re256.day === g256.day),
+    `day=${g256.day}, tenDays=${tenDaysMs.toFixed(1)}ms, save=${saveKB.toFixed(1)}KB`
+  );
+
+  // 94. Determinismus-Invarianz über 5 volle Tage auf 60x60
+  let detA = newGame(88, "foe", 60, "iron");
+  let detB = newGame(88, "foe", 60, "iron");
+  detA.mode = "map";
+  detB.mode = "map";
+  for (let d = 0; d < 5; d++) {
+    detA = endTurn(takeSeat(endTurn(detA)));
+    detB = endTurn(takeSeat(endTurn(detB)));
+  }
+  check(
+    "Analyse Determinismus: Identische Saat erzeugt nach 5 Tagen exakt gleiche Ressourcen & Calder-Position",
+    detA.players[0].resources.gold === detB.players[0].resources.gold &&
+      detA.lord?.x === detB.lord?.x &&
+      detA.lord?.y === detB.lord?.y &&
+      detA.day === detB.day,
+    `gold=${detA.players[0].resources.gold}/${detB.players[0].resources.gold}, lord=(${detA.lord?.x},${detA.lord?.y})`
+  );
+
+  // 95. Jahreszeiten-Vollzyklus (Wochen 1..5)
+  const s1 = seasonOfWeek(1).id, s2 = seasonOfWeek(8).id, s3 = seasonOfWeek(15).id, s4 = seasonOfWeek(22).id, s5 = seasonOfWeek(29).id;
+  check(
+    "Analyse Jahreszeiten: 4-Wochen-Zyklus deckt alle 4 Jahreszeiten ab & wiederholt ab Woche 5",
+    new Set([s1, s2, s3, s4]).size === 4 && s5 === s1,
+    `w1..5=${[s1, s2, s3, s4, s5].join(",")}`
+  );
+
+  // 96. Diplomatie Save/Reload-Invarianz (truceUntilDay)
+  const gDipSave = newGame(91, "foe", 60);
+  gDipSave.mode = "map";
+  gDipSave.players[0].resources.gold = 1000;
+  const gWithTruce = diplomacyAction(gDipSave, "tribute");
+  const reTruce = importSaveJson(exportSaveJson(gWithTruce));
+  check(
+    "Analyse Diplomatie-Save: Waffenstillstand (truceUntilDay) überlebt Export/Import verlustfrei",
+    Boolean(reTruce && reTruce.truceUntilDay === gWithTruce.truceUntilDay),
+    `truce=${gWithTruce.truceUntilDay}->${reTruce?.truceUntilDay}`
+  );
+
+  // 97. Stadt-Garnison Save/Reload-Invarianz
+  const gGarSave = newGame(92, "foe", 60);
+  const tGar = gGarSave.towns.find((t) => t.owner === 0)!;
+  gGarSave.players[0].hero.x = tGar.x;
+  gGarSave.players[0].hero.y = tGar.y;
+  gGarSave.mode = "town";
+  gGarSave.focusTown = tGar.id;
+  const gGarAfter = transferGarrison(gGarSave, "pike", true, 5);
+  const reGar = importSaveJson(exportSaveJson(gGarAfter));
+  const reTown = reGar?.towns.find((t) => t.id === tGar.id);
+  check(
+    "Analyse Garnison-Save: Stationierte Festungstruppen überleben Export/Import verlustfrei",
+    Boolean(reTown && (reTown.garrison?.some((s) => s.unitId === "pike" && s.count > 0))),
+    `garrison=${JSON.stringify(reTown?.garrison ?? [])}`
+  );
+
+  // 98. Mehrfach-Stapel-Parität: Elite + Veteran 3 + Blutvogt + Blutmond => Vorschau = Schlag exakt
+  const gStack = startMapGame(93, "off");
+  gStack.week = 2;
+  gStack.weekEvent = "bloodmoon";
+  gStack.players[0].hero.spec = "bloodlord";
+  gStack.mode = "combat";
+  gStack.combat = makeCombat(
+    [makeUnit(0, "pike", 20, { upgraded: true, vet: 3, topHp: Math.round(UNITS.pike.health * 1.2) }), makeUnit(1, "ogre", 8)],
+    [0, 1]
+  );
+  const pStack = preview(gStack, 1)!;
+  const afterStack = attackTarget(gStack, 1);
+  const dealtStack = totalHp(gStack.combat.units[1]) - totalHp(afterStack.combat!.units[1]);
+  check(
+    "Analyse Mehrfach-Parität: Elite + Veteran 3 + Blutvogt + Blutmond => Vorschau = Schlag exakt",
+    pStack.hit > 0 && dealtStack === pStack.hit,
+    `preview=${pStack.hit}, dealt=${dealtStack}`
+  );
+
+  // 99. Fernkampf-Parität im Aschesturm (−10 % Fernkampf) + Relikt-Set Blutbund
+  const gAsh = startMapGame(94, "off");
+  gAsh.day = 22; // Woche 4 = Aschesturm
+  gAsh.players[0].hero.gear = { boots: "boots", ring: "ring" };
+  gAsh.mode = "combat";
+  gAsh.combat = makeCombat(
+    [makeUnit(0, "bow", 16, { upgraded: true, topHp: Math.round(UNITS.bow.health * 1.2) }), makeUnit(1, "ogre", 6)],
+    [0, 1]
+  );
+  const pAsh = preview(gAsh, 1)!;
+  const afterAsh = attackTarget(gAsh, 1);
+  const dealtAsh = totalHp(gAsh.combat.units[1]) - totalHp(afterAsh.combat!.units[1]);
+  check(
+    "Analyse Aschesturm-Parität: Langbogen-Elite im Aschesturm + Blutbund-Set => Vorschau = Schlag exakt",
+    seasonOfWeek(gAsh.day).id === "ashstorm" && pAsh.hit > 0 && dealtAsh === pAsh.hit,
+    `season=${seasonOfWeek(gAsh.day).id}, preview=${pAsh.hit}, dealt=${dealtAsh}`
+  );
+
+  // 100. Statuseffekte: applyCombatStatus setzt Brand & Blutung sauber ohne Überlauf
+  const gStat = startMapGame(95, "off");
+  gStat.mode = "combat";
+  gStat.combat = makeCombat([makeUnit(0, "pike", 12), makeUnit(1, "ogre", 4)], [0, 1]);
+  const gStat2 = applyCombatStatus(applyCombatStatus(gStat, 1, "burning", 2), 1, "bleeding", 3);
+  check(
+    "Analyse Statuseffekte: applyCombatStatus setzt Brand (2) & Blutung (3) sauber auf Ziel-Haufen",
+    gStat2.combat!.units[1].burning === 2 && gStat2.combat!.units[1].bleeding === 3,
+    `burning=${gStat2.combat!.units[1].burning}, bleeding=${gStat2.combat!.units[1].bleeding}`
+  );
+}
+
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
