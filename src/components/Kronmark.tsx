@@ -27,7 +27,10 @@ import {
   autoResolveCombat,
   combatTerrainNote,
   currentWeekEvent,
+  diplomacyAction,
   regionAt,
+  seasonOfWeek,
+  type DiplomacyKind,
   spellPreview,
   upgradeCost,
   upgradeStack,
@@ -129,6 +132,7 @@ type Action =
   | { type: "upgrade"; unitId: UnitId }
   | { type: "spec"; spec: HeroSpec }
   | { type: "garrison"; unitId: UnitId; toGarrison: boolean }
+  | { type: "diplomacy"; kind: DiplomacyKind }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -209,6 +213,8 @@ function reducer(state: Game, action: Action): Game {
       return chooseHeroSpec(state, action.spec);
     case "garrison":
       return transferGarrison(state, action.unitId, action.toGarrison);
+    case "diplomacy":
+      return diplomacyAction(state, action.kind);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
@@ -311,6 +317,14 @@ export function Kronmark() {
   const [sidebarWidth, setSidebarWidth] = useState(320);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
+  const [combatPopups, setCombatPopups] = useState<{ id: number; idx: number; text: string; tone: "hit" | "spell" }[]>([]);
+  const pushPopup = (idx: number, text: string, tone: "hit" | "spell") => {
+    const id = Date.now() + Math.random();
+    setCombatPopups((prev) => [...prev.slice(-6), { id, idx, text, tone }]);
+    window.setTimeout(() => {
+      setCombatPopups((prev) => prev.filter((p) => p.id !== id));
+    }, 1050);
+  };
   const [stance, setStance] = useState<Stance>("foe");
   const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
   const [mapSize, setMapSize] = useState<number>(MAP_W);
@@ -763,10 +777,15 @@ export function Kronmark() {
                 const we = currentWeekEvent(state);
                 const isBm = we.id === "bloodmoon";
                 const reg = regionAt(state, player.hero.x, player.hero.y);
+                const sea = seasonOfWeek(state.day);
+                const seaIcon = sea.id === "thaw" ? "🌱" : sea.id === "harvest" ? "🌾" : sea.id === "bloodfrost" ? "❄" : "🌋";
                 return (
                   <>
                     <li className="hud-chip border-gold-dim/70 text-xs text-parchment" title={`${reg.name}: ${reg.trait}`}>
                       <span>⚔ {reg.name}</span>
+                    </li>
+                    <li className="hud-chip border-gold-dim/70 text-xs text-parchment" title={`${sea.name}: ${sea.effect}`}>
+                      <span>{seaIcon} {sea.name}</span>
                     </li>
                     <li
                       className={`hud-chip text-xs ${isBm ? "border-crimson bg-crimson/30 font-semibold text-red-200" : "text-gold"}`}
@@ -1853,7 +1872,17 @@ export function Kronmark() {
                         const look = side === 1 ? preview(state, i) : null;
                         const spLook = armedSpell && u.count > 0 ? spellPreview(state, armedSpell, i) : null;
                         return (
-                          <li key={i}>
+                          <li key={i} className="relative">
+                            {combatPopups
+                              .filter((p) => p.idx === i)
+                              .map((p) => (
+                                <span
+                                  key={p.id}
+                                  className={`combat-float-popup ${p.tone === "spell" ? "text-sky-300" : "text-red-300"}`}
+                                >
+                                  {p.text}
+                                </span>
+                              ))}
                             <button
                               onMouseEnter={() => setHoverUnitIdx(i)}
                               onMouseLeave={() => setHoverUnitIdx((cur) => (cur === i ? null : cur))}
@@ -1875,12 +1904,14 @@ export function Kronmark() {
                                 if (armedSpell) {
                                   sfx("spell");
                                   setFlashUnit({ idx: i, kind: "spell" });
+                                  if (spLook) pushPopup(i, spLook.dmg != null ? `⚡ -${spLook.dmg}` : `✦ ${spLook.note}`, "spell");
                                   window.setTimeout(() => setFlashUnit((cur) => (cur?.idx === i ? null : cur)), 360);
                                   dispatch({ type: "spell", spell: armedSpell, target: i });
                                   setArmedSpell(null);
                                 } else {
                                   sfx("hit");
                                   setFlashUnit({ idx: i, kind: "hit" });
+                                  if (look) pushPopup(i, `⚔ -${look.hit}`, "hit");
                                   window.setTimeout(() => setFlashUnit((cur) => (cur?.idx === i ? null : cur)), 360);
                                   dispatch({ type: "attack", index: i });
                                 }
@@ -1900,7 +1931,7 @@ export function Kronmark() {
                                 </span>
                                 <span className="block text-xs">
                                   {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {initiative(u)}
-                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{(u.vet ?? 0) > 0 ? ` · ${"★".repeat(u.vet ?? 0)}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}
+                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{(u.vet ?? 0) > 0 ? ` · ${"★".repeat(u.vet ?? 0)}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}{(u.bleeding ?? 0) > 0 ? ` · 🩸 Blutung (${u.bleeding})` : ""}{(u.burning ?? 0) > 0 ? ` · 🔥 Brand (${u.burning})` : ""}
                                   {look && !spLook ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
                                   {spLook ? <span className="text-sky-300">{` · ⚡ ${spLook.dmg != null ? `-${spLook.dmg} · ` : ""}${spLook.note}`}</span> : null}
                                 </span>
@@ -2022,10 +2053,42 @@ export function Kronmark() {
             );
           })()}
           {state.lord && (
-            <p className="mt-1 text-xs text-muted">
-              {state.lord.name} · {state.lord.stance === "foe" ? "Feind" : state.lord.stance === "red" ? "mit Rot" : "mit Blau"}
-              {state.lord.alive ? "" : " · im Lager"}
-            </p>
+            <div className="mt-1.5 space-y-1 text-xs">
+              <p className="text-muted">
+                {state.lord.name} · {state.lord.stance === "foe" ? "Feind" : state.lord.stance === "red" ? "mit Rot" : "mit Blau"}
+                {state.lord.alive ? "" : " · im Lager"}
+                {state.truceUntilDay != null && state.day <= state.truceUntilDay && (
+                  <span className="ml-1.5 rounded border border-gold/50 bg-gold/10 px-1.5 py-0.5 text-gold">
+                    🕊 Waffenstillstand bis Tag {state.truceUntilDay}
+                  </span>
+                )}
+              </p>
+              {state.lord.alive && state.turn === 0 && state.mode === "map" && (
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    className="btn btn-tiny"
+                    disabled={player.resources.gold < 450}
+                    title="450 Gold zahlen für 4 Tage Waffenstillstand mit Fürst Calder"
+                    onClick={() => {
+                      sfx("click");
+                      dispatch({ type: "diplomacy", kind: "tribute" });
+                    }}
+                  >
+                    💰 Tribut (450G)
+                  </button>
+                  <button
+                    className="btn btn-tiny"
+                    title="Waffenstillstand brechen & Fürst Calder herausfordern (+150 EP)"
+                    onClick={() => {
+                      sfx("hit");
+                      dispatch({ type: "diplomacy", kind: "provoke" });
+                    }}
+                  >
+                    ⚔ Herausfordern (+150 EP)
+                  </button>
+                </div>
+              )}
+            </div>
           )}
           {state.quests.length > 0 && (
             <ul className="mt-1 text-xs">
