@@ -4,6 +4,8 @@ import { playSound, type SoundKind } from "@/game/sound";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
   CROWN_DECREES,
+  explorationStats,
+  provinceControl,
   FORGE_COST,
   HERO_STANCES,
   setCrownDecree,
@@ -1691,6 +1693,34 @@ export function Kronmark() {
               );
             })()}
           </div>
+          {(() => {
+            const prov = provinceControl(state, state.turn);
+            const exp = explorationStats(state, state.turn);
+            return (
+              <div className="grid gap-1.5 border-t border-gold-dim/30 pt-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] uppercase tracking-wider text-gold">Provinz-Kontrolle</span>
+                  <span className={prov.active ? "font-semibold text-gold" : "text-muted"}>
+                    {prov.held}/{prov.needed} Minen {prov.active ? "· Aktiv (+150 Gold, +1 Moral)" : ""}
+                  </span>
+                </div>
+                <div className="grid gap-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] uppercase tracking-wider text-gold">Erkundung</span>
+                    <span className="text-muted">
+                      {exp.pct}%{exp.nextPct ? ` · Nächstes Ziel ${exp.nextPct}%` : " · Vollständig"}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden bg-ink/80">
+                    <div
+                      className="h-full bg-gold transition-all duration-300"
+                      style={{ width: `${Math.min(100, exp.pct)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
         <div>
           <p className="text-sm text-gold">Ausrüstung</p>
