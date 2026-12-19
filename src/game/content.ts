@@ -277,7 +277,7 @@ export function buildingById(id: BuildingId): BuildingDef {
   return BUILDINGS.find((b) => b.id === id)!;
 }
 
-export const SPELL_IDS = ["haste", "slow", "bolt", "bless", "ward"] as const;
+export const SPELL_IDS = ["haste", "slow", "bolt", "bless", "ward", "shatter"] as const;
 export type SpellId = (typeof SPELL_IDS)[number];
 
 export interface SpellDef {
@@ -294,4 +294,5 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   bolt: { id: "bolt", name: "Blitz", cost: 4, target: "enemy", blurb: "24 direkter Schaden auf einen feindlichen Haufen." },
   bless: { id: "bless", name: "Segen", cost: 3, target: "ally", blurb: "+25% Schaden auf den nächsten Hieb." },
   ward: { id: "ward", name: "Schutzschild", cost: 3, target: "ally", blurb: "−25% erlittener Schaden beim nächsten Treffer." },
+  shatter: { id: "shatter", name: "Rüstungsbruch", cost: 3, target: "enemy", blurb: "Macht Ziel bloß und löst Schild & Deckung." },
 };

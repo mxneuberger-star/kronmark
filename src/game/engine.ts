@@ -51,6 +51,34 @@ export const CROWN_DECREES: Record<CrownDecree, { name: string; blurb: string }>
   muster: { name: "Musterung", blurb: "+20 % Wochenwuchs in eigenen Städten." },
 };
 
+export type CouncilPillar = "war" | "realm" | "arcane";
+export type CouncilTechId =
+  | "war1" | "war2" | "war3"
+  | "realm1" | "realm2" | "realm3"
+  | "arcane1" | "arcane2" | "arcane3";
+
+export interface CouncilTechDef {
+  id: CouncilTechId;
+  pillar: CouncilPillar;
+  tier: 1 | 2 | 3;
+  name: string;
+  blurb: string;
+  requires?: CouncilTechId;
+  cost: Partial<Record<ResKey, number>>;
+}
+
+export const COUNCIL_TECHS: readonly CouncilTechDef[] = [
+  { id: "war1", pillar: "war", tier: 1, name: "Waffenschmiede", blurb: "+1 Angriff für den Helden.", cost: { ore: 2, crystal: 1 } },
+  { id: "war2", pillar: "war", tier: 2, name: "Kriegskunst", blurb: "+1 Angriff und +1 Verteidigung.", requires: "war1", cost: { crystal: 2, gems: 1 } },
+  { id: "war3", pillar: "war", tier: 3, name: "Banner der Krone", blurb: "+1 Kampfmoral für alle eigenen Haufen.", requires: "war2", cost: { crystal: 3, gems: 2 } },
+  { id: "realm1", pillar: "realm", tier: 1, name: "Zollrecht", blurb: "+150 Gold pro Tag.", cost: { wood: 2, ore: 1 } },
+  { id: "realm2", pillar: "realm", tier: 2, name: "Steinbrücken", blurb: "+2 maximale Marschpunkte.", requires: "realm1", cost: { wood: 2, ore: 2 } },
+  { id: "realm3", pillar: "realm", tier: 3, name: "Kronkammer", blurb: "+300 Gold und +1 Kristall pro Tag.", requires: "realm2", cost: { crystal: 2, gems: 2 } },
+  { id: "arcane1", pillar: "arcane", tier: 1, name: "Runenstudium", blurb: "+4 maximales Mana.", cost: { crystal: 1, gems: 1 } },
+  { id: "arcane2", pillar: "arcane", tier: 2, name: "Manakanal", blurb: "+2 Mana am Tagesanfang.", requires: "arcane1", cost: { crystal: 2, gems: 1 } },
+  { id: "arcane3", pillar: "arcane", tier: 3, name: "Erzmagie", blurb: "Blitz macht +6 Grundschaden (30 / 37 auf bloß).", requires: "arcane2", cost: { crystal: 2, gems: 3 } },
+];
+
 export interface Lord {
   name: string;
   x: number;
@@ -144,6 +172,7 @@ export interface Player {
   decree?: CrownDecree;
   decreeWeek?: number;
   exploredTier?: number;
+  council?: CouncilTechId[];
 }
 
 export interface Combatant {
@@ -536,6 +565,7 @@ export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
   if (ownerSide != null) {
     if (g.players[ownerSide].hero.marchStance === "march") m -= 1;
     if (provinceControl(g, ownerSide).active) m += 1;
+    if (g.players[ownerSide].council?.includes("war3")) m += 1;
   }
   return m;
 }
@@ -1336,11 +1366,18 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   } else if (spellId === "ward") {
     tgt.warded = true;
     c.log = [`Schutzschild umgibt ${UNITS[tgt.unitId].name}.`, ...c.log].slice(0, 8);
+  } else if (spellId === "shatter") {
+    c.exposed = targetIndex;
+    tgt.guard = false;
+    tgt.warded = false;
+    c.log = [`Rüstungsbruch macht ${UNITS[tgt.unitId].name} bloß (Schild & Deckung gelöst).`, ...c.log].slice(0, 8);
   } else if (spellId === "bolt") {
     const combo = c.exposed === targetIndex;
-    const dmg = combo ? 30 : 24;
+    const arcane = !!g.players[g.turn].council?.includes("arcane3");
+    const base = arcane ? 30 : 24;
+    const dmg = combo ? Math.round(base * 1.25) : base;
     applyDamage(tgt, dmg);
-    c.log = [`Blitz trifft ${UNITS[tgt.unitId].name} für ${dmg}${combo ? " (bloß +25%)" : ""}.`, ...c.log].slice(0, 8);
+    c.log = [`Blitz trifft ${UNITS[tgt.unitId].name} für ${dmg}${combo ? " (bloß +25%)" : ""}${arcane ? " (Erzmagie)" : ""}.`, ...c.log].slice(0, 8);
     if (!living(c, 1)) {
       finishCombat(g, "win");
       return g;
@@ -1788,6 +1825,47 @@ export function setCrownDecree(state: Game, decree: CrownDecree): Game {
   return g;
 }
 
+export function canEnactCouncilTech(g: Game, techId: CouncilTechId): boolean {
+  const def = COUNCIL_TECHS.find((t) => t.id === techId);
+  if (!def) return false;
+  const p = g.players[g.turn];
+  const owned = p.council ?? [];
+  if (owned.includes(techId)) return false;
+  if (def.requires && !owned.includes(def.requires)) return false;
+  return canPay(p.resources, def.cost);
+}
+
+export function enactCouncilTech(state: Game, techId: CouncilTechId): Game {
+  if ((state.mode !== "map" && state.mode !== "town") || state.winner) return state;
+  const def = COUNCIL_TECHS.find((t) => t.id === techId);
+  if (!def) return state;
+  const p0 = state.players[state.turn];
+  const owned = p0.council ?? [];
+  if (owned.includes(techId)) return noted(state, `${def.name} wurde im Kronrat bereits beschlossen.`);
+  if (def.requires && !owned.includes(def.requires)) {
+    const req = COUNCIL_TECHS.find((t) => t.id === def.requires);
+    return noted(state, `Setzt zuerst „${req?.name ?? def.requires}“ im Kronrat voraus.`);
+  }
+  if (!canPay(p0.resources, def.cost)) return noted(state, `Nicht genug Rohstoffe für ${def.name}.`);
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  pay(p.resources, def.cost);
+  p.council = [...(p.council ?? []), techId];
+  if (techId === "war1") p.hero.attack += 1;
+  else if (techId === "war2") {
+    p.hero.attack += 1;
+    p.hero.defense += 1;
+  } else if (techId === "realm2") {
+    p.hero.maxMp += 2;
+    p.hero.mp += 2;
+  } else if (techId === "arcane1") {
+    p.hero.maxMana = (p.hero.maxMana ?? 0) + 4;
+    p.hero.mana = (p.hero.mana ?? 0) + 4;
+  }
+  pushLog(g, `Kronrat beschließt ${def.name}: ${def.blurb}`);
+  return g;
+}
+
 export function forgeEmpower(state: Game, stat: "attack" | "defense"): Game {
   if (state.mode !== "town" || state.focusTown == null) return state;
   const g = structuredClone(state) as Game;
@@ -1859,6 +1937,12 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   out.gold += rank(hero, "estates") * 200;
   if (hero.worn?.relic === "ledger") out.gold += 300;
   if (provinceControl(g, player).active) out.gold += 150;
+  const council = g.players[player].council ?? [];
+  if (council.includes("realm1")) out.gold += 150;
+  if (council.includes("realm3")) {
+    out.gold += 300;
+    out.crystal += 1;
+  }
   return out;
 }
 
@@ -2275,9 +2359,10 @@ export function endTurn(state: Game): Game {
     p.hero.mp = moveOf(p.hero) + (weekEv.id === "march" ? 2 : 0) + roadDecree;
     p.hero.spent = [];
     p.hero.trail = false;
-    if (p.hero.marchStance === "camp") {
+    const manaRegen = (p.hero.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0);
+    if (manaRegen > 0) {
       const cap = maxManaOf(p.hero);
-      if (cap > 0) p.hero.mana = Math.min(cap, (p.hero.mana ?? 0) + 3);
+      if (cap > 0) p.hero.mana = Math.min(cap, (p.hero.mana ?? 0) + manaRegen);
     }
     if (g.towns.some((t) => t.owner === side && Math.abs(t.x - p.hero.x) + Math.abs(t.y - p.hero.y) <= 1)) {
       refillMana(g, side);
@@ -3015,8 +3100,9 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     if (p.hero.mana == null) p.hero.mana = 0;
     if (p.hero.maxMana == null) p.hero.maxMana = 0;
     if (!p.hero.spells) p.hero.spells = [];
-    if ((p.hero.maxMana ?? 0) > 0 && p.hero.spells.length > 0 && !p.hero.spells.includes("ward")) {
-      p.hero.spells = [...p.hero.spells, "ward"];
+    if ((p.hero.maxMana ?? 0) > 0 && p.hero.spells.length > 0) {
+      if (!p.hero.spells.includes("ward")) p.hero.spells = [...p.hero.spells, "ward"];
+      if (!p.hero.spells.includes("shatter")) p.hero.spells = [...p.hero.spells, "shatter"];
     }
     if (p.hero.level == null) p.hero.level = 1;
     if (!p.hero.skills) p.hero.skills = {};
