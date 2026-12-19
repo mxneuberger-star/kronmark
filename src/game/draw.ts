@@ -223,9 +223,14 @@ function nameplate(ctx: CanvasRenderingContext2D, x: number, y: number, text: st
   ctx.font = "600 11px Source Sans 3, sans-serif";
   ctx.textAlign = "center";
   const w = ctx.measureText(text).width;
-  ctx.fillStyle = "rgba(12,8,4,0.78)";
-  ctx.fillRect(x - w / 2 - 5, y, w + 10, 15);
-  ctx.fillStyle = "#f3e6c4";
+  const rx = x - w / 2 - 6;
+  const rw = w + 12;
+  ctx.fillStyle = "rgba(9, 6, 10, 0.86)";
+  ctx.fillRect(rx, y, rw, 16);
+  ctx.strokeStyle = "rgba(212, 162, 76, 0.52)";
+  ctx.lineWidth = 0.9;
+  ctx.strokeRect(rx + 0.5, y + 0.5, rw - 1, 15);
+  ctx.fillStyle = "#f4e8ce";
   ctx.fillText(text, x, y + 12);
 }
 
@@ -308,6 +313,21 @@ function drawTop(
     diamond(ctx, px, py);
     ctx.fillStyle = t === "water" ? "#1b4e68" : t === "mountain" ? "#6a675f" : "#3d6a34";
     ctx.fill();
+  }
+  if (zoom >= 0.5) {
+    ctx.strokeStyle = t === "water" ? "rgba(148, 198, 224, 0.12)" : "rgba(255, 236, 198, 0.09)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(px - tw() / 2, py + th() / 2);
+    ctx.lineTo(px, py);
+    ctx.lineTo(px + tw() / 2, py + th() / 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(4, 2, 6, 0.24)";
+    ctx.beginPath();
+    ctx.moveTo(px - tw() / 2, py + th() / 2);
+    ctx.lineTo(px, py + th());
+    ctx.lineTo(px + tw() / 2, py + th() / 2);
+    ctx.stroke();
   }
   if (t === "road") {
     const wet =
@@ -464,8 +484,9 @@ export function renderWorld(
   ctx.imageSmoothingQuality = "medium";
   ctx.clearRect(0, 0, viewW, viewH);
   const sky = ctx.createLinearGradient(0, 0, 0, viewH);
-  sky.addColorStop(0, "#14110c");
-  sky.addColorStop(1, "#24180f");
+  sky.addColorStop(0, "#08060a");
+  sky.addColorStop(0.55, "#130c14");
+  sky.addColorStop(1, "#1f1114");
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, viewW, viewH);
 
@@ -796,6 +817,37 @@ export function renderWorld(
   }
 
   const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
+  // Volumetric diagonal gothic light shafts (warm relic-gold or blood-crimson during Bloodmoon)
+  ctx.save();
+  for (let ray = 0; ray < 3; ray++) {
+    const rx = viewW * (0.18 + ray * 0.32) + Math.sin(time / 3200 + ray * 1.8) * 36;
+    const rayAlpha = (isBloodMoon ? 0.055 : 0.04) * (0.75 + 0.25 * Math.sin(time / 2400 + ray));
+    const rg = ctx.createLinearGradient(rx, 0, rx + viewW * 0.16, viewH * 0.85);
+    rg.addColorStop(0, isBloodMoon ? `rgba(210, 32, 38, ${rayAlpha.toFixed(3)})` : `rgba(232, 188, 108, ${rayAlpha.toFixed(3)})`);
+    rg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(rx - 45, 0);
+    ctx.lineTo(rx + 65, 0);
+    ctx.lineTo(rx + viewW * 0.22 + 95, viewH);
+    ctx.lineTo(rx + viewW * 0.22 - 95, viewH);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Low-lying atmospheric mist wisps
+  for (let m = 0; m < 4; m++) {
+    const mx = ((time / 65 + m * 310) % (viewW + 420)) - 210;
+    const my = viewH * (0.74 + (m % 2) * 0.12);
+    const mg = ctx.createRadialGradient(mx, my, 12, mx, my, 190);
+    mg.addColorStop(0, isBloodMoon ? "rgba(96, 16, 22, 0.09)" : "rgba(182, 174, 196, 0.05)");
+    mg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.ellipse(mx, my, 210, 62, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
   // Drifting grimdark embers & ash sparks (zero-allocation deterministic loop)
   for (let e = 0; e < 26; e++) {
     const speed = 18 + (e % 5) * 6;
@@ -827,10 +879,18 @@ export function renderWorld(
   const oy = viewH - box - 12;
   const cw = box / W;
   const ch = box / H;
-  ctx.fillStyle = "rgba(20,14,9,0.88)";
-  ctx.fillRect(ox - 4, oy - 4, box + 8, box + 8);
-  ctx.strokeStyle = "#8a6a32";
-  ctx.strokeRect(ox - 4, oy - 4, box + 8, box + 8);
+  ctx.fillStyle = "rgba(10, 7, 11, 0.92)";
+  ctx.fillRect(ox - 6, oy - 6, box + 12, box + 12);
+  ctx.strokeStyle = "rgba(125, 37, 40, 0.9)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(ox - 6, oy - 6, box + 12, box + 12);
+  ctx.strokeStyle = "rgba(212, 162, 76, 0.72)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(ox - 3, oy - 3, box + 6, box + 6);
+  ctx.fillStyle = "#d4a24c";
+  for (const [cx0, cy0] of [[ox - 6, oy - 6], [ox + box + 2, oy - 6], [ox - 6, oy + box + 2], [ox + box + 2, oy + box + 2]]) {
+    ctx.fillRect(cx0, cy0, 4, 4);
+  }
   const mc = getMinimapCanvas(game);
   if (mc) ctx.drawImage(mc, ox, oy);
   for (const mine of game.mines) {
@@ -882,6 +942,14 @@ export function renderWorld(
   const h = game.players[game.turn].hero;
   ctx.fillStyle = "#f0ddb0";
   ctx.fillRect(ox + h.x * cw - 0.5, oy + h.y * ch - 0.5, Math.max(3, cw + 1), Math.max(3, ch + 1));
+  ctx.fillStyle = "rgba(10, 7, 11, 0.92)";
+  ctx.fillRect(ox + box / 2 - 8, oy - 12, 16, 12);
+  ctx.strokeStyle = "rgba(212, 162, 76, 0.7)";
+  ctx.strokeRect(ox + box / 2 - 8, oy - 12, 16, 12);
+  ctx.fillStyle = "#e6bc68";
+  ctx.font = "700 9px Source Sans 3, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("N", ox + box / 2, oy - 3);
 
   if (game.mode === "map") {
     const hero = game.players[game.turn].hero;
