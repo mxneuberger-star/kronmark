@@ -42,6 +42,11 @@ import {
   CROWN_DECREES,
   setHeroStance,
   setCrownDecree,
+  reachable,
+  provinceControl,
+  combatMoraleOf,
+  explorationStats,
+  checkExplorationMilestones,
   type Game,
   type Combat,
   type Combatant,
@@ -774,6 +779,101 @@ function totalHp(u: Combatant) {
   check(
     "Pass 5a Rückwärtskompatibilität: Alt-Save ohne Haltung/Erlass lädt sauber",
     !!loadedOld5 && loadedOld5.seed === 3
+  );
+}
+
+
+// === PASS 5B CHECKS: INTEGER-PFADSUCHE, PROVINZ-KONTROLLE, KAMPFMORAL & ENTDECKER-MEILENSTEINE ===
+{
+  // 1. Integer-Pfadsuche Benchmark auf 256x256
+  const gPerf = newGame(11, "foe", 256);
+  gPerf.mode = "map";
+  const t0 = performance.now();
+  let lastSize = 0;
+  for (let i = 0; i < 20; i++) {
+    lastSize = reachable(gPerf).size;
+  }
+  const avgMs = (performance.now() - t0) / 20;
+  check(
+    "Pass 5b Performance: Integer-Pfadsuche reachable() auf 256x256 < 10 ms/Aufruf",
+    lastSize > 0 && avgMs < 10,
+    `cells=${lastSize}, avg=${avgMs.toFixed(2)}ms`
+  );
+
+  // 2. Provinz-Kontrolle: +150 Gold in incomeOf & lordHold zählt nicht
+  const gProv = startMapGame(3, "off");
+  const pc0 = provinceControl(gProv, 0);
+  const baseGold0 = incomeOf(gProv, 0).gold;
+  for (let i = 0; i < pc0.needed; i++) {
+    gProv.mines[i].owner = 0;
+    gProv.mines[i].lordHold = false;
+  }
+  const pc1 = provinceControl(gProv, 0);
+  const goldWithProv = incomeOf(gProv, 0).gold;
+  let minesGold = 0;
+  for (const m of gProv.mines) if (m.owner === 0 && !m.lordHold && m.resource === "gold") minesGold += m.yield;
+  gProv.mines[0].lordHold = true;
+  const pcLord = provinceControl(gProv, 0);
+  check(
+    "Pass 5b Total War: Provinz-Kontrolle gibt +150 Gold & lordHold-Mine zählt nicht",
+    !pc0.active &&
+      pc1.active &&
+      goldWithProv === baseGold0 + minesGold + 150 &&
+      !pcLord.active,
+    `needed=${pc0.needed}, held=${pc1.held}, gold=${baseGold0}->${goldWithProv}, lordActive=${pcLord.active}`
+  );
+
+  // 3. Echte Kampfmoral: Eilmarsch (-1) & Provinz-Kontrolle (+1)
+  const gMor = startMapGame(3, "off");
+  gMor.mode = "combat";
+  const cMor = makeCombat([makeUnit(0, "pike", 10), makeUnit(1, "bandit", 10)], [0, 1]);
+  gMor.combat = cMor;
+  const mBase = combatMoraleOf(gMor, cMor, 0);
+  gMor.players[0].hero.marchStance = "march";
+  const mMarch = combatMoraleOf(gMor, cMor, 0);
+  gMor.players[0].hero.marchStance = "normal";
+  for (let i = 0; i < provinceControl(gMor, 0).needed; i++) {
+    gMor.mines[i].owner = 0;
+    gMor.mines[i].lordHold = false;
+  }
+  const mProv = combatMoraleOf(gMor, cMor, 0);
+  check(
+    "Pass 5b Total War: combatMoraleOf verrechnet Eilmarsch (−1) und Provinz-Kontrolle (+1)",
+    mMarch === mBase - 1 && mProv === mBase + 1,
+    `base=${mBase}, march=${mMarch}, prov=${mProv}`
+  );
+
+  // 4. Erkundungs-Statistik & Entdecker-Meilensteine (einmalig bei 10% & 25%)
+  const gExp = startMapGame(3, "off");
+  const st0 = explorationStats(gExp, 0);
+  const goldBefore = gExp.players[0].resources.gold;
+  const crysBefore = gExp.players[0].resources.crystal;
+  const target26 = Math.ceil(gExp.seen[0].length * 0.26);
+  for (let i = 0; i < target26; i++) gExp.seen[0][i] = true;
+  checkExplorationMilestones(gExp, 0);
+  const goldAfter1 = gExp.players[0].resources.gold;
+  const crysAfter1 = gExp.players[0].resources.crystal;
+  const st1 = explorationStats(gExp, 0);
+  checkExplorationMilestones(gExp, 0); // 2. Aufruf darf nicht doppelt zahlen
+  check(
+    "Pass 5b Civilization: Entdecker-Meilensteine (10% & 25%) zahlen einmalig & aktualisieren Statistik",
+    st0.tier === 0 &&
+      st1.pct >= 25 &&
+      st1.tier === 2 &&
+      st1.nextPct === 50 &&
+      goldAfter1 === goldBefore + 200 + 350 &&
+      crysAfter1 === crysBefore + 1 &&
+      gExp.players[0].resources.gold === goldAfter1,
+    `pct=${st1.pct}, tier=${st1.tier}, gold=${goldBefore}->${goldAfter1}, crys=${crysBefore}->${crysAfter1}`
+  );
+
+  // 5. Alt-Save ohne exploredTier lädt sauber mit Default 0
+  const gOldExp = startMapGame(3, "off");
+  delete (gOldExp.players[0] as Partial<typeof gOldExp.players[0]>).exploredTier;
+  const loadedExp = importSaveJson(exportSaveJson(gOldExp));
+  check(
+    "Pass 5b Rückwärtskompatibilität: Alt-Save ohne exploredTier lädt sauber",
+    !!loadedExp && explorationStats(loadedExp, 0).tier === 0
   );
 }
 

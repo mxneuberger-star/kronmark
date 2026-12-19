@@ -541,7 +541,7 @@ export function renderWorld(
         if (t === "forest") {
           const tree = sheet(hash(x, y) % 3 === 0 ? "/game/pine.png" : "/game/tree.png");
           if (tree) blit(ctx, tree, cx + ((hash(x, y) % 7) - 3), foot, th() * 2.15);
-        } else if (t === "grass" || t === "sand") {
+        } else if ((t === "grass" || t === "sand") && zoom >= 0.55) {
           const n = hash(x, y);
           const pick = n % 9;
           const decor =

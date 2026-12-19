@@ -428,6 +428,39 @@ export function Kronmark() {
       if ((e.key === "y" || e.key === "Y") && document.activeElement?.tagName !== "INPUT") {
         setYieldLens((v) => !v);
       }
+      if ((e.key === "m" || e.key === "M") && document.activeElement?.tagName !== "INPUT") {
+        setMenu((v) => !v);
+      }
+      if ((e.key === "t" || e.key === "T") && document.activeElement?.tagName !== "INPUT") {
+        const own = stateRef.current.towns.find((t) => t.owner === stateRef.current.turn);
+        const el = wrapRef.current;
+        if (own && el) {
+          const r = el.getBoundingClientRect();
+          const nextCam = cameraOn(own.x, own.y, r.width, r.height);
+          if (smoothAnimRef.current) camTargetRef.current = nextCam;
+          else {
+            camTargetRef.current = null;
+            camRef.current = nextCam;
+          }
+        }
+      }
+      if ((e.key === "+" || e.key === "=") && document.activeElement?.tagName !== "INPUT") {
+        const next = Math.min(1.75, Math.round((zoomRef.current + 0.1) * 100) / 100);
+        zoomRef.current = next;
+        setZoom(next);
+        setViewZoom(next);
+      }
+      if (e.key === "-" && document.activeElement?.tagName !== "INPUT") {
+        const next = Math.max(0.35, Math.round((zoomRef.current - 0.1) * 100) / 100);
+        zoomRef.current = next;
+        setZoom(next);
+        setViewZoom(next);
+      }
+      if (e.key === "0" && document.activeElement?.tagName !== "INPUT") {
+        zoomRef.current = 1;
+        setZoom(1);
+        setViewZoom(1);
+      }
       if (e.key === "F1") {
         e.preventDefault();
         dispatch({ type: "debug" });
@@ -1166,7 +1199,9 @@ export function Kronmark() {
                   <ul className="grid gap-1.5 text-muted">
                     <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / schließen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Civilization-Ertrags-Linse umschalten</span></li>
-                    <li className="flex justify-between gap-2"><span className="text-parchment">Pos1</span><span>Kamera auf eigenen Helden zentrieren</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Pos1 / T</span><span>Kamera auf Held bzw. eigene Stadt zentrieren</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">M / Enter</span><span>Seitenleiste umschalten / Tag beenden</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">+ / − / 0</span><span>Rein-, Rauszoomen oder 100 %-Ansicht</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Mausrad</span><span>Zoomen (35 % – 175 % für 256×256-Karten)</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Ziehen / Minimap</span><span>Weltkarte frei verschieben oder direkt springen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Seitenleiste ziehen</span><span>Breite der Seitenleiste stufenlos anpassen</span></li>
