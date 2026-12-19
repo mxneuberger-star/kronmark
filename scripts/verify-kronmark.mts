@@ -81,6 +81,15 @@ import {
   abilityPreview,
   useUnitAbility,
   isFlanking,
+  townMerchantOffer,
+  buyTownGear,
+  sellGear,
+  buyFromMerchant,
+  upgradeGear,
+  GEAR_PRICES,
+  GEAR_UPGRADE_COSTS,
+  attackOf,
+  defenseOf,
   type Game,
   type Combat,
   type Combatant,
@@ -2047,6 +2056,139 @@ function totalHp(u: Combatant) {
       reAsh?.players[0].hero.traits?.includes("tactician") &&
       reAsh?.players[0].hero.traits?.includes("deadeye"),
     `faction=${reAsh?.players[0].hero.faction}, origin=${reAsh?.players[0].hero.origin}, traits=${reAsh?.players[0].hero.traits?.join(",")}`
+  );
+}
+
+
+// ── Pass 10b: Stadt-Händler, Wandernde Händler & Waffen-/Rüstungs-Upgrades ──
+{
+  // 131. Stadt-Händler bietet 4 wöchentliche Gegenstände (Waffe, Rüstung, 2 Relikte) & Kauf klappt
+  const gM = newGame(101, "off", 60);
+  const myTown = gM.towns.find((t) => t.owner === 0)!;
+  const offer = townMerchantOffer(gM, myTown.id);
+  gM.players[0].resources.gold = 5000;
+  const pick = offer[0];
+  const gBought = buyTownGear(gM, myTown.id, pick.artId);
+  const hasItem = Object.values(gBought.players[0].hero.worn).includes(pick.artId) || gBought.players[0].hero.bag.includes(pick.artId);
+  check(
+    "Pass 10b Stadt-Händler: 4 Angebote, Kauf bucht Gold & legt Gegenstand an/in Rucksack",
+    offer.length === 4 &&
+      hasItem &&
+      gBought.players[0].resources.gold === 5000 - pick.price &&
+      townMerchantOffer(gBought, myTown.id).length === 3,
+    `offerLen=${offer.length}, has=${hasItem}, gold=${gBought.players[0].resources.gold}`
+  );
+
+  // 132. Gegenstand aus Rucksack verkaufen (sellGear) gibt 50 % Gold zurück
+  const gSell = structuredClone(gBought);
+  gSell.players[0].hero.bag = ["glass"];
+  const goldBeforeSell = gSell.players[0].resources.gold;
+  const gSold = sellGear(gSell, "glass");
+  check(
+    "Pass 10b Verkauf: sellGear entfernt Item aus Rucksack & zahlt 50 % Goldwert aus",
+    gSold.players[0].hero.bag.length === 0 &&
+      gSold.players[0].resources.gold === goldBeforeSell + Math.round(GEAR_PRICES.glass * 0.5),
+    `gold=${goldBeforeSell}->${gSold.players[0].resources.gold}`
+  );
+
+  // 133. Wandernde Händler spawnen auf der Karte (>=2 auf 60×60, >=6 auf 256×256)
+  const gM256 = newGame(103, "foe", 256);
+  check(
+    "Pass 10b Wandernde Händler: Skaliert auf Weltkarte (60×60 >=2, 256×256 >=6)",
+    (gM.merchants?.length ?? 0) >= 2 && (gM256.merchants?.length ?? 0) >= 6,
+    `m60=${gM.merchants?.length}, m256=${gM256.merchants?.length}`
+  );
+
+  // 134. Wandernde Händler ziehen am Tageswechsel (endTurn) selbstständig weiter
+  const gWander = startMapGame(105, "off");
+  const beforePos = gWander.merchants!.map((m) => `${m.x},${m.y}`);
+  gWander.turn = 1;
+  const gDay2 = endTurn(gWander);
+  const movedAny = gDay2.merchants!.some((m, i) => `${m.x},${m.y}` !== beforePos[i]);
+  check(
+    "Pass 10b Wandernde Händler: Karawanen bewegen sich beim Tageswechsel deterministisch über die Karte",
+    gDay2.day === 2 && movedAny,
+    `day=${gDay2.day}, movedAny=${movedAny}`
+  );
+
+  // 135. Betreten eines wandernden Händlers öffnet activeMerchantId & Rabatt-Kauf funktioniert
+  const gMeet = startMapGame(107, "off");
+  const wm0 = gMeet.merchants![0];
+  gMeet.players[0].resources.gold = 5000;
+  gMeet.players[0].hero.x = Math.max(0, wm0.x - 1);
+  gMeet.players[0].hero.y = wm0.y;
+  gMeet.players[0].hero.mp = 20;
+  gMeet.terrain[wm0.y * gMeet.w + gMeet.players[0].hero.x] = "road";
+  gMeet.terrain[wm0.y * gMeet.w + wm0.x] = "road";
+  gMeet.monsters = gMeet.monsters.filter((m) => !(m.x === wm0.x && m.y === wm0.y));
+  gMeet.seen[0][wm0.y * gMeet.w + wm0.x] = true;
+  gMeet.seen[0][wm0.y * gMeet.w + gMeet.players[0].hero.x] = true;
+  const gMet = tryMove(gMeet, wm0.x, wm0.y);
+  const wArt = wm0.stock[0];
+  const expectedPrice = Math.max(100, Math.round(GEAR_PRICES[wArt] * (1 - wm0.discountPct / 100)));
+  const gWmBought = buyFromMerchant(gMet, wm0.id, wArt);
+  check(
+    "Pass 10b Wanderhändler-Kauf: Schritt öffnet Angebot & Kauf gewährt Rabatt sauber",
+    gMet.activeMerchantId === wm0.id &&
+      gWmBought.players[0].resources.gold === 5000 - expectedPrice &&
+      !gWmBought.merchants![0].stock.includes(wArt),
+    `active=${gMet.activeMerchantId}, gold=${gWmBought.players[0].resources.gold}, expected=${5000 - expectedPrice}`
+  );
+
+  // 136. Waffen- & Rüstungs-Schmiede (upgradeGear): +1/+2 steigert attackOf/defenseOf direkt
+  const gForge = newGame(109, "off", 60);
+  gForge.players[0].resources = { gold: 5000, wood: 20, ore: 20, crystal: 10, gems: 10 };
+  gForge.players[0].hero.worn.weapon = "sword";
+  gForge.players[0].hero.worn.shield = "shield";
+  const atk0 = attackOf(gForge.players[0].hero);
+  const def0 = defenseOf(gForge.players[0].hero);
+  const gF1 = upgradeGear(gForge, "sword");
+  const gF2 = upgradeGear(gF1, "sword");
+  const gF3 = upgradeGear(gF2, "shield");
+  check(
+    "Pass 10b Schmiede-Upgrades: Klinge +2 gibt +2 Angriff, Schild +1 gibt +1 Verteidigung",
+    attackOf(gF3.players[0].hero) === atk0 + 2 &&
+      defenseOf(gF3.players[0].hero) === def0 + 1 &&
+      gF3.players[0].hero.gearUpgrades?.sword === 2 &&
+      gF3.players[0].hero.gearUpgrades?.shield === 1,
+    `atk=${atk0}->${attackOf(gF3.players[0].hero)}, def=${def0}->${defenseOf(gF3.players[0].hero)}`
+  );
+
+  // 137. Schmiede-Parität: Aufgewertete Klinge (+3) hält preview() === strike() exakt ein
+  const gFP = startMapGame(111, "off");
+  gFP.players[0].hero.worn.weapon = "sword";
+  gFP.players[0].hero.gearUpgrades = { sword: 3 };
+  const mf = gFP.monsters[0];
+  gFP.players[0].hero.x = Math.max(0, mf.x - 1);
+  gFP.players[0].hero.y = mf.y;
+  gFP.players[0].hero.mp = 20;
+  gFP.terrain[mf.y * gFP.w + gFP.players[0].hero.x] = "road";
+  gFP.terrain[mf.y * gFP.w + mf.x] = "road";
+  const gFPC = tryMove(gFP, mf.x, mf.y);
+  const fi = gFPC.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+  const ai = gFPC.combat!.units.findIndex((u) => u.side === 0 && u.count > 0);
+  gFPC.combat!.order = [ai, fi];
+  gFPC.combat!.cursor = 0;
+  gFPC.combat!.units[fi].count = 20;
+  gFPC.combat!.units[fi].topHp = UNITS[gFPC.combat!.units[fi].unitId].health;
+  const hpB = (gFPC.combat!.units[fi].count - 1) * UNITS[gFPC.combat!.units[fi].unitId].health + gFPC.combat!.units[fi].topHp;
+  const fpPrev = preview(gFPC, fi)!;
+  const gFPAfter = attackTarget(gFPC, fi);
+  const uFA = gFPAfter.combat!.units[fi];
+  const hpA = (uFA.count - 1) * UNITS[uFA.unitId].health + uFA.topHp;
+  check(
+    "Pass 10b Schmiede-Parität: Klinge +3 hält preview() === strike() exakt ein",
+    hpB - hpA === fpPrev.hit,
+    `preview=${fpPrev.hit}, actual=${hpB - hpA}`
+  );
+
+  // 138. Save/Reload-Invarianz für gearUpgrades & wandernde Händler
+  const reForge = importSaveJson(exportSaveJson(gF3));
+  check(
+    "Pass 10b Save-Invarianz: gearUpgrades & merchants überleben Export/Import verlustfrei",
+    reForge?.players[0].hero.gearUpgrades?.sword === 2 &&
+      (reForge?.merchants?.length ?? 0) === (gF3.merchants?.length ?? 0),
+    `swordTier=${reForge?.players[0].hero.gearUpgrades?.sword}, merchants=${reForge?.merchants?.length}`
   );
 }
 

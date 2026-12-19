@@ -12,6 +12,9 @@ import {
   unitLabel,
   UNIT_BRANCHES,
   UNIT_ABILITIES,
+  GEAR_PRICES,
+  GEAR_UPGRADE_COSTS,
+  MAX_GEAR_TIER,
   PLAYABLE_FACTIONS,
   HERO_ORIGINS,
   HERO_TRAITS,
@@ -174,6 +177,7 @@ export interface Town {
   builtToday: boolean;
   pool: Partial<Record<UnitId, number>>;
   garrison?: Stack[];
+  soldGear?: ArtId[];
 }
 
 export interface Hero {
@@ -201,6 +205,7 @@ export interface Hero {
   origin?: HeroOriginId;
   traits?: HeroTraitId[];
   portrait?: string;
+  gearUpgrades?: Partial<Record<ArtId, number>>;
 }
 
 export interface Player {
@@ -304,6 +309,8 @@ export interface Game {
   activeMapEvent?: MapEventId | null;
   resolvedMapEvents?: string[];
   eventSites?: MapEventSite[];
+  merchants?: WanderingMerchant[];
+  activeMerchantId?: string | null;
   note: string;
   debug: boolean;
   winner: 0 | 1 | null;
@@ -822,6 +829,9 @@ export function relicSetBonus(h: Hero): { tier: 0 | 1 | 2; name: string | null; 
 export function attackOf(h: Hero) {
   let n = h.attack;
   if (h.worn?.weapon === "sword") n += 2;
+  if (h.worn?.weapon) n += h.gearUpgrades?.[h.worn.weapon] ?? 0;
+  if (h.worn?.helm) n += h.gearUpgrades?.[h.worn.helm] ?? 0;
+  if (h.worn?.relic === "ring") n += h.gearUpgrades?.ring ?? 0;
   if (h.worn?.weapon === "mace") n += 1;
   if (h.worn?.helm === "helm") n += 1;
   if (h.worn?.relic === "ring") n += 1;
@@ -833,6 +843,8 @@ export function attackOf(h: Hero) {
 export function defenseOf(h: Hero) {
   let n = h.defense;
   if (h.worn?.shield === "shield") n += 3;
+  if (h.worn?.shield) n += h.gearUpgrades?.[h.worn.shield] ?? 0;
+  if (h.worn?.helm) n += h.gearUpgrades?.[h.worn.helm] ?? 0;
   if (h.worn?.helm === "helm") n += 1;
   if (h.marchStance === "camp") n += 1;
   n += relicSetBonus(h).defense;
@@ -843,6 +855,7 @@ export function defenseOf(h: Hero) {
 export function moveOf(h: Hero) {
   let n = h.maxMp + rank(h, "logistics") * 3;
   if (h.worn?.boots === "boots") n += 4;
+  if (h.worn?.boots) n += h.gearUpgrades?.[h.worn.boots] ?? 0;
   if (h.marchStance === "march") n = Math.round(n * 1.3);
   return n;
 }
@@ -1806,6 +1819,11 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     g.activeMapEvent = evSite.eventId;
     pushLog(g, `Unterwegs-Ereignis: ${MAP_EVENTS[evSite.eventId].title}.`);
   }
+  const wand = g.merchants?.find((m) => m.stock.length > 0 && m.x === dest.x && m.y === dest.y);
+  if (wand) {
+    g.activeMerchantId = wand.id;
+    pushLog(g, `Wandernder Händler: ${wand.name} bietet Ausrüstung an.`);
+  }
   const mine = mineAt(g, dest.x, dest.y);
   if (mine && (mine.owner !== g.turn || mine.lordHold)) {
     mine.owner = g.turn;
@@ -2705,6 +2723,29 @@ export function endTurn(state: Game): Game {
     return g;
   }
   g.day += 1;
+  if (g.day % 7 === 1) {
+    for (const t of g.towns) t.soldGear = [];
+  }
+  if (g.merchants?.length) {
+    const dirs: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let mi = 0; mi < g.merchants.length; mi++) {
+      const m = g.merchants[mi];
+      const start = (g.seed + g.day * 7 + mi * 13) % 4;
+      for (let k = 0; k < 4; k++) {
+        const [dx, dy] = dirs[(start + k) % 4];
+        const nx = m.x + dx;
+        const ny = m.y + dy;
+        if (nx < 2 || ny < 2 || nx >= g.w - 2 || ny >= g.h - 2) continue;
+        const t = g.terrain[idx(nx, ny, g.w)];
+        if (t === "water" || t === "mountain") continue;
+        if (g.towns.some((tw) => tw.x === nx && tw.y === ny)) continue;
+        if (g.monsters.some((mo) => mo.x === nx && mo.y === ny)) continue;
+        m.x = nx;
+        m.y = ny;
+        break;
+      }
+    }
+  }
   const weekEv = currentWeekEvent(g);
   for (const side of [0, 1] as const) {
     const inc = incomeOf(g, side);
@@ -3182,6 +3223,30 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
     }
   }
 
+  // Pass 10b: Wandernde Händler-Karawanen auf der Weltkarte
+  const merchants: WanderingMerchant[] = [];
+  {
+    const mNames = ["Asche-Karawane", "Gildenkrämer Varek", "Eisenhändler Orin", "Reliquien-Kutsche", "Schmiedezug der Mark"];
+    const allArts = Object.keys(ARTS) as ArtId[];
+    const mCount = Math.max(2, Math.min(10, Math.round(w / 24)));
+    for (let i = 0; i < mCount; i++) {
+      const p = spotNear(terrain, w, h, red, blue, 4, Math.max(10, Math.floor(w * 0.45)), occupied, i % 2 === 0);
+      if (!p) continue;
+      occupied.add(`${p.x},${p.y}`);
+      const s0 = allArts[(seed + i * 3) % allArts.length];
+      const s1 = allArts[(seed + i * 3 + 4) % allArts.length];
+      const s2 = allArts[(seed + i * 3 + 8) % allArts.length];
+      merchants.push({
+        id: `merchant-${i + 1}`,
+        name: mNames[i % mNames.length],
+        x: p.x,
+        y: p.y,
+        stock: Array.from(new Set([s0, s1, s2])),
+        discountPct: 10 + (i % 3) * 5,
+      });
+    }
+  }
+
   const banner = spotNear(
     terrain,
     w,
@@ -3473,6 +3538,8 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
     lord,
     sites,
     eventSites,
+    merchants,
+    activeMerchantId: null,
     quests: [],
     event: null,
   };
@@ -4290,3 +4357,113 @@ export function useUnitAbility(state: Game, target?: number): Game {
 }
 
 export { PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, UNIT_ABILITIES, type PlayableFactionId, type HeroOriginId, type HeroTraitId, type UnitAbilityDef } from "./content";
+
+// ── Pass 10b: Stadt-Händler, Wandernde Händler & Waffen-/Rüstungs-Upgrades ──
+export interface WanderingMerchant {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  stock: ArtId[];
+  discountPct: number;
+}
+
+export function townMerchantOffer(g: Game, townId: number): Array<{ artId: ArtId; price: number }> {
+  const town = g.towns.find((t) => t.id === townId);
+  if (!town) return [];
+  const week = Math.floor((g.day - 1) / 7) + 1;
+  const weapons: ArtId[] = ["sword", "mace"];
+  const armors: ArtId[] = ["shield", "helm", "boots"];
+  const relics: ArtId[] = ["glass", "ledger", "string", "banner", "clover", "ring"];
+  const h = (g.seed * 31 + week * 17 + townId * 13) >>> 0;
+  const pick: ArtId[] = [
+    weapons[h % weapons.length],
+    armors[(h >>> 2) % armors.length],
+    relics[(h >>> 4) % relics.length],
+    relics[((h >>> 4) + 3) % relics.length],
+  ];
+  const sold = new Set(town.soldGear ?? []);
+  return Array.from(new Set(pick))
+    .filter((id) => !sold.has(id))
+    .map((artId) => ({ artId, price: GEAR_PRICES[artId] }));
+}
+
+function grantGearToHero(h: Hero, artId: ArtId): boolean {
+  const slot = ARTS[artId].slot;
+  if (!h.worn[slot]) {
+    h.worn[slot] = artId;
+    return true;
+  }
+  if (h.bag.length >= BAG_MAX) return false;
+  h.bag.push(artId);
+  return true;
+}
+
+export function buyTownGear(state: Game, townId: number, artId: ArtId): Game {
+  const town0 = state.towns.find((t) => t.id === townId);
+  if (!town0 || town0.owner !== state.turn) return state;
+  const offer = townMerchantOffer(state, townId).find((o) => o.artId === artId);
+  if (!offer) return noted(state, "Dieser Gegenstand ist beim Stadt-Händler ausverkauft.");
+  const p0 = state.players[state.turn];
+  if (p0.resources.gold < offer.price) return noted(state, `Zu wenig Gold (${offer.price} benötigt).`);
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  const town = g.towns.find((t) => t.id === townId)!;
+  if (!grantGearToHero(p.hero, artId)) return noted(state, "Rucksack ist voll.");
+  p.resources.gold -= offer.price;
+  town.soldGear = [...(town.soldGear ?? []), artId];
+  pushLog(g, `${p.hero.name} kauft ${ARTS[artId].name} beim Stadt-Händler (-${offer.price} Gold).`);
+  return g;
+}
+
+export function sellGear(state: Game, artId: ArtId): Game {
+  const idxBag = state.players[state.turn].hero.bag.indexOf(artId);
+  if (idxBag < 0) return noted(state, "Nur unangelegte Gegenstände aus dem Rucksack können verkauft werden.");
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  const tier = p.hero.gearUpgrades?.[artId] ?? 0;
+  const value = Math.round(GEAR_PRICES[artId] * 0.5) + tier * 200;
+  p.hero.bag.splice(idxBag, 1);
+  p.resources.gold += value;
+  pushLog(g, `${p.hero.name} verkauft ${ARTS[artId].name} für +${value} Gold.`);
+  return g;
+}
+
+export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): Game {
+  const m0 = state.merchants?.find((m) => m.id === merchantId);
+  if (!m0 || !m0.stock.includes(artId)) return noted(state, "Beim Wanderhändler nicht mehr verfügbar.");
+  const price = Math.max(100, Math.round(GEAR_PRICES[artId] * (1 - m0.discountPct / 100)));
+  if (state.players[state.turn].resources.gold < price) return noted(state, `Zu wenig Gold (${price} benötigt).`);
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  const m = g.merchants!.find((x) => x.id === merchantId)!;
+  if (!grantGearToHero(p.hero, artId)) return noted(state, "Rucksack ist voll.");
+  p.resources.gold -= price;
+  m.stock = m.stock.filter((id) => id !== artId);
+  if (m.stock.length === 0 && g.activeMerchantId === merchantId) g.activeMerchantId = null;
+  pushLog(g, `${p.hero.name} kauft ${ARTS[artId].name} von ${m.name} (-${price} Gold, -${m.discountPct}%).`);
+  return g;
+}
+
+export function upgradeGear(state: Game, artId: ArtId): Game {
+  const h0 = state.players[state.turn].hero;
+  const owns = Object.values(h0.worn).includes(artId) || h0.bag.includes(artId);
+  if (!owns) return noted(state, "Gegenstand nicht im Besitz.");
+  const tier = h0.gearUpgrades?.[artId] ?? 0;
+  if (tier >= MAX_GEAR_TIER) return noted(state, `${ARTS[artId].name} ist bereits auf Maximalstufe +${MAX_GEAR_TIER}.`);
+  const cost = GEAR_UPGRADE_COSTS[tier];
+  const res = state.players[state.turn].resources;
+  if (res.gold < cost.gold || res.ore < cost.ore || res.crystal < cost.crystal) {
+    return noted(state, `Schmiedekosten nicht gedeckt (${cost.gold}G, ${cost.ore} Erz, ${cost.crystal} Kristall).`);
+  }
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  p.resources.gold -= cost.gold;
+  p.resources.ore -= cost.ore;
+  p.resources.crystal -= cost.crystal;
+  p.hero.gearUpgrades = { ...(p.hero.gearUpgrades ?? {}), [artId]: tier + 1 };
+  pushLog(g, `${p.hero.name} schmiedet ${ARTS[artId].name} auf +${tier + 1}!`);
+  return g;
+}
+
+export { GEAR_PRICES, GEAR_UPGRADE_COSTS, MAX_GEAR_TIER } from "./content";

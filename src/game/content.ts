@@ -579,3 +579,26 @@ export const UNIT_ABILITIES: Record<UnitId, UnitAbilityDef> = {
     burn: 3,
   },
 };
+
+// ── Pass 10b: Stadt-Händler, Wandernde Händler & Waffen-/Rüstungs-Schmiede (Upgrades +1 bis +3) ──
+export const GEAR_PRICES: Record<ArtId, number> = {
+  sword: 650,
+  mace: 800,
+  shield: 750,
+  helm: 700,
+  boots: 600,
+  glass: 550,
+  ledger: 900,
+  string: 850,
+  banner: 950,
+  clover: 750,
+  ring: 900,
+};
+
+export const GEAR_UPGRADE_COSTS: ReadonlyArray<{ gold: number; ore: number; crystal: number }> = [
+  { gold: 450, ore: 2, crystal: 0 },
+  { gold: 800, ore: 4, crystal: 1 },
+  { gold: 1300, ore: 6, crystal: 2 },
+] as const;
+
+export const MAX_GEAR_TIER = 3;
