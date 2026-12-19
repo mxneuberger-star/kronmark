@@ -39,6 +39,16 @@ export type SoundKind =
   | "provoke"
   | "burn"
   | "bleed"
+  | "branch"
+  | "altar"
+  | "crypt"
+  | "caravan"
+  | "mercenary"
+  | "ritual"
+  | "curse"
+  | "relicforge"
+  | "boss"
+  | "siegehorn"
   | "error";
 
 export const SOUND_KINDS: readonly SoundKind[] = [
@@ -46,7 +56,9 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   "spell", "wait", "day", "bloodmoon", "victory", "forge", "well",
   "watchtower", "decree", "council", "stance", "ward", "milestone",
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
-  "season", "tribute", "provoke", "burn", "bleed", "error",
+  "season", "tribute", "provoke", "burn", "bleed",
+  "branch", "altar", "crypt", "caravan", "mercenary",
+  "ritual", "curse", "relicforge", "boss", "siegehorn", "error",
 ] as const;
 
 let ctx: AudioContext | null = null;
@@ -327,6 +339,65 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       noiseBurst(audio, 0.06, v * 0.35, "lowpass", 780, 1.8);
       tone(audio, 96, 0.12, v * 0.75, "sine", 0, 62, 520);
       break;
+    case "branch":
+      // Fraktions-Techbaum-Verzweigung: tiefer Amboss + triumphale Quinte
+      noiseBurst(audio, 0.08, v * 0.45, "bandpass", 2200, 2.8);
+      tone(audio, 147, 0.16, v * 0.85, "sawtooth", 0, 147, 980);
+      tone(audio, 220, 0.22, v * 0.8, "triangle", 0.09, 262, 1450);
+      tone(audio, 330, 0.34, v * 0.78, "sine", 0.18, 392, 1900);
+      break;
+    case "altar":
+      // Blutaltar: dunkler Tritonus-Chor + Sub-Bass-Puls
+      tone(audio, 73, 0.42, v * 0.9, "sawtooth", 0, 69, 480);
+      tone(audio, 104, 0.38, v * 0.72, "triangle", 0.1, 98, 820);
+      tone(audio, 208, 0.32, v * 0.55, "sine", 0.22, 196, 1100);
+      break;
+    case "crypt":
+      // Verfluchte Gruft: schleifender Stein + hohler Nachhall
+      noiseBurst(audio, 0.24, v * 0.42, "lowpass", 460, 1.5);
+      tone(audio, 82, 0.36, v * 0.8, "triangle", 0.04, 65, 520);
+      break;
+    case "caravan":
+      // Karawane: Holzrad-Knarren + Münz-Klimpern
+      noiseBurst(audio, 0.12, v * 0.32, "bandpass", 900, 2.0);
+      tone(audio, 587, 0.08, v * 0.65, "triangle", 0.06, 659, 2100);
+      tone(audio, 784, 0.11, v * 0.6, "sine", 0.14, 740, 2200);
+      break;
+    case "mercenary":
+      // Söldnerlager: gezogene Klingen + kurzer Marsch-Trommelwirbel
+      noiseBurst(audio, 0.09, v * 0.5, "highpass", 2800, 2.6);
+      tone(audio, 110, 0.1, v * 0.8, "triangle", 0, 92, 620);
+      tone(audio, 110, 0.12, v * 0.82, "triangle", 0.11, 98, 660);
+      break;
+    case "ritual":
+      // Großritual: schwellender arkaner Akkord + Rauschen
+      noiseBurst(audio, 0.32, v * 0.26, "bandpass", 1200, 1.8);
+      tone(audio, 110, 0.45, v * 0.85, "sawtooth", 0, 147, 780);
+      tone(audio, 220, 0.42, v * 0.7, "sine", 0.12, 294, 1500);
+      tone(audio, 330, 0.4, v * 0.65, "triangle", 0.24, 440, 2000);
+      break;
+    case "curse":
+      // Verfluchtes Relikt / Fluch: abfallende Dissonanz
+      tone(audio, 233, 0.26, v * 0.8, "sawtooth", 0, 139, 980);
+      tone(audio, 165, 0.34, v * 0.75, "triangle", 0.08, 98, 720);
+      break;
+    case "relicforge":
+      // Relikt-Schmiede: heller Stahl-Hammer + glühendes Zischen
+      noiseBurst(audio, 0.06, v * 0.55, "highpass", 3100, 3.2);
+      noiseBurst(audio, 0.18, v * 0.3, "bandpass", 1700, 1.4, 0.08);
+      tone(audio, 523, 0.18, v * 0.72, "triangle", 0.02, 587, 2200);
+      break;
+    case "boss":
+      // Welt-Boss-Begegnung: monumentales Tiefhorn + Donnerschlag
+      noiseBurst(audio, 0.36, v * 0.5, "lowpass", 360, 1.1);
+      tone(audio, 55, 0.6, v * 1.0, "sawtooth", 0, 52, 420);
+      tone(audio, 82, 0.54, v * 0.82, "sawtooth", 0.14, 73, 620);
+      break;
+    case "siegehorn":
+      // Belagerungshorn: langgezogener tiefer Hornstoß
+      tone(audio, 98, 0.48, v * 0.92, "sawtooth", 0, 104, 680);
+      tone(audio, 147, 0.44, v * 0.74, "triangle", 0.06, 155, 980);
+      break;
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);
       tone(audio, 220, 0.18, v * 0.8, "triangle", 0.14, 220, 1300);
@@ -334,4 +405,48 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 294, 0.46, v * 0.9, "triangle", 0.42, 294, 1700);
       break;
   }
+}
+
+// ── Prozedurale Dark-Ambient-Klangfläche (abschaltbar) ──
+let ambientNodes: { osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
+
+export function setAmbient(enabled: boolean, volume = 0.25, mode: "normal" | "bloodmoon" | "combat" = "normal") {
+  if (typeof window === "undefined") return;
+  if (!enabled) {
+    if (ambientNodes) {
+      try {
+        ambientNodes.osc1.stop();
+        ambientNodes.osc2.stop();
+        ambientNodes.gain.disconnect();
+      } catch {}
+      ambientNodes = null;
+    }
+    return;
+  }
+  const audio = getAudioContext();
+  if (!audio) return;
+  if (ambientNodes) {
+    ambientNodes.gain.gain.setTargetAtTime(Math.max(0.01, Math.min(0.12, volume * 0.08)), audio.currentTime, 0.4);
+    return;
+  }
+  try {
+    const filter = audio.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = mode === "bloodmoon" ? 190 : mode === "combat" ? 260 : 210;
+    const gain = audio.createGain();
+    gain.gain.value = Math.max(0.01, Math.min(0.12, volume * 0.08));
+    const osc1 = audio.createOscillator();
+    osc1.type = "sawtooth";
+    osc1.frequency.value = mode === "bloodmoon" ? 55 : 65.4;
+    const osc2 = audio.createOscillator();
+    osc2.type = "triangle";
+    osc2.frequency.value = mode === "bloodmoon" ? 77.8 : 98.0;
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(audio.destination);
+    osc1.start();
+    osc2.start();
+    ambientNodes = { osc1, osc2, gain };
+  } catch {}
 }

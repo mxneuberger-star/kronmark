@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
-import { playSound, type SoundKind } from "@/game/sound";
+import { playSound, setAmbient, type SoundKind } from "@/game/sound";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, unitLabel, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
   COUNCIL_TECHS,
@@ -325,6 +325,7 @@ export function Kronmark() {
   const [volume, setVolume] = useState(0.7);
   const [uiSfx, setUiSfx] = useState(true);
   const [combatSfx, setCombatSfx] = useState(true);
+  const [ambientOn, setAmbientOn] = useState(false);
   const [smoothAnim, setSmoothAnim] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(320);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -356,6 +357,18 @@ export function Kronmark() {
   volumeRef.current = volume;
   uiSfxRef.current = uiSfx;
   combatSfxRef.current = combatSfx;
+  useEffect(() => {
+    const active = soundOn && ambientOn && state.mode !== "title";
+    const mode =
+      state.mode === "combat"
+        ? "combat"
+        : currentWeekEvent(state).id === "bloodmoon"
+          ? "bloodmoon"
+          : "normal";
+    setAmbient(active, Math.min(0.45, volume * 0.45), mode);
+    return () => setAmbient(false, 0, "normal");
+  }, [soundOn, ambientOn, volume, state.mode, state.day, state.seed]);
+
   const sfx = (kind: SoundKind, override?: { enabled?: boolean; volume?: number; uiSfx?: boolean; combatSfx?: boolean }) => {
     playSound(kind, {
       enabled: override?.enabled ?? soundOnRef.current,
@@ -1301,6 +1314,15 @@ export function Kronmark() {
                       }}
                     >
                       {soundOn ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Dark-Ambient (Welt / Blutmond / Kampf)</span>
+                    <button
+                      className={`btn btn-tiny ${ambientOn ? "btn-primary" : ""}`}
+                      onClick={() => setAmbientOn((v) => !v)}
+                    >
+                      {ambientOn ? "An" : "Aus"}
                     </button>
                   </div>
                   <label className="flex items-center justify-between gap-3">
