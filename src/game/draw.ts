@@ -11,6 +11,7 @@ import {
   type PathNode,
   terrainAt,
   type Terrain,
+  MAP_EVENTS,
 } from "./engine";
 
 const BASE_W = 112;
@@ -393,6 +394,7 @@ interface EntityIndex {
   monsterMap: Map<number, Game["monsters"][number]>;
   chestMap: Map<number, Game["chests"][number]>;
   siteMap: Map<number, NonNullable<Game["sites"]>[number]>;
+  eventSiteMap: Map<number, NonNullable<Game["eventSites"]>[number]>;
   scarMap: Map<number, NonNullable<Game["scars"]>[number]>;
 }
 
@@ -416,9 +418,11 @@ function getEntityIndex(game: Game): EntityIndex {
       if (!s.used) siteMap.set(s.y * W + s.x, s);
     }
   }
+  const eventSiteMap = new Map<number, NonNullable<Game["eventSites"]>[number]>();
+  for (const ev of game.eventSites ?? []) eventSiteMap.set(ev.y * W + ev.x, ev);
   const scarMap = new Map<number, NonNullable<Game["scars"]>[number]>();
   for (const sc of game.scars ?? []) scarMap.set(sc.y * W + sc.x, sc);
-  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, scarMap };
+  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, scarMap };
   indexCache.set(game, idx);
   return idx;
 }
@@ -497,7 +501,7 @@ export function renderWorld(
   const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
   const scroll = Math.floor(time / 80);
 
-  const { townMap, mineMap, monsterMap, chestMap, siteMap, scarMap } = getEntityIndex(game);
+  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, scarMap } = getEntityIndex(game);
 
   const cTL = fromIso(-180, -260, cam);
   const cTR = fromIso(viewW + 180, -260, cam);
@@ -879,6 +883,56 @@ export function renderWorld(
           if (icon) blit(ctx, icon, cx, foot, th() * 0.9);
           nameplate(ctx, cx, foot + 2, site.title);
         }
+        const evSite = eventSiteMap.get(tileKey);
+        if (evSite) {
+          if (!evSite.visited) {
+            const pulse = 0.28 + 0.18 * Math.sin(time / 320 + x * 1.7 + y);
+            // Pulsing arcane-violet & gold ground aura
+            ctx.fillStyle = `rgba(192, 132, 252, ${pulse.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.ellipse(cx, foot, tw() * 0.26, th() * 0.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            // Expanding runic ring
+            const ringPhase = (time / 1500 + (x + y) * 0.13) % 1;
+            ctx.strokeStyle = `rgba(245, 198, 98, ${(0.75 * (1 - ringPhase)).toFixed(2)})`;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.ellipse(cx, foot, tw() * (0.14 + ringPhase * 0.24), th() * (0.1 + ringPhase * 0.18), 0, 0, Math.PI * 2);
+            ctx.stroke();
+            // Grimdark runic waystone obelisk
+            const obH = th() * 0.72;
+            const obW = tw() * 0.12;
+            ctx.fillStyle = "#221a2a";
+            ctx.strokeStyle = "#c084fc";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(cx, foot - obH);
+            ctx.lineTo(cx + obW, foot - obH * 0.25);
+            ctx.lineTo(cx + obW * 0.85, foot);
+            ctx.lineTo(cx - obW * 0.85, foot);
+            ctx.lineTo(cx - obW, foot - obH * 0.25);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Floating glowing sigil above obelisk
+            const sbob = Math.sin(time / 280 + x) * 2.2;
+            ctx.fillStyle = "#fde68a";
+            ctx.font = "700 12px Source Sans 3, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("✦", cx, foot - obH - 4 + sbob);
+            const evTitle = MAP_EVENTS[evSite.eventId]?.title ?? "Weg-Ereignis";
+            nameplate(ctx, cx, foot + 2, `✦ ${evTitle}`);
+          } else {
+            // Subtle spent waystone marker
+            ctx.fillStyle = "rgba(58, 50, 66, 0.72)";
+            ctx.beginPath();
+            ctx.moveTo(cx, foot - th() * 0.34);
+            ctx.lineTo(cx + tw() * 0.08, foot);
+            ctx.lineTo(cx - tw() * 0.08, foot);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
         const lord = game.lord;
         if (lord?.alive && lord.x === x && lord.y === y && (live || lord.stance !== "foe")) {
           const mark = sheet("/game/bandit.png");
@@ -1034,6 +1088,19 @@ export function renderWorld(
         ctx.fillRect(ox + s.x * cw, oy + s.y * ch, Math.max(2.5, cw), Math.max(2.5, ch));
       }
     }
+  }
+  for (const ev of game.eventSites ?? []) {
+    if (ev.visited || !explored(game, ev.x, ev.y)) continue;
+    const ex = ox + ev.x * cw + cw * 0.5;
+    const ey = oy + ev.y * ch + ch * 0.5;
+    ctx.fillStyle = "#c084fc";
+    ctx.beginPath();
+    ctx.moveTo(ex, ey - 2.6);
+    ctx.lineTo(ex + 2.6, ey);
+    ctx.lineTo(ex, ey + 2.6);
+    ctx.lineTo(ex - 2.6, ey);
+    ctx.closePath();
+    ctx.fill();
   }
   if (game.lord?.alive && (inSight(game, game.lord.x, game.lord.y) || game.lord.stance !== "foe")) {
     ctx.fillStyle = "#e89844";

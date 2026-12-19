@@ -2332,6 +2332,7 @@ export function Kronmark() {
           <span className="text-muted">
             ⛏ Minen: <strong className="text-gold">{state.mines.filter((m) => m.owner === state.turn && !m.lordHold).length}</strong>/{state.mines.length}
             {" · "}👹 Monster: <strong className="text-parchment">{state.monsters.length}</strong>
+            {" · "}✦ Events: <strong className="text-gold">{(state.eventSites ?? []).filter((e) => !e.visited).length}</strong>/{(state.eventSites ?? []).length}
           </span>
           {state.mode === "map" && !state.activeMapEvent && (
             <button
