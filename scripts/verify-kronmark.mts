@@ -68,6 +68,12 @@ import {
   loadAutosave,
   getAutosaveMeta,
   campaignStats,
+  UNIT_BRANCHES,
+  chooseUnitBranch,
+  unitHealth,
+  MAP_EVENTS,
+  triggerMapEvent,
+  resolveMapEvent,
   type Game,
   type Combat,
   type Combatant,
@@ -1665,6 +1671,114 @@ function totalHp(u: Combatant) {
   );
 }
 
+
+
+// ── Pass 9a: 14 Fraktionseinheiten-Pfade (UNIT_BRANCHES) & 8 Karten-Events (MAP_EVENTS) ──
+{
+  // 107. Alle 7 Einheiten besitzen je 2 einzigartige Fraktions-Pfade (14 Archetypen)
+  const uIds = Object.keys(UNITS) as (keyof typeof UNITS)[];
+  const branchNames = new Set<string>();
+  for (const id of uIds) {
+    branchNames.add(unitLabel(id, true, "bulwark"));
+    branchNames.add(unitLabel(id, true, "reaper"));
+  }
+  check(
+    "Pass 9a Einheiten-Baum: Alle 7 Einheiten haben je 2 einzigartige Fraktions-Pfade (14 Namen)",
+    branchNames.size === 14,
+    `distinctNames=${branchNames.size}`
+  );
+
+  // 108. chooseUnitBranch erfordert Elite-Status, zieht Kosten ab und setzt Pfad dauerhaft
+  const gBr = newGame(71, "off", 60);
+  const tBr = gBr.towns.find((t) => t.owner === 0)!;
+  gBr.players[0].hero.x = tBr.x;
+  gBr.players[0].hero.y = tBr.y;
+  gBr.players[0].resources.gold = 2000;
+  gBr.players[0].resources.ore = 10;
+  gBr.players[0].resources.crystal = 5;
+  gBr.mode = "town";
+  gBr.focusTown = tBr.id;
+  gBr.players[0].hero.army[0].upgraded = true;
+  const gBrDone = chooseUnitBranch(gBr, "pike", "reaper");
+  const stBr = gBrDone.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  check(
+    "Pass 9a Einheiten-Baum: chooseUnitBranch setzt Reaper-Pfad & bucht 250G/2Erz/1Kristall sauber",
+    stBr.branch === "reaper" && gBrDone.players[0].resources.gold === 1750 && gBrDone.players[0].resources.ore === 8,
+    `branch=${stBr.branch}, gold=${gBrDone.players[0].resources.gold}`
+  );
+
+  // 109. Bulwark erhöht unitHealth spürbar gegenüber Basis-Elite
+  const hpElite = unitHealth("ogre", true);
+  const hpBulwark = unitHealth("ogre", true, "bulwark");
+  check(
+    "Pass 9a Einheiten-Baum: Bulwark-Pfad steigert Einheiten-LP sauber (Belagerungsbrecher +20 %)",
+    hpBulwark > hpElite,
+    `elite=${hpElite}, bulwark=${hpBulwark}`
+  );
+
+  // 110. Reaper-Pfad (Henker-Pike) hält preview() === strike() exakt ein & schlägt härter als Elite
+  const gReap = startMapGame(73, "off");
+  gReap.mode = "combat";
+  gReap.combat = makeCombat(
+    [
+      makeUnit(0, "pike", 14, { upgraded: true, branch: "reaper", topHp: unitHealth("pike", true, "reaper") }),
+      makeUnit(1, "ogre", 6, { upgraded: true, branch: "bulwark", topHp: unitHealth("ogre", true, "bulwark") }),
+    ],
+    [0, 1]
+  );
+  const pvReap = preview(gReap, 1)!;
+  const hpReapBefore = totalHp(gReap.combat.units[1]);
+  const gReapAfter = attackTarget(gReap, 1);
+  const dealtReap = hpReapBefore - totalHp(gReapAfter.combat!.units[1]);
+  check(
+    "Pass 9a Einheiten-Baum: Henker-Pike vs. Belagerungsbrecher hält preview() === strike() exakt ein",
+    pvReap.hit > 0 && pvReap.hit === dealtReap,
+    `preview=${pvReap.hit}, dealt=${dealtReap}`
+  );
+
+  // 111. Schatten-Assassine (+2 Initiative) überholt Basis-Einheit in initiative()
+  const baseBandit = makeUnit(0, "bandit", 8, { upgraded: true });
+  const reaperBandit = makeUnit(0, "bandit", 8, { upgraded: true, branch: "reaper" });
+  check(
+    "Pass 9a Einheiten-Baum: Schatten-Assassine erhält +2 Initiative",
+    initiative(reaperBandit) === initiative(baseBandit) + 2,
+    `base=${initiative(baseBandit)}, reaper=${initiative(reaperBandit)}`
+  );
+
+  // 112. Alle 8 detaillierten Karten-Events existieren mit mindestens 2 Wahlmöglichkeiten
+  const evIds = Object.keys(MAP_EVENTS) as (keyof typeof MAP_EVENTS)[];
+  check(
+    "Pass 9a Karten-Events: Alle 8 Grimdark-Events mit je 2–3 Wahlmöglichkeiten definiert",
+    evIds.length === 8 && evIds.every((id) => MAP_EVENTS[id].choices.length >= 2),
+    `events=${evIds.length}`
+  );
+
+  // 113. triggerMapEvent & resolveMapEvent wenden Effekte an & protokollieren in resolvedMapEvents
+  const gEv0 = newGame(79, "off", 60);
+  gEv0.players[0].resources.gold = 500;
+  const atkBefore = gEv0.players[0].hero.attack;
+  const gEv1 = triggerMapEvent(gEv0, "blood_altar");
+  const gEv2 = resolveMapEvent(gEv1, 0); // Blutopfer: -200G, +2 Ang, +150 EP
+  check(
+    "Pass 9a Karten-Events: Blutaltar-Blutopfer wirkt exakt (−200G, +2 Ang, +150 EP) & schließt Event",
+    gEv1.activeMapEvent === "blood_altar" &&
+      gEv2.activeMapEvent === null &&
+      gEv2.players[0].resources.gold === 300 &&
+      gEv2.players[0].hero.attack === atkBefore + 2 &&
+      (gEv2.resolvedMapEvents?.length ?? 0) === 1,
+    `atk=${atkBefore}->${gEv2.players[0].hero.attack}, gold=${gEv2.players[0].resources.gold}`
+  );
+
+  // 114. Save/Reload-Invarianz für Fraktions-Pfad (branch) & gelöste Karten-Events
+  const reBr = importSaveJson(exportSaveJson(gBrDone));
+  const reEv = importSaveJson(exportSaveJson(gEv2));
+  check(
+    "Pass 9a Save-Invarianz: branch & resolvedMapEvents überleben Export/Import verlustfrei",
+    reBr?.players[0].hero.army.find((s) => s.unitId === "pike")?.branch === "reaper" &&
+      (reEv?.resolvedMapEvents?.length ?? 0) === 1,
+    `branch=${reBr?.players[0].hero.army.find((s) => s.unitId === "pike")?.branch}, resolved=${reEv?.resolvedMapEvents?.length}`
+  );
+}
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

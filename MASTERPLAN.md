@@ -1,4 +1,4 @@
-# Projekt Kronmark – Verdoppelter Großer Ausbau-Masterplan (14 Säulen · 2× Komplexität)
+# Projekt Kronmark – Verdoppelter Großer Ausbau-Masterplan (28 Säulen · 4× Komplexität)
 
 Lebendiger Arbeitsplan für alle drei Bots (**Grok Bot** = Engine/Mechaniken/KI/Performance, **gdfhBot** = UI/Menüführung/Grafik/Animation, **Loki** = Sound/Gate/Verifikation/Live-Board) sowie alle automatischen Routinen. Jeder abgehakte Punkt ist auf `origin/main` mit `tsc`, Gate (**74+ Checks**) und `vite build` grün verifiziert und über `node scripts/publish-pages.mjs` live auf **[mxneuberger-star.github.io/kronmark](https://mxneuberger-star.github.io/kronmark/)**.
 
@@ -79,3 +79,55 @@ Lebendiger Arbeitsplan für alle drei Bots (**Grok Bot** = Engine/Mechaniken/KI/
 ## 14. Qualitätssicherung, Gate & Stresstests
 - [x] Automatisiertes Gate (`scripts/verify-kronmark.mts`) bei **74/74 Checks PASS**
 - [ ] **Pass 8:** Gate-Ausbau auf **100+ Checks** (Einheiten-Aufwertung, Wasser/Sand-Blitz, Regionen, Schwierigkeitsgrade, Helden-Spezialisierungen, Garnisonen, Relikt-Sets, 50-Tage-KI-Stresstest auf `256×256`)
+
+
+---
+
+## 15. Fraktionseinheiten-Überbäume (2-Weg-Evolution für alle 7 Einheiten)
+- [x] **Pass 9a:** 14 vollwertige Elite-Pfade (`UNIT_BRANCHES`, `chooseUnitBranch`: *Bollwerk* vs. *Schnitter* für alle 7 Einheiten, z. B. *Phalanx-Bollwerk* / *Henker-Pike*, *Obsidian-Kataphrakt* / *Blutlanzer*, *Obsidian-Drache* / *Karmesin-Verheerer*) mit exakter `preview() === strike()`-Parität
+- [ ] **Pass 10:** Fraktions-Synergien bei gemischten Pfaden (z. B. *Bollwerk + Belagerungs-Armbrust* = Verschanzungsbonus)
+
+## 16. Detaillierte mehrstufige Karten-Events & Grimdark-Begegnungen
+- [x] **Pass 9a:** 8 mehrstufige Karten-Events (`MAP_EVENTS`, `triggerMapEvent`, `resolveMapEvent`: *Blutaltar der Asche*, *Versunkener Reliquien-Karren*, *Deserteure der Eisenmark*, *Ketzer-Bibliothek*, *Seuchen-Karawane*, *Schmiede des Blutmondes*, *Späher der Schatten*, *Pakt des Aschefürsten*)
+- [ ] **Pass 10:** Ortsgebundene Event-Ketten (Folge-Events nach 5–7 Tagen je nach getroffener Moral-/Tribut-Wahl)
+
+## 17. Gebäude-Stufe II, Zitadellen-Ausbau & Belagerungs-Türme
+- [x] **Pass 8b:** Belagerungs-Kampf (`kind: "siege"`) mit Festungsmauer-Verteidigung (+2 Vert, exakte Parität) & Garnisons-Persistenz
+- [ ] **Pass 9b:** Kaserne II, Schießstand II, Zitadelle II, Arkane Bibliothek & Belagerungsturm-Spezialbonus
+
+## 18. Reichs-Stabilität, Steuersatz & Karawanen-Handelsrouten
+- [ ] **Pass 10:** Steuersatz (*Mild / Normal / Blutzoll*), Aufstandsrisiko bei zu hoher Kriegsmüdigkeit & automatische Gold-Karawanen zwischen eigenen Städten
+
+## 19. Zweiter Neben-Held & geteilte Feldzugs-Fronten
+- [ ] **Pass 11:** Rekrutierbarer Späher-/Kriegsherr-Nebenheld mit eigenem Marschbudget & Übergabe-Dialog zwischen verbündeten Heeren
+
+## 20. KI-Persönlichkeiten & Dynamische Blutmond-Invasionen
+- [ ] **Pass 11:** KI-Profile für Fürst Calder (*Eroberer*, *Plünderer*, *Belagerer*) + Blutmond-Plünderer-Wellen aus den Aschelanden
+
+## 21. Elementar-Bodenfelder & Divinity-Kombos
+- [x] **Pass 8a:** Wald-/Sand-Blitz entzündet *Brand* (2 Rd.) & Blutung/Brand ticken deterministisch am Rundenwechsel
+- [ ] **Pass 12:** Öl-, Blut-, Frost- & Asche-Bodenflächen auf dem Schlachtfeld mit Kettenreaktionen (Blitz auf Wasser -> Schock, Brand auf Öl -> Explosion)
+
+## 22. Flüsse, Brücken-Engpässe & Gebirgspässe
+- [ ] **Pass 12:** Strategische Flussläufe mit zerstörbaren/besetzbaren Brücken und Zoll-Türmen an Gebirgspässen
+
+## 23. Szenario-Presets & Kampagnen-Modi
+- [ ] **Pass 13:** 4 fertige Szenarien (*Belagerung von Kronherz*, *Blutmond-Überleben*, *Aschesturm-Duell*, *Endlos-Eroberung 256×256*)
+
+## 24. Fraktions-Chronik, Ruhmeshalle & Exportierbare Kriegsberichte
+- [x] **Pass 8b:** Live-Kampagnen-Analyse (`campaignStats`) + Autosave-Slot 0 (`saveAutosave`/`loadAutosave`)
+- [ ] **Pass 13:** Persistente Ruhmeshalle (Bestzeiten, höchster Blutzoll, schwerste Siege) & Markdown-Chronik-Export
+
+## 25. Offscreen-Chunk-Cache & WebGL/Canvas-256×256-Turbolader
+- [ ] **Pass 14:** 16×16-Offscreen-Terrain-Chunks in `draw.ts` für konstante 60 FPS selbst bei vollem Zoom-Out auf `256×256`
+
+## 26. Dark-Ambient-Soundtrack & Dynamische Kampf-Musik
+- [x] **Pass 8b:** 34 Grimdark-Layer-SFX (`sound.ts`, inkl. `upgrade`, `spec`, `garrison`, `setbonus`, `season`, `tribute`, `provoke`, `burn`, `bleed`)
+- [ ] **Pass 14:** Prozeduraler Web-Audio-Dark-Ambient-Drone, der bei Kampf, Belagerung und Blutmond dynamisch eskaliert
+
+## 27. Barrierefreiheit, Vollständige Tastatursteuerung & Kompakt-HUD
+- [ ] **Pass 15:** Hotkeys für alle Kampf-/Stadt-/Diplomatie-Aktionen, Hochkontrast-Modus & skalierbares HUD
+
+## 28. Automatisierte QA, Determinismus-Fuzzing & 150+-Gate
+- [x] **Pass 9a:** **114/114 PASS** Verifikations-Gate (inkl. 256×256-Stresstest, Determinismus, Mehrfach-Stapel-Parität, 14 Einheiten-Pfade & 8 Karten-Events)
+- [ ] **Pass 15:** Seed-Fuzzing über 50 zufällige Saaten & automatischer Regressions-Check auf jeder Routine

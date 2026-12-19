@@ -10,6 +10,8 @@ import {
   SPELLS,
   UNITS,
   unitLabel,
+  UNIT_BRANCHES,
+  type UnitBranch,
   buildingById,
   type ArtId,
   type BuildingId,
@@ -37,6 +39,7 @@ export interface Stack {
   upgraded?: boolean;
   bleeding?: number;
   burning?: number;
+  branch?: UnitBranch;
 }
 
 export type Stance = "off" | "foe" | "red" | "blue";
@@ -214,6 +217,7 @@ export interface Combatant {
   upgraded?: boolean;
   bleeding?: number;
   burning?: number;
+  branch?: UnitBranch;
 }
 
 export interface Combat {
@@ -269,6 +273,8 @@ export interface Game {
   bloodToll?: number;
   difficulty?: Difficulty;
   truceUntilDay?: number;
+  activeMapEvent?: MapEventId | null;
+  resolvedMapEvents?: string[];
   note: string;
   debug: boolean;
   winner: 0 | 1 | null;
@@ -582,9 +588,11 @@ function pay(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>)
   for (const k of Object.keys(cost) as ResKey[]) res[k] -= cost[k] ?? 0;
 }
 
-export function unitHealth(unitId: UnitId, upgraded?: boolean): number {
-  const base = UNITS[unitId].health;
-  return upgraded ? Math.round(base * 1.2) : base;
+export function unitHealth(unitId: UnitId, upgraded?: boolean, branch?: UnitBranch): number {
+  let hp = UNITS[unitId].health;
+  if (upgraded) hp = Math.round(hp * 1.2);
+  if (branch) hp = Math.round(hp * UNIT_BRANCHES[unitId][branch].hpMult);
+  return hp;
 }
 
 function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
@@ -594,7 +602,7 @@ function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
       side,
       unitId: s.unitId,
       count: s.count,
-      topHp: unitHealth(s.unitId, s.upgraded),
+      topHp: unitHealth(s.unitId, s.upgraded, s.branch),
       acted: false,
       retaliated: false,
       waited: false,
@@ -602,11 +610,13 @@ function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
       guard: false,
       ...(s.vet ? { vet: Math.min(3, s.vet) } : {}),
       ...(s.upgraded ? { upgraded: true } : {}),
+      ...(s.branch ? { branch: s.branch } : {}),
     }));
 }
 
 export function initiative(u: Combatant) {
-  return Math.max(1, UNITS[u.unitId].speed + (u.haste ?? 0));
+  const bSpd = u.branch ? UNIT_BRANCHES[u.unitId][u.branch].speed : 0;
+  return Math.max(1, UNITS[u.unitId].speed + bSpd + (u.haste ?? 0));
 }
 
 export function moraleOf(army: Stack[]): number {
@@ -732,7 +742,7 @@ export function turnQueue(c: Combat): TurnSlot[] {
 function armyOf(units: Combatant[], side: 0 | 1): Stack[] {
   return units
     .filter((u) => u.side === side && u.count > 0)
-    .map((u) => ({ unitId: u.unitId, count: u.count, ...(u.vet ? { vet: u.vet } : {}), ...(u.upgraded ? { upgraded: true } : {}) }));
+    .map((u) => ({ unitId: u.unitId, count: u.count, ...(u.vet ? { vet: u.vet } : {}), ...(u.upgraded ? { upgraded: true } : {}), ...(u.branch ? { branch: u.branch } : {}) }));
 }
 
 export function activeUnit(c: Combat): Combatant | null {
@@ -749,7 +759,7 @@ function living(c: Combat, side: 0 | 1) {
 
 function applyDamage(target: Combatant, amount: number) {
   let left = amount;
-  const max = unitHealth(target.unitId, target.upgraded);
+  const max = unitHealth(target.unitId, target.upgraded, target.branch);
   if (target.topHp <= 0) target.topHp = max;
   while (left > 0 && target.count > 0) {
     if (left >= target.topHp) {
@@ -829,8 +839,10 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const terrainDef = (g.combat?.terrain === "forest" ? 1 : 0) + (g.combat?.kind === "siege" && def.side === 1 && g.combat.siegeWall ? 2 : 0);
   const weekAtk = wk === "crown" && A.faction === "crown" ? 1 : 0;
   const weekDef = wk === "frost" && D.faction === "wild" ? -1 : 0;
-  const a = A.attack + (att.upgraded ? 2 : 0) + atkBonus + weekAtk;
-  const d = Math.max(0, D.defense + (def.upgraded ? 2 : 0) + defBonus + terrainDef + weekDef);
+  const attB = att.branch ? UNIT_BRANCHES[att.unitId][att.branch] : null;
+  const defB = def.branch ? UNIT_BRANCHES[def.unitId][def.branch] : null;
+  const a = A.attack + (att.upgraded ? 2 : 0) + (attB?.atk ?? 0) + atkBonus + weekAtk;
+  const d = Math.max(0, D.defense + (def.upgraded ? 2 : 0) + (defB?.def ?? 0) + defBonus + terrainDef + weekDef);
   let factor = a >= d ? 1 + 0.05 * (a - d) : 1 / (1 + 0.05 * (d - a));
   factor = Math.max(0.3, Math.min(5, factor));
   const owner = heroForSide(g, att.side);
@@ -855,6 +867,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (owner?.spec === "warlord" && !A.ranged) heroPct += 0.1;
   if (wk === "bloodmoon") heroPct += 0.15;
   if (seasonOfWeek(g.day).id === "ashstorm" && A.ranged) heroPct -= 0.1;
+  if (attB && attB.dmgMult !== 1) heroPct *= attB.dmgMult;
   const target = g.combat?.units.indexOf(def) ?? -1;
   if (g.combat && target >= 0 && g.combat.exposed === target && !A.ranged) heroPct += 0.25;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
@@ -3706,4 +3719,230 @@ export function campaignStats(g: Game, player: 0 | 1 = g.turn): CampaignStats {
     truceDaysLeft,
     winProgress,
   };
+}
+
+export const BRANCH_COST: Partial<Record<ResKey, number>> = { gold: 250, ore: 2, crystal: 1 };
+
+export function chooseUnitBranch(state: Game, unitId: UnitId, branch: UnitBranch): Game {
+  if (state.mode !== "town" || state.focusTown == null) return state;
+  const town0 = state.towns.find((t) => t.id === state.focusTown);
+  if (!town0 || town0.owner !== state.turn || !nearTown(state, town0)) return state;
+  const st0 = state.players[state.turn].hero.army.find((s) => s.unitId === unitId && s.count > 0);
+  if (!st0) return noted(state, "Kein passender Haufen im Heer.");
+  if (!st0.upgraded) return noted(state, "Erst auf Elite aufwerten, dann Fraktions-Pfad wählen.");
+  if (st0.branch) return noted(state, "Dieser Haufen hat seinen Fraktions-Pfad bereits gewählt.");
+  if (!canPay(state.players[state.turn].resources, BRANCH_COST)) {
+    return noted(state, "Benötigt 250 Gold, 2 Erz und 1 Kristall.");
+  }
+  const g = structuredClone(state) as Game;
+  pay(g.players[g.turn].resources, BRANCH_COST);
+  const st = g.players[g.turn].hero.army.find((s) => s.unitId === unitId && s.count > 0)!;
+  st.branch = branch;
+  const def = UNIT_BRANCHES[unitId][branch];
+  pushLog(g, `Fraktions-Pfad gewählt: ${def.name} (${def.blurb})`);
+  return g;
+}
+
+export type MapEventId =
+  | "blood_altar"
+  | "relic_wagon"
+  | "iron_deserters"
+  | "heretic_library"
+  | "plague_caravan"
+  | "bloodmoon_forge"
+  | "shadow_scouts"
+  | "ashlord_pact";
+
+export interface MapEventChoice {
+  label: string;
+  hint: string;
+}
+
+export interface MapEventDef {
+  id: MapEventId;
+  title: string;
+  text: string;
+  choices: MapEventChoice[];
+}
+
+export const MAP_EVENTS: Record<MapEventId, MapEventDef> = {
+  blood_altar: {
+    id: "blood_altar",
+    title: "Blutaltar der Asche",
+    text: "Ein pulsierender Obsidian-Altar am Wegesrand fordert einen Schwur unter karmesinrotem Himmel.",
+    choices: [
+      { label: "Blutopfer darbringen", hint: "+2 Angriff dauerhaft & +150 EP (kostet 200 Gold)" },
+      { label: "Altargold plündern", hint: "+500 Gold, aber −2 Mana" },
+      { label: "Altar läutern", hint: "+6 Mana & +100 EP" },
+    ],
+  },
+  relic_wagon: {
+    id: "relic_wagon",
+    title: "Versunkener Reliquien-Karren",
+    text: "Im schwarzen Morast ragt ein zerborstener Schatzwagen des alten Kronrats empor.",
+    choices: [
+      { label: "Kiste aufbrechen", hint: "+3 Edelsteine & +2 Kristalle" },
+      { label: "Fallen entschärfen & bergen", hint: "+400 Gold & +150 EP" },
+    ],
+  },
+  iron_deserters: {
+    id: "iron_deserters",
+    title: "Deserteure der Eisenmark",
+    text: "Zersprengte Söldner mit verrosteten Hellebarden bieten ihre Klingen gegen Sold an.",
+    choices: [
+      { label: "Anwerben (300 Gold)", hint: "+6 Hellebardiere sofort ins Heer" },
+      { label: "Entwaffnen", hint: "+3 Erz & +200 Gold" },
+    ],
+  },
+  heretic_library: {
+    id: "heretic_library",
+    title: "Ketzer-Bibliothek",
+    text: "Zwischen verkohlten Säulen liegen versiegelte Folianten über Blutmagie und Belagerungskunst.",
+    choices: [
+      { label: "Verbotenen Band studieren", hint: "+8 Mana & +220 EP" },
+      { label: "Schriften dem Feuer übergeben", hint: "+1 Verteidigung dauerhaft & +250 Gold" },
+    ],
+  },
+  plague_caravan: {
+    id: "plague_caravan",
+    title: "Seuchen-Karawane",
+    text: "Eine abgeriegelte Handelskolonne fleht um Vorräte – oder birgt unbewachte Kriegskassen.",
+    choices: [
+      { label: "Vorräte teilen (200 Gold)", hint: "+2 Edelsteine & +250 EP" },
+      { label: "Kriegskasse beschlagnahmen", hint: "+650 Gold & +2 Holz" },
+    ],
+  },
+  bloodmoon_forge: {
+    id: "bloodmoon_forge",
+    title: "Schmiede des Blutmondes",
+    text: "Ein verlassener Schmelzofen glüht noch von vulkanischer Asche – ideal zum Härten von Stahl.",
+    choices: [
+      { label: "Klingen härten (2 Erz)", hint: "+1 Angriff & +1 Verteidigung dauerhaft" },
+      { label: "Ascheglut verkaufen", hint: "+420 Gold & +1 Kristall" },
+    ],
+  },
+  shadow_scouts: {
+    id: "shadow_scouts",
+    title: "Späher der Schatten",
+    text: "Vermummte Kundschafter bieten Karten der Grenzmark und das Versteck feindlicher Patrouillen.",
+    choices: [
+      { label: "Karten kaufen (150 Gold)", hint: "+3 Marschpunkte sofort & +180 EP" },
+      { label: "Späher in den Dienst zwingen", hint: "+4 Schattenwölfe & +100 EP" },
+    ],
+  },
+  ashlord_pact: {
+    id: "ashlord_pact",
+    title: "Pakt des Aschefürsten",
+    text: "Ein Bote in geschwärztem Eisen überbringt ein besiegeltes Angebot aus den Aschelanden.",
+    choices: [
+      { label: "Tribut-Pakt annehmen", hint: "+700 Gold & +2 Kristalle" },
+      { label: "Siegel zerbrechen", hint: "+2 Verteidigung dauerhaft & +250 EP" },
+    ],
+  },
+};
+
+const MAP_EVENT_IDS = Object.keys(MAP_EVENTS) as MapEventId[];
+
+export function triggerMapEvent(state: Game, eventId?: MapEventId): Game {
+  const g = structuredClone(state) as Game;
+  const pick = eventId ?? MAP_EVENT_IDS[(g.seed + g.day * 7 + g.players[g.turn].hero.x + g.players[g.turn].hero.y) % MAP_EVENT_IDS.length];
+  g.activeMapEvent = pick;
+  pushLog(g, `Ereignis auf der Karte: ${MAP_EVENTS[pick].title}.`);
+  return g;
+}
+
+export function resolveMapEvent(state: Game, choiceIndex: number): Game {
+  const id = state.activeMapEvent;
+  if (!id) return state;
+  const def = MAP_EVENTS[id];
+  if (!def || choiceIndex < 0 || choiceIndex >= def.choices.length) return state;
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  const h = p.hero;
+  const r = p.resources;
+  if (id === "blood_altar") {
+    if (choiceIndex === 0) {
+      if (r.gold < 200) return noted(state, "Benötigt 200 Gold für das Blutopfer.");
+      r.gold -= 200;
+      h.attack += 2;
+      h.xp += 150;
+    } else if (choiceIndex === 1) {
+      r.gold += 500;
+      h.mana = Math.max(0, (h.mana ?? 0) - 2);
+    } else {
+      h.mana = (h.mana ?? 0) + 6;
+      h.xp += 100;
+    }
+  } else if (id === "relic_wagon") {
+    if (choiceIndex === 0) {
+      r.gems += 3;
+      r.crystal += 2;
+    } else {
+      r.gold += 400;
+      h.xp += 150;
+    }
+  } else if (id === "iron_deserters") {
+    if (choiceIndex === 0) {
+      if (r.gold < 300) return noted(state, "Benötigt 300 Gold zum Anwerben.");
+      r.gold -= 300;
+      const st = h.army.find((s) => s.unitId === "pike");
+      if (st) st.count += 6;
+      else h.army.push({ unitId: "pike", count: 6 });
+    } else {
+      r.ore += 3;
+      r.gold += 200;
+    }
+  } else if (id === "heretic_library") {
+    if (choiceIndex === 0) {
+      h.mana = (h.mana ?? 0) + 8;
+      h.xp += 220;
+    } else {
+      h.defense += 1;
+      r.gold += 250;
+    }
+  } else if (id === "plague_caravan") {
+    if (choiceIndex === 0) {
+      if (r.gold < 200) return noted(state, "Benötigt 200 Gold für die Vorräte.");
+      r.gold -= 200;
+      r.gems += 2;
+      h.xp += 250;
+    } else {
+      r.gold += 650;
+      r.wood += 2;
+    }
+  } else if (id === "bloodmoon_forge") {
+    if (choiceIndex === 0) {
+      if (r.ore < 2) return noted(state, "Benötigt 2 Erz zum Härten.");
+      r.ore -= 2;
+      h.attack += 1;
+      h.defense += 1;
+    } else {
+      r.gold += 420;
+      r.crystal += 1;
+    }
+  } else if (id === "shadow_scouts") {
+    if (choiceIndex === 0) {
+      if (r.gold < 150) return noted(state, "Benötigt 150 Gold für die Karten.");
+      r.gold -= 150;
+      h.mp += 3;
+      h.xp += 180;
+    } else {
+      const st = h.army.find((s) => s.unitId === "wolf");
+      if (st) st.count += 4;
+      else h.army.push({ unitId: "wolf", count: 4 });
+      h.xp += 100;
+    }
+  } else if (id === "ashlord_pact") {
+    if (choiceIndex === 0) {
+      r.gold += 700;
+      r.crystal += 2;
+    } else {
+      h.defense += 2;
+      h.xp += 250;
+    }
+  }
+  g.activeMapEvent = null;
+  g.resolvedMapEvents = [...(g.resolvedMapEvents ?? []), `${id}@${g.day}`].slice(-60);
+  pushLog(g, `${def.title}: ${def.choices[choiceIndex].label}.`);
+  return g;
 }

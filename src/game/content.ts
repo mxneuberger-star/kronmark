@@ -305,6 +305,51 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   shatter: { id: "shatter", name: "Rüstungsbruch", cost: 3, target: "enemy", blurb: "Macht Ziel bloß und löst Schild & Deckung." },
 };
 
-export function unitLabel(id: UnitId, upgraded?: boolean): string {
+export type UnitBranch = "bulwark" | "reaper";
+
+export interface UnitBranchDef {
+  id: UnitBranch;
+  name: string;
+  atk: number;
+  def: number;
+  hpMult: number;
+  dmgMult: number;
+  speed: number;
+  blurb: string;
+}
+
+export const UNIT_BRANCHES: Record<UnitId, Record<UnitBranch, UnitBranchDef>> = {
+  pike: {
+    bulwark: { id: "bulwark", name: "Phalanx-Bollwerk", atk: 1, def: 3, hpMult: 1.15, dmgMult: 1, speed: 0, blurb: "+3 Vert, +15 % LP – unerschütterlicher Schildwall." },
+    reaper: { id: "reaper", name: "Henker-Pike", atk: 3, def: 0, hpMult: 1, dmgMult: 1.15, speed: 0, blurb: "+3 Ang, +15 % Schaden – spaltet Kavallerie & Bestien." },
+  },
+  bow: {
+    bulwark: { id: "bulwark", name: "Belagerungs-Armbrust", atk: 1, def: 2, hpMult: 1.1, dmgMult: 1.1, speed: 0, blurb: "+2 Vert, +10 % LP & Schaden – durchschlägt Platten." },
+    reaper: { id: "reaper", name: "Blutpfeil-Jäger", atk: 3, def: 0, hpMult: 1, dmgMult: 1.05, speed: 1, blurb: "+3 Ang, +1 Initiative – schneller Salvensturm." },
+  },
+  rider: {
+    bulwark: { id: "bulwark", name: "Obsidian-Kataphrakt", atk: 1, def: 3, hpMult: 1.15, dmgMult: 1, speed: 0, blurb: "+3 Vert, +15 % LP – schwer gepanzerter Durchbruch." },
+    reaper: { id: "reaper", name: "Blutlanzer", atk: 3, def: 0, hpMult: 1, dmgMult: 1.12, speed: 1, blurb: "+3 Ang, +12 % Schaden, +1 Initiative – verheerender Ansturm." },
+  },
+  wolf: {
+    bulwark: { id: "bulwark", name: "Alpha-Rudelführer", atk: 1, def: 2, hpMult: 1.15, dmgMult: 1, speed: 0, blurb: "+2 Vert, +15 % LP – zähes Schattenrudel." },
+    reaper: { id: "reaper", name: "Kehlenreißer", atk: 3, def: 0, hpMult: 1, dmgMult: 1.15, speed: 1, blurb: "+3 Ang, +15 % Schaden, +1 Initiative – erbarmungsloser Jäger." },
+  },
+  bandit: {
+    bulwark: { id: "bulwark", name: "Schildbrecher", atk: 1, def: 2, hpMult: 1.1, dmgMult: 1.1, speed: 0, blurb: "+2 Vert, +10 % Schaden – bricht schwere Linien." },
+    reaper: { id: "reaper", name: "Schatten-Assassine", atk: 3, def: 0, hpMult: 1, dmgMult: 1.1, speed: 2, blurb: "+3 Ang, +2 Initiative – tötet vor dem Gegenschlag." },
+  },
+  ogre: {
+    bulwark: { id: "bulwark", name: "Belagerungsbrecher", atk: 1, def: 3, hpMult: 1.2, dmgMult: 1, speed: 0, blurb: "+3 Vert, +20 % LP – lebender Rammbock." },
+    reaper: { id: "reaper", name: "Blut-Berserker", atk: 4, def: 0, hpMult: 1, dmgMult: 1.12, speed: 0, blurb: "+4 Ang, +12 % Schaden – zerschmettert ganze Reihen." },
+  },
+  wyrm: {
+    bulwark: { id: "bulwark", name: "Obsidian-Drache", atk: 1, def: 3, hpMult: 1.2, dmgMult: 1, speed: 0, blurb: "+3 Vert, +20 % LP – undurchdringliche Schuppen." },
+    reaper: { id: "reaper", name: "Karmesin-Verheerer", atk: 4, def: 0, hpMult: 1, dmgMult: 1.15, speed: 1, blurb: "+4 Ang, +15 % Schaden, +1 Initiative – apokalyptischer Atem." },
+  },
+};
+
+export function unitLabel(id: UnitId, upgraded?: boolean, branch?: UnitBranch): string {
+  if (branch) return UNIT_BRANCHES[id][branch].name;
   return upgraded ? UNITS[id].upgradedName : UNITS[id].name;
 }
