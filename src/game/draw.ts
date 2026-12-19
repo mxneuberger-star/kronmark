@@ -538,7 +538,18 @@ export function renderWorld(
           ctx.strokeStyle = `rgba(250, 236, 196, ${hp.toFixed(2)})`;
           ctx.stroke();
         }
-        if (pass === 0) continue;
+        if (pass === 0) {
+          if (zoom >= 0.45 && (hash(x, y) % 3 === 0)) {
+            const glint = 0.14 + 0.16 * Math.sin(time / 520 + x * 1.3 + y * 0.9);
+            ctx.fillStyle = currentWeekEvent(game).id === "bloodmoon"
+              ? `rgba(220, 68, 72, ${glint.toFixed(2)})`
+              : `rgba(196, 224, 245, ${glint.toFixed(2)})`;
+            const gx = p.x + Math.sin(time / 900 + x) * 4;
+            const gy = p.y + th() * 0.48 + ((hash(x, y) % 5) - 2);
+            ctx.fillRect(gx - 5, gy, 10, 1.4);
+          }
+          continue;
+        }
 
         const cx = p.x;
         const foot = p.y + th() / 2 + 2;
@@ -600,6 +611,28 @@ export function renderWorld(
             const bg = town.owner === 0 ? "rgba(136, 42, 34, 0.86)" : "rgba(34, 72, 118, 0.86)";
             const tag = town.owner === game.turn ? (town.builtToday ? `${town.name} · Gebaut` : `${town.name} · Bauen frei`) : town.name;
             yieldBadge(ctx, cx, foot - th() * 2.45, tag, bg);
+          }
+          if (zoom >= 0.45) {
+            const flk = 0.72 + 0.28 * Math.sin(time / 110 + x * 2.1);
+            for (const dir of [-1, 1]) {
+              const bx = cx + dir * tw() * 0.19;
+              const by = foot - th() * 0.42;
+              const bglow = ctx.createRadialGradient(bx, by, 1, bx, by, 11 * flk);
+              bglow.addColorStop(0, "rgba(255, 196, 92, 0.85)");
+              bglow.addColorStop(0.5, "rgba(218, 72, 24, 0.36)");
+              bglow.addColorStop(1, "rgba(0, 0, 0, 0)");
+              ctx.fillStyle = bglow;
+              ctx.beginPath();
+              ctx.arc(bx, by, 11 * flk, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            const smkPhase = ((time / 1600) + (x * 0.37)) % 1;
+            const sy = foot - th() * (1.85 + smkPhase * 0.9);
+            const sx = cx + tw() * 0.08 + Math.sin(time / 700 + x) * 5;
+            ctx.fillStyle = `rgba(180, 168, 160, ${(0.22 * (1 - smkPhase)).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 3.5 + smkPhase * 6, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
         const live = inSight(game, x, y);
@@ -681,6 +714,15 @@ export function renderWorld(
         game.players.forEach((pl, i) => {
           if (pl.hero.x === x && pl.hero.y === y && game.mode !== "title" && (i === game.turn || live)) {
             if (i === game.turn) {
+              const flicker = 0.92 + 0.08 * Math.sin(time / 140) + 0.05 * Math.cos(time / 230);
+              const torch = ctx.createRadialGradient(cx, foot - th() * 0.45, 4, cx, foot - th() * 0.35, tw() * 1.15 * flicker);
+              torch.addColorStop(0, "rgba(255, 192, 92, 0.28)");
+              torch.addColorStop(0.55, "rgba(188, 76, 28, 0.11)");
+              torch.addColorStop(1, "rgba(0, 0, 0, 0)");
+              ctx.fillStyle = torch;
+              ctx.beginPath();
+              ctx.arc(cx, foot - th() * 0.35, tw() * 1.15 * flicker, 0, Math.PI * 2);
+              ctx.fill();
               const ring = 0.45 + 0.3 * Math.sin(time / 260);
               ctx.strokeStyle = `rgba(246, 216, 132, ${ring.toFixed(2)})`;
               ctx.lineWidth = 2;
@@ -754,6 +796,24 @@ export function renderWorld(
   }
 
   const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
+  // Drifting grimdark embers & ash sparks (zero-allocation deterministic loop)
+  for (let e = 0; e < 26; e++) {
+    const speed = 18 + (e % 5) * 6;
+    const progress = ((time / 1000) * speed + e * 97) % (viewH + 60);
+    const ey = viewH + 30 - progress;
+    const ex = ((e * 193 + 57) % Math.max(1, Math.floor(viewW))) + Math.sin(time / 950 + e * 1.7) * 24;
+    const alpha = Math.sin((progress / (viewH + 60)) * Math.PI) * (isBloodMoon ? 0.65 : 0.48);
+    if (alpha <= 0.03) continue;
+    const sz = e % 4 === 0 ? 2.4 : 1.5;
+    ctx.fillStyle = isBloodMoon
+      ? `rgba(235, 58, 52, ${alpha.toFixed(2)})`
+      : e % 3 === 0
+        ? `rgba(245, 168, 66, ${alpha.toFixed(2)})`
+        : `rgba(220, 96, 42, ${alpha.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(ex, ey, sz, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const bmPulse = isBloodMoon ? 0.08 * Math.sin(time / 480) : 0;
   const vig = ctx.createRadialGradient(viewW / 2, viewH * 0.48, viewH * (isBloodMoon ? 0.2 : 0.24), viewW / 2, viewH * 0.5, viewH * 0.8);
   vig.addColorStop(0, isBloodMoon ? `rgba(120, 12, 18, ${(0.08 + bmPulse * 0.5).toFixed(3)})` : "rgba(0,0,0,0)");
@@ -778,11 +838,29 @@ export function renderWorld(
     ctx.fillStyle = mine.owner == null ? "#d4bc74" : mine.owner === 0 ? "#c85848" : "#5690c8";
     ctx.fillRect(ox + mine.x * cw, oy + mine.y * ch, Math.max(2, cw), Math.max(2, ch));
   }
+  for (const sc of game.scars ?? []) {
+    if (!explored(game, sc.x, sc.y)) continue;
+    ctx.fillStyle = sc.heavy ? "#dc2626" : "rgba(185, 28, 28, 0.78)";
+    ctx.fillRect(ox + sc.x * cw - 0.5, oy + sc.y * ch - 0.5, Math.max(sc.heavy ? 3 : 2, cw), Math.max(sc.heavy ? 3 : 2, ch));
+  }
   if (game.sites) {
     for (const s of game.sites) {
       if (s.used || !explored(game, s.x, s.y)) continue;
-      ctx.fillStyle = "#9ad8ff";
-      ctx.fillRect(ox + s.x * cw, oy + s.y * ch, Math.max(2.5, cw), Math.max(2.5, ch));
+      if (s.kind === "wonder") {
+        const wx = ox + s.x * cw + cw * 0.5;
+        const wy = oy + s.y * ch + ch * 0.5;
+        ctx.fillStyle = "#f5c25b";
+        ctx.beginPath();
+        ctx.moveTo(wx, wy - 3.5);
+        ctx.lineTo(wx + 3.5, wy);
+        ctx.lineTo(wx, wy + 3.5);
+        ctx.lineTo(wx - 3.5, wy);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillStyle = "#9ad8ff";
+        ctx.fillRect(ox + s.x * cw, oy + s.y * ch, Math.max(2.5, cw), Math.max(2.5, ch));
+      }
     }
   }
   if (game.lord?.alive && (inSight(game, game.lord.x, game.lord.y) || game.lord.stance !== "foe")) {
