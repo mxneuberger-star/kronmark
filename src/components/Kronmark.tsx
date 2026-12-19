@@ -826,6 +826,22 @@ export function Kronmark() {
                   </li>
                 );
               })}
+              {state.chronicle && state.chronicle.length > 0 && (
+                <li className="hud-chip border-crimson/60 bg-ink/85 text-xs text-parchment">
+                  <button
+                    type="button"
+                    className="max-w-[260px] truncate text-left hover:text-gold"
+                    title="Neuestes Welt-Ereignis – klicken für Chronik & Kampagnen-Analyse"
+                    onClick={() => {
+                      sfx("click");
+                      setMenuTab("chronicle");
+                      setShowMainMenu(true);
+                    }}
+                  >
+                    📜 {state.chronicle[state.chronicle.length - 1]}
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
         )}
@@ -1734,6 +1750,33 @@ export function Kronmark() {
                       )}
                     </div>
                   </div>
+                </div>
+              </div>
+              <div className="mt-4 border-t border-gold-dim/40 pt-3">
+                <h3 className="font-display text-lg">⚔ Fraktions-Truppenbaum &amp; Konter</h3>
+                <p className="text-xs text-muted">
+                  Basis → ✦ Elite (+2 Ang, +2 Vert, +25 % LP) · Konter: Pike &gt; Reiter · Reiter &gt; Fernkampf &amp; Wildnis · Veteran ★–★★★ bis +30 %.
+                </p>
+                <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                  {(Object.values(UNITS) as (typeof UNITS)[UnitId][]).map((u) => (
+                    <div
+                      key={`tree-${u.id}`}
+                      className="flex items-center justify-between gap-2 border border-gold-dim/35 bg-ink/55 px-2 py-1.5 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-parchment">{u.name}</span>
+                        <span className="mx-1 text-gold">→</span>
+                        <span className="text-gold">✦ {u.upgradedName}</span>
+                        <div className="text-[11px] text-muted">
+                          {u.faction === "crown" ? "Krone" : "Wildnis"} · {u.ranged ? "Fernkampf" : "Nahkampf"} · Wuchs {u.growth}/W
+                        </div>
+                      </div>
+                      <div className="text-right text-[11px] text-muted">
+                        <div>A{u.attack}/V{u.defense} · {u.min}–{u.max}</div>
+                        <div>LP {u.health} · Ini {u.speed}</div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

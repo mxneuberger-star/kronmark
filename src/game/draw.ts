@@ -755,6 +755,27 @@ export function renderWorld(
             const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
             if (hero) {
               const bob = Math.sin(time / 260 + i * 1.4) * 2.2;
+              // Faction fluttering pennant behind hero
+              const px = cx + (i === 0 ? -tw() * 0.24 : tw() * 0.24);
+              const py = foot - th() * 1.35 + bob;
+              const wave = Math.sin(time / 210 + i * 2) * 3.5;
+              ctx.save();
+              ctx.strokeStyle = "#d4a24c";
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(px, foot - th() * 0.2);
+              ctx.lineTo(px, py);
+              ctx.stroke();
+              ctx.fillStyle = i === 0 ? "rgba(185, 28, 36, 0.92)" : "rgba(38, 114, 198, 0.92)";
+              ctx.beginPath();
+              ctx.moveTo(px, py);
+              ctx.lineTo(px + 13, py + 3 + wave * 0.4);
+              ctx.lineTo(px + 9, py + 6 + wave * 0.5);
+              ctx.lineTo(px + 13, py + 9 + wave * 0.35);
+              ctx.lineTo(px, py + 11);
+              ctx.closePath();
+              ctx.fill();
+              ctx.restore();
               blit(ctx, hero, cx, foot + bob, th() * 1.9);
               nameplate(ctx, cx, foot + 2, pl.hero.name);
             }
@@ -775,17 +796,63 @@ export function renderWorld(
           ctx.ellipse(cx, foot, tw() * 0.22, th() * 0.18, 0, 0, Math.PI * 2);
           ctx.fill();
           if (site.kind === "wonder") {
+            // Pulsing relic-gold & crimson vertical sky pillar + double rune ring
+            const wg = ctx.createLinearGradient(cx, foot - th() * 2.4, cx, foot);
+            wg.addColorStop(0, "rgba(212, 162, 76, 0)");
+            wg.addColorStop(0.55, `rgba(220, 48, 48, ${(0.14 + 0.08 * Math.sin(time / 340 + x)).toFixed(2)})`);
+            wg.addColorStop(1, "rgba(245, 198, 98, 0.28)");
+            ctx.fillStyle = wg;
+            ctx.fillRect(cx - tw() * 0.14, foot - th() * 2.4, tw() * 0.28, th() * 2.4);
             ctx.strokeStyle = `rgba(212, 162, 76, ${(0.55 + 0.32 * Math.sin(time / 220 + x)).toFixed(2)})`;
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.ellipse(cx, foot, tw() * 0.31, th() * 0.24, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, foot, tw() * 0.32, th() * 0.24, 0, 0, Math.PI * 2);
             ctx.stroke();
           } else if (site.kind === "well") {
-            ctx.strokeStyle = `rgba(103, 232, 249, ${(0.45 + 0.3 * Math.sin(time / 240 + y)).toFixed(2)})`;
-            ctx.lineWidth = 1.6;
+            // Dual expanding crystal-emerald healing ripples
+            for (let r = 0; r < 2; r++) {
+              const phase = ((time / 1400 + r * 0.5 + x * 0.1) % 1);
+              ctx.strokeStyle = `rgba(103, 232, 249, ${(0.65 * (1 - phase)).toFixed(2)})`;
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.ellipse(cx, foot, tw() * (0.14 + phase * 0.22), th() * (0.1 + phase * 0.16), 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          } else if (site.kind === "shrine") {
+            // Three orbiting arcane rune motes
+            for (let orb = 0; orb < 3; orb++) {
+              const ang = time / 700 + orb * ((Math.PI * 2) / 3) + x;
+              const ox = cx + Math.cos(ang) * tw() * 0.24;
+              const oy = foot - th() * 0.45 + Math.sin(ang) * th() * 0.14;
+              ctx.fillStyle = "rgba(186, 230, 253, 0.85)";
+              ctx.beginPath();
+              ctx.arc(ox, oy, 2.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else if (site.kind === "watchtower") {
+            // Sweeping golden lantern beam cutting through the fog
+            const sweep = Math.sin(time / 950 + y) * 0.55;
+            ctx.save();
+            ctx.translate(cx, foot - th() * 0.8);
+            ctx.rotate(sweep);
+            const lg = ctx.createLinearGradient(0, 0, tw() * 0.55, 0);
+            lg.addColorStop(0, "rgba(250, 214, 128, 0.34)");
+            lg.addColorStop(1, "rgba(250, 214, 128, 0)");
+            ctx.fillStyle = lg;
             ctx.beginPath();
-            ctx.ellipse(cx, foot, tw() * 0.27, th() * 0.21, 0, 0, Math.PI * 2);
-            ctx.stroke();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(tw() * 0.55, -th() * 0.26);
+            ctx.lineTo(tw() * 0.55, th() * 0.26);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          } else if (site.kind === "camp") {
+            // Flickering campfire glow + rising spark
+            const flick = 0.28 + 0.14 * Math.sin(time / 130 + x * 3);
+            ctx.fillStyle = `rgba(249, 115, 22, ${flick.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.ellipse(cx + tw() * 0.08, foot - 2, tw() * 0.16, th() * 0.12, 0, 0, Math.PI * 2);
+            ctx.fill();
           }
           const icon = sheet(
             site.kind === "watchtower" || site.kind === "wonder"
