@@ -51,11 +51,16 @@ import {
   canEnactCouncilTech,
   enactCouncilTech,
   drillStack,
+  upgradeStack,
+  upgradeCost,
+  spellPreview,
+  regionAt,
+  DIFFICULTIES,
   type Game,
   type Combat,
   type Combatant,
 } from "../src/game/engine.ts";
-import { UNITS, SPELLS } from "../src/game/content.ts";
+import { UNITS, SPELLS, unitLabel } from "../src/game/content.ts";
 
 let passed = 0;
 let failed = 0;
@@ -1118,6 +1123,145 @@ function totalHp(u: Combatant) {
     "Grimdark Schlachtfeld-Spuren: Beendeter Kampf erzeugt Narbe (scars) & erhöht Blutzoll (bloodToll)",
     (afterBattle.scars?.length ?? 0) >= 1 && (afterBattle.bloodToll ?? 0) >= 1,
     `scars=${afterBattle.scars?.length ?? 0}, bloodToll=${afterBattle.bloodToll ?? 0}`
+  );
+}
+
+
+// ── Pass 6b / 7a: Einheiten-Aufwertungen (Elite), spellPreview, Wasser/Sand-Blitz, regionAt & DIFFICULTIES ──
+{
+  const ids = Object.keys(UNITS) as (keyof typeof UNITS)[];
+  const allEliteDistinct = ids.length === 7 && ids.every((id) => unitLabel(id, false) !== unitLabel(id, true));
+  check("Pass 6b/7a Elite: unitLabel liefert Basis- & Elite-Namen für alle 7 Einheiten", allEliteDistinct, `count=${ids.length}`);
+
+  // upgradeCost & upgradeStack (benötigt Rekrutierungsgebäude)
+  const gUp = newGame(23, "foe", 60);
+  const t0 = gUp.towns.find((t) => t.owner === 0)!;
+  if (!t0.buildings.includes("barracks")) t0.buildings.push("barracks");
+  gUp.players[0].hero.x = t0.x;
+  gUp.players[0].hero.y = t0.y;
+  gUp.players[0].resources.gold = 9999;
+  gUp.players[0].resources.ore = 99;
+  gUp.players[0].resources.crystal = 20;
+  gUp.mode = "town";
+  gUp.focusTown = t0.id;
+  const st0 = gUp.players[0].hero.army.find((a) => a.unitId === "pike")!;
+  const cost = upgradeCost("pike", st0.count);
+  const gUp1 = upgradeStack(gUp, "pike");
+  const st1 = gUp1.players[0].hero.army.find((a) => a.unitId === "pike")!;
+  const gUp2 = upgradeStack(gUp1, "pike");
+  check(
+    "Pass 6b/7a Elite: upgradeCost & upgradeStack werten Haufen einmalig auf",
+    st1.upgraded === true &&
+      gUp1.players[0].resources.gold === 9999 - (cost.gold ?? 0) &&
+      gUp2.players[0].resources.gold === gUp1.players[0].resources.gold,
+    `upgraded=${st1.upgraded}, gold1=${gUp1.players[0].resources.gold}, gold2=${gUp2.players[0].resources.gold}`
+  );
+
+  // Elite +2 Ang/+2 Vert/+20% LP & exakte Vorschau = Schlag Parität
+  const base = startMapGame(41, "off");
+  base.mode = "combat";
+  base.combat = makeCombat([makeUnit(0, "pike", 20), makeUnit(1, "ogre", 5)], [0, 1]);
+  const elite = structuredClone(base);
+  elite.combat!.units[0].upgraded = true;
+  elite.combat!.units[0].topHp = Math.round(UNITS.pike.health * 1.2);
+  const pBase = preview(base, 1);
+  const pElite = preview(elite, 1);
+  const afterElite = attackTarget(elite, 1);
+  const dealtElite = totalHp(elite.combat!.units[1]) - totalHp(afterElite.combat!.units[1]);
+  check(
+    "Pass 6b/7a Elite: Aufgewerteter Haufen macht mehr Schaden & hält Vorschau = Schlag exakt",
+    Boolean(pBase && pElite && pElite.hit > pBase.hit && dealtElite === pElite.hit),
+    `base=${pBase?.hit}, elitePrev=${pElite?.hit}, dealt=${dealtElite}`
+  );
+
+  // spellPreview & Blitz auf Wasser/Sand (+15% Elementar-Bonus, stapelt mit bloß)
+  const gSp = startMapGame(42, "off");
+  gSp.players[0].hero.mana = 20;
+  gSp.players[0].hero.spells = [...(gSp.players[0].hero.spells ?? []), "bolt"];
+  gSp.mode = "combat";
+  gSp.combat = makeCombat([makeUnit(0, "pike", 15), makeUnit(1, "ogre", 6)], [0, 1]);
+  gSp.combat.terrain = "grass";
+  const spGrass = spellPreview(gSp, "bolt", 1);
+  gSp.combat.terrain = "water";
+  const spWater = spellPreview(gSp, "bolt", 1);
+  gSp.combat.exposed = 1;
+  const spCombo = spellPreview(gSp, "bolt", 1);
+  const expectedCombo = Math.round(Math.round(24 * 1.25) * 1.15);
+  const afterSp = castSpell(gSp, "bolt", 1);
+  const dealtSp = totalHp(gSp.combat.units[1]) - totalHp(afterSp.combat!.units[1]);
+  check(
+    "Pass 6b/7a Magie: spellPreview & Blitz auf Wasser (+15%) + bloß (+25%) exakt identisch mit castSpell",
+    spGrass?.dmg === 24 &&
+      spWater?.dmg === Math.round(24 * 1.15) &&
+      spCombo?.dmg === expectedCombo &&
+      dealtSp === expectedCombo,
+    `grass=${spGrass?.dmg}, water=${spWater?.dmg}, combo=${spCombo?.dmg}, dealt=${dealtSp}`
+  );
+
+  // regionAt
+  const gReg = newGame(24, "foe", 84);
+  const centerReg = regionAt(gReg, Math.floor(gReg.w / 2), Math.floor(gReg.h / 2));
+  const fakeMap: Pick<Game, "w" | "h" | "terrain" | "seed"> = {
+    w: 40,
+    h: 40,
+    seed: 1,
+    terrain: new Array(1600).fill("grass"),
+  };
+  fakeMap.terrain[0] = "water";
+  fakeMap.terrain[1] = "mountain";
+  fakeMap.terrain[2] = "sand";
+  fakeMap.terrain[3] = "forest";
+  fakeMap.terrain[4] = "road";
+  check(
+    "Pass 6b/7a Regionen: regionAt erkennt Kronherz & benannte Grimdark-Biome",
+    centerReg.name === "Kronherz" &&
+      regionAt(fakeMap, 0, 0).name === "Scharlachküste" &&
+      regionAt(fakeMap, 1, 0).name === "Aschegrat" &&
+      regionAt(fakeMap, 2, 0).name === "Knochenöde" &&
+      regionAt(fakeMap, 3, 0).name === "Krähenforst" &&
+      regionAt(fakeMap, 4, 0).name === "Königsstraße",
+    `center=${centerReg.name}`
+  );
+
+  // DIFFICULTIES
+  const gRel = newGame(25, "foe", 60, "relaxed");
+  const gStd = newGame(25, "foe", 60, "kronmark");
+  const gIrn = newGame(25, "foe", 60, "iron");
+  check(
+    "Pass 6b/7a Schwierigkeitsgrade: DIFFICULTIES (Entspannt/Kronmark/Eisern) skalieren Startgold sauber",
+    DIFFICULTIES.relaxed.name === "Entspannt" &&
+      DIFFICULTIES.kronmark.name === "Kronmark" &&
+      DIFFICULTIES.iron.name === "Eisern" &&
+      gRel.players[0].resources.gold > gStd.players[0].resources.gold &&
+      gStd.players[0].resources.gold > gIrn.players[0].resources.gold &&
+      gIrn.difficulty === "iron",
+    `rel=${gRel.players[0].resources.gold}, std=${gStd.players[0].resources.gold}, irn=${gIrn.players[0].resources.gold}`
+  );
+
+  // Alt-Save Rückwärtskompatibilität ohne difficulty/upgraded
+  const gOld = newGame(26, "foe", 36);
+  gOld.mode = "map";
+  const rawOld = JSON.parse(exportSaveJson(gOld));
+  delete rawOld.difficulty;
+  for (const st of rawOld.players[0].hero.army) delete st.upgraded;
+  const loadedOld = importSaveJson(JSON.stringify(rawOld));
+  check(
+    "Pass 6b/7a Rückwärtskompatibilität: Alt-Save ohne difficulty/upgraded lädt verlustfrei",
+    Boolean(loadedOld && loadedOld.w === 36 && loadedOld.players[0].hero.army.length > 0),
+    `w=${loadedOld?.w}`
+  );
+
+  // Calder-KI Tageswechsel mit aktiver Provinz-Kontrolle auf Eisern
+  const gCalder = newGame(27, "foe", 60, "iron");
+  gCalder.mode = "map";
+  for (const m of gCalder.mines) {
+    if (m.x < gCalder.w / 2 && m.y < gCalder.h / 2) m.owner = 0;
+  }
+  const gCalderNext = endTurn(takeSeat(endTurn(gCalder)));
+  check(
+    "Pass 6b/7a Calder-KI: Tageswechsel mit aktiver Provinz-Kontrolle läuft stabil auf Eisern (60x60)",
+    gCalderNext.day === gCalder.day + 1,
+    `day=${gCalderNext.day}`
   );
 }
 
