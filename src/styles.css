@@ -139,3 +139,22 @@
 .btn:active:not(:disabled) {
   transform: translateY(1px);
 }
+
+@keyframes floatUpFade {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.9); }
+  18% { opacity: 1; transform: translate(-50%, -4px) scale(1.06); }
+  100% { opacity: 0; transform: translate(-50%, -34px) scale(0.98); }
+}
+
+.combat-float-popup {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  pointer-events: none;
+  z-index: 30;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+  animation: floatUpFade 1.05s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}

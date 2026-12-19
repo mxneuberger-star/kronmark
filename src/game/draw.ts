@@ -3,6 +3,7 @@ import {
   MAP_H,
   MAP_W,
   currentWeekEvent,
+  seasonOfWeek,
   explored,
   inSight,
   type Game,
@@ -817,13 +818,23 @@ export function renderWorld(
   }
 
   const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
-  // Volumetric diagonal gothic light shafts (warm relic-gold or blood-crimson during Bloodmoon)
+  const season = seasonOfWeek(game.day).id;
+  // Volumetric diagonal gothic light shafts (adapted to Bloodmoon + active Season)
   ctx.save();
   for (let ray = 0; ray < 3; ray++) {
     const rx = viewW * (0.18 + ray * 0.32) + Math.sin(time / 3200 + ray * 1.8) * 36;
-    const rayAlpha = (isBloodMoon ? 0.055 : 0.04) * (0.75 + 0.25 * Math.sin(time / 2400 + ray));
+    const rayAlpha = (isBloodMoon ? 0.058 : season === "harvest" ? 0.052 : 0.04) * (0.75 + 0.25 * Math.sin(time / 2400 + ray));
     const rg = ctx.createLinearGradient(rx, 0, rx + viewW * 0.16, viewH * 0.85);
-    rg.addColorStop(0, isBloodMoon ? `rgba(210, 32, 38, ${rayAlpha.toFixed(3)})` : `rgba(232, 188, 108, ${rayAlpha.toFixed(3)})`);
+    const rayRgb = isBloodMoon
+      ? "210, 32, 38"
+      : season === "bloodfrost"
+        ? "168, 206, 242"
+        : season === "ashstorm"
+          ? "162, 134, 118"
+          : season === "harvest"
+            ? "246, 196, 98"
+            : "224, 194, 132";
+    rg.addColorStop(0, `rgba(${rayRgb}, ${rayAlpha.toFixed(3)})`);
     rg.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = rg;
     ctx.beginPath();
@@ -836,10 +847,20 @@ export function renderWorld(
   }
   // Low-lying atmospheric mist wisps
   for (let m = 0; m < 4; m++) {
-    const mx = ((time / 65 + m * 310) % (viewW + 420)) - 210;
+    const speedDiv = season === "ashstorm" ? 36 : 65;
+    const mx = ((time / speedDiv + m * 310) % (viewW + 420)) - 210;
     const my = viewH * (0.74 + (m % 2) * 0.12);
     const mg = ctx.createRadialGradient(mx, my, 12, mx, my, 190);
-    mg.addColorStop(0, isBloodMoon ? "rgba(96, 16, 22, 0.09)" : "rgba(182, 174, 196, 0.05)");
+    mg.addColorStop(
+      0,
+      isBloodMoon
+        ? "rgba(96, 16, 22, 0.095)"
+        : season === "bloodfrost"
+          ? "rgba(168, 208, 238, 0.075)"
+          : season === "ashstorm"
+            ? "rgba(88, 76, 72, 0.11)"
+            : "rgba(182, 174, 196, 0.055)",
+    );
     mg.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = mg;
     ctx.beginPath();
@@ -848,20 +869,31 @@ export function renderWorld(
   }
   ctx.restore();
 
-  // Drifting grimdark embers & ash sparks (zero-allocation deterministic loop)
-  for (let e = 0; e < 26; e++) {
-    const speed = 18 + (e % 5) * 6;
+  // Drifting grimdark seasonal particles (embers, frost flakes, or ashstorm streaks; zero-allocation loop)
+  const particleCount = season === "ashstorm" || season === "bloodfrost" ? 34 : 26;
+  for (let e = 0; e < particleCount; e++) {
+    const speed = (season === "ashstorm" ? 34 : 18) + (e % 5) * 6;
     const progress = ((time / 1000) * speed + e * 97) % (viewH + 60);
-    const ey = viewH + 30 - progress;
-    const ex = ((e * 193 + 57) % Math.max(1, Math.floor(viewW))) + Math.sin(time / 950 + e * 1.7) * 24;
-    const alpha = Math.sin((progress / (viewH + 60)) * Math.PI) * (isBloodMoon ? 0.65 : 0.48);
+    const falling = season === "bloodfrost" || season === "ashstorm";
+    const ey = falling ? progress - 30 : viewH + 30 - progress;
+    const windDrift = season === "ashstorm" ? (progress * 0.45) : Math.sin(time / 950 + e * 1.7) * 24;
+    const ex = (((e * 193 + 57) + windDrift) % Math.max(1, Math.floor(viewW)) + viewW) % viewW;
+    const alpha = Math.sin((progress / (viewH + 60)) * Math.PI) * (isBloodMoon ? 0.65 : 0.5);
     if (alpha <= 0.03) continue;
     const sz = e % 4 === 0 ? 2.4 : 1.5;
     ctx.fillStyle = isBloodMoon
       ? `rgba(235, 58, 52, ${alpha.toFixed(2)})`
-      : e % 3 === 0
-        ? `rgba(245, 168, 66, ${alpha.toFixed(2)})`
-        : `rgba(220, 96, 42, ${alpha.toFixed(2)})`;
+      : season === "bloodfrost"
+        ? e % 3 === 0
+          ? `rgba(220, 238, 255, ${alpha.toFixed(2)})`
+          : `rgba(210, 88, 96, ${(alpha * 0.85).toFixed(2)})`
+        : season === "ashstorm"
+          ? e % 3 === 0
+            ? `rgba(230, 128, 62, ${alpha.toFixed(2)})`
+            : `rgba(176, 166, 160, ${(alpha * 0.85).toFixed(2)})`
+          : e % 3 === 0
+            ? `rgba(245, 168, 66, ${alpha.toFixed(2)})`
+            : `rgba(220, 96, 42, ${alpha.toFixed(2)})`;
     ctx.beginPath();
     ctx.arc(ex, ey, sz, 0, Math.PI * 2);
     ctx.fill();
