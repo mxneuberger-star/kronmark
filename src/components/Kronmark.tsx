@@ -626,10 +626,15 @@ export function Kronmark() {
         }}
       >
         <canvas ref={canvasRef} className="h-full w-full" />
+        <button
+          className="fixed top-3 right-3 z-[70] flex items-center gap-2 rounded border-2 border-gold bg-crimson/95 px-3.5 py-2 text-sm font-bold tracking-wide text-parchment shadow-[0_6px_22px_rgba(0,0,0,0.85)] transition hover:bg-crimson active:scale-95"
+          title="Hauptmenü öffnen: Optionen, Speichern, Laden & Neubeginn (Esc)"
+          onClick={() => setShowMainMenu((v) => !v)}
+        >
+          <span>☰</span>
+          <span>Hauptmenü</span>
+        </button>
         <div className="absolute top-24 right-3 z-40 flex flex-col gap-2">
-          <button className="btn btn-tiny" onClick={() => setShowMainMenu((v) => !v)}>
-            Hauptmenü
-          </button>
           <button
             className="btn btn-tiny"
             title="Kamera auf eigenen Helden zentrieren (Pos1)"
@@ -892,6 +897,9 @@ export function Kronmark() {
                 <button className="btn btn-primary" onClick={() => dispatch({ type: "boot" })}>
                   Feldzug beginnen
                 </button>
+                <button className="btn" onClick={() => setShowMainMenu(true)}>
+                  ☰ Hauptmenü &amp; Optionen
+                </button>
                 {canLoad && (
                   <button className="btn" onClick={() => dispatch({ type: "load" })}>
                     Weiterspielen
@@ -985,7 +993,7 @@ export function Kronmark() {
           </div>
         )}
         {showMainMenu && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 p-4">
+          <div className="fixed inset-0 z-[65] flex items-center justify-center bg-ink/85 p-4 backdrop-blur-[2px]">
             <div className="frame max-h-[90vh] w-full max-w-md overflow-auto p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-2xl text-gold">Hauptmenü</h2>
