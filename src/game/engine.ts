@@ -182,6 +182,7 @@ export interface Hero {
   mana?: number;
   maxMana?: number;
   spells?: SpellId[];
+  spec?: HeroSpec;
 }
 
 export interface Player {
@@ -766,7 +767,7 @@ export function rank(h: Hero, id: SkillId) {
 
 export function relicSetBonus(h: Hero): { tier: 0 | 1 | 2; name: string | null; attack: number; defense: number; morale: number; move: number } {
   const worn = h.worn ?? {};
-  const count = (worn.weapon ? 1 : 0) + (worn.armor ? 1 : 0) + (worn.relic ? 1 : 0);
+  const count = Object.values(worn).filter(Boolean).length;
   if (count >= 3) return { tier: 2, name: "Kronherrschaft (3/3)", attack: 1, defense: 1, morale: 1, move: 2 };
   if (count >= 2) return { tier: 1, name: "Blutbund (2/3)", attack: 1, defense: 1, morale: 0, move: 0 };
   return { tier: 0, name: null, attack: 0, defense: 0, morale: 0, move: 0 };
