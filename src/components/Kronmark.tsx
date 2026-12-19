@@ -11,7 +11,12 @@ import {
   explorationStats,
   provinceControl,
   FORGE_COST,
+  HERO_SPECS,
   HERO_STANCES,
+  chooseHeroSpec,
+  relicSetBonus,
+  transferGarrison,
+  type HeroSpec,
   setCrownDecree,
   setHeroStance,
   DIFFICULTIES,
@@ -122,6 +127,8 @@ type Action =
   | { type: "council"; techId: CouncilTechId }
   | { type: "drill"; unitId: UnitId }
   | { type: "upgrade"; unitId: UnitId }
+  | { type: "spec"; spec: HeroSpec }
+  | { type: "garrison"; unitId: UnitId; toGarrison: boolean }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -198,6 +205,10 @@ function reducer(state: Game, action: Action): Game {
       return drillStack(state, action.unitId);
     case "upgrade":
       return upgradeStack(state, action.unitId);
+    case "spec":
+      return chooseHeroSpec(state, action.spec);
+    case "garrison":
+      return transferGarrison(state, action.unitId, action.toGarrison);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
@@ -1602,6 +1613,53 @@ export function Kronmark() {
                   </div>
                 </div>
               )}
+              <div className="mt-4 border-t border-gold-dim/40 pt-3">
+                <h3 className="font-display text-lg">Stadt-Garnison</h3>
+                <p className="text-xs text-muted">
+                  Stationiere Haufen zum Schutz deiner Festung oder hole sie zurück ins Heer.
+                </p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider text-gold">Im Heer → Garnison</p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {player.hero.army.map((st) => (
+                        <button
+                          key={`to-gar-${st.unitId}`}
+                          className="btn btn-tiny"
+                          disabled={player.hero.army.length <= 1 && st.count <= 1}
+                          onClick={() => {
+                            sfx("click");
+                            dispatch({ type: "garrison", unitId: st.unitId, toGarrison: true });
+                          }}
+                        >
+                          {st.count} {unitLabel(st.unitId, st.upgraded)} →
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider text-gold">Garnison → Ins Heer</p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {(town.garrison ?? []).length === 0 ? (
+                        <span className="text-xs text-muted">Keine Truppen stationiert.</span>
+                      ) : (
+                        (town.garrison ?? []).map((st) => (
+                          <button
+                            key={`from-gar-${st.unitId}`}
+                            className="btn btn-tiny"
+                            onClick={() => {
+                              sfx("click");
+                              dispatch({ type: "garrison", unitId: st.unitId, toGarrison: false });
+                            }}
+                          >
+                            ← {st.count} {unitLabel(st.unitId, st.upgraded)}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1922,6 +1980,47 @@ export function Kronmark() {
           <p className="text-sm text-muted">
             {player.hero.name} · Stufe {player.hero.level} · Angriff {attackOf(player.hero)} · Rüstung {defenseOf(player.hero)} · Marsch {player.hero.mp}/{moveOf(player.hero)}
           </p>
+          {(() => {
+            const setB = relicSetBonus(player.hero);
+            return (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                {player.hero.spec ? (
+                  <span
+                    className="rounded border border-gold/60 bg-gold/10 px-2 py-0.5 text-gold"
+                    title={HERO_SPECS[player.hero.spec].blurb}
+                  >
+                    ⚔ {HERO_SPECS[player.hero.spec].name}
+                  </span>
+                ) : player.hero.level >= 3 ? (
+                  <div className="flex flex-wrap gap-1">
+                    {(["tactician", "archmage", "warlord"] as const).map((sp) => (
+                      <button
+                        key={sp}
+                        className="btn btn-tiny btn-primary"
+                        title={HERO_SPECS[sp].blurb}
+                        onClick={() => {
+                          sfx("milestone");
+                          dispatch({ type: "spec", spec: sp });
+                        }}
+                      >
+                        ⚔ {HERO_SPECS[sp].name}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-muted">Spezialisierung ab Stufe 3</span>
+                )}
+                {setB.tier > 0 && (
+                  <span
+                    className="rounded border border-crimson/80 bg-crimson/20 px-2 py-0.5 text-red-200"
+                    title={`+${setB.attack} Ang · +${setB.defense} Vert${setB.morale ? ` · +${setB.morale} Moral` : ""}${setB.move ? ` · +${setB.move} Marsch` : ""}`}
+                  >
+                    ✦ {setB.name}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
           {state.lord && (
             <p className="mt-1 text-xs text-muted">
               {state.lord.name} · {state.lord.stance === "foe" ? "Feind" : state.lord.stance === "red" ? "mit Rot" : "mit Blau"}
