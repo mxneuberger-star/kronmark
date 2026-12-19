@@ -395,6 +395,7 @@ interface EntityIndex {
   chestMap: Map<number, Game["chests"][number]>;
   siteMap: Map<number, NonNullable<Game["sites"]>[number]>;
   eventSiteMap: Map<number, NonNullable<Game["eventSites"]>[number]>;
+  merchantMap: Map<number, NonNullable<Game["merchants"]>[number]>;
   scarMap: Map<number, NonNullable<Game["scars"]>[number]>;
 }
 
@@ -422,7 +423,9 @@ function getEntityIndex(game: Game): EntityIndex {
   for (const ev of game.eventSites ?? []) eventSiteMap.set(ev.y * W + ev.x, ev);
   const scarMap = new Map<number, NonNullable<Game["scars"]>[number]>();
   for (const sc of game.scars ?? []) scarMap.set(sc.y * W + sc.x, sc);
-  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, scarMap };
+  const merchantMap = new Map<number, NonNullable<Game["merchants"]>[number]>();
+  for (const m of game.merchants ?? []) merchantMap.set(m.y * W + m.x, m);
+  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap };
   indexCache.set(game, idx);
   return idx;
 }
@@ -501,7 +504,7 @@ export function renderWorld(
   const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
   const scroll = Math.floor(time / 80);
 
-  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, scarMap } = getEntityIndex(game);
+  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap } = getEntityIndex(game);
 
   const cTL = fromIso(-180, -260, cam);
   const cTR = fromIso(viewW + 180, -260, cam);
@@ -933,6 +936,28 @@ export function renderWorld(
             ctx.fill();
           }
         }
+        const merch = merchantMap.get(tileKey);
+        if (merch) {
+          const glow = 0.32 + 0.16 * Math.sin(time / 290 + x + y);
+          ctx.fillStyle = `rgba(251, 191, 36, ${glow.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(cx, foot, tw() * 0.28, th() * 0.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          const mbob = Math.sin(time / 340 + x) * 1.8;
+          // Caravan canopy silhouette
+          ctx.fillStyle = "#5c2d16";
+          ctx.strokeStyle = "#fbbf24";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(cx - tw() * 0.18, foot - th() * 0.48 + mbob, tw() * 0.36, th() * 0.36, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#fef3c7";
+          ctx.font = "700 11px Source Sans 3, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("⚖", cx, foot - th() * 0.22 + mbob);
+          nameplate(ctx, cx, foot + 2, `⚖ ${merch.name} (-${merch.discountPct}%)`);
+        }
         const lord = game.lord;
         if (lord?.alive && lord.x === x && lord.y === y && (live || lord.stance !== "foe")) {
           const mark = sheet("/game/bandit.png");
@@ -1101,6 +1126,11 @@ export function renderWorld(
     ctx.lineTo(ex - 2.6, ey);
     ctx.closePath();
     ctx.fill();
+  }
+  for (const m of game.merchants ?? []) {
+    if (!explored(game, m.x, m.y)) continue;
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillRect(ox + m.x * cw - 1, oy + m.y * ch - 1, Math.max(3, cw + 1), Math.max(3, ch + 1));
   }
   if (game.lord?.alive && (inSight(game, game.lord.x, game.lord.y) || game.lord.stance !== "foe")) {
     ctx.fillStyle = "#e89844";

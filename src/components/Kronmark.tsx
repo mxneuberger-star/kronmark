@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, type SoundKind } from "@/game/sound";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, type ArtId } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -17,6 +17,22 @@ import {
   useUnitAbility,
   type CombatAction,
   type HeroConfig,
+  townMerchantOffer,
+  buyTownGear,
+  sellGear,
+  buyFromMerchant,
+  upgradeGear,
+  enchantGear,
+  tradeMerchantBundle,
+  GEAR_PRICES,
+  GEAR_UPGRADE_COSTS,
+  MAX_GEAR_TIER,
+  GEAR_RUNES,
+  GEAR_RUNE_IDS,
+  ARENA_MODIFIERS,
+  MERCHANT_BUNDLES,
+  type GearRuneId,
+  type MerchantBundleId,
   MAP_EVENTS,
   chooseUnitBranch,
   resolveMapEvent,
@@ -151,6 +167,13 @@ type Action =
   | { type: "branch"; unitId: UnitId; branch: UnitBranch }
   | { type: "mapEvent" }
   | { type: "resolveMapEvent"; choice: number }
+  | { type: "buyTownGear"; townId: number; artId: ArtId }
+  | { type: "sellGear"; artId: ArtId }
+  | { type: "buyFromMerchant"; merchantId: string; artId: ArtId }
+  | { type: "tradeMerchantBundle"; merchantId: string; bundleId: MerchantBundleId }
+  | { type: "closeMerchant" }
+  | { type: "upgradeGear"; artId: ArtId }
+  | { type: "enchantGear"; artId: ArtId; runeId: GearRuneId }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -252,6 +275,23 @@ function reducer(state: Game, action: Action): Game {
       return triggerMapEvent(state);
     case "resolveMapEvent":
       return resolveMapEvent(state, action.choice);
+    case "buyTownGear":
+      return buyTownGear(state, action.townId, action.artId);
+    case "sellGear":
+      return sellGear(state, action.artId);
+    case "buyFromMerchant":
+      return buyFromMerchant(state, action.merchantId, action.artId);
+    case "tradeMerchantBundle":
+      return tradeMerchantBundle(state, action.merchantId, action.bundleId);
+    case "closeMerchant": {
+      const g = structuredClone(state) as Game;
+      g.activeMerchantId = null;
+      return g;
+    }
+    case "upgradeGear":
+      return upgradeGear(state, action.artId);
+    case "enchantGear":
+      return enchantGear(state, action.artId, action.runeId);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg);
       if (action.play) g.mode = "handoff";
@@ -362,7 +402,7 @@ export function Kronmark() {
   const [armedAbility, setArmedAbility] = useState(false);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
   const lastSeqRef = useRef<number>(0);
-  const [townTab, setTownTab] = useState<"build" | "army" | "garrison">("build");
+  const [townTab, setTownTab] = useState<"build" | "army" | "gear" | "garrison">("build");
   const [heroNameInput, setHeroNameInput] = useState("Vaelen Ascheklinge");
   const [heroSigil, setHeroSigil] = useState("👑");
   const [startFaction, setStartFaction] = useState<PlayableFactionId>("crown");
@@ -1073,7 +1113,7 @@ export function Kronmark() {
                     ))}
                   </div>
                   <div>
-                    <p className="text-xs text-muted">Fraktion (3 spielbare Völker)</p>
+                    <p className="text-xs text-muted">Fraktion ({PLAYABLE_FACTION_IDS.length} spielbare Völker)</p>
                     <div className="mt-1 grid gap-1.5">
                       {PLAYABLE_FACTION_IDS.map((fid) => {
                         const f = PLAYABLE_FACTIONS[fid];
@@ -1085,7 +1125,7 @@ export function Kronmark() {
                             onClick={() => setStartFaction(fid)}
                           >
                             <span className="text-xs font-semibold">
-                              {fid === "crown" ? "🏰 " : fid === "ash" ? "🔮 " : "🐺 "}
+                              {fid === "crown" ? "🏰 " : fid === "ash" ? "🔮 " : fid === "ironpact" ? "⚒ " : "🐺 "}
                               {f.name} — <span className="opacity-80">{f.title}</span>
                             </span>
                             <span className="text-[11px] opacity-85">{f.blurb}</span>
@@ -1829,6 +1869,9 @@ export function Kronmark() {
                 <button className={`btn btn-tiny ${townTab === "army" ? "btn-primary" : ""}`} onClick={() => setTownTab("army")}>
                   ⚔ Aushebung, Elite &amp; Überbäume
                 </button>
+                <button className={`btn btn-tiny ${townTab === "gear" ? "btn-primary" : ""}`} onClick={() => setTownTab("gear")}>
+                  🛒 Händler, Schmiede &amp; Runen
+                </button>
                 <button className={`btn btn-tiny ${townTab === "garrison" ? "btn-primary" : ""}`} onClick={() => setTownTab("garrison")}>
                   🛡 Stadt-Garnison ({(town.garrison ?? []).reduce((a, s) => a + s.count, 0)})
                 </button>
@@ -2085,6 +2128,139 @@ export function Kronmark() {
                 </div>
               )}
 
+              {townTab === "gear" && (
+                <div className="mt-3 grid gap-4">
+                  <div>
+                    <h3 className="font-display text-lg">🛒 Stadt-Ausrüstungshändler (Wochen-Angebot)</h3>
+                    <p className="text-xs text-muted">
+                      Wöchentlich wechselnde Waffen, Rüstungen und Relikte direkt für deinen Helden.
+                    </p>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {townMerchantOffer(state, town.id).length === 0 ? (
+                        <p className="text-xs text-muted">Diese Woche ausverkauft — nächste Woche folgt neue Ware.</p>
+                      ) : (
+                        townMerchantOffer(state, town.id).map((offer) => {
+                          const art = ARTS[offer.artId];
+                          return (
+                            <div key={`shop-${offer.artId}`} className="flex items-center justify-between gap-2 border border-gold-dim/40 bg-ink/55 p-2.5">
+                              <div className="flex items-center gap-2">
+                                <img src={`/game/art-${offer.artId}.png`} alt="" className="size-10 shrink-0 object-contain" />
+                                <div>
+                                  <p className="font-display text-sm text-parchment">{art.name}</p>
+                                  <p className="text-[11px] text-muted">{SLOT_LABEL[art.slot]} · {art.blurb}</p>
+                                </div>
+                              </div>
+                              <button
+                                className="btn btn-primary btn-tiny shrink-0"
+                                disabled={player.resources.gold < offer.price}
+                                onClick={() => { sfx("gold"); dispatch({ type: "buyTownGear", townId: town.id, artId: offer.artId }); }}
+                              >
+                                {offer.price} G
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                  <div className="border-t border-gold-dim/40 pt-3">
+                    <h3 className="font-display text-lg">🔨 Waffen-/Rüstungs-Schmiede (+1 bis +{MAX_GEAR_TIER}) &amp; 5 Runen</h3>
+                    <p className="text-xs text-muted">
+                      Werte deine Ausrüstung selbst auf (+1 Ang/Vert/Marsch pro Stufe) und präge eine der 5 Runen ein.
+                    </p>
+                    <div className="mt-2 grid gap-2">
+                      {(() => {
+                        const owned = Array.from(
+                          new Set([
+                            ...(Object.values(player.hero.worn).filter(Boolean) as ArtId[]),
+                            ...player.hero.bag,
+                          ]),
+                        );
+                        if (owned.length === 0) {
+                          return <p className="text-xs text-muted">Noch keine Ausrüstung im Besitz. Kaufe oben oder finde Truhen auf der Karte.</p>;
+                        }
+                        return owned.map((artId) => {
+                          const art = ARTS[artId];
+                          const tier = player.hero.gearUpgrades?.[artId] ?? 0;
+                          const runeId = player.hero.gearRunes?.[artId];
+                          const nextCost = tier < MAX_GEAR_TIER ? GEAR_UPGRADE_COSTS[tier] : null;
+                          const goldCost = nextCost
+                            ? (player.hero.faction === "ironpact" ? Math.round(nextCost.gold * 0.8) : nextCost.gold)
+                            : 0;
+                          const canUp =
+                            nextCost != null &&
+                            player.resources.gold >= goldCost &&
+                            player.resources.ore >= nextCost.ore &&
+                            player.resources.crystal >= nextCost.crystal;
+                          const inBag = player.hero.bag.includes(artId);
+                          const sellVal = Math.round(GEAR_PRICES[artId] * 0.5) + tier * 200;
+                          return (
+                            <div key={`smith-${artId}`} className="border border-gold-dim/40 bg-ink/50 p-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <img src={`/game/art-${artId}.png`} alt="" className="size-10 shrink-0 object-contain" />
+                                  <div>
+                                    <p className="font-display text-sm text-parchment">
+                                      {art.name} {tier > 0 ? <span className="text-gold">+{tier}</span> : null}
+                                      {runeId ? <span className="ml-1.5 text-xs text-purple-300">✦ {GEAR_RUNES[runeId].name}</span> : null}
+                                    </p>
+                                    <p className="text-[11px] text-muted">{SLOT_LABEL[art.slot]} · {art.blurb}</p>
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {nextCost ? (
+                                    <button
+                                      className={`btn btn-tiny ${canUp ? "btn-primary" : ""}`}
+                                      disabled={!canUp}
+                                      onClick={() => { sfx("forge"); dispatch({ type: "upgradeGear", artId }); }}
+                                    >
+                                      🔨 +{tier + 1} ({goldCost}G, {nextCost.ore}E{nextCost.crystal > 0 ? `, ${nextCost.crystal}K` : ""})
+                                    </button>
+                                  ) : (
+                                    <span className="border border-gold/60 bg-gold/15 px-2 py-0.5 text-xs text-gold">★ Max +{MAX_GEAR_TIER}</span>
+                                  )}
+                                  {inBag && (
+                                    <button
+                                      className="btn btn-tiny"
+                                      onClick={() => { sfx("gold"); dispatch({ type: "sellGear", artId }); }}
+                                    >
+                                      Verkaufen (+{sellVal} G)
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-gold-dim/25 pt-1.5">
+                                <span className="text-[10px] uppercase tracking-wider text-muted">Rune:</span>
+                                {GEAR_RUNE_IDS.map((rid) => {
+                                  const r = GEAR_RUNES[rid];
+                                  const activeR = runeId === rid;
+                                  const canR =
+                                    !activeR &&
+                                    player.resources.gold >= r.cost.gold &&
+                                    player.resources.crystal >= r.cost.crystal &&
+                                    player.resources.gems >= r.cost.gems;
+                                  return (
+                                    <button
+                                      key={rid}
+                                      className={`btn btn-tiny ${activeR ? "btn-primary" : ""}`}
+                                      disabled={!canR}
+                                      title={`${r.blurb} (${r.cost.gold}G${r.cost.crystal ? `, ${r.cost.crystal}K` : ""}${r.cost.gems ? `, ${r.cost.gems}Ed` : ""})`}
+                                      onClick={() => { sfx("spell"); dispatch({ type: "enchantGear", artId, runeId: rid }); }}
+                                    >
+                                      {activeR ? "✦ " : ""}{r.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {townTab === "garrison" && (
                 <div className="mt-3">
                   <h3 className="font-display text-lg">🛡 Stadt-Garnison</h3>
@@ -2158,6 +2334,82 @@ export function Kronmark() {
             </div>
           </div>
         )}
+        {state.activeMerchantId && (() => {
+          const merch = state.merchants?.find((m) => m.id === state.activeMerchantId);
+          if (!merch) return null;
+          return (
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4 backdrop-blur-xs">
+              <div className="frame max-h-full w-full max-w-xl overflow-auto p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · -{merch.discountPct}% Rabatt</p>
+                    <h2 className="mt-1 font-display text-2xl text-parchment">⚖ {merch.name}</h2>
+                  </div>
+                  <button className="btn btn-tiny" onClick={() => dispatch({ type: "closeMerchant" })}>
+                    Weiterziehen
+                  </button>
+                </div>
+                <p className="mt-2 text-xs text-muted">
+                  Dein Gold: <strong className="text-gold">{player.resources.gold}</strong> · Holz: {player.resources.wood} · Erz: {player.resources.ore}
+                </p>
+                <div className="mt-3 grid gap-2">
+                  {merch.stock.length === 0 ? (
+                    <p className="text-xs text-muted">Alle Ausrüstungsstücke dieser Karawane wurden erworben.</p>
+                  ) : (
+                    merch.stock.map((artId) => {
+                      const art = ARTS[artId];
+                      const price = Math.max(100, Math.round(GEAR_PRICES[artId] * (1 - merch.discountPct / 100)));
+                      return (
+                        <div key={`cm-${artId}`} className="flex items-center justify-between gap-2 border border-gold-dim/45 bg-ink/55 p-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <img src={`/game/art-${artId}.png`} alt="" className="size-10 shrink-0 object-contain" />
+                            <div>
+                              <p className="font-display text-sm text-parchment">{art.name}</p>
+                              <p className="text-xs text-muted">{SLOT_LABEL[art.slot]} · {art.blurb}</p>
+                            </div>
+                          </div>
+                          <button
+                            className="btn btn-primary btn-tiny shrink-0"
+                            disabled={player.resources.gold < price}
+                            onClick={() => { sfx("gold"); dispatch({ type: "buyFromMerchant", merchantId: merch.id, artId }); }}
+                          >
+                            Kaufen ({price} G)
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                <div className="mt-4 border-t border-gold-dim/40 pt-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gold">📦 Karawanen-Rohstoffpakete</p>
+                  <div className="mt-2 grid gap-1.5">
+                    {(Object.keys(MERCHANT_BUNDLES) as MerchantBundleId[]).map((bid) => {
+                      const b = MERCHANT_BUNDLES[bid];
+                      const canB = (Object.entries(b.pay) as Array<[keyof typeof player.resources, number]>).every(
+                        ([k, v]) => player.resources[k] >= v,
+                      );
+                      return (
+                        <div key={bid} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/35 bg-ink/45 px-2.5 py-2 text-xs">
+                          <div>
+                            <span className="font-semibold text-parchment">{b.name}</span>
+                            <span className="ml-2 text-muted">{b.blurb}</span>
+                          </div>
+                          <button
+                            className="btn btn-tiny"
+                            disabled={!canB}
+                            onClick={() => { sfx("gold"); dispatch({ type: "tradeMerchantBundle", merchantId: merch.id, bundleId: bid }); }}
+                          >
+                            Tauschen
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         {state.mode === "combat" && state.combat && (
           <div
             className="absolute inset-0 flex items-end justify-center bg-ink/80 bg-cover bg-center p-3 sm:items-center"
@@ -2178,8 +2430,16 @@ export function Kronmark() {
                     </p>
                   )}
                   {combatTerrainNote(state.combat.terrain) && (
-                    <p className="mt-1 inline-block border border-gold-dim/60 bg-ink/70 px-2 py-0.5 text-xs text-gold">
+                    <p className="mt-1 mr-1.5 inline-block border border-gold-dim/60 bg-ink/70 px-2 py-0.5 text-xs text-gold">
                       Gelände: {combatTerrainNote(state.combat.terrain)}
+                    </p>
+                  )}
+                  {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
+                    <p
+                      className="mt-1 inline-block border border-purple-500/60 bg-purple-950/50 px-2 py-0.5 text-xs text-purple-200"
+                      title={ARENA_MODIFIERS[state.combat.arenaMod].blurb}
+                    >
+                      🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}: {ARENA_MODIFIERS[state.combat.arenaMod].blurb}
                     </p>
                   )}
                   <p className="mt-2 text-sm text-muted">
@@ -2742,6 +3002,7 @@ export function Kronmark() {
             ⛏ Minen: <strong className="text-gold">{state.mines.filter((m) => m.owner === state.turn && !m.lordHold).length}</strong>/{state.mines.length}
             {" · "}👹 Monster: <strong className="text-parchment">{state.monsters.length}</strong>
             {" · "}✦ Events: <strong className="text-gold">{(state.eventSites ?? []).filter((e) => !e.visited).length}</strong>/{(state.eventSites ?? []).length}
+            {" · "}⚖ Händler: <strong className="text-gold">{(state.merchants ?? []).length}</strong>
           </span>
           {state.mode === "map" && !state.activeMapEvent && (
             <button
