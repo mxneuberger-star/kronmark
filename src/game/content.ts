@@ -377,3 +377,205 @@ export function unitLabel(id: UnitId, upgraded?: boolean, branch?: UnitBranch): 
   if (branch) return UNIT_BRANCHES[id][branch].name;
   return upgraded ? UNITS[id].upgradedName : UNITS[id].name;
 }
+
+// ── Pass 10: 3 Spielbare Fraktionen, Charaktereditor (Herkunft & Perks) & Aktive Einheiten-Fähigkeiten ──
+export type PlayableFactionId = "crown" | "ash" | "wild";
+
+export interface PlayableFactionDef {
+  id: PlayableFactionId;
+  name: string;
+  title: string;
+  blurb: string;
+  color: string;
+  attackBonus: number;
+  defenseBonus: number;
+  mpBonus: number;
+  manaBonus: number;
+  startArmy: Array<{ unitId: UnitId; count: number }>;
+  startSpells?: string[];
+}
+
+export const PLAYABLE_FACTION_IDS: readonly PlayableFactionId[] = ["crown", "ash", "wild"] as const;
+
+export const PLAYABLE_FACTIONS: Record<PlayableFactionId, PlayableFactionDef> = {
+  crown: {
+    id: "crown",
+    name: "Eisenkrone",
+    title: "Bollwerk der alten Mark",
+    blurb: "+1 Verteidigung. Startet mit disziplinierten Pikenwachen und Langbogen-Schützen.",
+    color: "#d4a64a",
+    attackBonus: 0,
+    defenseBonus: 1,
+    mpBonus: 0,
+    manaBonus: 0,
+    startArmy: [
+      { unitId: "pike", count: 14 },
+      { unitId: "bow", count: 8 },
+    ],
+  },
+  ash: {
+    id: "ash",
+    name: "Aschezirkel",
+    title: "Runenmagier & Blut-Alchemisten",
+    blurb: "+1 Angriff, +10 Mana & volles Start-Zauberbuch (Eile, Blitz, Segen, Lähmung).",
+    color: "#a855f7",
+    attackBonus: 1,
+    defenseBonus: 0,
+    mpBonus: 0,
+    manaBonus: 10,
+    startArmy: [
+      { unitId: "bow", count: 10 },
+      { unitId: "pike", count: 10 },
+    ],
+    startSpells: ["haste", "bolt", "bless", "slow"],
+  },
+  wild: {
+    id: "wild",
+    name: "Blutrudel",
+    title: "Wilde Bestien & Grenz-Plünderer",
+    blurb: "+1 Angriff, +2 Bewegung. Startet mit schnellen Schattenwölfen und Plünderern.",
+    color: "#dc2626",
+    attackBonus: 1,
+    defenseBonus: 0,
+    mpBonus: 2,
+    manaBonus: 0,
+    startArmy: [
+      { unitId: "wolf", count: 16 },
+      { unitId: "bandit", count: 10 },
+    ],
+  },
+};
+
+export type HeroOriginId = "warlord" | "runemage" | "treasurer" | "pathfinder";
+
+export interface HeroOriginDef {
+  id: HeroOriginId;
+  name: string;
+  blurb: string;
+}
+
+export const HERO_ORIGIN_IDS: readonly HeroOriginId[] = ["warlord", "runemage", "treasurer", "pathfinder"] as const;
+
+export const HERO_ORIGINS: Record<HeroOriginId, HeroOriginDef> = {
+  warlord: { id: "warlord", name: "Kriegsherr", blurb: "+2 Angriff ab Tag 1 für wuchtige Erstschläge." },
+  runemage: { id: "runemage", name: "Runenmagier", blurb: "+10 Max-Mana & startet sofort mit Blitz und Segen." },
+  treasurer: { id: "treasurer", name: "Schatzmeister", blurb: "+1.000 Gold, +4 Holz & +4 Erz für schnellen Stadtausbau." },
+  pathfinder: { id: "pathfinder", name: "Späher", blurb: "+3 Bewegung & Kundschaften I ab dem ersten Zug." },
+};
+
+export type HeroTraitId = "tactician" | "bloodblade" | "deadeye" | "ironwill" | "scholar" | "raider";
+
+export interface HeroTraitDef {
+  id: HeroTraitId;
+  name: string;
+  blurb: string;
+}
+
+export const HERO_TRAIT_IDS: readonly HeroTraitId[] = [
+  "tactician",
+  "bloodblade",
+  "deadeye",
+  "ironwill",
+  "scholar",
+  "raider",
+] as const;
+
+export const HERO_TRAITS: Record<HeroTraitId, HeroTraitDef> = {
+  tactician: { id: "tactician", name: "Taktiker", blurb: "+1 Initiative für alle eigenen Haufen im Kampf." },
+  bloodblade: { id: "bloodblade", name: "Blutklinge", blurb: "+10 % Nahkampf-Schaden in jedem Gefecht." },
+  deadeye: { id: "deadeye", name: "Scharfschütze", blurb: "+15 % Fernkampf-Schaden in jedem Gefecht." },
+  ironwill: { id: "ironwill", name: "Eiserner Wille", blurb: "+1 Moral im Kampf für häufigere Extrazüge." },
+  scholar: { id: "scholar", name: "Gelehrter", blurb: "+20 % Erfahrung aus allen siegreichen Kämpfen." },
+  raider: { id: "raider", name: "Plünderer", blurb: "+25 % Bonus-Gold aus jedem Kampfsieg." },
+};
+
+export interface UnitAbilityDef {
+  id: string;
+  unitId: UnitId;
+  name: string;
+  blurb: string;
+  kind: "self" | "attack";
+  cooldown: number;
+  dmgMult?: number;
+  ignoreDefense?: boolean;
+  noRetaliation?: boolean;
+  expose?: boolean;
+  bleed?: number;
+  burn?: number;
+  stun?: number;
+}
+
+export const UNIT_ABILITIES: Record<UnitId, UnitAbilityDef> = {
+  pike: {
+    id: "shieldwall",
+    unitId: "pike",
+    name: "Schildwall",
+    blurb: "Verschanzt den Haufen sofort (Schutz + Schild, -55 % eingehender Schaden).",
+    kind: "self",
+    cooldown: 2,
+  },
+  bow: {
+    id: "pierce",
+    unitId: "bow",
+    name: "Durchbohrschuss",
+    blurb: "Gezielter Pfeil (+25 % Schaden), ignoriert Schutz-Haltung & Festungsmauer.",
+    kind: "attack",
+    cooldown: 2,
+    dmgMult: 1.25,
+    ignoreDefense: true,
+    noRetaliation: true,
+  },
+  rider: {
+    id: "lance",
+    unitId: "rider",
+    name: "Lanzen-Sturm",
+    blurb: "Wuchtiger Ansturm (+30 % Schaden), verhindert Gegenschlag & legt das Ziel bloß.",
+    kind: "attack",
+    cooldown: 2,
+    dmgMult: 1.3,
+    noRetaliation: true,
+    expose: true,
+  },
+  wolf: {
+    id: "rend",
+    unitId: "wolf",
+    name: "Blutbiss",
+    blurb: "Zerreißender Biss (+15 % Schaden) und verursacht 3 Runden Blutung.",
+    kind: "attack",
+    cooldown: 2,
+    dmgMult: 1.15,
+    bleed: 3,
+  },
+  bandit: {
+    id: "ambush",
+    unitId: "bandit",
+    name: "Kehlenhieb",
+    blurb: "Heimtückischer Stich (+25 % Schaden), legt Ziel bloß & kein Gegenschlag.",
+    kind: "attack",
+    cooldown: 2,
+    dmgMult: 1.25,
+    noRetaliation: true,
+    expose: true,
+  },
+  ogre: {
+    id: "smash",
+    unitId: "ogre",
+    name: "Erdbeben-Hieb",
+    blurb: "Zermalmender Schlag (+25 % Schaden) & betäubt das Ziel (-2 Initiative).",
+    kind: "attack",
+    cooldown: 2,
+    dmgMult: 1.25,
+    stun: 2,
+  },
+  wyrm: {
+    id: "breath",
+    unitId: "wyrm",
+    name: "Asche-Odem",
+    blurb: "Glühender Feuerstoß (+35 % Schaden), kein Gegenschlag & 3 Runden Brand.",
+    kind: "attack",
+    cooldown: 2,
+    dmgMult: 1.35,
+    noRetaliation: true,
+    burn: 3,
+  },
+};

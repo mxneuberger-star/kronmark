@@ -11,7 +11,15 @@ import {
   UNITS,
   unitLabel,
   UNIT_BRANCHES,
+  UNIT_ABILITIES,
+  PLAYABLE_FACTIONS,
+  HERO_ORIGINS,
+  HERO_TRAITS,
   type UnitBranch,
+  type PlayableFactionId,
+  type HeroOriginId,
+  type HeroTraitId,
+  type UnitAbilityDef,
   buildingById,
   type ArtId,
   type BuildingId,
@@ -40,6 +48,7 @@ export interface Stack {
   bleeding?: number;
   burning?: number;
   branch?: UnitBranch;
+  abilityCd?: number;
 }
 
 export type Stance = "off" | "foe" | "red" | "blue";
@@ -188,6 +197,10 @@ export interface Hero {
   maxMana?: number;
   spells?: SpellId[];
   spec?: HeroSpec;
+  faction?: PlayableFactionId;
+  origin?: HeroOriginId;
+  traits?: HeroTraitId[];
+  portrait?: string;
 }
 
 export interface Player {
@@ -218,6 +231,7 @@ export interface Combatant {
   bleeding?: number;
   burning?: number;
   branch?: UnitBranch;
+  abilityCd?: number;
 }
 
 export interface Combat {
@@ -243,6 +257,20 @@ export interface Combat {
   exposed: number | null;
   spellUsed?: boolean;
   terrain?: Terrain;
+  lastAction?: CombatAction;
+}
+
+export interface CombatAction {
+  seq: number;
+  kind: "melee" | "ranged" | "ability" | "spell" | "wait";
+  actorIdx: number;
+  targetIdx: number | null;
+  dmg: number;
+  backDmg: number;
+  killed: number;
+  flanking?: boolean;
+  abilityId?: string;
+  spellId?: string;
 }
 
 export interface BattleScar {
@@ -641,6 +669,7 @@ export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
     if (g.players[ownerSide].hero.marchStance === "march") m -= 1;
     if (provinceControl(g, ownerSide).active) m += 1;
     if (g.players[ownerSide].council?.includes("war3")) m += 1;
+    if (g.players[ownerSide].hero.traits?.includes("ironwill")) m += 1;
   }
   if (currentWeekEvent(g).id === "bloodmoon") m -= 1;
   return m;
@@ -833,11 +862,19 @@ function luckMult(g: Game, h: Hero, att: Combatant, def: Combatant) {
   return roll < Math.min(60, ranks * 12) ? 1.5 : 1;
 }
 
-function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number) {
+export function isFlanking(c: Combat | null, att: Combatant, def: Combatant): boolean {
+  if (!c || UNITS[att.unitId].ranged) return false;
+  const allies = c.units.filter((u) => u.side === att.side && u.count > 0).length;
+  if (allies < 2) return false;
+  const idxDef = c.units.indexOf(def);
+  return Boolean(def.retaliated || (idxDef >= 0 && c.exposed === idxDef));
+}
+
+function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number }) {
   const A = UNITS[att.unitId];
   const D = UNITS[def.unitId];
   const wk = currentWeekEvent(g).id;
-  const terrainDef = (g.combat?.terrain === "forest" ? 1 : 0) + (g.combat?.kind === "siege" && def.side === 1 && g.combat.siegeWall ? 2 : 0);
+  const terrainDef = opts?.ignoreDefense ? 0 : (g.combat?.terrain === "forest" ? 1 : 0) + (g.combat?.kind === "siege" && def.side === 1 && g.combat.siegeWall ? 2 : 0);
   const weekAtk = wk === "crown" && A.faction === "crown" ? 1 : 0;
   const weekDef = wk === "frost" && D.faction === "wild" ? -1 : 0;
   const attB = att.branch ? UNIT_BRANCHES[att.unitId][att.branch] : null;
@@ -866,6 +903,10 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (att.blessed) heroPct += 0.25;
   if (att.vet) heroPct += 0.1 * Math.min(3, att.vet);
   if (owner?.spec === "warlord" && !A.ranged) heroPct += 0.1;
+  if (owner?.traits?.includes("bloodblade") && !A.ranged) heroPct += 0.1;
+  if (owner?.traits?.includes("deadeye") && A.ranged) heroPct += 0.15;
+  if (isFlanking(g.combat, att, def)) heroPct += 0.15;
+  if (opts?.abilityMult && opts.abilityMult !== 1) heroPct *= opts.abilityMult;
   if (wk === "bloodmoon") heroPct += 0.15;
   if (seasonOfWeek(g.day).id === "ashstorm" && A.ranged) heroPct -= 0.1;
   if (attB && attB.dmgMult !== 1) heroPct *= attB.dmgMult;
@@ -875,7 +916,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   raw *= factor;
   const wall = heroForSide(g, def.side);
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
-  if (def.guard) raw *= 0.6;
+  if (def.guard && !opts?.ignoreDefense) raw *= 0.6;
   if (def.warded) raw *= 0.75;
   return Math.max(1, Math.floor(raw));
 }
@@ -1002,6 +1043,7 @@ function advance(c: Combat, seed?: number, g?: Game) {
       u.retaliated = false;
       u.waited = false;
       u.guard = false;
+      if ((u.abilityCd ?? 0) > 0) u.abilityCd = Math.max(0, (u.abilityCd ?? 0) - 1);
       u.moraleDone = false;
     }
   }
@@ -1091,8 +1133,14 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       wipeHero(g, foe);
       pushLog(g, `${g.players[foe].hero.name} weicht.`);
     }
-    g.players[me].hero.xp += c.prize;
-    pushLog(g, `${g.players[me].hero.name} gewinnt ${c.prize} Erfahrung.`);
+    const xpGain = g.players[me].hero.traits?.includes("scholar") ? Math.round(c.prize * 1.2) : c.prize;
+    g.players[me].hero.xp += xpGain;
+    pushLog(g, `${g.players[me].hero.name} gewinnt ${xpGain} Erfahrung.`);
+    if (g.players[me].hero.traits?.includes("raider") && c.prize > 0) {
+      const bonusGold = Math.max(50, Math.round(c.prize * 0.25) * 4);
+      g.players[me].resources.gold += bonusGold;
+      pushLog(g, `Plünderer-Beute: +${bonusGold} Gold.`);
+    }
     reveal(g, me);
     g.combat = null;
     g.mode = "map";
@@ -1136,6 +1184,8 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const forced = c.sureLuck && att.side === 0;
   const blessed = !!att.blessed;
   const warded = !!def.warded;
+  const flanking = isFlanking(c, att, def);
+  const defCountBefore = def.count;
   const amount = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
   if (volley) {
     c.volley = false;
@@ -1146,7 +1196,8 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   if (blessed) att.blessed = false;
   if (warded) def.warded = false;
   applyDamage(def, amount);
-  const tags = [volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : ""].filter(Boolean).join(", ");
+  const tags = [flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : ""].filter(Boolean).join(", ");
+  let backDmg = 0;
   const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
   c.log = [line, ...c.log].slice(0, 8);
   if (!ranged && !charge && def.count > 0 && !def.retaliated) {
@@ -1154,9 +1205,20 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     const attWarded = !!att.warded;
     const back = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"));
     if (attWarded) att.warded = false;
+    backDmg = back;
     applyDamage(att, back);
     c.log = [`Gegenschlag ${back}${attWarded ? " (Schild)" : ""}.`, ...c.log].slice(0, 8);
   }
+  c.lastAction = {
+    seq: (c.lastAction?.seq ?? 0) + 1,
+    kind: ranged ? "ranged" : "melee",
+    actorIdx: c.units.indexOf(att),
+    targetIdx: c.units.indexOf(def),
+    dmg: amount,
+    backDmg,
+    killed: Math.max(0, defCountBefore - def.count),
+    flanking,
+  };
   att.acted = true;
   if (!living(c, 0)) {
     finishCombat(g, "lose");
@@ -1199,6 +1261,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
     att.blessed ? "Segen" : "",
     def.warded ? "Schild" : "",
     c.terrain === "forest" ? "Wald-Deckung" : "",
+    isFlanking(c, att, def) ? "Flanke" : "",
     c.exposed === target && !ranged ? "bloß" : "",
   ].filter(Boolean);
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
@@ -1231,6 +1294,7 @@ export function waitTurn(state: Game): Game {
   }
   att.waited = true;
   att.acted = true;
+  c.lastAction = { seq: (c.lastAction?.seq ?? 0) + 1, kind: "wait", actorIdx: c.units.indexOf(att), targetIdx: null, dmg: 0, backDmg: 0, killed: 0 };
   c.log = [`${UNITS[att.unitId].name} wartet.`, ...c.log].slice(0, 8);
   advance(c, g.seed, g);
   return g;
@@ -2885,7 +2949,15 @@ function spotNear(
   return null;
 }
 
-export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, difficulty: Difficulty = "kronmark"): Game {
+export interface HeroConfig {
+  name?: string;
+  faction?: PlayableFactionId;
+  origin?: HeroOriginId;
+  traits?: HeroTraitId[];
+  portrait?: string;
+}
+
+export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, difficulty: Difficulty = "kronmark", heroCfg?: HeroConfig): Game {
   const w = Math.max(24, Math.min(256, Math.floor(size)));
   const h = w;
   const scale = w / 36;
@@ -3421,6 +3493,48 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
       game.lord.maxMp = 14;
       game.lord.mp = 14;
       game.lord.army = game.lord.army.map((s) => ({ ...s, count: Math.round(s.count * 1.25) }));
+    }
+  }
+  if (heroCfg) {
+    const p0 = game.players[0];
+    const h0 = p0.hero;
+    if (heroCfg.name && heroCfg.name.trim()) h0.name = heroCfg.name.trim().slice(0, 28);
+    if (heroCfg.portrait) h0.portrait = heroCfg.portrait;
+    if (heroCfg.faction && PLAYABLE_FACTIONS[heroCfg.faction]) {
+      const f = PLAYABLE_FACTIONS[heroCfg.faction];
+      h0.faction = f.id;
+      h0.attack += f.attackBonus;
+      h0.defense += f.defenseBonus;
+      h0.maxMp += f.mpBonus;
+      h0.mp = h0.maxMp;
+      if (f.manaBonus > 0) {
+        h0.maxMana = (h0.maxMana ?? 20) + f.manaBonus;
+        h0.mana = h0.maxMana;
+      }
+      h0.army = f.startArmy.map((s) => ({ ...s }));
+      if (f.startSpells?.length) {
+        h0.spells = Array.from(new Set([...(h0.spells ?? []), ...(f.startSpells as SpellId[])]));
+      }
+    }
+    if (heroCfg.origin && HERO_ORIGINS[heroCfg.origin]) {
+      h0.origin = heroCfg.origin;
+      if (heroCfg.origin === "warlord") h0.attack += 2;
+      else if (heroCfg.origin === "runemage") {
+        h0.maxMana = (h0.maxMana ?? 20) + 10;
+        h0.mana = h0.maxMana;
+        h0.spells = Array.from(new Set([...(h0.spells ?? []), "bolt", "bless"])) as SpellId[];
+      } else if (heroCfg.origin === "treasurer") {
+        p0.resources.gold += 1000;
+        p0.resources.wood += 4;
+        p0.resources.ore += 4;
+      } else if (heroCfg.origin === "pathfinder") {
+        h0.maxMp += 3;
+        h0.mp = h0.maxMp;
+        h0.skills.scouting = Math.max(1, h0.skills.scouting ?? 0);
+      }
+    }
+    if (heroCfg.traits?.length) {
+      h0.traits = Array.from(new Set(heroCfg.traits)).slice(0, 2);
     }
   }
   reveal(game, 0);
@@ -4052,3 +4166,127 @@ export interface MapEventSite {
   eventId: MapEventId;
   visited?: boolean;
 }
+
+// ── Pass 10: Aktive Einheiten-Fähigkeiten im Kampf (mit exakter Vorschau-Parität) ──
+export function abilityPreview(
+  state: Game,
+  target?: number
+): { ability: UnitAbilityDef; hit: number; back: number | null; note: string } | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const g = structuredClone(state) as Game;
+  const c = g.combat!;
+  const att = activeUnit(c);
+  if (!att || att.side !== 0 || (att.abilityCd ?? 0) > 0) return null;
+  const ab = UNIT_ABILITIES[att.unitId];
+  if (ab.kind === "self") {
+    return { ability: ab, hit: 0, back: null, note: `${ab.name}: Schutz + Schild` };
+  }
+  if (target == null) return null;
+  const def = c.units[target];
+  if (!def || def.side !== 1 || def.count <= 0) return null;
+  const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
+    ignoreDefense: ab.ignoreDefense,
+    abilityMult: ab.dmgMult ?? 1,
+  });
+  const ranged = UNITS[att.unitId].ranged;
+  applyDamage(def, hit);
+  const back =
+    !ranged && !ab.noRetaliation && def.count > 0 && !def.retaliated
+      ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"))
+      : null;
+  const tags = [
+    ab.name,
+    ab.ignoreDefense ? "Rüstungsbruch" : "",
+    ab.noRetaliation ? "Kein Gegenschlag" : "",
+    ab.expose ? "Legt bloß" : "",
+    ab.bleed ? `Blutung (${ab.bleed})` : "",
+    ab.burn ? `Brand (${ab.burn})` : "",
+    ab.stun ? `Betäubt (-${ab.stun} Init)` : "",
+  ].filter(Boolean);
+  return { ability: ab, hit, back, note: tags.join(" · ") };
+}
+
+export function useUnitAbility(state: Game, target?: number): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  const g = structuredClone(state) as Game;
+  const c = g.combat!;
+  const att = activeUnit(c);
+  if (!att || att.side !== 0) return state;
+  if ((att.abilityCd ?? 0) > 0) {
+    g.note = `Fähigkeit lädt noch (${att.abilityCd} Runden).`;
+    return g;
+  }
+  const ab = UNIT_ABILITIES[att.unitId];
+  const actorIdx = c.units.indexOf(att);
+  if (ab.kind === "self") {
+    att.guard = true;
+    att.warded = true;
+    att.abilityCd = ab.cooldown;
+    att.acted = true;
+    c.lastAction = {
+      seq: (c.lastAction?.seq ?? 0) + 1,
+      kind: "ability",
+      actorIdx,
+      targetIdx: actorIdx,
+      dmg: 0,
+      backDmg: 0,
+      killed: 0,
+      abilityId: ab.id,
+    };
+    c.log = [`${UNITS[att.unitId].name} nutzt ${ab.name} (Schutz + Schild).`, ...c.log].slice(0, 8);
+    advance(c, g.seed, g);
+    return g;
+  }
+  if (target == null) return state;
+  const def = c.units[target];
+  if (!def || def.side !== 1 || def.count <= 0) return state;
+  const defBefore = def.count;
+  const flanking = isFlanking(c, att, def);
+  const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
+    ignoreDefense: ab.ignoreDefense,
+    abilityMult: ab.dmgMult ?? 1,
+  });
+  if (att.blessed) att.blessed = false;
+  if (def.warded) def.warded = false;
+  applyDamage(def, hit);
+  if (ab.expose) c.exposed = target;
+  if (ab.bleed && def.count > 0) def.bleeding = Math.max(def.bleeding ?? 0, ab.bleed);
+  if (ab.burn && def.count > 0) def.burning = Math.max(def.burning ?? 0, ab.burn);
+  if (ab.stun && def.count > 0) def.haste = (def.haste ?? 0) - ab.stun;
+  att.abilityCd = ab.cooldown;
+  c.log = [`${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!`, ...c.log].slice(0, 8);
+  let backDmg = 0;
+  const ranged = UNITS[att.unitId].ranged;
+  if (!ranged && !ab.noRetaliation && def.count > 0 && !def.retaliated) {
+    def.retaliated = true;
+    const attWarded = !!att.warded;
+    backDmg = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"));
+    if (attWarded) att.warded = false;
+    applyDamage(att, backDmg);
+    c.log = [`Gegenschlag ${backDmg}${attWarded ? " (Schild)" : ""}.`, ...c.log].slice(0, 8);
+  }
+  c.lastAction = {
+    seq: (c.lastAction?.seq ?? 0) + 1,
+    kind: "ability",
+    actorIdx,
+    targetIdx: target,
+    dmg: hit,
+    backDmg,
+    killed: Math.max(0, defBefore - def.count),
+    flanking,
+    abilityId: ab.id,
+  };
+  att.acted = true;
+  if (!living(c, 0)) {
+    finishCombat(g, "lose");
+    return g;
+  }
+  if (!living(c, 1)) {
+    finishCombat(g, "win");
+    return g;
+  }
+  advance(c, g.seed, g);
+  return g;
+}
+
+export { PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, UNIT_ABILITIES, type PlayableFactionId, type HeroOriginId, type HeroTraitId, type UnitAbilityDef } from "./content";

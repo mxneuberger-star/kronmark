@@ -72,8 +72,15 @@ import {
   chooseUnitBranch,
   unitHealth,
   MAP_EVENTS,
+  PLAYABLE_FACTIONS,
+  HERO_ORIGINS,
+  HERO_TRAITS,
+  UNIT_ABILITIES,
   triggerMapEvent,
   resolveMapEvent,
+  abilityPreview,
+  useUnitAbility,
+  isFlanking,
   type Game,
   type Combat,
   type Combatant,
@@ -1859,6 +1866,187 @@ function totalHp(u: Combatant) {
     Boolean(reSilo?.towns.find((t) => t.id === tRes.id)?.buildings.includes("silo")) &&
       reEvSites?.eventSites?.[0]?.visited === true,
     `hasSilo=${reSilo?.towns.find((t) => t.id === tRes.id)?.buildings.includes("silo")}, evVisited=${reEvSites?.eventSites?.[0]?.visited}`
+  );
+}
+
+
+// ── Pass 10: 3 Spielbare Fraktionen, Charaktereditor, Taktisches Kampfsystem & Aktive Fähigkeiten ──
+{
+  // 121. Alle 3 spielbaren Fraktionen, 4 Herkünfte, 6 Perks & 7 Einheiten-Fähigkeiten sauber definiert
+  check(
+    "Pass 10 Definitionen: 3 Fraktionen, 4 Herkünfte, 6 Perks & 7 aktive Einheiten-Fähigkeiten",
+    Object.keys(PLAYABLE_FACTIONS).length === 3 &&
+      Object.keys(HERO_ORIGINS).length === 4 &&
+      Object.keys(HERO_TRAITS).length === 6 &&
+      Object.keys(UNIT_ABILITIES).length === 7,
+    `factions=${Object.keys(PLAYABLE_FACTIONS).length}, origins=${Object.keys(HERO_ORIGINS).length}, traits=${Object.keys(HERO_TRAITS).length}, abilities=${Object.keys(UNIT_ABILITIES).length}`
+  );
+
+  // 122. Charaktereditor: Aschezirkel + Runenmagier + 2 Perks setzt Name, Mana, Zauber & Traits exakt
+  const gAsh = newGame(91, "off", 60, "kronmark", {
+    name: "Malakor",
+    faction: "ash",
+    origin: "runemage",
+    traits: ["tactician", "deadeye"],
+  });
+  const hAsh = gAsh.players[0].hero;
+  check(
+    "Pass 10 Charaktereditor (Aschezirkel): Name, +20 Mana, Start-Zauber & 2 Perks aktiv",
+    hAsh.name === "Malakor" &&
+      hAsh.faction === "ash" &&
+      hAsh.origin === "runemage" &&
+      (hAsh.maxMana ?? 0) >= 40 &&
+      Boolean(hAsh.spells?.includes("bolt") && hAsh.spells?.includes("slow")) &&
+      hAsh.traits?.length === 2,
+    `name=${hAsh.name}, mana=${hAsh.maxMana}, spells=${hAsh.spells?.join(",")}, traits=${hAsh.traits?.join(",")}`
+  );
+
+  // 123. Charaktereditor: Blutrudel + Schatzmeister startet mit Wölfen/Plünderern & +1000G/+4H/+4E
+  const gBase = newGame(93, "off", 60, "kronmark");
+  const gWild = newGame(93, "off", 60, "kronmark", {
+    name: "Ragnar",
+    faction: "wild",
+    origin: "treasurer",
+    traits: ["bloodblade", "raider"],
+  });
+  check(
+    "Pass 10 Charaktereditor (Blutrudel): Startheer Wölfe+Plünderer, +2 Bewegung & +1000 Gold",
+    gWild.players[0].hero.army[0].unitId === "wolf" &&
+      gWild.players[0].hero.maxMp === gBase.players[0].hero.maxMp + 2 &&
+      gWild.players[0].resources.gold === gBase.players[0].resources.gold + 1000,
+    `unit0=${gWild.players[0].hero.army[0].unitId}, mp=${gWild.players[0].hero.maxMp}, gold=${gWild.players[0].resources.gold}`
+  );
+
+  // 124. Taktiker-Perk (+1 Init) & Eiserner Wille (+1 Moral) wirken im Kampf
+  const gTac = startMapGame(95, "off");
+  gTac.players[0].hero.traits = ["tactician", "ironwill"];
+  const m0 = gTac.monsters[0];
+  gTac.players[0].hero.x = Math.max(0, m0.x - 1);
+  gTac.players[0].hero.y = m0.y;
+  gTac.players[0].hero.mp = 20;
+  gTac.terrain[m0.y * gTac.w + gTac.players[0].hero.x] = "road";
+  gTac.terrain[m0.y * gTac.w + m0.x] = "road";
+  const gTacC = tryMove(gTac, m0.x, m0.y);
+  const myFirst = gTacC.combat!.units.find((u) => u.side === 0)!;
+  check(
+    "Pass 10 Perks im Kampf: Taktiker setzt +1 Haste/Initiative auf eigene Haufen",
+    gTacC.mode === "combat" && myFirst.haste >= 1,
+    `haste=${myFirst.haste}`
+  );
+
+  // 125. Flankenangriff (+15 % Nahkampfschaden) hält preview() === strike() exakt ein
+  const gFlank = structuredClone(gTacC);
+  const cFlank = gFlank.combat!;
+  // Ensure active unit is melee side 0 and there are >=2 living allies, and enemy has retaliated
+  if (cFlank.units.filter((u) => u.side === 0 && u.count > 0).length < 2) {
+    cFlank.units.push({ side: 0, unitId: "bow", count: 6, topHp: UNITS.bow.health, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 });
+  }
+  const meleeIdx = cFlank.units.findIndex((u) => u.side === 0 && !UNITS[u.unitId].ranged && u.count > 0);
+  const foeIdx = cFlank.units.findIndex((u) => u.side === 1 && u.count > 0);
+  cFlank.order = [meleeIdx, foeIdx];
+  cFlank.cursor = 0;
+  cFlank.units[meleeIdx].acted = false;
+  cFlank.units[foeIdx].retaliated = true;
+  cFlank.units[foeIdx].count = 20;
+  cFlank.units[foeIdx].topHp = UNITS[cFlank.units[foeIdx].unitId].health;
+  const hpBeforeFlank = (cFlank.units[foeIdx].count - 1) * UNITS[cFlank.units[foeIdx].unitId].health + cFlank.units[foeIdx].topHp;
+  const pFlank = preview(gFlank, foeIdx)!;
+  const gFlankAfter = attackTarget(gFlank, foeIdx);
+  const foeAfterFlank = gFlankAfter.combat!.units[foeIdx];
+  const hpAfterFlank = (foeAfterFlank.count - 1) * UNITS[foeAfterFlank.unitId].health + foeAfterFlank.topHp;
+  check(
+    "Pass 10 Flanken-Parität: Flankenangriff in Vorschau & Schlag exakt identisch + lastAction gefüllt",
+    isFlanking(cFlank, cFlank.units[meleeIdx], cFlank.units[foeIdx]) &&
+      Boolean(pFlank.note?.includes("Flanke")) &&
+      hpBeforeFlank - hpAfterFlank === pFlank.hit &&
+      gFlankAfter.combat!.lastAction?.flanking === true &&
+      gFlankAfter.combat!.lastAction?.dmg === pFlank.hit,
+    `preview=${pFlank.hit}, actual=${hpBeforeFlank - hpAfterFlank}, note=${pFlank.note}, lastAction=${JSON.stringify(gFlankAfter.combat!.lastAction)}`
+  );
+
+  // 126. Aktive Einheiten-Fähigkeit (Selbst-Buff): Pikenwache Schildwall setzt guard+warded & Cooldown 2
+  const gSw = structuredClone(gFlank);
+  const cSw = gSw.combat!;
+  cSw.units[meleeIdx].unitId = "pike";
+  cSw.units[meleeIdx].abilityCd = 0;
+  const swPrev = abilityPreview(gSw);
+  const gSwAfter = useUnitAbility(gSw);
+  const swUnit = gSwAfter.combat!.units[meleeIdx];
+  check(
+    "Pass 10 Aktive Fähigkeit (Schildwall): Selbst-Buff setzt guard, warded, Cooldown 2 & lastAction",
+    swPrev?.ability.id === "shieldwall" &&
+      swUnit.guard === true &&
+      swUnit.warded === true &&
+      swUnit.abilityCd === 2 &&
+      gSwAfter.combat!.lastAction?.abilityId === "shieldwall",
+    `guard=${swUnit.guard}, warded=${swUnit.warded}, cd=${swUnit.abilityCd}`
+  );
+
+  // 127. Aktive Einheiten-Fähigkeit (Angriff): Langbogen Durchbohrschuss — abilityPreview === useUnitAbility exakt!
+  const gPierce = structuredClone(gFlank);
+  const cP = gPierce.combat!;
+  cP.units[meleeIdx].unitId = "bow";
+  cP.units[meleeIdx].abilityCd = 0;
+  cP.units[foeIdx].guard = true;
+  cP.units[foeIdx].count = 20;
+  cP.units[foeIdx].topHp = UNITS[cP.units[foeIdx].unitId].health;
+  const normPrev = preview(gPierce, foeIdx)!;
+  const abPrev = abilityPreview(gPierce, foeIdx)!;
+  const hpBeforeP = (cP.units[foeIdx].count - 1) * UNITS[cP.units[foeIdx].unitId].health + cP.units[foeIdx].topHp;
+  const gPAfter = useUnitAbility(gPierce, foeIdx);
+  const foePAfter = gPAfter.combat!.units[foeIdx];
+  const hpAfterP = (foePAfter.count - 1) * UNITS[foePAfter.unitId].health + foePAfter.topHp;
+  check(
+    "Pass 10 Aktive Fähigkeit (Durchbohrschuss): ignoriert Schutz-Haltung & abilityPreview === useUnitAbility exakt",
+    abPrev.hit > normPrev.hit &&
+      hpBeforeP - hpAfterP === abPrev.hit &&
+      gPAfter.combat!.lastAction?.abilityId === "pierce" &&
+      gPAfter.combat!.units[meleeIdx].abilityCd === 2,
+    `norm=${normPrev.hit}, piercePrev=${abPrev.hit}, actual=${hpBeforeP - hpAfterP}`
+  );
+
+  // 128. Aktive Einheiten-Fähigkeit (Wolf Blutbiss): verursacht Schaden & setzt 3 Runden Blutung
+  const gRend = structuredClone(gFlank);
+  const cR = gRend.combat!;
+  cR.units[meleeIdx].unitId = "wolf";
+  cR.units[meleeIdx].abilityCd = 0;
+  cR.units[foeIdx].bleeding = 0;
+  const gRendAfter = useUnitAbility(gRend, foeIdx);
+  check(
+    "Pass 10 Aktive Fähigkeit (Blutbiss): setzt 3 Runden Blutung auf Ziel-Haufen",
+    (gRendAfter.combat!.units[foeIdx].bleeding ?? 0) === 3,
+    `bleeding=${gRendAfter.combat!.units[foeIdx].bleeding}`
+  );
+
+  // 129. Charaktereditor-Perks (Gelehrter +20 % EP & Plünderer Bonus-Gold) wirken beim Kampfsieg
+  const gWinTest = structuredClone(gFlank);
+  gWinTest.players[0].hero.traits = ["scholar", "raider"];
+  const xpBefore = gWinTest.players[0].hero.xp;
+  const goldBefore = gWinTest.players[0].resources.gold;
+  gWinTest.combat!.prize = 100;
+  gWinTest.combat!.units.forEach((u, i) => {
+    if (u.side === 1 && i !== foeIdx) u.count = 0;
+  });
+  gWinTest.combat!.units[foeIdx].count = 1;
+  gWinTest.combat!.units[foeIdx].topHp = 1;
+  const gWon = attackTarget(gWinTest, foeIdx);
+  check(
+    "Pass 10 Perks beim Sieg: Gelehrter (+20 % EP) & Plünderer (+Bonus-Gold) greifen sauber",
+    gWon.mode === "map" &&
+      (gWon.players[0].hero.xp >= xpBefore + 120 || gWon.players[0].hero.level > gWinTest.players[0].hero.level) &&
+      gWon.players[0].resources.gold > goldBefore,
+    `gold=${goldBefore}->${gWon.players[0].resources.gold}, xp=${xpBefore}->${gWon.players[0].hero.xp}, lvl=${gWon.players[0].hero.level}`
+  );
+
+  // 130. Save/Reload-Invarianz für Charaktereditor-Felder (faction, origin, traits)
+  const reAsh = importSaveJson(exportSaveJson(gAsh));
+  check(
+    "Pass 10 Save-Invarianz: Fraktion, Herkunft & Perks überleben Export/Import verlustfrei",
+    reAsh?.players[0].hero.faction === "ash" &&
+      reAsh?.players[0].hero.origin === "runemage" &&
+      reAsh?.players[0].hero.traits?.includes("tactician") &&
+      reAsh?.players[0].hero.traits?.includes("deadeye"),
+    `faction=${reAsh?.players[0].hero.faction}, origin=${reAsh?.players[0].hero.origin}, traits=${reAsh?.players[0].hero.traits?.join(",")}`
   );
 }
 
