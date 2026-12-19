@@ -32,6 +32,7 @@ export type Mode = "title" | "handoff" | "map" | "town" | "combat" | "victory";
 export interface Stack {
   unitId: UnitId;
   count: number;
+  vet?: number;
 }
 
 export type Stance = "off" | "foe" | "red" | "blue";
@@ -96,7 +97,7 @@ export interface Site {
   id: string;
   x: number;
   y: number;
-  kind: "shrine" | "hermit" | "camp" | "watchtower" | "well";
+  kind: "shrine" | "hermit" | "camp" | "watchtower" | "well" | "wonder";
   title: string;
   text: string;
   used: boolean;
@@ -188,6 +189,7 @@ export interface Combatant {
   blessed?: boolean;
   warded?: boolean;
   moraleDone?: boolean;
+  vet?: number;
 }
 
 export interface Combat {
@@ -538,6 +540,7 @@ function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
       waited: false,
       haste,
       guard: false,
+      ...(s.vet ? { vet: Math.min(3, s.vet) } : {}),
     }));
 }
 
@@ -665,7 +668,7 @@ export function turnQueue(c: Combat): TurnSlot[] {
 }
 
 function armyOf(units: Combatant[], side: 0 | 1): Stack[] {
-  return units.filter((u) => u.side === side && u.count > 0).map((u) => ({ unitId: u.unitId, count: u.count }));
+  return units.filter((u) => u.side === side && u.count > 0).map((u) => ({ unitId: u.unitId, count: u.count, ...(u.vet ? { vet: u.vet } : {}) }));
 }
 
 export function activeUnit(c: Combat): Combatant | null {
@@ -772,6 +775,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     if (att.guard) heroPct += 0.3;
   }
   if (att.blessed) heroPct += 0.25;
+  if (att.vet) heroPct += 0.1 * Math.min(3, att.vet);
   const target = g.combat?.units.indexOf(def) ?? -1;
   if (g.combat && target >= 0 && g.combat.exposed === target && !A.ranged) heroPct += 0.25;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
@@ -1889,6 +1893,24 @@ export function forgeEmpower(state: Game, stat: "attack" | "defense"): Game {
   return g;
 }
 
+export function drillStack(state: Game, unitId: UnitId): Game {
+  if (state.mode !== "town" || state.focusTown == null) return state;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return state;
+  const p0 = state.players[state.turn];
+  const st0 = p0.hero.army.find((s) => s.unitId === unitId && s.count > 0);
+  if (!st0) return noted(state, "Dieser Haufen steht nicht im Heer.");
+  if ((st0.vet ?? 0) >= 3) return noted(state, `${UNITS[unitId].name} trägt bereits Veteranen-Rang 3.`);
+  if (!canPay(p0.resources, { gold: 300, ore: 1 })) return noted(state, "Truppen-Drill kostet 300 Gold und 1 Erz.");
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  pay(p.resources, { gold: 300, ore: 1 });
+  const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
+  st.vet = Math.min(3, (st.vet ?? 0) + 1);
+  pushLog(g, `${UNITS[unitId].name} erreicht Veteranen-Rang ${st.vet} (+${st.vet * 10} % Schaden).`);
+  return g;
+}
+
 export function recruit(state: Game, unitId: UnitId, count: number): Game {
   if (state.mode !== "town" || state.focusTown == null || count <= 0) return state;
   const g = structuredClone(state) as Game;
@@ -2288,6 +2310,21 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
       res.gems += 1;
       hero.xp += 20;
       pushLog(g, "Die Quelle schenkt Kristall, Edelstein und Erfahrung.");
+      tryLevel(g);
+    }
+  } else if (site.kind === "wonder") {
+    if (pick === "a") {
+      hero.attack += 1;
+      hero.defense += 1;
+      paintSight(g.seen[g.turn], g.w, g.h, site.x, site.y, 14);
+      checkExplorationMilestones(g, g.turn);
+      pushLog(g, `${site.title} weiht ${hero.name}: +1 Angriff, +1 Verteidigung & weite Sicht.`);
+    } else {
+      res.gold += 600;
+      res.crystal += 2;
+      res.gems += 2;
+      hero.xp += 45;
+      pushLog(g, `${site.title} birgt Schätze: +600 Gold, +2 Kristalle, +2 Edelsteine & +45 XP.`);
       tryLevel(g);
     }
   } else if (res.gold < 300 && pick === "a") {
@@ -2869,6 +2906,43 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W):
           used: false,
         },
       );
+    }
+    const wonders = pairAround({ x: Math.round(w * 0.38), y: Math.round(h * 0.22) }, 2, 14);
+    if (wonders) {
+      sites.push(
+        {
+          id: "wonder-a",
+          x: wonders[0].x,
+          y: wonders[0].y,
+          kind: "wonder",
+          title: "Kristallkrater",
+          text: "Ein uraltes Naturwunder. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?",
+          used: false,
+        },
+        {
+          id: "wonder-b",
+          x: wonders[1].x,
+          y: wonders[1].y,
+          kind: "wonder",
+          title: "Sonnenspitze",
+          text: "Ein uraltes Naturwunder. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?",
+          used: false,
+        },
+      );
+    }
+    if (w >= 160) {
+      const midW = openNear({ x: cx, y: cy }, 3, 18);
+      if (midW) {
+        sites.push({
+          id: "wonder-c",
+          x: midW.x,
+          y: midW.y,
+          kind: "wonder",
+          title: "Weltenbaum",
+          text: "Das Herz der Riesenkarte. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?",
+          used: false,
+        });
+      }
     }
   }
   const den = openNear({ x: cx, y: Math.max(4, Math.round(h * 0.28)) }, 1, Math.max(8, sc(8)));
