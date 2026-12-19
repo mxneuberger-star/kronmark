@@ -31,6 +31,7 @@ const YIELD_SHORT: Record<string, string> = {
   gems: "Edelst.",
 };
 function yieldBadge(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, bg: string) {
+  if (zoom < 0.55) return;
   ctx.font = "600 10px Source Sans 3, sans-serif";
   ctx.textAlign = "center";
   const w = ctx.measureText(text).width;
@@ -217,6 +218,7 @@ function blit(ctx: CanvasRenderingContext2D, img: HTMLImageElement, footX: numbe
 }
 
 function nameplate(ctx: CanvasRenderingContext2D, x: number, y: number, text: string) {
+  if (zoom < 0.55) return;
   ctx.font = "600 11px Source Sans 3, sans-serif";
   ctx.textAlign = "center";
   const w = ctx.measureText(text).width;
@@ -569,13 +571,33 @@ export function renderWorld(
         if (mine && live) {
           const icon = sheet(`/game/mine-${mine.resource}.png`);
           if (icon) blit(ctx, icon, cx, foot, th() * 1.55);
-          ctx.beginPath();
-          ctx.arc(cx + 16, foot - 6, 5, 0, Math.PI * 2);
-          ctx.fillStyle = mine.owner == null ? "#c8b070" : mine.owner === 0 ? "#c4483a" : "#3d78b4";
-          ctx.fill();
-          ctx.strokeStyle = "#1a120c";
-          ctx.lineWidth = 1;
-          ctx.stroke();
+          const px = cx + tw() * 0.24;
+          const py = foot - th() * 0.22;
+          if (mine.owner != null || mine.lordHold) {
+            const wave = Math.sin(time / 220 + x * 0.7 + y) * 2.2;
+            const flagColor = mine.lordHold ? "#d97706" : mine.owner === 0 ? "#d9483b" : "#4a89d6";
+            ctx.strokeStyle = "#1a120c";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(px, py + 4);
+            ctx.lineTo(px, py - 14);
+            ctx.stroke();
+            ctx.fillStyle = flagColor;
+            ctx.beginPath();
+            ctx.moveTo(px, py - 14);
+            ctx.lineTo(px + 11, py - 11 + wave);
+            ctx.lineTo(px, py - 7);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.beginPath();
+            ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = "#c8b070";
+            ctx.fill();
+            ctx.strokeStyle = "#1a120c";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
           if (showYields) {
             const bg = mine.lordHold
               ? "rgba(148, 86, 22, 0.88)"

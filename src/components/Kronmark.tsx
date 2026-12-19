@@ -582,6 +582,38 @@ export function Kronmark() {
           <button className="btn btn-tiny" onClick={() => setShowMainMenu((v) => !v)}>
             Hauptmenü
           </button>
+          <button
+            className="btn btn-tiny"
+            title="Kamera auf eigenen Helden zentrieren (Pos1)"
+            disabled={state.mode === "title"}
+            onClick={() => {
+              const w = wrapRef.current?.clientWidth ?? 900;
+              const h = wrapRef.current?.clientHeight ?? 600;
+              const pt = cameraOn(player.hero.x, player.hero.y, w, h);
+              if (smoothAnimRef.current) camTargetRef.current = pt;
+              else camRef.current = pt;
+              sfx("click");
+            }}
+          >
+            Held
+          </button>
+          <button
+            className={`btn btn-tiny ${state.towns.some((t) => t.owner === state.turn && !t.builtToday) ? "btn-primary" : ""}`}
+            title="Kamera auf eigene Stadt zentrieren"
+            disabled={state.mode === "title"}
+            onClick={() => {
+              const own = state.towns.find((t) => t.owner === state.turn);
+              if (!own) return;
+              const w = wrapRef.current?.clientWidth ?? 900;
+              const h = wrapRef.current?.clientHeight ?? 600;
+              const pt = cameraOn(own.x, own.y, w, h);
+              if (smoothAnimRef.current) camTargetRef.current = pt;
+              else camRef.current = pt;
+              sfx("click");
+            }}
+          >
+            Stadt{state.towns.some((t) => t.owner === state.turn && !t.builtToday) ? " · Bau!" : ""}
+          </button>
           <button className="btn btn-tiny" onClick={toggleFullscreen}>
             {isFullscreen ? "Fenster" : "Vollbild"}
           </button>
@@ -1451,6 +1483,18 @@ export function Kronmark() {
                         }
                         strokeWidth={flashUnit?.idx === i || hoverUnitIdx === i || active ? 2.5 : 1}
                       />
+                      {flashUnit?.idx === i && (
+                        <text
+                          x={cx}
+                          y={cy - 6}
+                          textAnchor="middle"
+                          fontSize="11"
+                          fontWeight="700"
+                          fill={flashUnit.kind === "spell" ? "#67e8f9" : "#fca5a5"}
+                        >
+                          {flashUnit.kind === "spell" ? "✦ Zauber" : "⚔ Treffer"}
+                        </text>
+                      )}
                       <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
                     </g>
                   );
