@@ -33,6 +33,8 @@ import {
   MERCHANT_BUNDLES,
   type GearRuneId,
   type MerchantBundleId,
+  gearRuneSet,
+  bagLimitOf,
   MAP_EVENTS,
   chooseUnitBranch,
   resolveMapEvent,
@@ -2179,7 +2181,7 @@ export function Kronmark() {
                   <div className="border-t border-gold-dim/40 pt-3">
                     <h3 className="font-display text-lg">🔨 Waffen-/Rüstungs-Schmiede (+1 bis +{MAX_GEAR_TIER}) &amp; 5 Runen</h3>
                     <p className="text-xs text-muted">
-                      Werte deine Ausrüstung selbst auf (+1 Ang/Vert/Marsch pro Stufe) und präge eine der 5 Runen ein.
+                      Werte deine Ausrüstung selbst auf (+1 Ang/Vert/Marsch pro Stufe) und präge eine der 5 Runen ein (Runen-Wechsel erstattet 50 % Kristall &amp; Edelsteine).
                     </p>
                     <div className="mt-2 grid gap-2">
                       {(() => {
@@ -2414,7 +2416,9 @@ export function Kronmark() {
                   )}
                 </div>
                 <div className="mt-4 border-t border-gold-dim/40 pt-3">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-gold">📦 Karawanen-Rohstoffpakete</p>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gold">
+                    📦 Karawanen-Rohstoffpakete ({merch.tradesLeft ?? 3}/3 Täusche übrig)
+                  </p>
                   <div className="mt-2 grid gap-1.5">
                     {(Object.keys(MERCHANT_BUNDLES) as MerchantBundleId[]).map((bid) => {
                       const b = MERCHANT_BUNDLES[bid];
@@ -2429,7 +2433,7 @@ export function Kronmark() {
                           </div>
                           <button
                             className="btn btn-tiny"
-                            disabled={!canB}
+                            disabled={!canB || (merch.tradesLeft ?? 3) <= 0}
                             onClick={() => { sfx("gold"); dispatch({ type: "tradeMerchantBundle", merchantId: merch.id, bundleId: bid }); }}
                           >
                             Tauschen
@@ -3199,6 +3203,10 @@ export function Kronmark() {
             })}
           </ul>
           <ul className="mt-2 grid gap-1">
+            <li className="text-[11px] text-muted">
+              Beutel-Plätze: <strong className="text-parchment">{player.hero.bag.length}/{bagLimitOf(state, state.turn)}</strong>
+              {bagLimitOf(state, state.turn) < 8 ? " (Markt + Erzschmelze → 8)" : " (Erweitert!)"}
+            </li>
             {player.hero.bag.length === 0 && <li className="text-xs text-muted">Beutel leer. Truhen und Lager können etwas hergeben.</li>}
             {player.hero.bag.map((art, i) => (
               <li key={`${art}-${i}`} className="flex items-center gap-2 text-sm">
