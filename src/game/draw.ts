@@ -6,6 +6,7 @@ import {
   seasonOfWeek,
   explored,
   inSight,
+  power,
   type Game,
   type PathNode,
   terrainAt,
@@ -716,6 +717,18 @@ export function renderWorld(
             const breath = Math.sin(time / 340 + (hash(x, y) % 10)) * 1.4;
             blit(ctx, beast, cx, foot + breath, th() * 1.25);
             nameplate(ctx, cx, foot + 2, monster.name.split(" ")[0]);
+            if (showYields) {
+              const heroPow = Math.max(1, power(game.players[game.turn].hero.army));
+              const mPow = power(monster.army);
+              const ratio = mPow / heroPow;
+              const [tag, bg] =
+                ratio <= 0.72
+                  ? ["⚔ Leicht · EP", "rgba(22, 101, 52, 0.90)"]
+                  : ratio <= 1.18
+                    ? ["⚔ Mittel · EP", "rgba(146, 98, 18, 0.90)"]
+                    : ["☠ Hart · EP", "rgba(153, 27, 27, 0.92)"];
+              yieldBadge(ctx, cx, foot - th() * 1.38, tag, bg);
+            }
           }
         }
         const found = live ? chestMap.get(tileKey) : undefined;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, type SoundKind } from "@/game/sound";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, unitLabel, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -11,7 +11,12 @@ import {
   explorationStats,
   provinceControl,
   FORGE_COST,
+  BRANCH_COST,
   HERO_SPECS,
+  MAP_EVENTS,
+  chooseUnitBranch,
+  resolveMapEvent,
+  triggerMapEvent,
   HERO_STANCES,
   chooseHeroSpec,
   relicSetBonus,
@@ -138,6 +143,9 @@ type Action =
   | { type: "spec"; spec: HeroSpec }
   | { type: "garrison"; unitId: UnitId; toGarrison: boolean }
   | { type: "diplomacy"; kind: DiplomacyKind }
+  | { type: "branch"; unitId: UnitId; branch: UnitBranch }
+  | { type: "mapEvent" }
+  | { type: "resolveMapEvent"; choice: number }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -223,6 +231,12 @@ function reducer(state: Game, action: Action): Game {
       return transferGarrison(state, action.unitId, action.toGarrison);
     case "diplomacy":
       return diplomacyAction(state, action.kind);
+    case "branch":
+      return chooseUnitBranch(state, action.unitId, action.branch);
+    case "mapEvent":
+      return triggerMapEvent(state);
+    case "resolveMapEvent":
+      return resolveMapEvent(state, action.choice);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
@@ -1725,6 +1739,51 @@ export function Kronmark() {
                       );
                     })}
                   </div>
+                  {player.hero.army.some((st) => st.upgraded) && (
+                    <div className="mt-3 border-t border-gold-dim/30 pt-2">
+                      <p className="text-xs font-semibold text-gold">
+                        ⚔ Fraktions-Überbaum (Stufe III · 250 Gold, 2 Erz, 1 Krist.)
+                      </p>
+                      <div className="mt-1.5 grid gap-1.5">
+                        {player.hero.army
+                          .filter((st) => st.upgraded)
+                          .map((st) => {
+                            const branches = UNIT_BRANCHES[st.unitId];
+                            if (st.branch) {
+                              const chosen = branches[st.branch];
+                              return (
+                                <div key={`br-done-${st.unitId}`} className="text-xs text-gold">
+                                  ✦ {chosen.name} ({chosen.blurb})
+                                </div>
+                              );
+                            }
+                            const canPayBr =
+                              player.resources.gold >= (BRANCH_COST.gold ?? 0) &&
+                              player.resources.ore >= (BRANCH_COST.ore ?? 0) &&
+                              player.resources.crystal >= (BRANCH_COST.crystal ?? 0);
+                            return (
+                              <div key={`br-pick-${st.unitId}`} className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs text-muted">{UNITS[st.unitId].upgradedName}:</span>
+                                {(["bulwark", "reaper"] as const).map((br) => (
+                                  <button
+                                    key={br}
+                                    className="btn btn-tiny"
+                                    disabled={!canPayBr}
+                                    title={branches[br].blurb}
+                                    onClick={() => {
+                                      sfx("branch");
+                                      dispatch({ type: "branch", unitId: st.unitId, branch: br });
+                                    }}
+                                  >
+                                    ⚔ {branches[br].name}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
               <div className="mt-4 border-t border-gold-dim/40 pt-3">
@@ -1800,6 +1859,33 @@ export function Kronmark() {
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+        {state.activeMapEvent && MAP_EVENTS[state.activeMapEvent] && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4 backdrop-blur-xs">
+            <div className="frame w-full max-w-lg p-5">
+              <p className="text-xs uppercase tracking-[0.2em] text-gold">Ereignis unterwegs</p>
+              <h2 className="mt-1 font-display text-2xl text-parchment">
+                {MAP_EVENTS[state.activeMapEvent].title}
+              </h2>
+              <p className="mt-2 text-sm text-muted">{MAP_EVENTS[state.activeMapEvent].text}</p>
+              <div className="mt-4 grid gap-2">
+                {MAP_EVENTS[state.activeMapEvent].choices.map((ch, idx) => (
+                  <button
+                    key={idx}
+                    className="btn flex flex-col items-start gap-0.5 text-left"
+                    onClick={() => {
+                      const ev = state.activeMapEvent;
+                      sfx(ev === "blood_altar" ? "altar" : ev === "plague_caravan" ? "caravan" : ev === "heretic_library" ? "crypt" : "ritual");
+                      dispatch({ type: "resolveMapEvent", choice: idx });
+                    }}
+                  >
+                    <span className="font-display text-sm text-parchment">{ch.label}</span>
+                    <span className="text-xs text-gold">{ch.hint}</span>
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -2242,6 +2328,24 @@ export function Kronmark() {
             );
           })}
         </ul>
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 bg-ink/40 px-2.5 py-1.5 text-xs">
+          <span className="text-muted">
+            ⛏ Minen: <strong className="text-gold">{state.mines.filter((m) => m.owner === state.turn && !m.lordHold).length}</strong>/{state.mines.length}
+            {" · "}👹 Monster: <strong className="text-parchment">{state.monsters.length}</strong>
+          </span>
+          {state.mode === "map" && !state.activeMapEvent && (
+            <button
+              className="btn btn-tiny"
+              title="Zufälliges Weg-Ereignis in dieser Region erkunden"
+              onClick={() => {
+                sfx("ritual");
+                dispatch({ type: "mapEvent" });
+              }}
+            >
+              🗺 Weg-Ereignis
+            </button>
+          )}
+        </div>
         <div className="grid gap-2 border border-gold-dim/40 p-2 text-xs">
           <div>
             <p className="text-[11px] uppercase tracking-wider text-gold">Marsch-Haltung</p>
