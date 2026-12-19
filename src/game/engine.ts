@@ -222,7 +222,8 @@ export interface Combat {
   cursor: number;
   round: number;
   log: string[];
-  kind: "monster" | "hero";
+  kind: "monster" | "hero" | "siege";
+  siegeWall?: boolean;
   monsterIndex: number | null;
   destX: number;
   destY: number;
@@ -825,7 +826,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const A = UNITS[att.unitId];
   const D = UNITS[def.unitId];
   const wk = currentWeekEvent(g).id;
-  const terrainDef = g.combat?.terrain === "forest" ? 1 : 0;
+  const terrainDef = (g.combat?.terrain === "forest" ? 1 : 0) + (g.combat?.kind === "siege" && def.side === 1 && g.combat.siegeWall ? 2 : 0);
   const weekAtk = wk === "crown" && A.faction === "crown" ? 1 : 0;
   const weekDef = wk === "frost" && D.faction === "wild" ? -1 : 0;
   const a = A.attack + (att.upgraded ? 2 : 0) + atkBonus + weekAtk;
@@ -1058,6 +1059,14 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       g.monsters.splice(c.monsterIndex, 1);
       pushLog(g, `${name} ist geschlagen.`);
       grantTrophy(g, name, c.destX, c.destY);
+    } else if (c.kind === "siege") {
+      const town = townAt(g, c.destX, c.destY);
+      if (town && town.owner !== me) {
+        town.garrison = [];
+        town.owner = me;
+        town.builtToday = false;
+        pushLog(g, `${town.name} ist erstürmt.`);
+      }
     } else {
       const town = townAt(g, c.destX, c.destY);
       if (town && town.owner !== me) {
@@ -1077,6 +1086,10 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     if (!g.winner) tryLevel(g);
     settleQuests(g);
     return;
+  }
+  if (c.kind === "siege") {
+    const town = townAt(g, c.destX, c.destY);
+    if (town) town.garrison = armyOf(c.units, 1);
   }
   if (result === "lose") {
     wipeHero(g, me);
@@ -1693,6 +1706,15 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   hero.x = dest.x;
   hero.y = dest.y;
   if (town && town.owner !== g.turn) {
+    const defenders = (town.garrison ?? []).filter((st) => st.count > 0);
+    if (defenders.length > 0) {
+      hero.x = prev.x;
+      hero.y = prev.y;
+      beginCombat(g, "siege", defenders, null, dest.x, dest.y, prev.x, prev.y);
+      if (g.combat) g.combat.siegeWall = town.buildings.length >= 2;
+      pushLog(g, `Belagerung von ${town.name} beginnt!`);
+      return g;
+    }
     town.owner = g.turn;
     town.builtToday = false;
     pushLog(g, `${town.name} ist genommen.`);
@@ -3581,4 +3603,107 @@ export function applyCombatStatus(state: Game, targetIndex: number, kind: "bleed
   const tgt = g.combat!.units[targetIndex];
   tgt[kind] = Math.max(tgt[kind] ?? 0, Math.max(1, rounds));
   return g;
+}
+
+const AUTOSAVE_KEY = `${SAVE_KEY}-autosave`;
+
+export interface AutosaveMeta {
+  savedAt: number;
+  day: number;
+  turnName: string;
+  size: string;
+  seedCode: string;
+  label: string;
+}
+
+export function saveAutosave(g: Game): AutosaveMeta | null {
+  try {
+    const meta: AutosaveMeta = {
+      savedAt: Date.now(),
+      day: g.day,
+      turnName: g.players[g.turn].name,
+      size: `${g.w}×${g.h}`,
+      seedCode: exportSeedCode(g),
+      label: `Auto · Tag ${g.day} · ${g.players[g.turn].name}`,
+    };
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ meta, game: packGame(g) }));
+    return meta;
+  } catch {
+    return null;
+  }
+}
+
+export function getAutosaveMeta(): AutosaveMeta | null {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { meta?: AutosaveMeta; game?: Game };
+    return parsed?.meta && parsed?.game ? parsed.meta : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadAutosave(): Game | null {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { meta?: AutosaveMeta; game?: Game };
+    return normalizeLoadedGame(parsed?.game);
+  } catch {
+    return null;
+  }
+}
+
+export interface CampaignStats {
+  day: number;
+  week: number;
+  season: SeasonInfo;
+  difficulty: Difficulty;
+  bloodToll: number;
+  scarsCount: number;
+  townsOwned: number;
+  townsTotal: number;
+  minesOwned: number;
+  minesTotal: number;
+  armyPower: number;
+  garrisonPower: number;
+  heroLevel: number;
+  heroSpec: HeroSpec | null;
+  relicSet: string | null;
+  exploredPct: number;
+  truceDaysLeft: number;
+  winProgress: number;
+}
+
+export function campaignStats(g: Game, player: 0 | 1 = g.turn): CampaignStats {
+  const p = g.players[player];
+  const townsOwned = g.towns.filter((t) => t.owner === player).length;
+  const minesOwned = g.mines.filter((m) => m.owner === player && !m.lordHold).length;
+  const garrisonPower = g.towns
+    .filter((t) => t.owner === player)
+    .reduce((sum, t) => sum + power(t.garrison ?? []), 0);
+  const exp = explorationStats(g, player);
+  const truceDaysLeft = player === 0 && g.truceUntilDay != null ? Math.max(0, g.truceUntilDay - g.day) : 0;
+  const winProgress = g.towns.length > 0 ? Math.min(100, Math.round((townsOwned / g.towns.length) * 100)) : 0;
+  return {
+    day: g.day,
+    week: Math.floor((Math.max(1, g.day) - 1) / 7) + 1,
+    season: seasonOfWeek(g.day),
+    difficulty: g.difficulty ?? "kronmark",
+    bloodToll: g.bloodToll ?? 0,
+    scarsCount: g.scars?.length ?? 0,
+    townsOwned,
+    townsTotal: g.towns.length,
+    minesOwned,
+    minesTotal: g.mines.length,
+    armyPower: power(p.hero.army),
+    garrisonPower,
+    heroLevel: p.hero.level,
+    heroSpec: p.hero.spec ?? null,
+    relicSet: relicSetBonus(p.hero).name,
+    exploredPct: exp.pct,
+    truceDaysLeft,
+    winProgress,
+  };
 }

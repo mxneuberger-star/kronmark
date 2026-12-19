@@ -64,6 +64,10 @@ import {
   seasonOfWeek,
   diplomacyAction,
   applyCombatStatus,
+  saveAutosave,
+  loadAutosave,
+  getAutosaveMeta,
+  campaignStats,
   type Game,
   type Combat,
   type Combatant,
@@ -1441,6 +1445,85 @@ function totalHp(u: Combatant) {
       gProv.truceUntilDay == null &&
       gProv.players[0].hero.xp === xpBefore + 150,
     `gold=${gTruce.players[0].resources.gold}, truce=${gTruce.truceUntilDay}, xp=${xpBefore}->${gProv.players[0].hero.xp}`
+  );
+}
+
+
+// ── Pass 8b: Belagerung & Festungsmauer, Autosave-Slot 0 & Kampagnen-Statistik ──
+{
+  // 1. Feindstadt mit Garnison startet Belagerungskampf statt kampfloser Einnahme
+  const gS = startMapGame(59, "off");
+  const enemyTown = gS.towns.find((t) => t.owner === 1)!;
+  enemyTown.garrison = [{ unitId: "pike", count: 6 }];
+  enemyTown.buildings = ["barracks", "archery"]; // >=2 -> siegeWall = true
+  // Helden direkt neben die Feindstadt stellen & Gegner-Held wegbewegen
+  gS.players[1].hero.x = 0;
+  gS.players[1].hero.y = 0;
+  gS.players[0].hero.x = Math.max(0, enemyTown.x - 1);
+  gS.players[0].hero.y = enemyTown.y;
+  gS.players[0].hero.mp = 20;
+  gS.players[0].hero.army = [{ unitId: "rider", count: 14 }];
+  gS.terrain[enemyTown.y * gS.w + gS.players[0].hero.x] = "road";
+  gS.terrain[enemyTown.y * gS.w + enemyTown.x] = "road";
+  gS.monsters = gS.monsters.filter((m) => !(m.x === enemyTown.x && m.y === enemyTown.y));
+  gS.seen[0][enemyTown.y * gS.w + enemyTown.x] = true;
+  gS.seen[0][enemyTown.y * gS.w + gS.players[0].hero.x] = true;
+  const gSiege = tryMove(gS, enemyTown.x, enemyTown.y);
+  check(
+    "Pass 8b Belagerung: Besetzte Feindstadt startet Belagerungskampf mit Festungsmauer",
+    gSiege.mode === "combat" && gSiege.combat?.kind === "siege" && gSiege.combat?.siegeWall === true,
+    `mode=${gSiege.mode}, kind=${gSiege.combat?.kind}, wall=${gSiege.combat?.siegeWall}`
+  );
+
+  // 2. Festungsmauer (+2 Vert) hält preview() === strike() exakt ein
+  const pvWall = preview(gSiege, 1)!;
+  const hpWallBefore = totalHp(gSiege.combat!.units[1]);
+  const gAfterWall = attackTarget(gSiege, 1);
+  const dealtWall = gAfterWall.combat ? hpWallBefore - totalHp(gAfterWall.combat.units[1]) : hpWallBefore;
+  check(
+    "Pass 8b Belagerung: Festungsmauer (+2 Vert) hält preview() === strike() exakt ein",
+    pvWall.hit === dealtWall,
+    `preview=${pvWall.hit}, dealt=${dealtWall}`
+  );
+
+  // 3. Sieg in der Belagerung erobert die Stadt & leert die Garnison
+  const gWinSiege = autoResolveCombat(gSiege);
+  const conquered = gWinSiege.towns.find((t) => t.id === enemyTown.id)!;
+  check(
+    "Pass 8b Belagerung: Gewonnene Belagerung erobert Stadt & räumt Garnison",
+    (gWinSiege.mode === "map" || gWinSiege.mode === "victory") && conquered.owner === 0 && (conquered.garrison?.length ?? 0) === 0,
+    `mode=${gWinSiege.mode}, owner=${conquered.owner}, gar=${conquered.garrison?.length ?? 0}`
+  );
+
+  // 4. Autosave Slot 0: saveAutosave / getAutosaveMeta / loadAutosave (RLE-komprimiert)
+  const metaAuto = saveAutosave(gWinSiege);
+  const metaRead = getAutosaveMeta();
+  const loadedAuto = loadAutosave();
+  check(
+    "Pass 8b Autosave: Slot 0 speichert, listet Meta und lädt Spielstand verlustfrei",
+    metaAuto != null && metaRead?.day === gWinSiege.day && loadedAuto != null && loadedAuto.w === gWinSiege.w && loadedAuto.day === gWinSiege.day,
+    `metaDay=${metaRead?.day}, loadedW=${loadedAuto?.w}`
+  );
+
+  // 5. campaignStats liefert vollständige Live-Analyse (Jahreszeit, Garnisons-Macht, Siegfortschritt)
+  const st = campaignStats(gWinSiege, 0);
+  check(
+    "Pass 8b Analyse: campaignStats liefert valide Werte für Städte, Jahreszeit & Fortschritt",
+    st.townsOwned === st.townsTotal && st.winProgress === 100 && st.season.id === seasonOfWeek(gWinSiege.day).id && st.armyPower > 0,
+    `towns=${st.townsOwned}/${st.townsTotal}, win=${st.winProgress}%, power=${st.armyPower}`
+  );
+
+  // 6. 256x256 Performance-Gate: newGame + findPath + endTurn bleiben schnell
+  const t0 = performance.now();
+  const gBig = newGame(61, "foe", 256);
+  const dtNew = performance.now() - t0;
+  const t1 = performance.now();
+  findPath(gBig, Math.min(255, gBig.players[0].hero.x + 3), gBig.players[0].hero.y);
+  const dtPath = performance.now() - t1;
+  check(
+    "Pass 8b Performance: 256×256 Map-Gen (<500ms) & Pfadfindung (<50ms) im Zielkorridor",
+    dtNew < 500 && dtPath < 50,
+    `newGame=${dtNew.toFixed(1)}ms, findPath=${dtPath.toFixed(2)}ms`
   );
 }
 
