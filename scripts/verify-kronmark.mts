@@ -95,6 +95,8 @@ import {
   GEAR_RUNES,
   ARENA_MODIFIERS,
   MERCHANT_BUNDLES,
+  gearRuneSet,
+  bagLimitOf,
   type Game,
   type Combat,
   type Combatant,
@@ -1987,11 +1989,11 @@ function totalHp(u: Combatant) {
   const gSwAfter = useUnitAbility(gSw);
   const swUnit = gSwAfter.combat!.units[meleeIdx];
   check(
-    "Pass 10 Aktive Fähigkeit (Schildwall): Selbst-Buff setzt guard, warded, Cooldown 2 & lastAction",
+    "Pass 10/12 Aktive Fähigkeit (Schildwall): Selbst-Buff setzt guard, warded, Cooldown 3 & lastAction",
     swPrev?.ability.id === "shieldwall" &&
       swUnit.guard === true &&
       swUnit.warded === true &&
-      swUnit.abilityCd === 2 &&
+      swUnit.abilityCd === 3 &&
       gSwAfter.combat!.lastAction?.abilityId === "shieldwall",
     `guard=${swUnit.guard}, warded=${swUnit.warded}, cd=${swUnit.abilityCd}`
   );
@@ -2304,6 +2306,8 @@ function totalHp(u: Combatant) {
   // 145. Wanderhändler-Rohstoffpakete: Erz-Fuhre tauscht 600 Gold gegen +6 Erz & +4 Holz
   const gBund = newGame(123, "off", 60);
   gBund.players[0].resources = { gold: 2000, wood: 5, ore: 5, crystal: 0, gems: 0 };
+  gBund.players[0].hero.x = gBund.merchants![0].x;
+  gBund.players[0].hero.y = gBund.merchants![0].y;
   const gBundAfter = tradeMerchantBundle(gBund, gBund.merchants![0].id, "ore_cart");
   check(
     "Pass 11 Karawanen-Rohstoffpaket: Erz-Fuhre bucht -600G und liefert +6 Erz & +4 Holz",
@@ -2321,6 +2325,138 @@ function totalHp(u: Combatant) {
     "Pass 11 Save-Invarianz: gearRunes & Fraktion ironpact überleben Export/Import verlustfrei",
     re11?.players[0].hero.faction === "ironpact" && re11?.players[0].hero.gearRunes?.sword === "blood",
     `faction=${re11?.players[0].hero.faction}, rune=${re11?.players[0].hero.gearRunes?.sword}`
+  );
+}
+
+
+// ── Pass 12 (New Bot + richter Audit): Exploit-Fixes, Balancing, Runen-Sets & Flanken-Counterplay ──
+{
+  // 147. richter Fix 1: sellGear löscht gearUpgrades & gearRunes wenn kein Exemplar mehr im Besitz
+  const gExp = newGame(131, "off", 60);
+  gExp.players[0].hero.bag = ["sword"];
+  gExp.players[0].hero.gearUpgrades = { sword: 3 };
+  gExp.players[0].hero.gearRunes = { sword: "blood" };
+  const gExpSold = sellGear(gExp, "sword");
+  check(
+    "Pass 12 Exploit-Fix (sellGear): Schmiedestufe & Rune werden beim Verkauf sauber gelöscht",
+    gExpSold.players[0].hero.gearUpgrades?.sword === undefined &&
+      gExpSold.players[0].hero.gearRunes?.sword === undefined,
+    `tier=${gExpSold.players[0].hero.gearUpgrades?.sword}, rune=${gExpSold.players[0].hero.gearRunes?.sword}`
+  );
+
+  // 148. richter Fix 2: useUnitAbility verbraucht sureLuck / volley genauso wie strike()
+  const gAbConsume = startMapGame(133, "off");
+  const ma = gAbConsume.monsters[0];
+  gAbConsume.players[0].hero.x = Math.max(0, ma.x - 1);
+  gAbConsume.players[0].hero.y = ma.y;
+  gAbConsume.players[0].hero.mp = 20;
+  gAbConsume.terrain[ma.y * gAbConsume.w + gAbConsume.players[0].hero.x] = "road";
+  gAbConsume.terrain[ma.y * gAbConsume.w + ma.x] = "road";
+  const gAbC = tryMove(gAbConsume, ma.x, ma.y);
+  const aIdx = gAbC.combat!.units.findIndex((u) => u.side === 0 && u.count > 0);
+  const dIdx = gAbC.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+  gAbC.combat!.order = [aIdx, dIdx];
+  gAbC.combat!.cursor = 0;
+  gAbC.combat!.units[aIdx].unitId = "bow";
+  gAbC.combat!.units[aIdx].abilityCd = 0;
+  gAbC.combat!.units[dIdx].count = 80;
+  gAbC.combat!.units[dIdx].topHp = UNITS[gAbC.combat!.units[dIdx].unitId].health;
+  gAbC.combat!.sureLuck = true;
+  gAbC.combat!.volley = true;
+  const gAbAfter = useUnitAbility(gAbC, dIdx);
+  check(
+    "Pass 12 Buff-Verbrauch (useUnitAbility): Salve & Glück werden nach Fähigkeits-Treffer verbraucht",
+    gAbAfter.combat!.sureLuck === false && gAbAfter.combat!.volley === false,
+    `sureLuck=${gAbAfter.combat!.sureLuck}, volley=${gAbAfter.combat!.volley}`
+  );
+
+  // 149. richter Fix 3a: Doppelte identische Rune wird blockiert (keine Rohstoff-Verschwendung)
+  const gDupR = newGame(135, "off", 60);
+  gDupR.players[0].resources = { gold: 5000, wood: 10, ore: 10, crystal: 10, gems: 10 };
+  gDupR.players[0].hero.worn.weapon = "sword";
+  const gR1 = enchantGear(gDupR, "sword", "blood");
+  const goldAfterR1 = gR1.players[0].resources.gold;
+  const gR2 = enchantGear(gR1, "sword", "blood");
+  check(
+    "Pass 12 Runen-Schutz: Identische Rune doppelt prägen wird geblockt (kein Goldverlust)",
+    gR2.players[0].resources.gold === goldAfterR1 && Boolean(gR2.note?.includes("bereits")),
+    `gold=${goldAfterR1}->${gR2.players[0].resources.gold}, note=${gR2.note}`
+  );
+
+  // 150. New Bot E2: Runen-Überschreiben erstattet 50 % Kristall zurück
+  const cryBeforeSwap = gR1.players[0].resources.crystal;
+  const gRSwap = enchantGear(gR1, "sword", "ash");
+  check(
+    "Pass 12 Runen-Wechsel: Überschreiben erstattet 50 % Kristall der alten Rune zurück",
+    gRSwap.players[0].hero.gearRunes?.sword === "ash" &&
+      gRSwap.players[0].resources.crystal === cryBeforeSwap,
+    `cry=${cryBeforeSwap}->${gRSwap.players[0].resources.crystal}`
+  );
+
+  // 151. richter Fix 3b: Karawanen-Tausch blockt aus der Ferne & respektiert Limit (3 Tausche)
+  const gDist = newGame(137, "off", 60);
+  gDist.players[0].resources.gold = 5000;
+  gDist.players[0].hero.x = 0;
+  gDist.players[0].hero.y = 0;
+  const dm = gDist.merchants![0];
+  dm.x = 20;
+  dm.y = 20;
+  const gTooFar = tradeMerchantBundle(gDist, dm.id, "ore_cart");
+  gDist.players[0].hero.x = dm.x;
+  gDist.players[0].hero.y = dm.y;
+  let gLim = tradeMerchantBundle(gDist, dm.id, "ore_cart");
+  gLim = tradeMerchantBundle(gLim, dm.id, "ore_cart");
+  gLim = tradeMerchantBundle(gLim, dm.id, "ore_cart");
+  const goldAtLimit = gLim.players[0].resources.gold;
+  const gOver = tradeMerchantBundle(gLim, dm.id, "ore_cart");
+  check(
+    "Pass 12 Karawanen-Schutz: Fern-Tausch geblockt & 3er-Tauschlimit pro Karawane erzwungen",
+    gTooFar.players[0].resources.gold === 5000 &&
+      gOver.players[0].resources.gold === goldAtLimit &&
+      gLim.merchants![0].tradesLeft === 0,
+    `tooFarGold=${gTooFar.players[0].resources.gold}, left=${gLim.merchants![0].tradesLeft}, overGold=${gOver.players[0].resources.gold}`
+  );
+
+  // 152. New Bot B2: 2er-Runensets (Blutbund = Blut+Bastion, Aschensturm = Asche+Wind)
+  const gSet = newGame(139, "off", 60);
+  gSet.players[0].hero.worn = { weapon: "sword", shield: "shield", helm: "helm", boots: "boots" };
+  gSet.players[0].hero.gearRunes = { sword: "blood", shield: "bastion", helm: "ash", boots: "swift" };
+  const rs = gearRuneSet(gSet.players[0].hero);
+  check(
+    "Pass 12 Runen-Sets: Blutbund & Aschensturm werden aus angelegten Runen sauber erkannt",
+    rs.bloodbond && rs.ashstorm && rs.labels.length === 2,
+    `set=${JSON.stringify(rs)}`
+  );
+
+  // 153. New Bot B4: Flanken-Counterplay — guard auf Ziel negiert Flankenbonus exakt in preview & strike
+  const gCnt = structuredClone(gAbC);
+  gCnt.combat!.units.push({ side: 0, unitId: "pike", count: 8, topHp: 10, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 });
+  gCnt.combat!.units[aIdx].unitId = "pike";
+  gCnt.combat!.units[dIdx].retaliated = true;
+  gCnt.combat!.units[dIdx].guard = true;
+  const pCnt = preview(gCnt, dIdx)!;
+  check(
+    "Pass 12 Flanken-Counterplay: Schildwall/Schutz (guard) negiert Flankenangriff sauber",
+    !isFlanking(gCnt.combat, gCnt.combat!.units[aIdx], gCnt.combat!.units[dIdx]) &&
+      !(pCnt.note?.includes("Flanke")),
+    `note=${pCnt.note}`
+  );
+
+  // 154. New Bot B1 + E4: Bow Reaper + Durchbohrschuss setzt 2 Runden Blutung & Markt+Erzschmelze erweitert Beutel auf 8
+  const gBr = structuredClone(gAbC);
+  gBr.combat!.units[aIdx].unitId = "bow";
+  gBr.combat!.units[aIdx].branch = "reaper";
+  gBr.combat!.units[aIdx].abilityCd = 0;
+  gBr.combat!.units[dIdx].bleeding = 0;
+  const gBrAfter = useUnitAbility(gBr, dIdx);
+  const gBag = newGame(141, "off", 60);
+  const limBefore = bagLimitOf(gBag, 0);
+  gBag.towns.find((t) => t.owner === 0)!.buildings.push("market", "foundry");
+  const limAfter = bagLimitOf(gBag, 0);
+  check(
+    "Pass 12 Branch×Ability & Beutel: Langbogen-Schnitter + Durchbohrschuss setzt Blutung (2) & Beutel 6->8",
+    (gBrAfter.combat!.units[dIdx].bleeding ?? 0) === 2 && limBefore === 6 && limAfter === 8,
+    `bleed=${gBrAfter.combat!.units[dIdx].bleeding}, bag=${limBefore}->${limAfter}`
   );
 }
 

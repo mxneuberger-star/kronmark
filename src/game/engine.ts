@@ -885,12 +885,34 @@ function luckMult(g: Game, h: Hero, att: Combatant, def: Combatant) {
   return roll < Math.min(60, ranks * 12) ? 1.5 : 1;
 }
 
-export function isFlanking(c: Combat | null, att: Combatant, def: Combatant): boolean {
+export function isFlanking(c: Combat | null, att: Combatant, def: Combatant, defHero?: Hero | null): boolean {
   if (!c || UNITS[att.unitId].ranged) return false;
+  if (def.guard || heroHasRune(defHero, "bastion")) return false;
   const allies = c.units.filter((u) => u.side === att.side && u.count > 0).length;
   if (allies < 2) return false;
   const idxDef = c.units.indexOf(def);
   return Boolean(def.retaliated || (idxDef >= 0 && c.exposed === idxDef));
+}
+
+export interface GearRuneSetInfo {
+  bloodbond: boolean;
+  ashstorm: boolean;
+  labels: string[];
+}
+
+export function gearRuneSet(h: Hero | null | undefined): GearRuneSetInfo {
+  const active = new Set<GearRuneId>();
+  if (h?.gearRunes) {
+    for (const art of Object.values(h.worn)) {
+      if (art && h.gearRunes[art]) active.add(h.gearRunes[art]!);
+    }
+  }
+  const bloodbond = active.has("blood") && active.has("bastion");
+  const ashstorm = active.has("ash") && active.has("swift");
+  const labels: string[] = [];
+  if (bloodbond) labels.push("Runenset Blutbund (+5 % Nahkampf, -5 % erlitten)");
+  if (ashstorm) labels.push("Runenset Aschensturm (+5 % Fernkampf, +1 Init)");
+  return { bloodbond, ashstorm, labels };
 }
 
 function heroHasRune(h: Hero | null | undefined, rune: GearRuneId): boolean {
@@ -938,18 +960,22 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (owner?.spec === "warlord" && !A.ranged) heroPct += 0.1;
   if (owner?.traits?.includes("bloodblade") && !A.ranged) heroPct += 0.1;
   if (owner?.traits?.includes("deadeye") && A.ranged) heroPct += 0.15;
-  if (isFlanking(g.combat, att, def)) heroPct += 0.15;
+  const defHeroForFlank = heroForSide(g, def.side);
+  if (isFlanking(g.combat, att, def, defHeroForFlank)) heroPct += 0.15;
+  const attRuneSet = gearRuneSet(owner);
+  if (attRuneSet.bloodbond && !A.ranged) heroPct += 0.05;
+  if (attRuneSet.ashstorm && A.ranged) heroPct += 0.05;
   if (heroHasRune(owner, "blood") && !A.ranged) heroPct += 0.08;
   if (heroHasRune(owner, "ash") && A.ranged) heroPct += 0.1;
   if (arenaMod === "bloodground" && !A.ranged) heroPct += 0.1;
-  if (arenaMod === "highground" && A.ranged && att.side === 0) heroPct += 0.1;
+  if (arenaMod === "highground" && A.ranged) heroPct += 0.1;
   if (arenaMod === "ruins" && A.ranged) heroPct -= 0.05;
   if (opts?.abilityMult && opts.abilityMult !== 1) heroPct *= opts.abilityMult;
   if (wk === "bloodmoon") heroPct += 0.15;
   if (seasonOfWeek(g.day).id === "ashstorm" && A.ranged) heroPct -= 0.1;
   if (attB && attB.dmgMult !== 1) heroPct *= attB.dmgMult;
   const target = g.combat?.units.indexOf(def) ?? -1;
-  if (g.combat && target >= 0 && g.combat.exposed === target && !A.ranged) heroPct += 0.25;
+  if (g.combat && target >= 0 && g.combat.exposed === target) heroPct += A.ranged ? 0.15 : 0.25;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
   raw *= factor;
   const wall = heroForSide(g, def.side);
@@ -957,6 +983,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (def.guard && !opts?.ignoreDefense) raw *= 0.6;
   if (def.warded) raw *= 0.75;
   if (heroHasRune(wall, "bastion")) raw *= 0.9;
+  if (gearRuneSet(wall).bloodbond) raw *= 0.95;
   if (opts?.isRetaliation && arenaMod === "ashfog") raw *= 0.85;
   return Math.max(1, Math.floor(raw));
 }
@@ -1224,7 +1251,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const forced = c.sureLuck && att.side === 0;
   const blessed = !!att.blessed;
   const warded = !!def.warded;
-  const flanking = isFlanking(c, att, def);
+  const flanking = isFlanking(c, att, def, heroForSide(g, def.side));
   const defCountBefore = def.count;
   const amount = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
   if (volley) {
@@ -1302,8 +1329,8 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
     def.warded ? "Schild" : "",
     c.terrain === "forest" ? "Wald-Deckung" : "",
     c.arenaMod ? ARENA_MODIFIERS[c.arenaMod].name : "",
-    isFlanking(c, att, def) ? "Flanke" : "",
-    c.exposed === target && !ranged ? "bloß" : "",
+    isFlanking(c, att, def, heroForSide(g, def.side)) ? "Flanke" : "",
+    c.exposed === target ? "bloß" : "",
   ].filter(Boolean);
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
   if (volley) {
@@ -1312,6 +1339,10 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
   }
   if (charge) c.bannerStrike = false;
   if (forced) c.sureLuck = false;
+  const rangedAb = UNITS[att.unitId].ranged;
+  if (c.volley && att.side === 0 && rangedAb) c.volley = false;
+  if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
+  if (c.sureLuck && att.side === 0) c.sureLuck = false;
   if (att.blessed) att.blessed = false;
   if (def.warded) def.warded = false;
   applyDamage(def, hit);
@@ -4295,6 +4326,9 @@ export function abilityPreview(
     abilityMult: ab.dmgMult ?? 1,
   });
   const ranged = UNITS[att.unitId].ranged;
+  if (c.volley && att.side === 0 && ranged) c.volley = false;
+  if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
+  if (c.sureLuck && att.side === 0) c.sureLuck = false;
   applyDamage(def, hit);
   const back =
     !ranged && !ab.noRetaliation && def.count > 0 && !def.retaliated
@@ -4327,6 +4361,10 @@ export function useUnitAbility(state: Game, target?: number): Game {
   if (ab.kind === "self") {
     att.guard = true;
     att.warded = true;
+    if (att.unitId === "pike" && att.branch === "bulwark") {
+      const maxHp = unitHealth(att.unitId, att.upgraded, att.branch);
+      att.topHp = Math.min(maxHp, att.topHp + Math.max(1, Math.round(maxHp * 0.2)));
+    }
     att.abilityCd = ab.cooldown;
     att.acted = true;
     c.lastAction = {
@@ -4347,16 +4385,22 @@ export function useUnitAbility(state: Game, target?: number): Game {
   const def = c.units[target];
   if (!def || def.side !== 1 || def.count <= 0) return state;
   const defBefore = def.count;
-  const flanking = isFlanking(c, att, def);
+  const flanking = isFlanking(c, att, def, heroForSide(g, def.side));
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
   });
+  const rangedAb = UNITS[att.unitId].ranged;
+  if (c.volley && att.side === 0 && rangedAb) c.volley = false;
+  if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
+  if (c.sureLuck && att.side === 0) c.sureLuck = false;
   if (att.blessed) att.blessed = false;
   if (def.warded) def.warded = false;
   applyDamage(def, hit);
   if (ab.expose) c.exposed = target;
-  if (ab.bleed && def.count > 0) def.bleeding = Math.max(def.bleeding ?? 0, ab.bleed);
+  const extraBleed = att.unitId === "bow" && att.branch === "reaper" && ab.id === "pierce" ? 2 : 0;
+  const totalBleed = Math.max(ab.bleed ?? 0, extraBleed);
+  if (totalBleed > 0 && def.count > 0) def.bleeding = Math.max(def.bleeding ?? 0, totalBleed);
   if (ab.burn && def.count > 0) def.burning = Math.max(def.burning ?? 0, ab.burn);
   if (ab.stun && def.count > 0) def.haste = (def.haste ?? 0) - ab.stun;
   att.abilityCd = ab.cooldown;
@@ -4405,6 +4449,7 @@ export interface WanderingMerchant {
   y: number;
   stock: ArtId[];
   discountPct: number;
+  tradesLeft?: number;
 }
 
 export function townMerchantOffer(g: Game, townId: number): Array<{ artId: ArtId; price: number }> {
@@ -4427,13 +4472,18 @@ export function townMerchantOffer(g: Game, townId: number): Array<{ artId: ArtId
     .map((artId) => ({ artId, price: GEAR_PRICES[artId] }));
 }
 
-function grantGearToHero(h: Hero, artId: ArtId): boolean {
+export function bagLimitOf(g: Game, player: 0 | 1): number {
+  const expanded = g.towns.some((t) => t.owner === player && t.buildings.includes("market") && t.buildings.includes("foundry"));
+  return expanded ? BAG_MAX + 2 : BAG_MAX;
+}
+
+function grantGearToHero(h: Hero, artId: ArtId, maxBag = BAG_MAX): boolean {
   const slot = ARTS[artId].slot;
   if (!h.worn[slot]) {
     h.worn[slot] = artId;
     return true;
   }
-  if (h.bag.length >= BAG_MAX) return false;
+  if (h.bag.length >= maxBag) return false;
   h.bag.push(artId);
   return true;
 }
@@ -4448,7 +4498,7 @@ export function buyTownGear(state: Game, townId: number, artId: ArtId): Game {
   const g = structuredClone(state) as Game;
   const p = g.players[g.turn];
   const town = g.towns.find((t) => t.id === townId)!;
-  if (!grantGearToHero(p.hero, artId)) return noted(state, "Rucksack ist voll.");
+  if (!grantGearToHero(p.hero, artId, bagLimitOf(g, g.turn))) return noted(state, "Rucksack ist voll.");
   p.resources.gold -= offer.price;
   town.soldGear = [...(town.soldGear ?? []), artId];
   pushLog(g, `${p.hero.name} kauft ${ARTS[artId].name} beim Stadt-Händler (-${offer.price} Gold).`);
@@ -4463,6 +4513,11 @@ export function sellGear(state: Game, artId: ArtId): Game {
   const tier = p.hero.gearUpgrades?.[artId] ?? 0;
   const value = Math.round(GEAR_PRICES[artId] * 0.5) + tier * 200;
   p.hero.bag.splice(idxBag, 1);
+  const stillOwns = Object.values(p.hero.worn).includes(artId) || p.hero.bag.includes(artId);
+  if (!stillOwns) {
+    if (p.hero.gearUpgrades) delete p.hero.gearUpgrades[artId];
+    if (p.hero.gearRunes) delete p.hero.gearRunes[artId];
+  }
   p.resources.gold += value;
   pushLog(g, `${p.hero.name} verkauft ${ARTS[artId].name} für +${value} Gold.`);
   return g;
@@ -4476,7 +4531,7 @@ export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): 
   const g = structuredClone(state) as Game;
   const p = g.players[g.turn];
   const m = g.merchants!.find((x) => x.id === merchantId)!;
-  if (!grantGearToHero(p.hero, artId)) return noted(state, "Rucksack ist voll.");
+  if (!grantGearToHero(p.hero, artId, bagLimitOf(g, g.turn))) return noted(state, "Rucksack ist voll.");
   p.resources.gold -= price;
   m.stock = m.stock.filter((id) => id !== artId);
   if (m.stock.length === 0 && g.activeMerchantId === merchantId) g.activeMerchantId = null;
@@ -4514,6 +4569,7 @@ export function enchantGear(state: Game, artId: ArtId, runeId: GearRuneId): Game
   const h0 = state.players[state.turn].hero;
   const owns = Object.values(h0.worn).includes(artId) || h0.bag.includes(artId);
   if (!owns) return noted(state, "Gegenstand nicht im Besitz.");
+  if (h0.gearRunes?.[artId] === runeId) return noted(state, `${GEAR_RUNES[runeId].name} ist bereits in ${ARTS[artId].name} eingeprägt.`);
   const rune = GEAR_RUNES[runeId];
   const res = state.players[state.turn].resources;
   if (res.gold < rune.cost.gold || res.crystal < rune.cost.crystal || res.gems < rune.cost.gems) {
@@ -4521,9 +4577,15 @@ export function enchantGear(state: Game, artId: ArtId, runeId: GearRuneId): Game
   }
   const g = structuredClone(state) as Game;
   const p = g.players[g.turn];
+  const prevRuneId = p.hero.gearRunes?.[artId];
   p.resources.gold -= rune.cost.gold;
   p.resources.crystal -= rune.cost.crystal;
   p.resources.gems -= rune.cost.gems;
+  if (prevRuneId && prevRuneId !== runeId) {
+    const prev = GEAR_RUNES[prevRuneId];
+    p.resources.crystal += Math.ceil(prev.cost.crystal * 0.5);
+    p.resources.gems += Math.ceil(prev.cost.gems * 0.5);
+  }
   p.hero.gearRunes = { ...(p.hero.gearRunes ?? {}), [artId]: runeId };
   pushLog(g, `${p.hero.name} prägt die ${rune.name} in ${ARTS[artId].name}!`);
   return g;
@@ -4532,6 +4594,13 @@ export function enchantGear(state: Game, artId: ArtId, runeId: GearRuneId): Game
 export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: MerchantBundleId): Game {
   const m0 = state.merchants?.find((m) => m.id === merchantId);
   if (!m0) return noted(state, "Händler-Karawane nicht gefunden.");
+  const h0 = state.players[state.turn].hero;
+  const dist = Math.abs(h0.x - m0.x) + Math.abs(h0.y - m0.y);
+  if (dist > 1 && state.activeMerchantId !== merchantId) {
+    return noted(state, "Zu weit entfernt — reite zuerst zur Händler-Karawane.");
+  }
+  const left = m0.tradesLeft ?? 3;
+  if (left <= 0) return noted(state, `${m0.name} hat heute keine Rohstoffpakete mehr übrig.`);
   const b = MERCHANT_BUNDLES[bundleId];
   const res0 = state.players[state.turn].resources;
   for (const [k, v] of Object.entries(b.pay) as Array<[ResKey, number]>) {
@@ -4541,7 +4610,9 @@ export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: M
   const res = g.players[g.turn].resources;
   for (const [k, v] of Object.entries(b.pay) as Array<[ResKey, number]>) res[k] -= v;
   for (const [k, v] of Object.entries(b.gain) as Array<[ResKey, number]>) res[k] += v;
-  pushLog(g, `${g.players[g.turn].hero.name} handelt ${b.name} mit ${m0.name}.`);
+  const m = g.merchants!.find((x) => x.id === merchantId)!;
+  m.tradesLeft = Math.max(0, (m.tradesLeft ?? 3) - 1);
+  pushLog(g, `${g.players[g.turn].hero.name} handelt ${b.name} mit ${m.name}.`);
   return g;
 }
 
