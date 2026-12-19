@@ -275,6 +275,7 @@ export interface Game {
   truceUntilDay?: number;
   activeMapEvent?: MapEventId | null;
   resolvedMapEvents?: string[];
+  eventSites?: MapEventSite[];
   note: string;
   debug: boolean;
   winner: 0 | 1 | null;
@@ -1735,6 +1736,12 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     reveal(g, g.turn);
     return g;
   }
+  const evSite = g.eventSites?.find((ev) => !ev.visited && ev.x === dest.x && ev.y === dest.y);
+  if (evSite) {
+    evSite.visited = true;
+    g.activeMapEvent = evSite.eventId;
+    pushLog(g, `Unterwegs-Ereignis: ${MAP_EVENTS[evSite.eventId].title}.`);
+  }
   const mine = mineAt(g, dest.x, dest.y);
   if (mine && (mine.owner !== g.turn || mine.lordHold)) {
     mine.owner = g.turn;
@@ -2208,6 +2215,13 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
     const baseGold = 500 + (town.buildings.includes("market") ? 250 : 0);
     out.gold += isHarvest ? Math.round(baseGold * 1.15) : baseGold;
     if (isHarvest) out.wood += 1;
+    if (town.buildings.includes("sawmill")) out.wood += 2;
+    if (town.buildings.includes("foundry")) out.ore += 2;
+    if (town.buildings.includes("silo")) {
+      out.gold += 300;
+      out.crystal += 1;
+      out.gems += 1;
+    }
   }
   const hero = g.players[player].hero;
   out.gold += rank(hero, "estates") * 200;
@@ -3012,6 +3026,90 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
     occupied.add(`${mid.x},${mid.y}`);
     monsters.push({ x: mid.x, y: mid.y, name: "Jungwyrm", army: [{ unitId: "wyrm", count: 2 }] });
   }
+  // Pass 9b: Heroes-Welt-Dichte (skaliert sauber nach Kartengröße für 36×36 bis 256×256)
+  const eventSites: MapEventSite[] = [];
+  {
+    const areaScale = Math.max(1, (w * h) / (36 * 36));
+    const extraMinePairs = Math.min(48, Math.max(2, Math.round(areaScale * 2.2)));
+    const extraMonsterPairs = Math.min(95, Math.max(5, Math.round(areaScale * 4.5)));
+    const extraChestPairs = Math.min(36, Math.max(3, Math.round(areaScale * 1.8)));
+    const extraEventPairs = Math.min(28, Math.max(3, Math.round(areaScale * 1.6)));
+
+    const freeAt = (rx: number, ry: number): Pt | null => {
+      const x = Math.max(2, Math.min(w - 3, rx));
+      const y = Math.max(2, Math.min(h - 3, ry));
+      const t = terrain[idx(x, y, w)];
+      if (t === "water" || t === "mountain") return null;
+      const m = mirrorPt({ x, y }, w, h);
+      const tm = terrain[idx(m.x, m.y, w)];
+      if (tm === "water" || tm === "mountain") return null;
+      if (occupied.has(`${x},${y}`) || occupied.has(`${m.x},${m.y}`)) return null;
+      if (Math.hypot(x - red.x, y - red.y) < 3 || Math.hypot(x - blue.x, y - blue.y) < 3) return null;
+      return { x, y };
+    };
+
+    const pickFreePair = (salt: number): readonly [Pt, Pt] | null => {
+      for (let tries = 0; tries < 24; tries++) {
+        const h1 = ((seed + 17) * 2654435761 + (salt + 1) * 1597334677 + tries * 3812015801) >>> 0;
+        const h2 = ((seed + 31) * 2246822519 + (salt + 7) * 3266489917 + tries * 668265263) >>> 0;
+        const rx = 2 + (h1 % Math.max(1, Math.floor(w / 2) - 2));
+        const ry = 2 + (h2 % Math.max(1, h - 4));
+        const p = freeAt(rx, ry);
+        if (p) {
+          claim(p);
+          return [p, mirrorPt(p, w, h)] as const;
+        }
+      }
+      return null;
+    };
+
+    const mineCycle: ReadonlyArray<readonly [Mine["resource"], number]> = [
+      ["wood", 2],
+      ["ore", 2],
+      ["gold", 1000],
+      ["crystal", 1],
+      ["gems", 1],
+    ];
+    for (let i = 0; i < extraMinePairs; i++) {
+      const found = pickFreePair(100 + i);
+      if (!found) continue;
+      const [res, yld] = mineCycle[i % mineCycle.length];
+      for (const p of found) mines.push({ x: p.x, y: p.y, resource: res, yield: yld, owner: null });
+    }
+
+    const monsterTiers: ReadonlyArray<readonly [string, Stack[]]> = [
+      ["Streuner-Wölfe", [{ unitId: "wolf", count: 5 }]],
+      ["Plünderer-Bande", [{ unitId: "bandit", count: 5 }]],
+      ["Schattenrudel", [{ unitId: "wolf", count: 9 }]],
+      ["Grenz-Räuber", [{ unitId: "bandit", count: 8 }, { unitId: "wolf", count: 5 }]],
+      ["Knochen-Oger", [{ unitId: "ogre", count: 3 }]],
+      ["Blut-Plünderer", [{ unitId: "bandit", count: 10 }, { unitId: "ogre", count: 2 }]],
+      ["Kriegs-Oger-Horde", [{ unitId: "ogre", count: 4 }, { unitId: "bandit", count: 8 }]],
+    ];
+    for (let i = 0; i < extraMonsterPairs; i++) {
+      const found = pickFreePair(500 + i);
+      if (!found) continue;
+      const dNorm = Math.min(1, Math.hypot(found[0].x - red.x, found[0].y - red.y) / Math.max(12, Math.hypot(w, h) * 0.45));
+      const tierIdx = Math.min(monsterTiers.length - 1, Math.floor(dNorm * monsterTiers.length));
+      const [name, army] = monsterTiers[tierIdx];
+      for (const p of found) monsters.push({ x: p.x, y: p.y, name, army: army.map((s) => ({ ...s })) });
+    }
+
+    for (let i = 0; i < extraChestPairs; i++) {
+      const found = pickFreePair(900 + i);
+      if (!found) continue;
+      const gold = 350 + (i % 5) * 200;
+      for (const p of found) chests.push({ x: p.x, y: p.y, gold });
+    }
+
+    for (let i = 0; i < extraEventPairs; i++) {
+      const found = pickFreePair(1300 + i);
+      if (!found) continue;
+      const evId = MAP_EVENT_IDS[i % MAP_EVENT_IDS.length];
+      for (const p of found) eventSites.push({ x: p.x, y: p.y, eventId: evId });
+    }
+  }
+
   const banner = spotNear(
     terrain,
     w,
@@ -3302,6 +3400,7 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
     deals: [],
     lord,
     sites,
+    eventSites,
     quests: [],
     event: null,
   };
@@ -3945,4 +4044,11 @@ export function resolveMapEvent(state: Game, choiceIndex: number): Game {
   g.resolvedMapEvents = [...(g.resolvedMapEvents ?? []), `${id}@${g.day}`].slice(-60);
   pushLog(g, `${def.title}: ${def.choices[choiceIndex].label}.`);
   return g;
+}
+
+export interface MapEventSite {
+  x: number;
+  y: number;
+  eventId: MapEventId;
+  visited?: boolean;
 }

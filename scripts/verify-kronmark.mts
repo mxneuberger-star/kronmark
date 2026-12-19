@@ -1780,5 +1780,87 @@ function totalHp(u: Combatant) {
   );
 }
 
+
+// ── Pass 9b: Heroes-Welt-Dichte (Monster, Minen, Unterwegs-Events) & Rohstoff-Gebäude ──
+{
+  // 115. 60x60 Karte hat spürbar mehr Monster, Minen, Truhen & begehbare Event-Orte
+  const g60 = newGame(81, "foe", 60);
+  check(
+    "Pass 9b Dichte 60×60: Reichlich NPC-Monster (>=30), Minen (>=22) & Event-Orte (>=6)",
+    g60.monsters.length >= 30 && g60.mines.length >= 22 && (g60.eventSites?.length ?? 0) >= 6,
+    `monsters=${g60.monsters.length}, mines=${g60.mines.length}, events=${g60.eventSites?.length ?? 0}`
+  );
+
+  // 116. 256x256 Großkarte skaliert Monster (>=150), Minen (>=80) & Event-Orte (>=40) sauber mit
+  const g256 = newGame(83, "foe", 256);
+  check(
+    "Pass 9b Dichte 256×256: Skalierte Heroes-Welt mit >=150 Monstern, >=80 Minen & >=40 Event-Orten",
+    g256.monsters.length >= 150 && g256.mines.length >= 80 && (g256.eventSites?.length ?? 0) >= 40,
+    `monsters=${g256.monsters.length}, mines=${g256.mines.length}, events=${g256.eventSites?.length ?? 0}`
+  );
+
+  // 117. Betreten eines Event-Ortes auf der Karte löst automatisch activeMapEvent aus & markiert besucht
+  const gEvWalk = startMapGame(85, "off");
+  const ev0 = gEvWalk.eventSites![0];
+  gEvWalk.players[0].hero.x = Math.max(0, ev0.x - 1);
+  gEvWalk.players[0].hero.y = ev0.y;
+  gEvWalk.players[0].hero.mp = 20;
+  gEvWalk.terrain[ev0.y * gEvWalk.w + gEvWalk.players[0].hero.x] = "road";
+  gEvWalk.terrain[ev0.y * gEvWalk.w + ev0.x] = "road";
+  gEvWalk.monsters = gEvWalk.monsters.filter((m) => !(m.x === ev0.x && m.y === ev0.y));
+  gEvWalk.seen[0][ev0.y * gEvWalk.w + ev0.x] = true;
+  gEvWalk.seen[0][ev0.y * gEvWalk.w + gEvWalk.players[0].hero.x] = true;
+  const gEvHit = tryMove(gEvWalk, ev0.x, ev0.y);
+  check(
+    "Pass 9b Unterwegs-Event: Schritt auf eventSite löst activeMapEvent aus & markiert Ort als besucht",
+    gEvHit.activeMapEvent === ev0.eventId && gEvHit.eventSites![0].visited === true,
+    `active=${gEvHit.activeMapEvent}, visited=${gEvHit.eventSites![0].visited}`
+  );
+
+  // 118. Rohstoff-Gebäude Holzhof (+2 Holz/Tag) & Erzschmelze (+2 Erz/Tag) in der Stadt baubar
+  const gRes = newGame(87, "off", 60);
+  const tRes = gRes.towns.find((t) => t.owner === 0)!;
+  gRes.players[0].hero.x = tRes.x;
+  gRes.players[0].hero.y = tRes.y;
+  gRes.players[0].resources = { gold: 9999, wood: 50, ore: 50, crystal: 10, gems: 10 };
+  gRes.mode = "town";
+  gRes.focusTown = tRes.id;
+  const inc0 = incomeOf(gRes, 0);
+  const gSaw = build(gRes, "sawmill");
+  const incSaw = incomeOf(gSaw, 0);
+  gSaw.towns.find((t) => t.id === tRes.id)!.builtToday = false;
+  const gFoundry = build(gSaw, "foundry");
+  const incFoundry = incomeOf(gFoundry, 0);
+  check(
+    "Pass 9b Rohstoff-Gebäude: Holzhof (+2 Holz/Tag) & Erzschmelze (+2 Erz/Tag) steigern incomeOf exakt",
+    incSaw.wood === inc0.wood + 2 && incFoundry.ore === inc0.ore + 2,
+    `wood=${inc0.wood}->${incSaw.wood}, ore=${inc0.ore}->${incFoundry.ore}`
+  );
+
+  // 119. Rohstoffsilo (setzt Markt voraus) bringt +300 Gold, +1 Kristall & +1 Edelstein/Tag
+  gFoundry.towns.find((t) => t.id === tRes.id)!.buildings.push("market");
+  gFoundry.towns.find((t) => t.id === tRes.id)!.builtToday = false;
+  const incBeforeSilo = incomeOf(gFoundry, 0);
+  const gSilo = build(gFoundry, "silo");
+  const incAfterSilo = incomeOf(gSilo, 0);
+  check(
+    "Pass 9b Rohstoffsilo: +300 Gold, +1 Kristall & +1 Edelstein täglich",
+    incAfterSilo.gold === incBeforeSilo.gold + 300 &&
+      incAfterSilo.crystal === incBeforeSilo.crystal + 1 &&
+      incAfterSilo.gems === incBeforeSilo.gems + 1,
+    `gold=${incBeforeSilo.gold}->${incAfterSilo.gold}, cry=${incBeforeSilo.crystal}->${incAfterSilo.crystal}, gems=${incBeforeSilo.gems}->${incAfterSilo.gems}`
+  );
+
+  // 120. Save/Reload-Invarianz für eventSites & neue Rohstoff-Gebäude
+  const reSilo = importSaveJson(exportSaveJson(gSilo));
+  const reEvSites = importSaveJson(exportSaveJson(gEvHit));
+  check(
+    "Pass 9b Save-Invarianz: Rohstoff-Gebäude & besuchte eventSites überleben Export/Import",
+    Boolean(reSilo?.towns.find((t) => t.id === tRes.id)?.buildings.includes("silo")) &&
+      reEvSites?.eventSites?.[0]?.visited === true,
+    `hasSilo=${reSilo?.towns.find((t) => t.id === tRes.id)?.buildings.includes("silo")}, evVisited=${reEvSites?.eventSites?.[0]?.visited}`
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

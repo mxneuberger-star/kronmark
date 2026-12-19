@@ -10,7 +10,10 @@ export type BuildingId =
   | "stable"
   | "market"
   | "citadel"
-  | "spire";
+  | "spire"
+  | "sawmill"
+  | "foundry"
+  | "silo";
 
 export type FactionId = "crown" | "wild";
 
@@ -199,6 +202,27 @@ export const BUILDINGS: BuildingDef[] = [
     blurb: "Anderthalb Wochenwuchs in jedem Haus, das schon steht.",
     cost: { gold: 2000, wood: 8, ore: 8 },
     requires: ["hall"],
+  },
+  {
+    id: "sawmill",
+    name: "Holzhof",
+    blurb: "Fördert jeden Tag +2 Holz direkt in der Festung.",
+    cost: { gold: 900, ore: 3 },
+    requires: ["hall"],
+  },
+  {
+    id: "foundry",
+    name: "Erzschmelze",
+    blurb: "Fördert jeden Tag +2 Erz direkt in der Festung.",
+    cost: { gold: 1000, wood: 5 },
+    requires: ["hall"],
+  },
+  {
+    id: "silo",
+    name: "Rohstoffsilo",
+    blurb: "Bringt täglich +300 Gold, +1 Kristall und +1 Edelstein.",
+    cost: { gold: 1800, wood: 6, ore: 6 },
+    requires: ["market"],
   },
   {
     id: "spire",
