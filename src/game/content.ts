@@ -379,7 +379,7 @@ export function unitLabel(id: UnitId, upgraded?: boolean, branch?: UnitBranch): 
 }
 
 // ── Pass 10: 3 Spielbare Fraktionen, Charaktereditor (Herkunft & Perks) & Aktive Einheiten-Fähigkeiten ──
-export type PlayableFactionId = "crown" | "ash" | "wild";
+export type PlayableFactionId = "crown" | "ash" | "wild" | "ironpact";
 
 export interface PlayableFactionDef {
   id: PlayableFactionId;
@@ -395,7 +395,7 @@ export interface PlayableFactionDef {
   startSpells?: string[];
 }
 
-export const PLAYABLE_FACTION_IDS: readonly PlayableFactionId[] = ["crown", "ash", "wild"] as const;
+export const PLAYABLE_FACTION_IDS: readonly PlayableFactionId[] = ["crown", "ash", "wild", "ironpact"] as const;
 
 export const PLAYABLE_FACTIONS: Record<PlayableFactionId, PlayableFactionDef> = {
   crown: {
@@ -442,6 +442,21 @@ export const PLAYABLE_FACTIONS: Record<PlayableFactionId, PlayableFactionDef> = 
     startArmy: [
       { unitId: "wolf", count: 16 },
       { unitId: "bandit", count: 10 },
+    ],
+  },
+  ironpact: {
+    id: "ironpact",
+    name: "Eisenpakt",
+    title: "Belagerungs-Ingenieure & Erz-Barone",
+    blurb: "+1 Verteidigung, +500 Gold, +4 Erz & -20 % Goldkosten beim Schmieden. Startet mit Piken & Reitern.",
+    color: "#64748b",
+    attackBonus: 0,
+    defenseBonus: 1,
+    mpBonus: 0,
+    manaBonus: 0,
+    startArmy: [
+      { unitId: "pike", count: 12 },
+      { unitId: "rider", count: 5 },
     ],
   },
 };
@@ -602,3 +617,57 @@ export const GEAR_UPGRADE_COSTS: ReadonlyArray<{ gold: number; ore: number; crys
 ] as const;
 
 export const MAX_GEAR_TIER = 3;
+
+// ── Pass 11: Waffen-/Rüstungs-Runen, Arena-Kampffeld-Modifikatoren & Karawanen-Rohstoffpakete ──
+export type GearRuneId = "blood" | "ash" | "bastion" | "swift" | "greed";
+
+export interface GearRuneDef {
+  id: GearRuneId;
+  name: string;
+  blurb: string;
+  cost: { gold: number; crystal: number; gems: number };
+}
+
+export const GEAR_RUNE_IDS: readonly GearRuneId[] = ["blood", "ash", "bastion", "swift", "greed"] as const;
+
+export const GEAR_RUNES: Record<GearRuneId, GearRuneDef> = {
+  blood: { id: "blood", name: "Blutrune", blurb: "+8 % Nahkampf-Schaden auf die verzauberte Ausrüstung.", cost: { gold: 500, crystal: 1, gems: 0 } },
+  ash: { id: "ash", name: "Ascherune", blurb: "+10 % Fernkampf-Schaden auf die verzauberte Ausrüstung.", cost: { gold: 500, crystal: 1, gems: 0 } },
+  bastion: { id: "bastion", name: "Bastionsrune", blurb: "-10 % erlittener Schaden im Kampf.", cost: { gold: 600, crystal: 1, gems: 1 } },
+  swift: { id: "swift", name: "Windrune", blurb: "+1 Initiative für alle eigenen Haufen bei Kampfbeginn.", cost: { gold: 550, crystal: 0, gems: 1 } },
+  greed: { id: "greed", name: "Goldrune", blurb: "+150 Gold täglich in der Schatzkammer.", cost: { gold: 650, crystal: 0, gems: 1 } },
+};
+
+export type ArenaModId = "ruins" | "bloodground" | "runestone" | "highground" | "ashfog";
+
+export interface ArenaModDef {
+  id: ArenaModId;
+  name: string;
+  blurb: string;
+}
+
+export const ARENA_MOD_IDS: readonly ArenaModId[] = ["ruins", "bloodground", "runestone", "highground", "ashfog"] as const;
+
+export const ARENA_MODIFIERS: Record<ArenaModId, ArenaModDef> = {
+  ruins: { id: "ruins", name: "Verfallene Ruinen", blurb: "+1 Verteidigung für alle Verteidiger; Fernkampf -5 %." },
+  bloodground: { id: "bloodground", name: "Blutboden", blurb: "+10 % Nahkampf-Schaden für beide Seiten." },
+  runestone: { id: "runestone", name: "Arkaner Runenstein", blurb: "Alle Kampfzauber kosten -2 Mana (mind. 1)." },
+  highground: { id: "highground", name: "Anhöhe", blurb: "+10 % Fernkampf-Schaden für den Angreifer." },
+  ashfog: { id: "ashfog", name: "Aschenebel", blurb: "Gegenschläge verursachen -15 % Schaden." },
+};
+
+export type MerchantBundleId = "ore_cart" | "crystal_chest" | "war_chest";
+
+export interface MerchantBundleDef {
+  id: MerchantBundleId;
+  name: string;
+  blurb: string;
+  pay: Partial<Record<ResKey, number>>;
+  gain: Partial<Record<ResKey, number>>;
+}
+
+export const MERCHANT_BUNDLES: Record<MerchantBundleId, MerchantBundleDef> = {
+  ore_cart: { id: "ore_cart", name: "Erz-Fuhre", blurb: "Tausche 600 Gold gegen +6 Erz & +4 Holz.", pay: { gold: 600 }, gain: { ore: 6, wood: 4 } },
+  crystal_chest: { id: "crystal_chest", name: "Kristall-Truhe", blurb: "Tausche 750 Gold gegen +3 Kristall & +2 Edelsteine.", pay: { gold: 750 }, gain: { crystal: 3, gems: 2 } },
+  war_chest: { id: "war_chest", name: "Kriegskasse", blurb: "Tausche 4 Erz & 4 Holz gegen +1.100 Gold.", pay: { ore: 4, wood: 4 }, gain: { gold: 1100 } },
+};

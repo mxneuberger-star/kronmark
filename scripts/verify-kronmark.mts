@@ -90,6 +90,11 @@ import {
   GEAR_UPGRADE_COSTS,
   attackOf,
   defenseOf,
+  enchantGear,
+  tradeMerchantBundle,
+  GEAR_RUNES,
+  ARENA_MODIFIERS,
+  MERCHANT_BUNDLES,
   type Game,
   type Combat,
   type Combatant,
@@ -1883,8 +1888,8 @@ function totalHp(u: Combatant) {
 {
   // 121. Alle 3 spielbaren Fraktionen, 4 Herkünfte, 6 Perks & 7 Einheiten-Fähigkeiten sauber definiert
   check(
-    "Pass 10 Definitionen: 3 Fraktionen, 4 Herkünfte, 6 Perks & 7 aktive Einheiten-Fähigkeiten",
-    Object.keys(PLAYABLE_FACTIONS).length === 3 &&
+    "Pass 10/11 Definitionen: 4 Fraktionen, 4 Herkünfte, 6 Perks & 7 aktive Einheiten-Fähigkeiten",
+    Object.keys(PLAYABLE_FACTIONS).length === 4 &&
       Object.keys(HERO_ORIGINS).length === 4 &&
       Object.keys(HERO_TRAITS).length === 6 &&
       Object.keys(UNIT_ABILITIES).length === 7,
@@ -2189,6 +2194,133 @@ function totalHp(u: Combatant) {
     reForge?.players[0].hero.gearUpgrades?.sword === 2 &&
       (reForge?.merchants?.length ?? 0) === (gF3.merchants?.length ?? 0),
     `swordTier=${reForge?.players[0].hero.gearUpgrades?.sword}, merchants=${reForge?.merchants?.length}`
+  );
+}
+
+
+// ── Pass 11: 4. Fraktion (Eisenpakt), Waffen-/Rüstungs-Runen, Arena-Modifikatoren & Karawanen-Pakete ──
+{
+  // 139. 4. Fraktion Eisenpakt: +500 Gold, +4 Erz, Startheer Piken+Reiter & -20 % Schmiede-Rabatt
+  const gBase11 = newGame(115, "off", 60, "kronmark");
+  const gIron = newGame(115, "off", 60, "kronmark", { name: "Dorn", faction: "ironpact" });
+  gIron.players[0].hero.worn.weapon = "sword";
+  gIron.players[0].resources.gold = 2000;
+  gIron.players[0].resources.ore = 10;
+  const gIronForged = upgradeGear(gIron, "sword");
+  const expectedDiscounted = Math.round(GEAR_UPGRADE_COSTS[0].gold * 0.8);
+  check(
+    "Pass 11 Fraktion Eisenpakt: Startheer Piken+Reiter, +4 Erz & -20 % Schmiede-Goldrabatt",
+    gIron.players[0].hero.army[1].unitId === "rider" &&
+      gIronForged.players[0].resources.gold === 2000 - expectedDiscounted &&
+      gBase11.players[0].resources.ore + 4 === newGame(115, "off", 60, "kronmark", { faction: "ironpact" }).players[0].resources.ore,
+    `army1=${gIron.players[0].hero.army[1].unitId}, goldAfter=${gIronForged.players[0].resources.gold}, expected=${2000 - expectedDiscounted}`
+  );
+
+  // 140. Runen-Verzauberung: Goldrune (+150 Gold/Tag) steigert incomeOf exakt
+  const gRune = newGame(117, "off", 60);
+  gRune.players[0].resources = { gold: 5000, wood: 10, ore: 10, crystal: 10, gems: 10 };
+  gRune.players[0].hero.worn.relic = "ring";
+  const incBeforeRune = incomeOf(gRune, 0);
+  const gGreed = enchantGear(gRune, "ring", "greed");
+  const incAfterRune = incomeOf(gGreed, 0);
+  check(
+    "Pass 11 Goldrune: Verzauberter Runenring bringt +150 Gold/Tag in incomeOf",
+    gGreed.players[0].hero.gearRunes?.ring === "greed" && incAfterRune.gold === incBeforeRune.gold + 150,
+    `gold=${incBeforeRune.gold}->${incAfterRune.gold}`
+  );
+
+  // 141. Runen-Parität: Blutrune (+8 % Nahkampf) & Bastionsrune (-10 % erlitten) halten preview() === strike() exakt ein
+  const gRP = startMapGame(119, "off");
+  gRP.players[0].hero.worn.weapon = "sword";
+  gRP.players[0].hero.worn.shield = "shield";
+  gRP.players[0].hero.gearRunes = { sword: "blood", shield: "bastion" };
+  const mr = gRP.monsters[0];
+  gRP.players[0].hero.x = Math.max(0, mr.x - 1);
+  gRP.players[0].hero.y = mr.y;
+  gRP.players[0].hero.mp = 20;
+  gRP.terrain[mr.y * gRP.w + gRP.players[0].hero.x] = "road";
+  gRP.terrain[mr.y * gRP.w + mr.x] = "road";
+  const gRPC = tryMove(gRP, mr.x, mr.y);
+  const fiR = gRPC.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+  const aiR = gRPC.combat!.units.findIndex((u) => u.side === 0 && u.count > 0);
+  gRPC.combat!.order = [aiR, fiR];
+  gRPC.combat!.cursor = 0;
+  gRPC.combat!.arenaMod = "bloodground";
+  gRPC.combat!.units[fiR].count = 25;
+  gRPC.combat!.units[fiR].topHp = UNITS[gRPC.combat!.units[fiR].unitId].health;
+  const hpBR = (gRPC.combat!.units[fiR].count - 1) * UNITS[gRPC.combat!.units[fiR].unitId].health + gRPC.combat!.units[fiR].topHp;
+  const rPrev = preview(gRPC, fiR)!;
+  const gRPAfter = attackTarget(gRPC, fiR);
+  const uRA = gRPAfter.combat!.units[fiR];
+  const hpAR = (uRA.count - 1) * UNITS[uRA.unitId].health + uRA.topHp;
+  check(
+    "Pass 11 Runen+Blutboden-Parität: Blutrune + Bastionsrune + Blutboden => preview() === strike() exakt",
+    hpBR - hpAR === rPrev.hit && Boolean(rPrev.note?.includes("Blutboden")),
+    `preview=${rPrev.hit}, actual=${hpBR - hpAR}, note=${rPrev.note}`
+  );
+
+  // 142. Arena-Modifikator Aschenebel: Gegenschlag -15 % hält preview().back === lastAction.backDmg exakt ein
+  const gFog = structuredClone(gRPC);
+  gFog.combat!.arenaMod = "ashfog";
+  gFog.combat!.units[fiR].retaliated = false;
+  const fogPrev = preview(gFog, fiR)!;
+  const gFogAfter = attackTarget(gFog, fiR);
+  check(
+    "Pass 11 Arena-Modifikator (Aschenebel): Gegenschlag-Vorschau === tatsächlicher Gegenschlag exakt",
+    fogPrev.back != null && fogPrev.back === gFogAfter.combat!.lastAction!.backDmg,
+    `prevBack=${fogPrev.back}, actualBack=${gFogAfter.combat!.lastAction!.backDmg}`
+  );
+
+  // 143. Arena-Modifikator Arkaner Runenstein: reduziert Zauberkosten um -2 Mana (mind. 1)
+  const gStone = structuredClone(gRPC);
+  gStone.combat!.arenaMod = "runestone";
+  gStone.combat!.spellUsed = false;
+  gStone.players[0].hero.spells = ["bolt"];
+  gStone.players[0].hero.mana = 20;
+  const gStoneAfter = castSpell(gStone, "bolt", fiR);
+  check(
+    "Pass 11 Arena-Modifikator (Runenstein): Blitz kostet -2 Mana (2 statt 4)",
+    (gStoneAfter.players[0].hero.mana ?? 0) === 18,
+    `mana=${gStoneAfter.players[0].hero.mana}`
+  );
+
+  // 144. Windrune (+1 Init): erhöht Haste eigener Einheiten bei Kampfbeginn
+  const gSwift = startMapGame(121, "off");
+  gSwift.players[0].hero.worn.boots = "boots";
+  gSwift.players[0].hero.gearRunes = { boots: "swift" };
+  const ms = gSwift.monsters[0];
+  gSwift.players[0].hero.x = Math.max(0, ms.x - 1);
+  gSwift.players[0].hero.y = ms.y;
+  gSwift.players[0].hero.mp = 20;
+  gSwift.terrain[ms.y * gSwift.w + gSwift.players[0].hero.x] = "road";
+  gSwift.terrain[ms.y * gSwift.w + ms.x] = "road";
+  const gSwiftC = tryMove(gSwift, ms.x, ms.y);
+  check(
+    "Pass 11 Windrune: Gewährt +1 Initiative/Haste auf eigene Haufen bei Kampfstart",
+    gSwiftC.combat!.units.filter((u) => u.side === 0).every((u) => u.haste >= 1),
+    `hastes=${gSwiftC.combat!.units.filter((u) => u.side === 0).map((u) => u.haste).join(",")}`
+  );
+
+  // 145. Wanderhändler-Rohstoffpakete: Erz-Fuhre tauscht 600 Gold gegen +6 Erz & +4 Holz
+  const gBund = newGame(123, "off", 60);
+  gBund.players[0].resources = { gold: 2000, wood: 5, ore: 5, crystal: 0, gems: 0 };
+  const gBundAfter = tradeMerchantBundle(gBund, gBund.merchants![0].id, "ore_cart");
+  check(
+    "Pass 11 Karawanen-Rohstoffpaket: Erz-Fuhre bucht -600G und liefert +6 Erz & +4 Holz",
+    gBundAfter.players[0].resources.gold === 1400 &&
+      gBundAfter.players[0].resources.ore === 11 &&
+      gBundAfter.players[0].resources.wood === 9,
+    `res=${JSON.stringify(gBundAfter.players[0].resources)}`
+  );
+
+  // 146. Save/Reload-Invarianz für gearRunes & 4. Fraktion Eisenpakt
+  gIron.players[0].resources.crystal = 5;
+  const gSave11 = enchantGear(gIron, "sword", "blood");
+  const re11 = importSaveJson(exportSaveJson(gSave11));
+  check(
+    "Pass 11 Save-Invarianz: gearRunes & Fraktion ironpact überleben Export/Import verlustfrei",
+    re11?.players[0].hero.faction === "ironpact" && re11?.players[0].hero.gearRunes?.sword === "blood",
+    `faction=${re11?.players[0].hero.faction}, rune=${re11?.players[0].hero.gearRunes?.sword}`
   );
 }
 

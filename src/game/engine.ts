@@ -15,7 +15,15 @@ import {
   GEAR_PRICES,
   GEAR_UPGRADE_COSTS,
   MAX_GEAR_TIER,
+  GEAR_RUNES,
+  GEAR_RUNE_IDS,
+  ARENA_MODIFIERS,
+  ARENA_MOD_IDS,
+  MERCHANT_BUNDLES,
   PLAYABLE_FACTIONS,
+  type GearRuneId,
+  type ArenaModId,
+  type MerchantBundleId,
   HERO_ORIGINS,
   HERO_TRAITS,
   type UnitBranch,
@@ -206,6 +214,7 @@ export interface Hero {
   traits?: HeroTraitId[];
   portrait?: string;
   gearUpgrades?: Partial<Record<ArtId, number>>;
+  gearRunes?: Partial<Record<ArtId, GearRuneId>>;
 }
 
 export interface Player {
@@ -263,6 +272,7 @@ export interface Combat {
   spellUsed?: boolean;
   terrain?: Terrain;
   lastAction?: CombatAction;
+  arenaMod?: ArenaModId;
 }
 
 export interface CombatAction {
@@ -883,11 +893,21 @@ export function isFlanking(c: Combat | null, att: Combatant, def: Combatant): bo
   return Boolean(def.retaliated || (idxDef >= 0 && c.exposed === idxDef));
 }
 
-function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number }) {
+function heroHasRune(h: Hero | null | undefined, rune: GearRuneId): boolean {
+  if (!h?.gearRunes) return false;
+  for (const art of Object.values(h.worn)) {
+    if (art && h.gearRunes[art] === rune) return true;
+  }
+  return false;
+}
+
+function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number; isRetaliation?: boolean }) {
   const A = UNITS[att.unitId];
   const D = UNITS[def.unitId];
   const wk = currentWeekEvent(g).id;
-  const terrainDef = opts?.ignoreDefense ? 0 : (g.combat?.terrain === "forest" ? 1 : 0) + (g.combat?.kind === "siege" && def.side === 1 && g.combat.siegeWall ? 2 : 0);
+  const arenaMod = g.combat?.arenaMod;
+  const arenaDef = !opts?.ignoreDefense && arenaMod === "ruins" ? 1 : 0;
+  const terrainDef = opts?.ignoreDefense ? 0 : (g.combat?.terrain === "forest" ? 1 : 0) + (g.combat?.kind === "siege" && def.side === 1 && g.combat.siegeWall ? 2 : 0) + arenaDef;
   const weekAtk = wk === "crown" && A.faction === "crown" ? 1 : 0;
   const weekDef = wk === "frost" && D.faction === "wild" ? -1 : 0;
   const attB = att.branch ? UNIT_BRANCHES[att.unitId][att.branch] : null;
@@ -919,6 +939,11 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (owner?.traits?.includes("bloodblade") && !A.ranged) heroPct += 0.1;
   if (owner?.traits?.includes("deadeye") && A.ranged) heroPct += 0.15;
   if (isFlanking(g.combat, att, def)) heroPct += 0.15;
+  if (heroHasRune(owner, "blood") && !A.ranged) heroPct += 0.08;
+  if (heroHasRune(owner, "ash") && A.ranged) heroPct += 0.1;
+  if (arenaMod === "bloodground" && !A.ranged) heroPct += 0.1;
+  if (arenaMod === "highground" && A.ranged && att.side === 0) heroPct += 0.1;
+  if (arenaMod === "ruins" && A.ranged) heroPct -= 0.05;
   if (opts?.abilityMult && opts.abilityMult !== 1) heroPct *= opts.abilityMult;
   if (wk === "bloodmoon") heroPct += 0.15;
   if (seasonOfWeek(g.day).id === "ashstorm" && A.ranged) heroPct -= 0.1;
@@ -931,6 +956,8 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
   if (def.guard && !opts?.ignoreDefense) raw *= 0.6;
   if (def.warded) raw *= 0.75;
+  if (heroHasRune(wall, "bastion")) raw *= 0.9;
+  if (opts?.isRetaliation && arenaMod === "ashfog") raw *= 0.85;
   return Math.max(1, Math.floor(raw));
 }
 
@@ -1216,7 +1243,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   if (!ranged && !charge && def.count > 0 && !def.retaliated) {
     def.retaliated = true;
     const attWarded = !!att.warded;
-    const back = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"));
+    const back = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true });
     if (attWarded) att.warded = false;
     backDmg = back;
     applyDamage(att, back);
@@ -1274,6 +1301,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
     att.blessed ? "Segen" : "",
     def.warded ? "Schild" : "",
     c.terrain === "forest" ? "Wald-Deckung" : "",
+    c.arenaMod ? ARENA_MODIFIERS[c.arenaMod].name : "",
     isFlanking(c, att, def) ? "Flanke" : "",
     c.exposed === target && !ranged ? "bloß" : "",
   ].filter(Boolean);
@@ -1289,7 +1317,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
   applyDamage(def, hit);
   const back =
     !ranged && !charge && def.count > 0 && !def.retaliated
-      ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"))
+      ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
       : null;
   return { hit, back, note: notes.length ? notes.join(" · ") : null };
 }
@@ -1585,7 +1613,8 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
   const def = SPELLS[spellId];
   const mana = h0.mana ?? 0;
-  if (mana < def.cost) return noted(state, `Zu wenig Magiepunkte (${mana}/${def.cost}).`);
+  const spellCost = state.combat.arenaMod === "runestone" ? Math.max(1, def.cost - 2) : def.cost;
+  if (mana < spellCost) return noted(state, `Zu wenig Magiepunkte (${mana}/${spellCost}).`);
   const tgt0 = state.combat.units[targetIndex];
   if (!tgt0 || tgt0.count <= 0) return noted(state, "Kein gültiges Ziel.");
   if (def.target === "ally" && tgt0.side !== 0) return noted(state, `${def.name} wirkt nur auf eigene Haufen.`);
@@ -1595,7 +1624,8 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   const c = g.combat!;
   const h = g.players[g.turn].hero;
   const tgt = c.units[targetIndex];
-  h.mana = Math.max(0, (h.mana ?? 0) - def.cost);
+  const effCost = c.arenaMod === "runestone" ? Math.max(1, def.cost - 2) : def.cost;
+  h.mana = Math.max(0, (h.mana ?? 0) - effCost);
   c.spellUsed = true;
 
   if (spellId === "haste") {
@@ -2308,6 +2338,11 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   const hero = g.players[player].hero;
   out.gold += rank(hero, "estates") * 200;
   if (hero.worn?.relic === "ledger") out.gold += 300;
+  if (hero.gearRunes) {
+    for (const art of Object.values(hero.worn)) {
+      if (art && hero.gearRunes[art] === "greed") out.gold += 150;
+    }
+  }
   if (provinceControl(g, player).active) out.gold += 150;
   if (g.players[player].hero.spec === "warlord") out.gold += 100;
   const council = g.players[player].council ?? [];
@@ -3582,6 +3617,10 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
       if (f.startSpells?.length) {
         h0.spells = Array.from(new Set([...(h0.spells ?? []), ...(f.startSpells as SpellId[])]));
       }
+      if (f.id === "ironpact") {
+        p0.resources.gold += 500;
+        p0.resources.ore += 4;
+      }
     }
     if (heroCfg.origin && HERO_ORIGINS[heroCfg.origin]) {
       h0.origin = heroCfg.origin;
@@ -4259,7 +4298,7 @@ export function abilityPreview(
   applyDamage(def, hit);
   const back =
     !ranged && !ab.noRetaliation && def.count > 0 && !def.retaliated
-      ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"))
+      ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
       : null;
   const tags = [
     ab.name,
@@ -4327,7 +4366,7 @@ export function useUnitAbility(state: Game, target?: number): Game {
   if (!ranged && !ab.noRetaliation && def.count > 0 && !def.retaliated) {
     def.retaliated = true;
     const attWarded = !!att.warded;
-    backDmg = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"));
+    backDmg = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true });
     if (attWarded) att.warded = false;
     applyDamage(att, backDmg);
     c.log = [`Gegenschlag ${backDmg}${attWarded ? " (Schild)" : ""}.`, ...c.log].slice(0, 8);
@@ -4451,7 +4490,9 @@ export function upgradeGear(state: Game, artId: ArtId): Game {
   if (!owns) return noted(state, "Gegenstand nicht im Besitz.");
   const tier = h0.gearUpgrades?.[artId] ?? 0;
   if (tier >= MAX_GEAR_TIER) return noted(state, `${ARTS[artId].name} ist bereits auf Maximalstufe +${MAX_GEAR_TIER}.`);
-  const cost = GEAR_UPGRADE_COSTS[tier];
+  const rawCost = GEAR_UPGRADE_COSTS[tier];
+  const goldCost = h0.faction === "ironpact" ? Math.round(rawCost.gold * 0.8) : rawCost.gold;
+  const cost = { ...rawCost, gold: goldCost };
   const res = state.players[state.turn].resources;
   if (res.gold < cost.gold || res.ore < cost.ore || res.crystal < cost.crystal) {
     return noted(state, `Schmiedekosten nicht gedeckt (${cost.gold}G, ${cost.ore} Erz, ${cost.crystal} Kristall).`);
@@ -4467,3 +4508,41 @@ export function upgradeGear(state: Game, artId: ArtId): Game {
 }
 
 export { GEAR_PRICES, GEAR_UPGRADE_COSTS, MAX_GEAR_TIER } from "./content";
+
+// ── Pass 11: Runen-Verzauberung & Karawanen-Rohstoffpakete ──
+export function enchantGear(state: Game, artId: ArtId, runeId: GearRuneId): Game {
+  const h0 = state.players[state.turn].hero;
+  const owns = Object.values(h0.worn).includes(artId) || h0.bag.includes(artId);
+  if (!owns) return noted(state, "Gegenstand nicht im Besitz.");
+  const rune = GEAR_RUNES[runeId];
+  const res = state.players[state.turn].resources;
+  if (res.gold < rune.cost.gold || res.crystal < rune.cost.crystal || res.gems < rune.cost.gems) {
+    return noted(state, `Runenkosten nicht gedeckt (${rune.cost.gold}G, ${rune.cost.crystal} Kristall, ${rune.cost.gems} Edelsteine).`);
+  }
+  const g = structuredClone(state) as Game;
+  const p = g.players[g.turn];
+  p.resources.gold -= rune.cost.gold;
+  p.resources.crystal -= rune.cost.crystal;
+  p.resources.gems -= rune.cost.gems;
+  p.hero.gearRunes = { ...(p.hero.gearRunes ?? {}), [artId]: runeId };
+  pushLog(g, `${p.hero.name} prägt die ${rune.name} in ${ARTS[artId].name}!`);
+  return g;
+}
+
+export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: MerchantBundleId): Game {
+  const m0 = state.merchants?.find((m) => m.id === merchantId);
+  if (!m0) return noted(state, "Händler-Karawane nicht gefunden.");
+  const b = MERCHANT_BUNDLES[bundleId];
+  const res0 = state.players[state.turn].resources;
+  for (const [k, v] of Object.entries(b.pay) as Array<[ResKey, number]>) {
+    if (res0[k] < v) return noted(state, `Zu wenig ${RES_LABEL[k]} für ${b.name}.`);
+  }
+  const g = structuredClone(state) as Game;
+  const res = g.players[g.turn].resources;
+  for (const [k, v] of Object.entries(b.pay) as Array<[ResKey, number]>) res[k] -= v;
+  for (const [k, v] of Object.entries(b.gain) as Array<[ResKey, number]>) res[k] += v;
+  pushLog(g, `${g.players[g.turn].hero.name} handelt ${b.name} mit ${m0.name}.`);
+  return g;
+}
+
+export { GEAR_RUNES, GEAR_RUNE_IDS, ARENA_MODIFIERS, ARENA_MOD_IDS, MERCHANT_BUNDLES, type GearRuneId, type ArenaModId, type MerchantBundleId } from "./content";
