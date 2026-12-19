@@ -735,10 +735,24 @@ export function Kronmark() {
             <ul className="mb-1 ml-auto flex max-w-[60%] flex-wrap justify-end gap-1.5">
               {(() => {
                 const we = currentWeekEvent(state);
+                const isBm = we.id === "bloodmoon";
                 return (
-                  <li className="hud-chip text-xs text-gold" title={we.blurb}>
-                    <span>{we.title}</span>
-                  </li>
+                  <>
+                    <li
+                      className={`hud-chip text-xs ${isBm ? "border-crimson bg-crimson/30 font-semibold text-red-200" : "text-gold"}`}
+                      title={we.blurb}
+                    >
+                      <span>{isBm ? `🩸 ${we.title}` : we.title}</span>
+                    </li>
+                    {(state.bloodToll ?? 0) > 0 && (
+                      <li
+                        className="hud-chip border-crimson/70 text-xs text-red-300"
+                        title="Gefallene Krieger in dieser Kampagne"
+                      >
+                        <span>🩸 Blutzoll {state.bloodToll}</span>
+                      </li>
+                    )}
+                  </>
                 );
               })()}
               {RES_KEYS.map((key) => {

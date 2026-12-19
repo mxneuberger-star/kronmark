@@ -2,6 +2,7 @@ import { UNITS } from "./content";
 import {
   MAP_H,
   MAP_W,
+  currentWeekEvent,
   explored,
   inSight,
   type Game,
@@ -370,6 +371,7 @@ interface EntityIndex {
   monsterMap: Map<number, Game["monsters"][number]>;
   chestMap: Map<number, Game["chests"][number]>;
   siteMap: Map<number, NonNullable<Game["sites"]>[number]>;
+  scarMap: Map<number, NonNullable<Game["scars"]>[number]>;
 }
 
 const indexCache = new WeakMap<Game, EntityIndex>();
@@ -392,7 +394,9 @@ function getEntityIndex(game: Game): EntityIndex {
       if (!s.used) siteMap.set(s.y * W + s.x, s);
     }
   }
-  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap };
+  const scarMap = new Map<number, NonNullable<Game["scars"]>[number]>();
+  for (const sc of game.scars ?? []) scarMap.set(sc.y * W + sc.x, sc);
+  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, scarMap };
   indexCache.set(game, idx);
   return idx;
 }
@@ -470,7 +474,7 @@ export function renderWorld(
   const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
   const scroll = Math.floor(time / 80);
 
-  const { townMap, mineMap, monsterMap, chestMap, siteMap } = getEntityIndex(game);
+  const { townMap, mineMap, monsterMap, chestMap, siteMap, scarMap } = getEntityIndex(game);
 
   const cTL = fromIso(-180, -260, cam);
   const cTR = fromIso(viewW + 180, -260, cam);
@@ -556,6 +560,38 @@ export function renderWorld(
           if (peak) blit(ctx, peak, cx, foot, th() * 1.7);
         }
         const tileKey = y * W + x;
+        const scar = scarMap.get(tileKey);
+        if (scar) {
+          const rX = tw() * (scar.heavy ? 0.25 : 0.16);
+          const rY = th() * (scar.heavy ? 0.18 : 0.12);
+          ctx.fillStyle = scar.heavy ? "rgba(28, 12, 14, 0.65)" : "rgba(32, 14, 16, 0.45)";
+          ctx.beginPath();
+          ctx.ellipse(cx, foot - 2, rX * 1.25, rY * 1.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = scar.heavy ? "rgba(138, 18, 22, 0.78)" : "rgba(122, 18, 22, 0.62)";
+          ctx.beginPath();
+          ctx.ellipse(cx - rX * 0.18, foot - 2, rX * 0.85, rY * 0.78, 0.2, 0, Math.PI * 2);
+          ctx.fill();
+          if (scar.heavy) {
+            ctx.fillStyle = "rgba(185, 28, 28, 0.72)";
+            ctx.beginPath();
+            ctx.ellipse(cx + rX * 0.45, foot + 1, rX * 0.35, rY * 0.3, -0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#2b1d17";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(cx + 3, foot - 1);
+            ctx.lineTo(cx + 9, foot - 13);
+            ctx.stroke();
+            ctx.fillStyle = scar.side === 0 ? "#9f181c" : scar.side === 1 ? "#2f5e8c" : "#78350f";
+            ctx.beginPath();
+            ctx.moveTo(cx + 9, foot - 13);
+            ctx.lineTo(cx + 15, foot - 9);
+            ctx.lineTo(cx + 7, foot - 8);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
         const town = townMap.get(tileKey);
         if (town) {
           const castle = sheet(town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png");
@@ -717,10 +753,12 @@ export function renderWorld(
     }
   }
 
-  const vig = ctx.createRadialGradient(viewW / 2, viewH * 0.48, viewH * 0.24, viewW / 2, viewH * 0.5, viewH * 0.8);
-  vig.addColorStop(0, "rgba(0,0,0,0)");
-  vig.addColorStop(0.7, "rgba(26, 6, 10, 0.28)");
-  vig.addColorStop(1, "rgba(7, 2, 5, 0.68)");
+  const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
+  const bmPulse = isBloodMoon ? 0.08 * Math.sin(time / 480) : 0;
+  const vig = ctx.createRadialGradient(viewW / 2, viewH * 0.48, viewH * (isBloodMoon ? 0.2 : 0.24), viewW / 2, viewH * 0.5, viewH * 0.8);
+  vig.addColorStop(0, isBloodMoon ? `rgba(120, 12, 18, ${(0.08 + bmPulse * 0.5).toFixed(3)})` : "rgba(0,0,0,0)");
+  vig.addColorStop(0.7, isBloodMoon ? `rgba(138, 16, 22, ${(0.34 + bmPulse).toFixed(3)})` : "rgba(26, 6, 10, 0.28)");
+  vig.addColorStop(1, isBloodMoon ? "rgba(14, 2, 5, 0.82)" : "rgba(7, 2, 5, 0.68)");
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, viewW, viewH);
 
