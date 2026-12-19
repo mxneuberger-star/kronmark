@@ -38,6 +38,10 @@ import {
   exportSaveJson,
   importSaveJson,
   maxManaOf,
+  HERO_STANCES,
+  CROWN_DECREES,
+  setHeroStance,
+  setCrownDecree,
   type Game,
   type Combat,
   type Combatant,
@@ -665,6 +669,111 @@ function totalHp(u: Combatant) {
     "Pass 4 Runenring (ring): Erhöht Max-Mana um +4 über maxManaOf",
     ringMax === baseMax + 4,
     `base=${baseMax}, ring=${ringMax}`
+  );
+}
+
+
+// === PASS 5A & 256x256 PERFORMANCE/SAVE CHECKS ===
+{
+  // 1. 256x256 Performance & Kompakt-Save (< 200 KB) + Roundtrip
+  const t0 = performance.now();
+  const g256 = newGame(11, "foe", 256);
+  g256.mode = "map";
+  const genMs = performance.now() - t0;
+  const t1 = performance.now();
+  const d2 = takeSeat(endTurn(takeSeat(endTurn(g256))));
+  const dayMs = performance.now() - t1;
+  const json256 = exportSaveJson(g256);
+  const loaded256 = importSaveJson(json256);
+  check(
+    "Pass 5a 256x256: Schnelle Erzeugung & Tageswechsel + Kompakt-Save (<200 KB) & Roundtrip",
+    g256.w === 256 &&
+      g256.h === 256 &&
+      d2.day === 2 &&
+      genMs < 1500 &&
+      dayMs < 1500 &&
+      json256.length < 200_000 &&
+      !!loaded256 &&
+      loaded256.w === 256 &&
+      loaded256.terrain.length === 256 * 256,
+    `gen=${Math.round(genMs)}ms, day=${Math.round(dayMs)}ms, save=${Math.round(json256.length / 1024)}KB`
+  );
+
+  // 2. Total War: Hero-Haltungen (Eilmarsch +30% MP, Lager +3 Mana über Nacht & Vorschau=Schlag)
+  const gStance = startMapGame(3, "off");
+  const mpNormal = gStance.players[0].hero.mp;
+  const gMarch = setHeroStance(gStance, "march");
+  const gCamp = setHeroStance(gStance, "camp");
+  gCamp.players[0].hero.maxMana = 12;
+  gCamp.players[0].hero.mana = 4;
+  const gCampDay2 = takeSeat(endTurn(takeSeat(endTurn(gCamp))));
+  check(
+    "Pass 5a Total War: Eilmarsch erhöht MP, Lager regeneriert +3 Mana über Nacht",
+    !!HERO_STANCES.march &&
+      gMarch.players[0].hero.mp > mpNormal &&
+      gCampDay2.players[0].hero.mana >= 7,
+    `mp=${mpNormal}->${gMarch.players[0].hero.mp}, mana=${gCampDay2.players[0].hero.mana}`
+  );
+
+  // 3. Civilization: Kron-Erlasse (Kriegssteuer +20% Tagesgold beim Tageswechsel & 1x/Woche Sperre)
+  const gDecree = startMapGame(3, "off");
+  const baseGold = incomeOf(gDecree, 0).gold;
+  const gTax = setCrownDecree(gDecree, "tax");
+  const goldBeforeTax = gTax.players[0].resources.gold;
+  const gTaxDay2 = takeSeat(endTurn(takeSeat(endTurn(gTax))));
+  const gainedTaxGold = gTaxDay2.players[0].resources.gold - goldBeforeTax;
+  const gTaxBlocked = setCrownDecree(gTax, "roads");
+  check(
+    "Pass 5a Civilization: Kriegssteuer (+20% Tagesgold) & max. 1 Kron-Erlass pro Woche",
+    !!CROWN_DECREES.tax &&
+      gainedTaxGold === Math.round(baseGold * 1.2) &&
+      gTaxBlocked.players[0].decree === "tax",
+    `base=${baseGold}, gained=${gainedTaxGold}, decreeAfter=${gTaxBlocked.players[0].decree}`
+  );
+
+  // 4. Divinity: Blitz gegen bloß-Ziel macht 30 (+25%) Schaden
+  const gBolt = startMapGame(5, "off");
+  gBolt.players[0].hero.spells = ["haste", "slow", "bolt", "bless", "ward"];
+  gBolt.players[0].hero.mana = 12;
+  gBolt.players[0].hero.maxMana = 12;
+  gBolt.mode = "combat";
+  gBolt.combat = makeCombat([makeUnit(0, "pike", 10), makeUnit(1, "bandit", 10)], [0, 1]);
+  gBolt.combat.exposed = 1;
+  const hpBeforeBolt = totalHp(gBolt.combat.units[1]);
+  const afterBolt = castSpell(gBolt, "bolt", 1);
+  const boltDmg = hpBeforeBolt - totalHp(afterBolt.combat!.units[1]);
+  check(
+    "Pass 5a Divinity: Blitz gegen bloß-Ziel macht 30 (+25%) Schaden",
+    boltDmg === 30,
+    `boltDmg=${boltDmg}`
+  );
+
+  // 5. Divinity: Segen reinigt Langsam (haste < 0) & hält Vorschau = Schlag exakt
+  const gCleanse = startMapGame(5, "off");
+  gCleanse.players[0].hero.spells = ["haste", "slow", "bolt", "bless", "ward"];
+  gCleanse.players[0].hero.mana = 12;
+  gCleanse.players[0].hero.maxMana = 12;
+  gCleanse.mode = "combat";
+  gCleanse.combat = makeCombat([makeUnit(0, "pike", 15, { haste: -2 }), makeUnit(1, "bandit", 12)], [0, 1]);
+  const afterBless = castSpell(gCleanse, "bless", 0);
+  const prevAfterBless = preview(afterBless, 1)!;
+  const defBefore = totalHp(afterBless.combat!.units[1]);
+  const struck = attackTarget(afterBless, 1);
+  const actualDmg = defBefore - totalHp(struck.combat!.units[1]);
+  check(
+    "Pass 5a Divinity: Segen reinigt Langsam (haste >= 0) & Vorschau = Schlag exakt",
+    (afterBless.combat!.units[0].haste ?? 0) >= 0 && prevAfterBless.hit === actualDmg,
+    `haste=${afterBless.combat!.units[0].haste}, prev=${prevAfterBless.hit}, actual=${actualDmg}`
+  );
+
+  // 6. Rückwärtskompatibilität: Alt-Save ohne marchStance/decree lädt sauber
+  const gOld5 = startMapGame(3, "off");
+  delete (gOld5.players[0].hero as Partial<typeof gOld5.players[0]["hero"]>).marchStance;
+  delete (gOld5.players[0] as Partial<typeof gOld5.players[0]>).decree;
+  const loadedOld5 = importSaveJson(exportSaveJson(gOld5));
+  check(
+    "Pass 5a Rückwärtskompatibilität: Alt-Save ohne Haltung/Erlass lädt sauber",
+    !!loadedOld5 && loadedOld5.seed === 3
   );
 }
 

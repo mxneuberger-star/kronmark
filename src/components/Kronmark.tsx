@@ -259,7 +259,7 @@ export function Kronmark() {
   const [panelAlpha, setPanelAlpha] = useState(0.94);
   const [showSet, setShowSet] = useState(false);
   const [showMainMenu, setShowMainMenu] = useState(false);
-  const [menuTab, setMenuTab] = useState<"game" | "audio" | "chronicle">("game");
+  const [menuTab, setMenuTab] = useState<"game" | "audio" | "chronicle" | "help">("game");
   const [slots, setSlots] = useState<(SaveSlotMeta | null)[]>(() => listSaveSlots());
   const [importText, setImportText] = useState("");
   const [slotNotice, setSlotNotice] = useState<string | null>(null);
@@ -816,6 +816,7 @@ export function Kronmark() {
                     ["game", "Partie & Slots"],
                     ["audio", "Ton & UI"],
                     ["chronicle", "Saat & Chronik"],
+                    ["help", "Steuerung"],
                   ] as const
                 ).map(([tab, label]) => (
                   <button
@@ -1124,6 +1125,19 @@ export function Kronmark() {
                   </section>
                 )}
                 </>
+                )}
+                {menuTab === "help" && (
+                <section className="grid gap-2 border border-gold-dim/50 p-3 text-xs">
+                  <p className="font-display text-base text-gold">Steuerung &amp; Tastenkürzel</p>
+                  <ul className="grid gap-1.5 text-muted">
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / schließen</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Civilization-Ertrags-Linse umschalten</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Pos1</span><span>Kamera auf eigenen Helden zentrieren</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Mausrad</span><span>Zoomen (35 % – 175 % für 256×256-Karten)</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Ziehen / Minimap</span><span>Weltkarte frei verschieben oder direkt springen</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Seitenleiste ziehen</span><span>Breite der Seitenleiste stufenlos anpassen</span></li>
+                  </ul>
+                </section>
                 )}
                 <div className="flex flex-wrap justify-between gap-2">
                   <button
