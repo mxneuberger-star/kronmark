@@ -3,7 +3,13 @@ import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, type SoundKind } from "@/game/sound";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNITS, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId } from "@/game/content";
 import {
+  CROWN_DECREES,
   FORGE_COST,
+  HERO_STANCES,
+  setCrownDecree,
+  setHeroStance,
+  type CrownDecree,
+  type HeroStance,
   activeUnit,
   autoResolveCombat,
   combatTerrainNote,
@@ -98,6 +104,8 @@ type Action =
   | { type: "boot" }
   | { type: "load" }
   | { type: "replace"; game: Game }
+  | { type: "heroStance"; stance: HeroStance }
+  | { type: "decree"; decree: CrownDecree }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -164,6 +172,10 @@ function reducer(state: Game, action: Action): Game {
       return loadGame() ?? state;
     case "replace":
       return action.game;
+    case "heroStance":
+      return setHeroStance(state, action.stance);
+    case "decree":
+      return setCrownDecree(state, action.decree);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w);
       if (action.play) g.mode = "handoff";
@@ -247,6 +259,7 @@ export function Kronmark() {
   const [panelAlpha, setPanelAlpha] = useState(0.94);
   const [showSet, setShowSet] = useState(false);
   const [showMainMenu, setShowMainMenu] = useState(false);
+  const [menuTab, setMenuTab] = useState<"game" | "audio" | "chronicle">("game");
   const [slots, setSlots] = useState<(SaveSlotMeta | null)[]>(() => listSaveSlots());
   const [importText, setImportText] = useState("");
   const [slotNotice, setSlotNotice] = useState<string | null>(null);
@@ -556,7 +569,7 @@ export function Kronmark() {
         }}
         onWheel={(e) => {
           e.preventDefault();
-          const next = Math.max(0.55, Math.min(1.75, zoomRef.current + (e.deltaY > 0 ? -0.08 : 0.08)));
+          const next = Math.max(0.35, Math.min(1.75, zoomRef.current + (e.deltaY > 0 ? -0.08 : 0.08)));
           zoomRef.current = next;
           setZoom(next);
           setViewZoom(next);
@@ -590,13 +603,24 @@ export function Kronmark() {
           <button
             className="btn btn-tiny"
             onClick={() => {
-              const next = Math.max(0.55, Math.round((zoomRef.current - 0.1) * 100) / 100);
+              const next = Math.max(0.35, Math.round((zoomRef.current - 0.1) * 100) / 100);
               zoomRef.current = next;
               setZoom(next);
               setViewZoom(next);
             }}
           >
             Weiter
+          </button>
+          <button
+            className="btn btn-tiny"
+            title="Zoom auf 100 % zurücksetzen"
+            onClick={() => {
+              zoomRef.current = 1;
+              setZoom(1);
+              setViewZoom(1);
+            }}
+          >
+            {Math.round(zoom * 100)}%
           </button>
         </div>
         {state.mode !== "title" && state.mode !== "victory" && (
@@ -786,7 +810,28 @@ export function Kronmark() {
                   Schließen
                 </button>
               </div>
-              <div className="mt-4 grid gap-4 text-sm">
+              <div className="mt-3 flex flex-wrap gap-1.5 border-b border-gold-dim/40 pb-2">
+                {(
+                  [
+                    ["game", "Partie & Slots"],
+                    ["audio", "Ton & UI"],
+                    ["chronicle", "Saat & Chronik"],
+                  ] as const
+                ).map(([tab, label]) => (
+                  <button
+                    key={tab}
+                    className={`btn btn-tiny ${menuTab === tab ? "btn-primary" : ""}`}
+                    onClick={() => {
+                      sfx("click");
+                      setMenuTab(tab);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 grid gap-3 text-sm">
+                {menuTab === "game" && (
                 <section className="grid gap-2 border border-gold-dim/50 p-3">
                   <p className="font-display text-base text-gold">Partie &amp; Spielstand</p>
                   <div className="grid grid-cols-2 gap-2">
@@ -937,6 +982,9 @@ export function Kronmark() {
                     {slotNotice && <p className="text-xs text-gold">{slotNotice}</p>}
                   </div>
                 </section>
+                )}
+                {menuTab === "audio" && (
+                <>
                 <section className="grid gap-2 border border-gold-dim/50 p-3">
                   <p className="font-display text-base text-gold">Ton &amp; Klang</p>
                   <div className="flex items-center justify-between gap-2">
@@ -1018,6 +1066,10 @@ export function Kronmark() {
                     <input type="range" min={220} max={460} step={10} value={sidebarWidth} onChange={(e) => setSidebarWidth(Number(e.target.value))} />
                   </label>
                 </section>
+                </>
+                )}
+                {menuTab === "chronicle" && (
+                <>
                 <section className="grid gap-2 border border-gold-dim/50 p-3">
                   <p className="font-display text-base text-gold">Saat-Code &amp; Partie</p>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1070,6 +1122,8 @@ export function Kronmark() {
                       ))}
                     </ul>
                   </section>
+                )}
+                </>
                 )}
                 <div className="flex flex-wrap justify-between gap-2">
                   <button
@@ -1560,6 +1614,70 @@ export function Kronmark() {
             );
           })}
         </ul>
+        <div className="grid gap-2 border border-gold-dim/40 p-2 text-xs">
+          <div>
+            <p className="text-[11px] uppercase tracking-wider text-gold">Marsch-Haltung</p>
+            <div className="mt-1 grid grid-cols-3 gap-1">
+              {(["normal", "march", "camp"] as const).map((st) => {
+                const active = (player.hero.marchStance ?? "normal") === st;
+                return (
+                  <button
+                    key={st}
+                    className={`btn btn-tiny ${active ? "btn-primary" : ""}`}
+                    title={HERO_STANCES[st].blurb}
+                    disabled={state.mode !== "map"}
+                    onClick={() => {
+                      sfx("click");
+                      dispatch({ type: "heroStance", stance: st });
+                    }}
+                  >
+                    {HERO_STANCES[st].name}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-muted">
+              {HERO_STANCES[player.hero.marchStance ?? "normal"].blurb}
+            </p>
+          </div>
+          <div className="border-t border-gold-dim/30 pt-2">
+            {(() => {
+              const curWeek = Math.floor((state.day - 1) / 7) + 1;
+              const locked = player.decreeWeek === curWeek && !!player.decree && player.decree !== "none";
+              const curDecree = player.decree ?? "none";
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-[11px] uppercase tracking-wider text-gold">Kron-Erlass (Woche {curWeek})</p>
+                    <span className="text-[10px] text-muted">{CROWN_DECREES[curDecree].name}</span>
+                  </div>
+                  <div className="mt-1 grid grid-cols-3 gap-1">
+                    {(["roads", "tax", "muster"] as const).map((dec) => {
+                      const active = curDecree === dec;
+                      return (
+                        <button
+                          key={dec}
+                          className={`btn btn-tiny ${active ? "btn-primary" : ""}`}
+                          title={CROWN_DECREES[dec].blurb}
+                          disabled={locked || (state.mode !== "map" && state.mode !== "town")}
+                          onClick={() => {
+                            sfx("gold");
+                            dispatch({ type: "decree", decree: dec });
+                          }}
+                        >
+                          {CROWN_DECREES[dec].name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted">
+                    {CROWN_DECREES[curDecree].blurb}
+                  </p>
+                </>
+              );
+            })()}
+          </div>
+        </div>
         <div>
           <p className="text-sm text-gold">Ausrüstung</p>
           <ul className="mt-1 grid grid-cols-5 gap-1">
