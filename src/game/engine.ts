@@ -216,6 +216,14 @@ export interface Combat {
   terrain?: Terrain;
 }
 
+export interface BattleScar {
+  x: number;
+  y: number;
+  side: 0 | 1;
+  heavy: boolean;
+  day: number;
+}
+
 export interface Game {
   w: number;
   h: number;
@@ -232,6 +240,8 @@ export interface Game {
   combat: Combat | null;
   log: string[];
   chronicle?: string[];
+  scars?: BattleScar[];
+  bloodToll?: number;
   note: string;
   debug: boolean;
   winner: 0 | 1 | null;
@@ -309,7 +319,7 @@ export function tileName(t: Terrain) {
   }
 }
 
-export type WeekEventId = "calm" | "harvest" | "muster" | "march" | "crown" | "frost";
+export type WeekEventId = "calm" | "harvest" | "muster" | "march" | "crown" | "frost" | "bloodmoon";
 
 export interface WeekEventDef {
   id: WeekEventId;
@@ -323,6 +333,7 @@ const WEEK_POOL: WeekEventDef[] = [
   { id: "march", title: "Woche der Straßen", blurb: "+2 Marschpunkte beim Tageswechsel." },
   { id: "crown", title: "Woche der Krone", blurb: "+1 Angriff für Kronen-Truppen im Kampf." },
   { id: "frost", title: "Woche des Frosts", blurb: "−1 Rüstung für Wildnis-Truppen im Kampf." },
+  { id: "bloodmoon", title: "Woche des Blutmondes", blurb: "+15 % Schaden für alle Haufen, aber −1 Kampfmoral." },
 ];
 
 export function currentWeekEvent(g: Pick<Game, "seed" | "day">): WeekEventDef {
@@ -570,6 +581,7 @@ export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
     if (provinceControl(g, ownerSide).active) m += 1;
     if (g.players[ownerSide].council?.includes("war3")) m += 1;
   }
+  if (currentWeekEvent(g).id === "bloodmoon") m -= 1;
   return m;
 }
 
@@ -776,6 +788,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   }
   if (att.blessed) heroPct += 0.25;
   if (att.vet) heroPct += 0.1 * Math.min(3, att.vet);
+  if (wk === "bloodmoon") heroPct += 0.15;
   const target = g.combat?.units.indexOf(def) ?? -1;
   if (g.combat && target >= 0 && g.combat.exposed === target && !A.ranged) heroPct += 0.25;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
@@ -938,6 +951,25 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
   if (!c) return;
   const me = g.turn;
   const foe = otherIndex(me);
+  if (result !== "flee") {
+    const survivors = c.units.reduce((sum, u) => sum + Math.max(0, u.count), 0);
+    const beforeMe = g.players[me].hero.army.reduce((sum, st) => sum + st.count, 0);
+    const beforeFoe =
+      c.kind === "hero"
+        ? g.players[foe].hero.army.reduce((sum, st) => sum + st.count, 0)
+        : c.monsterIndex != null && g.monsters[c.monsterIndex]
+          ? g.monsters[c.monsterIndex].army.reduce((sum, st) => sum + st.count, 0)
+          : 0;
+    const fallen = Math.max(1, beforeMe + beforeFoe - survivors);
+    g.bloodToll = (g.bloodToll ?? 0) + fallen;
+    const scars = g.scars ? [...g.scars] : [];
+    const heavy = c.kind === "hero" || fallen >= 10;
+    const existing = scars.findIndex((sc) => sc.x === c.destX && sc.y === c.destY);
+    const entry: BattleScar = { x: c.destX, y: c.destY, side: result === "win" ? me : foe, heavy, day: g.day };
+    if (existing >= 0) scars[existing] = entry;
+    else scars.push(entry);
+    g.scars = scars.slice(-250);
+  }
   if (result === "win") {
     g.players[me].hero.army = armyOf(c.units, 0);
     g.players[me].hero.x = c.destX;
