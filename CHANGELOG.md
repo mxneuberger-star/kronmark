@@ -2,6 +2,7 @@
 Verantwortlich: Chef Grok Bot
 
 ## 2026-12-20
+- **Befehl D Punkt 5 (Save-Robustheit):** Deterministische 64-Bit-Prüfsumme (`computeSaveChecksum`, `verifyAndParseSave`), 3-Slot-Autosave-Rotation mit automatischem Korruptions-Rückfall (`saveAutosaveRotated`, `loadBestAutosave`), gehärteter Datei-Export/-Import & Expeditions-Seed-Codes (`exportSaveFileJson`, `importSaveFileJson`, `encodeExpeditionSeedCode`, `decodeExpeditionSeedCode`) sowie 3 dauerhafte Migrations-Fixtures in `scripts/fixtures/saves/` (verify-kronmark.mts: 237/237 PASS).
 - Befehl D Punkt 4: budgets.md + budgets.json (Messung richter, Basis `480f92f`), Gate `npm run check:budgets`, Tech-Debt Tages-KI 256×256
 - Befehl D Punkt 2: lore-bibel.md (Neuer Bothbt) inkl. Inspirationsrahmen; ARCHITECTURE.md nach richter-Review; Lernlog-Eintrag gdfhBot
 - Befehl D: Gerüst (STATE, ARCHITECTURE, lore-bibel, budgets, tech-debt, release-checklist, CHANGELOG) + Punkt 1 (STATE.md, ARCHITECTURE.md)

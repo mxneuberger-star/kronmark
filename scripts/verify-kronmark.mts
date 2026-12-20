@@ -254,7 +254,21 @@ import {
   AI_INTENT_LABELS_DE,
   PASS17_AI_LIMITS,
   isPsySpell,
+  SAVE_CHECKSUM_PREFIX,
+  computeSaveChecksum,
+  verifyAndParseSave,
+  AUTOSAVE_SLOT_KEYS,
+  LEGACY_AUTOSAVE_KEY,
+  saveAutosaveRotated,
+  loadBestAutosave,
+  exportSaveFileJson,
+  importSaveFileJson,
+  encodeExpeditionSeedCode,
+  decodeExpeditionSeedCode,
+  type SaveStorageLike,
 } from "../src/game/engine.ts";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { UNITS, SPELLS, SPELL_IDS, PSY_SPELL_IDS, PSY_SPEC, unitLabel } from "../src/game/content.ts";
 import { SOUND_KINDS } from "../src/game/sound.ts";
 
@@ -5909,6 +5923,212 @@ function totalHp(u: Combatant) {
       loadedLegacy.combat?.psyResonance === undefined &&
       combatMoraleOf(loadedLegacy, loadedLegacy.combat!, 1) === moraleOf(loadedLegacy.combat!.units.filter((u) => u.side === 1 && u.count > 0).map((u) => ({ unitId: u.unitId, count: u.count }))),
     JSON.stringify({ baseMrDmg, resDmg: resPrev.dmg, resActualDmg, resReset: gResAfter.combat!.psyResonance?.[0] })
+  );
+}
+
+
+// ── Befehl D Punkt 5: Save-Robustheit (Prüfsumme, 3-Slot-Autosave-Ring, Export/Import, Seed-Codes, Migrations-Fixtures) ──
+{
+  const makeMemStorage = (): SaveStorageLike & { map: Map<string, string> } => {
+    const map = new Map<string, string>();
+    return {
+      map,
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); },
+      removeItem: (k: string) => { map.delete(k); },
+    };
+  };
+
+  // 1. Deterministische Prüfsumme & Korruptionserkennung (1-Byte-Tamper, JSON-Fehler, Schema-Fehler, Legacy-Kompatibilität)
+  const gBase = startGame(newGame(77, "foe", 24, "kronmark", { gameMode: "solo" }));
+  const rawValid = serializeSave(gBase);
+  const prettyValid = JSON.stringify(JSON.parse(rawValid), null, 2);
+  const cs1 = computeSaveChecksum(rawValid);
+  const cs2 = computeSaveChecksum(rawValid);
+  const csDiff = computeSaveChecksum(rawValid + " ");
+
+  const verOk = verifyAndParseSave(rawValid);
+  const verPretty = verifyAndParseSave(prettyValid);
+
+  // 1-Byte-Manipulation im Gold-Wert oder Seed
+  const tamperedObj = JSON.parse(rawValid);
+  tamperedObj.players[0].resources.gold = (tamperedObj.players[0].resources.gold ?? 0) + 1;
+  const verTampered = verifyAndParseSave(JSON.stringify(tamperedObj));
+
+  // Legacy-Save ohne _checksum
+  const legacyObj = JSON.parse(rawValid);
+  delete legacyObj._checksum;
+  const verLegacy = verifyAndParseSave(JSON.stringify(legacyObj));
+
+  const verBadJson = verifyAndParseSave("{kaputt: json");
+  const verBadSchema = verifyAndParseSave(JSON.stringify({ w: 4, h: 4 }));
+
+  check(
+    "Befehl D P5 Prüfsumme & Korruption: Deterministisch, 1-Byte-Tamper erkannt, Pretty-JSON & Legacy-Save kompatibel",
+    cs1 === cs2 &&
+      cs1 !== csDiff &&
+      cs1.startsWith(SAVE_CHECKSUM_PREFIX) &&
+      verOk.ok &&
+      !verOk.legacy &&
+      typeof verOk.checksum === "string" &&
+      verPretty.ok &&
+      !verTampered.ok &&
+      verTampered.reason === "checksum" &&
+      verTampered.errorDe.includes("Prüfsumme") &&
+      verLegacy.ok &&
+      verLegacy.legacy === true &&
+      !verBadJson.ok &&
+      verBadJson.reason === "parse" &&
+      !verBadSchema.ok &&
+      verBadSchema.reason === "schema",
+    JSON.stringify({
+      verOk: verOk.ok,
+      verPretty: verPretty.ok,
+      verTampered: verTampered.ok ? "ok" : verTampered.reason,
+      verLegacy: verLegacy.ok ? verLegacy.legacy : "fail",
+      verBadJson: verBadJson.ok ? "ok" : verBadJson.reason,
+      verBadSchema: verBadSchema.ok ? "ok" : verBadSchema.reason,
+    })
+  );
+
+  // 2. 3-Slot-Autosave-Rotation (0 -> 1 -> 2 -> 0) ohne Überschreiben der vorherigen 2 gültigen Slots
+  const mem = makeMemStorage();
+  let gRot = startGame(newGame(88, "foe", 24, "kronmark", { gameMode: "solo" }));
+  const r0 = saveAutosaveRotated(mem, gRot, 1000);
+  gRot = endTurn(gRot); // Tag 2
+  const r1 = saveAutosaveRotated(mem, gRot, 2000);
+  gRot = endTurn(gRot); // Tag 3
+  const r2 = saveAutosaveRotated(mem, gRot, 3000);
+
+  const s0v = verifyAndParseSave(mem.getItem(AUTOSAVE_SLOT_KEYS[0]) ?? "");
+  const s1v = verifyAndParseSave(mem.getItem(AUTOSAVE_SLOT_KEYS[1]) ?? "");
+  const s2v = verifyAndParseSave(mem.getItem(AUTOSAVE_SLOT_KEYS[2]) ?? "");
+
+  gRot = endTurn(gRot); // Tag 4 -> Wrap auf Slot 0, Slots 1 & 2 bleiben unberührt
+  const r3 = saveAutosaveRotated(mem, gRot, 4000);
+  const s0vAfter = verifyAndParseSave(mem.getItem(AUTOSAVE_SLOT_KEYS[0]) ?? "");
+  const s1vAfter = verifyAndParseSave(mem.getItem(AUTOSAVE_SLOT_KEYS[1]) ?? "");
+  const s2vAfter = verifyAndParseSave(mem.getItem(AUTOSAVE_SLOT_KEYS[2]) ?? "");
+
+  check(
+    "Befehl D P5 Autosave-Rotation: 3-Slot-Ring (0->1->2->0) schützt jeweils die 2 vorherigen gültigen Slots",
+    r0.ok && r0.slotIndex === 0 &&
+      r1.ok && r1.slotIndex === 1 &&
+      r2.ok && r2.slotIndex === 2 &&
+      r3.ok && r3.slotIndex === 0 &&
+      s0v.ok && s0v.game.day === 1 &&
+      s1v.ok && s1v.game.day === 2 &&
+      s2v.ok && s2v.game.day === 3 &&
+      s0vAfter.ok && s0vAfter.game.day === 4 &&
+      s1vAfter.ok && s1vAfter.game.day === 2 &&
+      s2vAfter.ok && s2vAfter.game.day === 3,
+    JSON.stringify({ slots: [r0.slotIndex, r1.slotIndex, r2.slotIndex, r3.slotIndex] })
+  );
+
+  // 3. Automatischer Rückfall bei Korruption (1 Slot, 2 Slots, alle 3 Slots + Legacy-Fallback)
+  const cleanBest = loadBestAutosave(mem);
+  // Neuesten Slot (Slot 0, Tag 4) per 1-Byte-Tamper korrumpieren -> muss auf Slot 2 (Tag 3) zurückfallen
+  const rawSlot0 = mem.getItem(AUTOSAVE_SLOT_KEYS[0])!;
+  const env0 = JSON.parse(rawSlot0);
+  env0.game.day = 999; // Checksum-Mismatch!
+  mem.setItem(AUTOSAVE_SLOT_KEYS[0], JSON.stringify(env0));
+  const fb1 = loadBestAutosave(mem);
+
+  // Auch zweitneuesten Slot (Slot 2, Tag 3) korrumpieren -> muss auf Slot 1 (Tag 2) zurückfallen
+  mem.setItem(AUTOSAVE_SLOT_KEYS[2], "{defektes-json");
+  const fb2 = loadBestAutosave(mem);
+
+  // Alle 3 Slots korrumpieren -> sauberer Fehler mit deutscher Meldung
+  mem.setItem(AUTOSAVE_SLOT_KEYS[1], JSON.stringify({ meta: {}, game: { w: 1, h: 1 } }));
+  const fbAllBad = loadBestAutosave(mem);
+
+  // Legacy-Autosave-Key vorhanden -> automatischer Rückfall auf Legacy-Autosave
+  const gLegAuto = startGame(newGame(99, "foe", 24, "kronmark", { gameMode: "solo" }));
+  const legAutoObj = JSON.parse(serializeSave(gLegAuto));
+  delete legAutoObj._checksum;
+  mem.setItem(LEGACY_AUTOSAVE_KEY, JSON.stringify({ meta: { savedAt: 500, day: 1, turnName: "Rotsiegel", size: "24×24", seedCode: "KM-99-24-foe", label: "Legacy" }, game: legAutoObj }));
+  const fbLegacy = loadBestAutosave(mem);
+
+  check(
+    "Befehl D P5 Autosave-Rückfall: Korruption in 1/2/3 Slots erkannt, Rückfall auf N-1/N-2/Legacy inkl. noticeDe",
+    cleanBest.ok && cleanBest.game.day === 4 && !cleanBest.recoveredFromCorruption &&
+      fb1.ok && fb1.game.day === 3 && fb1.slotIndex === 2 && fb1.recoveredFromCorruption && fb1.corruptedSlots.length === 1 && !!fb1.noticeDe &&
+      fb2.ok && fb2.game.day === 2 && fb2.slotIndex === 1 && fb2.recoveredFromCorruption && fb2.corruptedSlots.length === 2 && !!fb2.noticeDe &&
+      !fbAllBad.ok && fbAllBad.corruptedSlots.length === 3 && fbAllBad.errorDe.includes("beschädigt") &&
+      fbLegacy.ok && fbLegacy.slot === LEGACY_AUTOSAVE_KEY && fbLegacy.game.seed === 99 && fbLegacy.recoveredFromCorruption,
+    JSON.stringify({
+      clean: cleanBest.ok ? cleanBest.game.day : "fail",
+      fb1: fb1.ok ? { day: fb1.game.day, slot: fb1.slotIndex, corr: fb1.corruptedSlots.length } : "fail",
+      fb2: fb2.ok ? { day: fb2.game.day, slot: fb2.slotIndex, corr: fb2.corruptedSlots.length } : "fail",
+      fbAllBad: fbAllBad.ok ? "ok" : fbAllBad.corruptedSlots.length,
+      fbLegacy: fbLegacy.ok ? fbLegacy.slot : "fail",
+    })
+  );
+
+  // 4. Lokaler Save-Export/-Import & Expeditions-Seed-Codes (KM2 + Legacy KM1 + ungültige Eingaben)
+  const exported = exportSaveFileJson(gBase);
+  const importedOk = importSaveFileJson(exported);
+  const importedTampered = importSaveFileJson(exported.replace(`"seed":77`, `"seed":78`));
+
+  const expCode = encodeExpeditionSeedCode({
+    size: 84,
+    seed: 180699,
+    difficulty: "iron",
+    coop: true,
+    oaths: ["burning_march", "archon_silence"],
+  });
+  const decKm2 = decodeExpeditionSeedCode(expCode);
+  const decKm1 = decodeExpeditionSeedCode("KM-42-84-foe");
+  const decBadGarbage = decodeExpeditionSeedCode("KM2-84abc-3VE3-I-C-3");
+  const decEmpty = decodeExpeditionSeedCode("   ");
+
+  check(
+    "Befehl D P5 Export/Import & Expeditions-Seed-Codes: Roundtrip, Tamper-Sperre, KM2+KM1 & deutsche Fehlermeldungen",
+    importedOk.ok && importedOk.game.seed === 77 && importedOk.game.solo === true &&
+      !importedTampered.ok && importedTampered.reason === "checksum" &&
+      decKm2.ok && decKm2.format === "km2" && decKm2.payload.seed === 180699 && decKm2.payload.coop === true && decKm2.payload.oaths.length === 2 &&
+      decKm1.ok && decKm1.format === "km1" && decKm1.payload.seed === 42 && decKm1.payload.size === 84 &&
+      !decBadGarbage.ok && decBadGarbage.errorDe.includes("Ungültiger") &&
+      !decEmpty.ok && decEmpty.errorDe.length > 10,
+    JSON.stringify({ expCode, decKm2: decKm2.ok, decKm1: decKm1.ok, decBadGarbage: decBadGarbage.ok })
+  );
+
+  // 5. Migrations-Test-Satz: Lädt JEDE Fixture-Datei unter scripts/fixtures/saves/ und prüft Spielbarkeit
+  const fixturesDir = join(new URL(".", import.meta.url).pathname, "fixtures", "saves");
+  const fixtureFiles = readdirSync(fixturesDir).filter((f) => f.endsWith(".json")).sort();
+  let allFixturesOk = fixtureFiles.length >= 3;
+  const fixtureReport: string[] = [];
+  for (const file of fixtureFiles) {
+    const raw = readFileSync(join(fixturesDir, file), "utf8");
+    const res = verifyAndParseSave(raw);
+    if (!res.ok) {
+      allFixturesOk = false;
+      fixtureReport.push(`${file}:FAIL(${res.reason})`);
+      continue;
+    }
+    const expectsLegacy = file.includes("legacy") || file.includes("pre-checksum");
+    const legacyMatch = expectsLegacy ? res.legacy === true : !res.legacy && typeof res.checksum === "string";
+    // Muss mindestens einen Tageswechsel ohne Fehler / NaN überstehen
+    const next = endTurn(res.game);
+    const sane =
+      next.w === res.game.w &&
+      next.h === res.game.h &&
+      Number.isFinite(next.players[0].resources.gold) &&
+      !Number.isNaN(next.players[0].resources.gold);
+    if (!legacyMatch || !sane) {
+      allFixturesOk = false;
+      fixtureReport.push(`${file}:MISMATCH(legacy=${res.legacy},sane=${sane})`);
+    } else {
+      fixtureReport.push(`${file}:OK(day=${res.game.day},legacy=${Boolean(res.legacy)})`);
+    }
+  }
+  check(
+    `Befehl D P5 Migrations-Fixtures (${fixtureFiles.length} Dateien in scripts/fixtures/saves/): Alle laden & laufen fehlerfrei`,
+    allFixturesOk &&
+      fixtureFiles.includes("legacy-unpacked-v1.json") &&
+      fixtureFiles.includes("kronmark-v2-pre-checksum.json") &&
+      fixtureFiles.includes("kronmark-v2-checksummed.json"),
+    fixtureReport.join(", ")
   );
 }
 

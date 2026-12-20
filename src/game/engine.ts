@@ -6050,7 +6050,52 @@ function decodeSeenEntry(entry: unknown, len: number): boolean[] | null {
   return null;
 }
 
-function packGame(g: Game): unknown {
+// Befehl D Punkt 5: Deterministische Prüfsumme (FNV-1a 32-Bit + IEEE CRC32, 0 externe Abhängigkeiten, 0 Math.random)
+export const SAVE_CHECKSUM_PREFIX = "km1:";
+
+const CRC32_TABLE: Uint32Array = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+/** Reine, deterministische 64-Bit-Prüfsumme (FNV-1a + CRC32) über eine kanonische JSON-Payload. */
+export function computeSaveChecksum(payloadStr: string): string {
+  let fnv = 0x811c9dc5;
+  let crc = 0xffffffff;
+  for (let i = 0; i < payloadStr.length; i++) {
+    const code = payloadStr.charCodeAt(i);
+    const lo = code & 0xff;
+    fnv ^= lo;
+    fnv = Math.imul(fnv, 0x01000193);
+    crc = CRC32_TABLE[(crc ^ lo) & 0xff] ^ (crc >>> 8);
+    if (code > 0xff) {
+      const hi = (code >>> 8) & 0xff;
+      fnv ^= hi;
+      fnv = Math.imul(fnv, 0x01000193);
+      crc = CRC32_TABLE[(crc ^ hi) & 0xff] ^ (crc >>> 8);
+    }
+  }
+  const h1 = (fnv >>> 0).toString(16).padStart(8, "0");
+  const h2 = ((crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, "0");
+  return SAVE_CHECKSUM_PREFIX + h1 + h2;
+}
+
+function stringifyWithoutChecksum(obj: Record<string, unknown>): string {
+  const rest: Record<string, unknown> = {};
+  for (const k of Object.keys(obj)) {
+    if (k !== "_checksum") rest[k] = obj[k];
+  }
+  return JSON.stringify(rest);
+}
+
+function packGameBody(g: Game): Record<string, unknown> {
   const seen0 = encodeFogBitset(g.seen[0]);
   const seen1 = g.coop ? "b64v2:@0" : encodeFogBitset(g.seen[1]);
   return {
@@ -6061,8 +6106,20 @@ function packGame(g: Game): unknown {
   };
 }
 
+function packGame(g: Game): Record<string, unknown> {
+  const body = packGameBody(g);
+  const checksum = computeSaveChecksum(JSON.stringify(body));
+  return {
+    ...body,
+    _checksum: checksum,
+  };
+}
+
 export function serializeSave(g: Game): string {
-  return JSON.stringify(packGame(g));
+  const body = packGameBody(g);
+  const bodyJson = JSON.stringify(body);
+  const checksum = computeSaveChecksum(bodyJson);
+  return bodyJson.slice(0, -1) + `,"_checksum":${JSON.stringify(checksum)}}`;
 }
 
 export function deserializeSave(raw: string): Game | null {
@@ -6071,6 +6128,110 @@ export function deserializeSave(raw: string): Game | null {
   } catch {
     return null;
   }
+}
+
+export type SaveVerifyFailureReason = "parse" | "checksum" | "schema";
+
+export type SaveVerifyResult =
+  | { ok: true; game: Game; warning?: string; legacy?: boolean; checksum?: string }
+  | { ok: false; errorDe: string; reason: SaveVerifyFailureReason };
+
+/**
+ * Prüft einen serialisierten Spielstand (direkt oder { meta, game }-Umschlag):
+ * - Ungültiges JSON -> reason: "parse"
+ * - Vorhandene _checksum stimmt nicht -> reason: "checksum"
+ * - Fehlende _checksum -> legacy: true (100 % kronmark-v2-Rückwärtskompatibilität)
+ * - Ungültiges Spielschema -> reason: "schema"
+ */
+export function verifyAndParseSave(raw: string): SaveVerifyResult {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return {
+      ok: false,
+      reason: "parse",
+      errorDe: "Spielstand ist leer oder kein gültiger Text.",
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      ok: false,
+      reason: "parse",
+      errorDe: "Spielstand ist beschädigt (ungültiges JSON-Format).",
+    };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {
+      ok: false,
+      reason: "schema",
+      errorDe: "Ungültiger Spielstand: Erwartet wurde ein JSON-Objekt.",
+    };
+  }
+
+  const root = parsed as Record<string, unknown>;
+  let target: Record<string, unknown> = root;
+
+  // Unterstützt sowohl direkte Game-Saves als auch { meta, game }-Umschläge (Slots/Autosaves)
+  if (
+    root.w === undefined &&
+    root.game &&
+    typeof root.game === "object" &&
+    !Array.isArray(root.game)
+  ) {
+    if ("_checksum" in root && root._checksum !== undefined) {
+      if (typeof root._checksum !== "string" || !root._checksum) {
+        return {
+          ok: false,
+          reason: "checksum",
+          errorDe: "Spielstand beschädigt: Ungültige Prüfsumme im Umschlag.",
+        };
+      }
+      const expectedRoot = computeSaveChecksum(stringifyWithoutChecksum(root));
+      if (root._checksum !== expectedRoot) {
+        return {
+          ok: false,
+          reason: "checksum",
+          errorDe: "Spielstand beschädigt: Prüfsumme stimmt nicht überein (Datei verändert oder unvollständig gespeichert).",
+        };
+      }
+    }
+    target = root.game as Record<string, unknown>;
+  }
+
+  let legacy = false;
+  let checksum: string | undefined;
+  if ("_checksum" in target && target._checksum !== undefined) {
+    if (typeof target._checksum !== "string" || !target._checksum) {
+      return {
+        ok: false,
+        reason: "checksum",
+        errorDe: "Spielstand beschädigt: Ungültige Prüfsumme.",
+      };
+    }
+    const expected = computeSaveChecksum(stringifyWithoutChecksum(target));
+    if (target._checksum !== expected) {
+      return {
+        ok: false,
+        reason: "checksum",
+        errorDe: "Spielstand beschädigt: Prüfsumme stimmt nicht überein (Datei verändert oder unvollständig gespeichert).",
+      };
+    }
+    checksum = target._checksum;
+  } else {
+    legacy = true;
+  }
+
+  const game = normalizeLoadedGame(target);
+  if (!game) {
+    return {
+      ok: false,
+      reason: "schema",
+      errorDe: "Ungültiger Spielstand: Welt-, Karten- oder Spielerdaten fehlen oder sind beschädigt.",
+    };
+  }
+
+  return legacy ? { ok: true, game, legacy: true } : { ok: true, game, checksum };
 }
 
 function normalizeLoadedGame(parsed: unknown): Game | null {
@@ -6095,6 +6256,8 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     }
   }
   delete (g as any)._packed;
+  delete (g as any)._checksum;
+  delete (g as any)._formatVersion;
   const cells = g.w * g.h;
   if (!g.seen || g.seen.length !== 2 || g.seen[0]?.length !== cells || g.seen[1]?.length !== cells) {
     g.seen = [
@@ -6306,7 +6469,7 @@ export function deleteSaveSlot(slot: SaveSlot) {
 }
 
 export function exportSaveJson(g: Game): string {
-  return JSON.stringify(packGame(g));
+  return serializeSave(g);
 }
 
 export function importSaveJson(raw: string): Game | null {
@@ -6316,6 +6479,16 @@ export function importSaveJson(raw: string): Game | null {
   } catch {
     return null;
   }
+}
+
+/** Befehl D Punkt 5: Lokaler Datei-Export mit deterministischer Prüfsumme. */
+export function exportSaveFileJson(g: Game): string {
+  return serializeSave(g);
+}
+
+/** Befehl D Punkt 5: Prüfsummen-gesicherter Datei-Import mit deutscher Fehlermeldung (Alt-Saves ohne Prüfsumme bleiben ladbar). */
+export function importSaveFileJson(raw: string): SaveVerifyResult {
+  return verifyAndParseSave(raw);
 }
 
 export function adjacentOwnTown(g: Game) {
@@ -6387,7 +6560,22 @@ export function applyCombatStatus(state: Game, targetIndex: number, kind: "bleed
   return g;
 }
 
-const AUTOSAVE_KEY = `${SAVE_KEY}-autosave`;
+export const LEGACY_AUTOSAVE_KEY = `${SAVE_KEY}-autosave` as const;
+const AUTOSAVE_KEY = LEGACY_AUTOSAVE_KEY;
+
+export const AUTOSAVE_SLOT_KEYS = [
+  "kronmark-v2-autosave-0",
+  "kronmark-v2-autosave-1",
+  "kronmark-v2-autosave-2",
+] as const;
+export type AutosaveSlotKey = (typeof AUTOSAVE_SLOT_KEYS)[number];
+export const AUTOSAVE_RING_INDEX_KEY = "kronmark-v2-autosave-index" as const;
+
+export interface SaveStorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
+}
 
 export interface AutosaveMeta {
   savedAt: number;
@@ -6396,20 +6584,207 @@ export interface AutosaveMeta {
   size: string;
   seedCode: string;
   label: string;
+  slotIndex?: 0 | 1 | 2;
+  seq?: number;
+}
+
+interface AutosaveRingIndex {
+  lastSlot: 0 | 1 | 2;
+  seq: number;
+}
+
+export interface AutosaveRotateResult {
+  ok: boolean;
+  slotIndex: 0 | 1 | 2;
+  slotKey: AutosaveSlotKey;
+  meta: AutosaveMeta | null;
+  errorDe?: string;
+}
+
+export type AutosaveLoadResult =
+  | {
+      ok: true;
+      game: Game;
+      slot: AutosaveSlotKey | typeof LEGACY_AUTOSAVE_KEY;
+      slotIndex: 0 | 1 | 2 | null;
+      meta: AutosaveMeta | null;
+      recoveredFromCorruption: boolean;
+      corruptedSlots: string[];
+      noticeDe?: string;
+    }
+  | {
+      ok: false;
+      errorDe: string;
+      corruptedSlots: string[];
+    };
+
+function readAutosaveRingIndex(storage: SaveStorageLike): AutosaveRingIndex | null {
+  try {
+    const raw = storage.getItem(AUTOSAVE_RING_INDEX_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AutosaveRingIndex>;
+    if (
+      (parsed.lastSlot === 0 || parsed.lastSlot === 1 || parsed.lastSlot === 2) &&
+      typeof parsed.seq === "number" &&
+      Number.isFinite(parsed.seq) &&
+      parsed.seq >= 0
+    ) {
+      return { lastSlot: parsed.lastSlot, seq: Math.floor(parsed.seq) };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function buildAutosaveMeta(g: Game, timestampMs: number, slotIndex?: 0 | 1 | 2, seq?: number): AutosaveMeta {
+  const turnName = g.players[g.turn]?.name ?? "Rotsiegel";
+  return {
+    savedAt: timestampMs,
+    day: g.day,
+    turnName,
+    size: `${g.w}×${g.h}`,
+    seedCode: exportSeedCode(g),
+    label: `Auto · Tag ${g.day} · ${turnName}`,
+    ...(slotIndex !== undefined ? { slotIndex } : {}),
+    ...(seq !== undefined ? { seq } : {}),
+  };
+}
+
+/**
+ * Befehl D Punkt 5: 3-Slot-Autosave-Ring (0 -> 1 -> 2 -> 0) mit Prüfsumme.
+ * Überschreibt niemals die beiden vorherigen gültigen Slots.
+ */
+export function saveAutosaveRotated(
+  storage: SaveStorageLike,
+  g: Game,
+  timestampMs?: number
+): AutosaveRotateResult {
+  const idx = readAutosaveRingIndex(storage);
+  const nextSlot = (idx ? ((idx.lastSlot + 1) % 3) : 0) as 0 | 1 | 2;
+  const nextSeq = idx ? idx.seq + 1 : 1;
+  const slotKey = AUTOSAVE_SLOT_KEYS[nextSlot];
+  const ts = typeof timestampMs === "number" && Number.isFinite(timestampMs) ? timestampMs : Date.now();
+  const meta = buildAutosaveMeta(g, ts, nextSlot, nextSeq);
+  try {
+    const packedGame = packGame(g);
+    const envelope = {
+      _formatVersion: 1,
+      seq: nextSeq,
+      slotIndex: nextSlot,
+      meta,
+      game: packedGame,
+    };
+    storage.setItem(slotKey, JSON.stringify(envelope));
+    storage.setItem(AUTOSAVE_RING_INDEX_KEY, JSON.stringify({ lastSlot: nextSlot, seq: nextSeq }));
+    return { ok: true, slotIndex: nextSlot, slotKey, meta };
+  } catch {
+    return {
+      ok: false,
+      slotIndex: nextSlot,
+      slotKey,
+      meta: null,
+      errorDe: "Autosave konnte nicht gespeichert werden (Speicher voll oder nicht verfügbar).",
+    };
+  }
+}
+
+/**
+ * Befehl D Punkt 5: Lädt den neuesten gültigen Autosave aus dem 3-Slot-Ring
+ * (mit automatischem Rückfall auf ältere Slots und Legacy-Autosave bei Korruption).
+ */
+export function loadBestAutosave(storage: SaveStorageLike): AutosaveLoadResult {
+  const ring = readAutosaveRingIndex(storage);
+  const slotOrder: (0 | 1 | 2)[] = ring
+    ? [ring.lastSlot, ((ring.lastSlot + 2) % 3) as 0 | 1 | 2, ((ring.lastSlot + 1) % 3) as 0 | 1 | 2]
+    : [0, 1, 2];
+
+  // Wenn kein gültiger Ring-Index vorliegt, parsebare Slots nach (seq, savedAt) absteigend sortieren
+  if (!ring) {
+    const rankOf = (slotIdx: 0 | 1 | 2): { seq: number; savedAt: number } => {
+      try {
+        const raw = storage.getItem(AUTOSAVE_SLOT_KEYS[slotIdx]);
+        if (!raw) return { seq: -1, savedAt: -1 };
+        const parsed = JSON.parse(raw) as { seq?: number; meta?: { seq?: number; savedAt?: number } };
+        const seq = typeof parsed?.seq === "number" ? parsed.seq : typeof parsed?.meta?.seq === "number" ? parsed.meta.seq : 0;
+        const savedAt = typeof parsed?.meta?.savedAt === "number" ? parsed.meta.savedAt : 0;
+        return { seq, savedAt };
+      } catch {
+        return { seq: Number.MAX_SAFE_INTEGER, savedAt: Number.MAX_SAFE_INTEGER };
+      }
+    };
+    slotOrder.sort((a, b) => {
+      const ra = rankOf(a);
+      const rb = rankOf(b);
+      if (rb.seq !== ra.seq) return rb.seq - ra.seq;
+      return rb.savedAt - ra.savedAt;
+    });
+  }
+
+  const candidates: Array<{ key: AutosaveSlotKey | typeof LEGACY_AUTOSAVE_KEY; slotIndex: 0 | 1 | 2 | null }> = [
+    ...slotOrder.map((slotIndex) => ({ key: AUTOSAVE_SLOT_KEYS[slotIndex], slotIndex })),
+    { key: LEGACY_AUTOSAVE_KEY, slotIndex: null },
+  ];
+
+  const corruptedSlots: string[] = [];
+
+  for (const cand of candidates) {
+    let raw: string | null = null;
+    try {
+      raw = storage.getItem(cand.key);
+    } catch {
+      raw = null;
+    }
+    if (raw === null) continue;
+
+    const verified = verifyAndParseSave(raw);
+    if (verified.ok) {
+      let meta: AutosaveMeta | null = null;
+      try {
+        const parsed = JSON.parse(raw) as { meta?: AutosaveMeta };
+        if (parsed?.meta && typeof parsed.meta === "object") meta = parsed.meta;
+      } catch {
+        /* ignore */
+      }
+      const recoveredFromCorruption = corruptedSlots.length > 0;
+      const slotLabel = cand.slotIndex !== null ? `Slot ${cand.slotIndex + 1}` : "Legacy-Autosave";
+      const noticeDe = recoveredFromCorruption
+        ? `Neuester Autosave war beschädigt (${corruptedSlots.length} Slot${corruptedSlots.length > 1 ? "s" : ""} übersprungen) — automatisch auf gültigen Spielstand (Tag ${verified.game.day}, ${slotLabel}) zurückgefallen.`
+        : undefined;
+      return {
+        ok: true,
+        game: verified.game,
+        slot: cand.key,
+        slotIndex: cand.slotIndex,
+        meta,
+        recoveredFromCorruption,
+        corruptedSlots,
+        ...(noticeDe ? { noticeDe } : {}),
+      };
+    }
+
+    corruptedSlots.push(cand.key);
+  }
+
+  if (corruptedSlots.length === 0) {
+    return {
+      ok: false,
+      errorDe: "Kein Autosave vorhanden.",
+      corruptedSlots: [],
+    };
+  }
+
+  return {
+    ok: false,
+    errorDe: `Alle vorhandenen Autosave-Slots (${corruptedSlots.length}) sind beschädigt und konnten nicht geladen werden.`,
+    corruptedSlots,
+  };
 }
 
 export function saveAutosave(g: Game): AutosaveMeta | null {
   try {
-    const meta: AutosaveMeta = {
-      savedAt: Date.now(),
-      day: g.day,
-      turnName: g.players[g.turn].name,
-      size: `${g.w}×${g.h}`,
-      seedCode: exportSeedCode(g),
-      label: `Auto · Tag ${g.day} · ${g.players[g.turn].name}`,
-    };
-    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ meta, game: packGame(g) }));
-    return meta;
+    const res = saveAutosaveRotated(localStorage, g);
+    return res.ok ? res.meta : null;
   } catch {
     return null;
   }
@@ -6417,10 +6792,10 @@ export function saveAutosave(g: Game): AutosaveMeta | null {
 
 export function getAutosaveMeta(): AutosaveMeta | null {
   try {
-    const raw = localStorage.getItem(AUTOSAVE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { meta?: AutosaveMeta; game?: Game };
-    return parsed?.meta && parsed?.game ? parsed.meta : null;
+    const best = loadBestAutosave(localStorage);
+    if (!best.ok) return null;
+    if (best.meta) return best.meta;
+    return buildAutosaveMeta(best.game, Date.now(), best.slotIndex ?? undefined);
   } catch {
     return null;
   }
@@ -6428,10 +6803,8 @@ export function getAutosaveMeta(): AutosaveMeta | null {
 
 export function loadAutosave(): Game | null {
   try {
-    const raw = localStorage.getItem(AUTOSAVE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { meta?: AutosaveMeta; game?: Game };
-    return normalizeLoadedGame(parsed?.game);
+    const best = loadBestAutosave(localStorage);
+    return best.ok ? best.game : null;
   } catch {
     return null;
   }
@@ -10799,6 +11172,7 @@ export function decodeShareSeed(code: string): ShareSeedPayload | null {
   if (typeof code !== "string") return null;
   const parts = code.trim().toUpperCase().split("-");
   if (parts.length !== 6 || parts[0] !== "KM2") return null;
+  if (!/^\d+$/.test(parts[1]) || !/^[0-9A-Z]+$/.test(parts[2]) || !/^\d+$/.test(parts[5])) return null;
   const size = Number.parseInt(parts[1], 10);
   const seed = Number.parseInt(parts[2], 36);
   const difficulty = CODE_TO_DIFF[parts[3]];
@@ -10806,7 +11180,7 @@ export function decodeShareSeed(code: string): ShareSeedPayload | null {
   const oathMask = Number.parseInt(parts[5], 10);
   if (
     !Number.isFinite(size) || size < 24 || size > 256 ||
-    !Number.isFinite(seed) || seed < 0 ||
+    !Number.isFinite(seed) || seed < 0 || seed > 0xffffffff ||
     !difficulty || coop === null ||
     !Number.isFinite(oathMask) || oathMask < 0 || oathMask >= (1 << EXPEDITION_OATH_IDS.length)
   ) {
@@ -10817,6 +11191,51 @@ export function decodeShareSeed(code: string): ShareSeedPayload | null {
     if ((oathMask & (1 << i)) !== 0) oaths.push(EXPEDITION_OATH_IDS[i]);
   }
   return { size, seed, difficulty, coop, oaths };
+}
+
+export type ExpeditionSeedDecodeResult =
+  | { ok: true; payload: ShareSeedPayload; format: "km2" | "km1" }
+  | { ok: false; errorDe: string };
+
+/** Befehl D Punkt 5: Deterministischer Expeditions-Seed-Code-Encoder (KM2-Format). */
+export function encodeExpeditionSeedCode(payload: ShareSeedPayload): string {
+  return encodeShareSeed(payload);
+}
+
+/**
+ * Befehl D Punkt 5: Deterministischer Expeditions-Seed-Code-Decoder.
+ * Unterstützt KM2-Codes (vollständig) sowie Legacy-KM-Codes mit klarer deutscher Fehlermeldung.
+ */
+export function decodeExpeditionSeedCode(code: string): ExpeditionSeedDecodeResult {
+  if (typeof code !== "string" || !code.trim()) {
+    return {
+      ok: false,
+      errorDe: "Bitte gib einen gültigen Expeditions-Seed-Code ein (z. B. KM2-84-3VE3-K-S-0).",
+    };
+  }
+  const trimmed = code.trim();
+  const km2 = decodeShareSeed(trimmed);
+  if (km2) return { ok: true, payload: km2, format: "km2" };
+
+  const km1 = parseSeedCode(trimmed);
+  if (km1) {
+    return {
+      ok: true,
+      format: "km1",
+      payload: {
+        size: km1.size,
+        seed: km1.seed,
+        difficulty: "kronmark",
+        coop: false,
+        oaths: [],
+      },
+    };
+  }
+
+  return {
+    ok: false,
+    errorDe: "Ungültiger Expeditions-Seed-Code. Erwartetes Format: KM2-<Größe>-<Seed>-<R|K|I>-<S|C>-<Schwüre> oder KM-<Seed>-<Größe>-<Haltung>.",
+  };
 }
 
 export const EXPEDITION_CHRONICLE_KEY = "kronmark-chronicle-v1";
