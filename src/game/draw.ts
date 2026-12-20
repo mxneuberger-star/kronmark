@@ -744,6 +744,16 @@ export function renderWorld(
         }
         const town = townMap.get(tileKey);
         if (town) {
+          if (game.coop && town.owner !== game.turn) {
+            const allyPulse = 0.52 + 0.25 * Math.sin(time / 320);
+            ctx.save();
+            ctx.strokeStyle = `rgba(56, 189, 248, ${allyPulse.toFixed(2)})`;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.ellipse(cx, foot + 2, tw() * 0.36, th() * 0.3, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
           const castle = sheet(town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png");
           if (castle) blit(ctx, castle, cx, foot, th() * 2.7);
           if (showYields) {
@@ -883,6 +893,14 @@ export function renderWorld(
               ctx.lineWidth = 2;
               ctx.beginPath();
               ctx.ellipse(hcx, hfoot + 1, tw() * 0.24, th() * 0.22, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            if (game.coop && i !== game.turn) {
+              const allyRing = 0.55 + 0.28 * Math.sin(time / 280);
+              ctx.strokeStyle = `rgba(56, 189, 248, ${allyRing.toFixed(2)})`;
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.ellipse(hcx, hfoot + 1, tw() * 0.26, th() * 0.23, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
             const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");

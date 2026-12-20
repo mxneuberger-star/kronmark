@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, type SoundKind } from "@/game/sound";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, type ArtId } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -123,6 +123,10 @@ import {
   waitTurn,
   brace,
   invokeRelic,
+  isCoop,
+  activeCoopPlayer,
+  coopSummary,
+  sendCoopResources,
   type Game,
   type PathNode,
   type Stance,
@@ -176,6 +180,7 @@ type Action =
   | { type: "closeMerchant" }
   | { type: "upgradeGear"; artId: ArtId }
   | { type: "enchantGear"; artId: ArtId; runeId: GearRuneId }
+  | { type: "coopTransfer"; transfer: Partial<Record<ResKey, number>> }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -294,6 +299,8 @@ function reducer(state: Game, action: Action): Game {
       return upgradeGear(state, action.artId);
     case "enchantGear":
       return enchantGear(state, action.artId, action.runeId);
+    case "coopTransfer":
+      return sendCoopResources(state, state.turn, action.transfer);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg);
       if (action.play) g.mode = "handoff";
@@ -419,6 +426,8 @@ export function Kronmark() {
     }, 1050);
   };
   const [stance, setStance] = useState<Stance>("foe");
+  const [coopMode, setCoopMode] = useState(false);
+  const [coopFlash, setCoopFlash] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
   const [mapSize, setMapSize] = useState<number>(MAP_W);
   const zoomRef = useRef(1);
@@ -1234,7 +1243,27 @@ export function Kronmark() {
                             {DIFFICULTIES[diff].name}
                           </button>
                         ))}
-                        {(
+                        <button
+                          className={`btn btn-tiny ${!coopMode ? "btn-primary" : ""}`}
+                          onClick={() => {
+                            setCoopMode(false);
+                            dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty, heroCfg: { coop: false } });
+                          }}
+                        >
+                          ⚔ 1v1 Hotseat
+                        </button>
+                        <button
+                          className={`btn btn-tiny ${coopMode ? "border-sky-400/80 bg-sky-950/60 text-sky-200" : ""}`}
+                          onClick={() => {
+                            setCoopMode(true);
+                            setStance("foe");
+                            dispatch({ type: "fresh", seed: state.seed, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } });
+                          }}
+                          title="2 Spieler gemeinsam im Bündnis gegen Fürst Calder — geteilte Sicht & Rohstoff-Transfer"
+                        >
+                          🤝 2-Spieler-Koop
+                        </button>
+                        {!coopMode && (
                           [
                             ["foe", "Fürst Feind"],
                             ["off", "Ohne Fürst"],
@@ -1272,6 +1301,7 @@ export function Kronmark() {
                             faction: startFaction,
                             origin: startOrigin,
                             traits: startTraits,
+                            coop: coopMode,
                           },
                         });
                       }}
@@ -1292,18 +1322,32 @@ export function Kronmark() {
             </div>
           </div>
         )}
-        {state.mode === "handoff" && (
-          <div className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4">
-            <div className="frame w-full max-w-md p-6 text-center">
-              <p className="text-sm text-muted">Heißer Stuhl</p>
-              <h2 className={`mt-2 font-display text-3xl ${tone}`}>{player.name}</h2>
-              <p className="mt-2 text-parchment">{player.hero.name} übernimmt den Marsch.</p>
-              <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "seat" })}>
-                Ich bin dran
-              </button>
+        {state.mode === "handoff" && (() => {
+          const coopInfo = activeCoopPlayer(state);
+          const coopSum = coopInfo ? coopSummary(state) : null;
+          const lastTransfer = coopInfo ? state.log.find((l) => l.startsWith("Koop-Transfer:")) : null;
+          return (
+            <div className="absolute inset-0 flex items-center justify-center bg-ink/85 p-4">
+              <div className={`frame w-full max-w-md p-6 text-center ${coopInfo ? "border-sky-400/70" : ""}`}>
+                <p className={`text-xs uppercase tracking-[0.18em] ${coopInfo ? "text-sky-300" : "text-muted"}`}>
+                  {coopInfo ? `🤝 Koop-Übergabe · Tag ${state.day}` : "Heißer Stuhl"}
+                </p>
+                <h2 className={`mt-2 font-display text-3xl ${tone}`}>{player.name}</h2>
+                <p className="mt-2 text-parchment">{player.hero.name} übernimmt den Marsch.</p>
+                {coopInfo && coopSum && (
+                  <p className="mt-2 rounded border border-sky-400/35 bg-sky-950/40 px-3 py-1.5 text-xs text-sky-200">
+                    {lastTransfer
+                      ? lastTransfer
+                      : `Bündnis mit ${coopInfo.partnerName} · ${coopSum.sharedExploredPct} % erkundet · Fürst-Macht ${coopSum.lordPower}`}
+                  </p>
+                )}
+                <button className="btn btn-primary mt-5" onClick={() => { sfx("transition"); dispatch({ type: "seat" }); }}>
+                  Ich bin dran
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
         {showCouncil && (state.mode === "map" || state.mode === "town") && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 p-4">
             <div className="frame max-h-[90vh] w-full max-w-3xl overflow-auto p-5">
@@ -1793,17 +1837,59 @@ export function Kronmark() {
             </div>
           </div>
         )}
-        {state.mode === "victory" && state.winner != null && (
-          <div className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4">
-            <div className="frame w-full max-w-md p-6 text-center">
-              <h2 className="font-display text-3xl text-gold">Die Mark gehört {state.players[state.winner].name}</h2>
-              <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
-              <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize })}>
-                Neuer Feldzug
-              </button>
+        {state.mode === "victory" && state.winner != null && (() => {
+          const coop = isCoop(state);
+          const summary = coop ? coopSummary(state) : null;
+          const coopWon = summary?.outcome === "victory";
+          return (
+            <div className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4">
+              <div className={`frame w-full ${coop ? "max-w-lg border-sky-400/70" : "max-w-md"} p-6 text-center`}>
+                {coop && summary ? (
+                  <>
+                    <p className="text-xs uppercase tracking-[0.2em] text-sky-300">
+                      🤝 2-Spieler-Koop · Tag {summary.day}
+                    </p>
+                    <h2 className={`mt-2 font-display text-3xl ${coopWon ? "text-gold" : "text-red-400"}`}>
+                      {coopWon ? "Gemeinsamer Sieg über Fürst Calder!" : "Das Bündnis ist gefallen"}
+                    </h2>
+                    <p className="mt-1.5 text-sm text-muted">
+                      {coopWon
+                        ? "Beide Häuser haben die Kronmark gemeinsam gegen Fürst Calder behauptet."
+                        : "Fürst Calder hat die Festungen des Bündnisses überrannt."}
+                    </p>
+                    <div className="mt-4 grid grid-cols-2 gap-2.5 text-left text-xs">
+                      {summary.players.map((cp) => (
+                        <div key={cp.side} className="rounded border border-sky-400/40 bg-sky-950/30 p-3">
+                          <p className="font-display text-sm text-gold">{cp.name}</p>
+                          <p className="text-parchment">{cp.heroName}</p>
+                          <p className="mt-1 text-muted">Heeresmacht: <span className="text-parchment">{cp.power}</span></p>
+                          <p className="text-muted">Städte: <span className="text-parchment">{cp.towns}</span> · Gold: <span className="text-gold">{cp.gold}</span></p>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mt-3 text-xs text-sky-200">
+                      Gemeinsame Erkundung: {summary.sharedExploredPct} % · Fürst Calder: {summary.lordAlive ? `Aktiv (${summary.lordPower})` : "Besiegt"}
+                    </p>
+                    <button
+                      className="btn btn-primary mt-5"
+                      onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } })}
+                    >
+                      🤝 Neuer Koop-Feldzug
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="font-display text-3xl text-gold">Die Mark gehört {state.players[state.winner].name}</h2>
+                    <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
+                    <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize })}>
+                      Neuer Feldzug
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
         {state.mode === "town" && town && (
           <div
             className="absolute inset-0 flex items-end justify-center bg-ink/80 bg-cover bg-center p-3 sm:items-center"
@@ -2182,7 +2268,7 @@ export function Kronmark() {
                               <button
                                 className="btn btn-primary btn-tiny shrink-0"
                                 disabled={player.resources.gold < offer.price}
-                                onClick={() => { sfx("gold"); dispatch({ type: "buyTownGear", townId: town.id, artId: offer.artId }); }}
+                                onClick={() => { sfx("merchant"); dispatch({ type: "buyTownGear", townId: town.id, artId: offer.artId }); }}
                               >
                                 {offer.price} G
                               </button>
@@ -2287,7 +2373,7 @@ export function Kronmark() {
                                       className={`btn btn-tiny ${activeR ? "btn-primary" : ""}`}
                                       disabled={!canR}
                                       title={`${r.blurb} (${r.cost.gold}G${r.cost.crystal ? `, ${r.cost.crystal}K` : ""}${r.cost.gems ? `, ${r.cost.gems}Ed` : ""})`}
-                                      onClick={() => { sfx("spell"); dispatch({ type: "enchantGear", artId, runeId: rid }); }}
+                                      onClick={() => { sfx("rune"); dispatch({ type: "enchantGear", artId, runeId: rid }); }}
                                     >
                                       {activeR ? "✦ " : ""}{r.name}
                                     </button>
@@ -3136,6 +3222,32 @@ export function Kronmark() {
             <p className="text-xs text-muted">Karte {Math.round(zoom * 100)}%. Mausrad oder Näher und Weiter.</p>
           </div>
         )}
+        {isCoop(state) && (() => {
+          const info = activeCoopPlayer(state);
+          const sum = coopSummary(state);
+          if (!info) return null;
+          const sendStep = (transfer: Partial<Record<ResKey, number>>) => {
+            sfx("coopTransfer");
+            setCoopFlash(true);
+            window.setTimeout(() => setCoopFlash(false), 240);
+            dispatch({ type: "coopTransfer", transfer });
+          };
+          return (
+            <div className={`grid gap-1.5 rounded border border-sky-400/50 bg-sky-950/35 p-2.5 text-xs ${coopFlash ? "coop-transfer-flash" : ""}`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-sky-200">🤝 Koop · {info.partnerName}</span>
+                <span className="text-[11px] text-sky-300/90">Sicht {sum.sharedExploredPct}% · Fürst {sum.lordPower}</span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                <button className="btn btn-tiny" disabled={player.resources.gold < 200} onClick={() => sendStep({ gold: 200 })}>+200 Gold</button>
+                <button className="btn btn-tiny" disabled={player.resources.wood < 2} onClick={() => sendStep({ wood: 2 })}>+2 Holz</button>
+                <button className="btn btn-tiny" disabled={player.resources.ore < 2} onClick={() => sendStep({ ore: 2 })}>+2 Erz</button>
+                <button className="btn btn-tiny" disabled={player.resources.crystal < 1} onClick={() => sendStep({ crystal: 1 })}>+1 Kr.</button>
+                <button className="btn btn-tiny" disabled={player.resources.gems < 1} onClick={() => sendStep({ gems: 1 })}>+1 Ed.</button>
+              </div>
+            </div>
+          );
+        })()}
         <div>
           <p className="text-xs tracking-[0.18em] text-gold uppercase">
             Monat {cal.month} · Woche {cal.week} · Tag {cal.day}

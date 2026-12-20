@@ -317,3 +317,11 @@
   transform-origin: center;
   animation: kmArenaIntro 1.55s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
 }
+
+@keyframes kmCoopFlash {
+  0% { box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.9), 0 0 14px rgba(56, 189, 248, 0.45); transform: scale(1.02); }
+  100% { box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25), 0 0 0 rgba(56, 189, 248, 0); transform: scale(1); }
+}
+.coop-transfer-flash {
+  animation: kmCoopFlash 240ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}

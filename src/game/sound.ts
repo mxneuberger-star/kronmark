@@ -49,6 +49,24 @@ export type SoundKind =
   | "relicforge"
   | "boss"
   | "siegehorn"
+  | "hover"
+  | "transition"
+  | "ability"
+  | "flank"
+  | "shieldwall"
+  | "flankblock"
+  | "dotTick"
+  | "calderDrum"
+  | "rune"
+  | "merchant"
+  | "ignite"
+  | "splash"
+  | "electrify"
+  | "shatterObj"
+  | "steam"
+  | "freeze"
+  | "coopPing"
+  | "coopTransfer"
   | "error";
 
 export const SOUND_KINDS: readonly SoundKind[] = [
@@ -58,7 +76,7 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
   "season", "tribute", "provoke", "burn", "bleed",
   "branch", "altar", "crypt", "caravan", "mercenary",
-  "ritual", "curse", "relicforge", "boss", "siegehorn", "error",
+  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "error",
 ] as const;
 
 let ctx: AudioContext | null = null;
@@ -397,6 +415,84 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       // Belagerungshorn: langgezogener tiefer Hornstoß
       tone(audio, 98, 0.48, v * 0.92, "sawtooth", 0, 104, 680);
       tone(audio, 147, 0.44, v * 0.74, "triangle", 0.06, 155, 980);
+      break;
+    case "hover":
+      tone(audio, 740, 0.03, v * 0.2, "sine", 0, 820, 2600);
+      break;
+    case "transition":
+      noiseBurst(audio, 0.15, v * 0.18, "bandpass", 920, 1.0);
+      tone(audio, 196, 0.17, v * 0.34, "triangle", 0, 247, 1100);
+      break;
+    case "ability":
+      noiseBurst(audio, 0.07, v * 0.42, "highpass", 2400, 2.2);
+      tone(audio, 330, 0.16, v * 0.72, "sawtooth", 0, 494, 1900);
+      tone(audio, 659, 0.14, v * 0.55, "triangle", 0.05, 880, 2800);
+      break;
+    case "flank":
+      noiseBurst(audio, 0.06, v * 0.58, "highpass", 2900, 2.6);
+      tone(audio, 440, 0.09, v * 0.68, "sawtooth", 0, 220, 1800);
+      tone(audio, 587, 0.12, v * 0.74, "sawtooth", 0.06, 294, 2100);
+      break;
+    case "shieldwall":
+      noiseBurst(audio, 0.08, v * 0.52, "bandpass", 1900, 2.4);
+      tone(audio, 220, 0.2, v * 0.7, "triangle", 0, 165, 1400);
+      tone(audio, 440, 0.16, v * 0.48, "sine", 0.03, 330, 2200);
+      break;
+    case "flankblock":
+      noiseBurst(audio, 0.07, v * 0.46, "lowpass", 1100, 1.8);
+      tone(audio, 147, 0.14, v * 0.65, "triangle", 0, 110, 820);
+      break;
+    case "dotTick":
+      noiseBurst(audio, 0.05, v * 0.26, "highpass", 3100, 2.4);
+      tone(audio, 520, 0.06, v * 0.28, "sine", 0, 390, 1800);
+      break;
+    case "calderDrum":
+      noiseBurst(audio, 0.24, v * 0.36, "lowpass", 320, 1.1);
+      tone(audio, 62, 0.42, v * 0.85, "triangle", 0, 49, 360);
+      tone(audio, 62, 0.38, v * 0.75, "triangle", 0.22, 46, 340);
+      break;
+    case "rune":
+      tone(audio, 587, 0.22, v * 0.6, "sine", 0, 880, 3200);
+      tone(audio, 880, 0.28, v * 0.48, "triangle", 0.06, 1175, 3600);
+      break;
+    case "merchant":
+      tone(audio, 1318, 0.07, v * 0.48, "sine", 0, 1568, 3800);
+      tone(audio, 1760, 0.1, v * 0.42, "triangle", 0.05, 2093, 4200);
+      break;
+    case "ignite":
+      noiseBurst(audio, 0.28, v * 0.65, "lowpass", 780, 0.9);
+      noiseBurst(audio, 0.22, v * 0.42, "bandpass", 1800, 1.5, 0.04);
+      tone(audio, 110, 0.24, v * 0.78, "sawtooth", 0, 65, 520);
+      break;
+    case "splash":
+      noiseBurst(audio, 0.22, v * 0.55, "bandpass", 1150, 0.8);
+      tone(audio, 320, 0.12, v * 0.35, "sine", 0, 190, 900);
+      break;
+    case "electrify":
+      noiseBurst(audio, 0.18, v * 0.6, "highpass", 2900, 2.8);
+      tone(audio, 980, 0.08, v * 0.62, "sawtooth", 0, 420, 3400);
+      tone(audio, 1240, 0.12, v * 0.55, "square", 0.06, 310, 3200);
+      break;
+    case "shatterObj":
+      noiseBurst(audio, 0.2, v * 0.72, "bandpass", 950, 1.2);
+      noiseBurst(audio, 0.14, v * 0.5, "highpass", 2200, 2.0, 0.04);
+      tone(audio, 140, 0.16, v * 0.7, "triangle", 0, 58, 520);
+      break;
+    case "steam":
+      noiseBurst(audio, 0.34, v * 0.48, "highpass", 2600, 1.1);
+      break;
+    case "freeze":
+      tone(audio, 1046, 0.12, v * 0.52, "sine", 0, 1568, 4000);
+      tone(audio, 1396, 0.18, v * 0.48, "triangle", 0.05, 2093, 4200);
+      noiseBurst(audio, 0.12, v * 0.35, "highpass", 3600, 3.0, 0.03);
+      break;
+    case "coopPing":
+      tone(audio, 880, 0.1, v * 0.48, "sine", 0, 1175, 3400);
+      tone(audio, 1175, 0.14, v * 0.38, "triangle", 0.07, 1318, 3600);
+      break;
+    case "coopTransfer":
+      tone(audio, 659, 0.09, v * 0.48, "triangle", 0, 880, 2800);
+      tone(audio, 988, 0.14, v * 0.48, "sine", 0.06, 1318, 3400);
       break;
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);
