@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type 
 // Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
 const COMBAT_3D_READY = true;
 const LazyCombatScene3D = lazy(() => import("./CombatScene3D"));
-import { Coins, Droplets, Flame, Gem, Landmark, Mountain, Shield, SlidersHorizontal, Sparkles, Trees, X, Zap } from "lucide-react";
+const LazyTitleStage3D = lazy(() => import("./TitleStage3D"));
+import { Check, Coins, Crown, Dices, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, User, Users, X, Zap } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, PSY_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
@@ -691,7 +692,7 @@ export function Kronmark() {
   const lastSeqRef = useRef<number>(0);
   const [townTab, setTownTab] = useState<"build" | "army" | "gear" | "garrison">("build");
   const [heroNameInput, setHeroNameInput] = useState("Vaelen Ascheklinge");
-  const [heroSigil, setHeroSigil] = useState("👑");
+  const [heroSigil, setHeroSigil] = useState("krone");
   const [startFaction, setStartFaction] = useState<PlayableFactionId>("crown");
   const [startOrigin, setStartOrigin] = useState<HeroOriginId>("warlord");
   const [startTraits, setStartTraits] = useState<HeroTraitId[]>(["tactician", "bloodblade"]);
@@ -700,7 +701,7 @@ export function Kronmark() {
   const [p2NameInput, setP2NameInput] = useState("Seraphina Aschevogt");
   const [p2Doctrine, setP2Doctrine] = useState<DoctrineId>("iron_technocrat");
   const [editorPlayerTab, setEditorPlayerTab] = useState<0 | 1>(0);
-  const [editorSectionTab, setEditorSectionTab] = useState<"origin" | "doctrine" | "world">("origin");
+  const [editorSectionTab, setEditorSectionTab] = useState<"campaign" | "commander" | "options">("campaign");
   const [combatPopups, setCombatPopups] = useState<{ id: number; idx: number; text: string; tone: "hit" | "spell" }[]>([]);
   const pushPopup = (idx: number, text: string, tone: "hit" | "spell") => {
     const id = Date.now() + Math.random();
@@ -1065,10 +1066,7 @@ export function Kronmark() {
 
   useEffect(() => {
     try {
-      if (!localStorage.getItem("kronmark-intro-seen")) {
-        setIntroOpen(true);
-        setIntroIdx(0);
-      }
+      // Live 3D Title Stage is the primary entry; 2D intro remains accessible via Optionen -> Intro
       const meta = getAutosaveMeta();
       if (meta?.savedAt) {
         const d = new Date(meta.savedAt);
@@ -1881,7 +1879,7 @@ export function Kronmark() {
           };
           return (
             <div
-              className="fixed inset-0 z-[95] flex flex-col justify-between overflow-hidden bg-black p-6 sm:p-10"
+              className="fixed inset-0 z-[120] flex flex-col justify-between overflow-hidden bg-black p-6 sm:p-10"
               onClick={nextScene}
             >
               <div
@@ -1946,621 +1944,548 @@ export function Kronmark() {
         const activeOrigin = HERO_ORIGINS[startOrigin];
         const activeDoc = ORIGIN_DOCTRINES[startDoctrine];
         const activeEpithet = HERO_EPITHETS.find((e) => e.id === startEpithet)?.title ?? "";
+        const FactionIcon = ({ id, className }: { id: PlayableFactionId; className?: string }) =>
+          id === "crown" ? <Crown className={className} /> :
+          id === "ash" ? <Flame className={className} /> :
+          id === "wild" ? <Skull className={className} /> :
+          <Shield className={className} />;
+
+        const launchCampaign = () => {
+          sfx("spec");
+          const cleanName = heroNameInput.trim() || undefined;
+          dispatch({
+            type: "boot",
+            stance,
+            size: mapSize,
+            difficulty,
+            heroCfg: {
+              name: cleanName,
+              faction: startFaction,
+              origin: startOrigin,
+              traits: startTraits,
+              doctrine: startDoctrine,
+              crest: heroSigil,
+              epithet: activeEpithet || undefined,
+              gameMode,
+              solo: gameMode === "solo",
+              coop: coopMode,
+              oaths: startOaths,
+            },
+            heroCfgP2: coopMode
+              ? {
+                  name: p2NameInput.trim() || "Seraphina Aschevogt",
+                  doctrine: p2Doctrine,
+                  crest: "krone",
+                  coop: true,
+                }
+              : undefined,
+          });
+        };
+
         return (
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-[#06070c] bg-cover bg-center p-2.5 sm:p-5"
-            style={{
-              backgroundImage:
-                'radial-gradient(ellipse at 50% 25%, rgba(28, 12, 18, 0.52) 0%, rgba(7, 8, 13, 0.90) 68%, rgba(4, 5, 9, 0.98) 100%), url("/game/title-bg.jpg")',
-            }}
+            data-testid="kronmark-title-screen"
+            className="fixed inset-0 z-[100] overflow-hidden bg-[#05060b]"
           >
-            <div className="flex max-h-[calc(100vh-1.5rem)] w-full max-w-[1160px] flex-col overflow-hidden rounded-xl border border-gold-dim/40 bg-[#0b0d14]/92 shadow-[0_32px_96px_rgba(0,0,0,0.92)] backdrop-blur-md">
-              {/* Top Header */}
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gold-dim/25 bg-black/40 px-5 py-3">
-                <div className="flex items-baseline gap-3.5">
-                  <h1 className="font-display text-2xl tracking-wide text-parchment sm:text-3xl">Kronmark</h1>
-                  <span className="hidden text-[11px] font-medium uppercase tracking-[0.22em] text-gold/85 sm:inline">
-                    Grimdark-Strategie · Charaktereditor
+            {/* Fullscreen Live 3D Hero Diorama Stage (100vw x 100vh, unobstructed >= 65% right-center) */}
+            <Suspense fallback={<div className="fixed inset-0 bg-[#05060b]" />}>
+              <LazyTitleStage3D factionId={startFaction} originId={startOrigin} />
+            </Suspense>
+
+            {/* Asymmetric AAA Dark Vignette fading smoothly into the 3D scene */}
+            <div className="km-title-vignette pointer-events-none fixed inset-0 z-[1]" />
+
+            {/* Left-Anchored Asymmetric AAA Overlay Panel (no boxed modal, zero vertical scroll on 1920x1080) */}
+            <div
+              data-testid="kronmark-title-panel"
+              className="relative z-10 flex h-full w-full max-w-[448px] flex-col justify-between px-7 py-6"
+            >
+              {/* Top Cinematic Brand Header */}
+              <div className="shrink-0">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.30em] text-gold/80">
+                  Grimdark-Strategie · Saat {state.seed}
+                </p>
+                <h1 className="mt-1 font-display text-[42px] leading-none tracking-[0.14em] uppercase text-parchment drop-shadow-[0_4px_24px_rgba(0,0,0,0.95)]">
+                  Kronmark
+                </h1>
+                <div className="mt-3 h-px w-full bg-gradient-to-r from-gold/65 via-gold/25 to-transparent" />
+                <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-parchment/80">
+                  <span className="truncate font-medium">
+                    {heroNameInput.trim() || "Kommandant der Mark"}
+                    <span className="text-gold/80"> · {activeOrigin.name}</span>
+                  </span>
+                  <span className="shrink-0 uppercase tracking-wider text-muted">
+                    {DIFFICULTIES[difficulty].name} · {mapSize}×{mapSize}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-[11px] text-muted">
-                  <span className="rounded-full border border-gold-dim/30 bg-white/[0.03] px-2.5 py-0.5 text-parchment/85">
-                    Saat {state.seed} · {mapSize}×{mapSize}
-                  </span>
-                  <span className="rounded-full border border-gold-dim/30 bg-white/[0.03] px-2.5 py-0.5 text-gold/90">
-                    {DIFFICULTIES[difficulty].name} · {coopMode ? "2P Koop" : gameMode === "solo" ? "1P Solo" : "1v1 Hotseat"}
-                  </span>
-                </div>
-              </div>
 
-              {/* Main 2-Column Workspace */}
-              <div className="km-scroll grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[380px_1fr] lg:overflow-hidden">
-                {/* Left Column: Hero Preview Card + Name/Crest + 2x2 Factions */}
-                <div className="flex min-h-0 flex-col gap-3">
-                  {/* Hero Preview Banner Card */}
-                  <div className="relative overflow-hidden rounded-lg border border-gold-dim/35 bg-[#10131d]">
-                    <div className="relative h-28 w-full overflow-hidden">
-                      <img
-                        src={`/game/faction-${startFaction}.jpg`}
-                        alt={activeFaction.name}
-                        className="h-full w-full object-cover object-center opacity-85"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0d1018] via-[#0d1018]/45 to-transparent" />
-                      <div className="absolute top-2 left-2.5 rounded border border-gold/35 bg-black/65 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold backdrop-blur-sm">
-                        {activeFaction.name}
-                      </div>
-                      <div className="absolute right-2.5 bottom-2 left-2.5">
-                        <p className="truncate font-display text-lg leading-tight text-parchment">
-                          {heroSigil} {heroNameInput.trim() || "Kommandant der Mark"}
-                        </p>
-                        <p className="truncate text-[11px] text-gold/85">
-                          {activeEpithet ? `${activeEpithet} · ` : ""}{activeOrigin.name} · {activeDoc.name}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Name & Randomize + 2x2 Crest Grid */}
-                  <div className="rounded-lg border border-gold-dim/25 bg-black/35 p-3">
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted">
-                      Heldenname &amp; Wappen
-                      <div className="mt-1.5 flex gap-1.5">
-                        <input
-                          type="text"
-                          value={heroNameInput}
-                          maxLength={28}
-                          onChange={(e) => setHeroNameInput(e.target.value)}
-                          className="w-full rounded-md border border-gold-dim/45 bg-[#080a10] px-2.5 py-1.5 text-sm text-parchment outline-none transition focus:border-gold"
-                          placeholder="Name deines Helden"
-                        />
-                        <button
-                          type="button"
-                          className="rounded-md border border-gold-dim/45 bg-white/[0.04] px-2.5 py-1.5 text-sm text-parchment transition hover:border-gold hover:bg-gold/15"
-                          title="Zufälligen Grimdark-Namen würfeln"
-                          onClick={() => {
-                            const names = [
-                              "Vaelen Ascheklinge",
-                              "Morvath der Eiserne",
-                              "Seraphina Blutdorn",
-                              "Kaelen Rabenwacht",
-                              "Draven Eisenherz",
-                              "Isolde Nachtklinge",
-                              "Balthazar Kronenbrecher",
-                              "Lyra Glutsturm",
-                            ];
-                            setHeroNameInput(names[Math.floor(Math.random() * names.length)]);
-                          }}
-                        >
-                          🎲
-                        </button>
-                      </div>
-                    </label>
-                    <div className="mt-2 grid grid-cols-2 gap-1.5">
-                      {(
-                        [
-                          ["👑", "Blutkrone"],
-                          ["🐺", "Eisenwolf"],
-                          ["🔥", "Asche-Phönix"],
-                          ["🦅", "Schattenrabe"],
-                        ] as const
-                      ).map(([sig, label]) => (
-                        <button
-                          key={sig}
-                          type="button"
-                          className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
-                            heroSigil === sig
-                              ? "border-gold/80 bg-crimson/45 text-parchment shadow-[0_0_12px_rgba(212,162,76,0.18)]"
-                              : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                          }`}
-                          onClick={() => { sfx("edselect"); setHeroSigil(sig); }}
-                        >
-                          <span>{sig}</span>
-                          <span className="truncate">{label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 2x2 Playable Factions Grid (zero clipping) */}
-                  <div className="flex-1 rounded-lg border border-gold-dim/25 bg-black/35 p-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                      Fraktion ({PLAYABLE_FACTION_IDS.length} Völker)
-                    </p>
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      {PLAYABLE_FACTION_IDS.map((fid) => {
-                        const f = PLAYABLE_FACTIONS[fid];
-                        const active = startFaction === fid;
-                        return (
-                          <button
-                            key={fid}
-                            type="button"
-                            onClick={() => { sfx("edselect"); setStartFaction(fid); }}
-                            className={`flex flex-col items-start rounded-md border p-2 text-left transition ${
-                              active
-                                ? "border-gold bg-gold/12 text-parchment shadow-[0_0_14px_rgba(212,162,76,0.16)]"
-                                : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                            }`}
-                          >
-                            <span className="text-xs font-semibold text-parchment">
-                              {fid === "crown" ? "🏰 " : fid === "ash" ? "🔮 " : fid === "ironpact" ? "⚒ " : "🐺 "}
-                              {f.name}
-                            </span>
-                            <span className="mt-0.5 line-clamp-2 text-[10px] leading-snug opacity-80">{f.title}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <p className="mt-2 text-[11px] leading-snug text-parchment/75">{activeFaction.blurb}</p>
-                  </div>
-                </div>
-
-                {/* Right Column: 3 Clean Tabs (zero scrollbar on 1920x1080 & 1366x768) */}
-                <div className="flex min-h-0 flex-col rounded-lg border border-gold-dim/25 bg-black/35">
-                  {/* Tab Switcher */}
-                  <div className="grid shrink-0 grid-cols-3 border-b border-gold-dim/25 bg-black/35 p-1.5 gap-1.5">
-                    {(
-                      [
-                        ["origin", "1. Herkunft & Perks"],
-                        ["doctrine", "2. Doktrin & Schwüre"],
-                        ["world", "3. Karte & Modus"],
-                      ] as const
-                    ).map(([id, label]) => (
+                {/* Razor-Clean 3-Tab Switcher (Lucide SVG icons only, zero emojis) */}
+                <div className="mt-4 grid grid-cols-3 gap-1.5 border-b border-gold-dim/25 pb-2.5">
+                  {(
+                    [
+                      ["campaign", "Feldzug", Swords],
+                      ["commander", "Kommandant", User],
+                      ["options", "Optionen", SlidersHorizontal],
+                    ] as const
+                  ).map(([id, label, Icon]) => {
+                    const active = editorSectionTab === id;
+                    return (
                       <button
                         key={id}
                         type="button"
                         onClick={() => { sfx("edselect"); setEditorSectionTab(id); }}
-                        className={`rounded-md px-3 py-2 text-xs font-semibold tracking-wide transition ${
-                          editorSectionTab === id
-                            ? "border border-gold/70 bg-gold/15 text-gold shadow-[0_0_12px_rgba(212,162,76,0.12)]"
-                            : "border border-transparent text-muted hover:bg-white/[0.04] hover:text-parchment"
-                        }`}
+                        className={"flex items-center justify-center gap-1.5 rounded-sm border px-2.5 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] transition " + (active ? "border-gold/75 bg-gold/15 text-gold shadow-[0_0_16px_rgba(212,162,76,0.16)]" : "border-white/10 bg-black/35 text-muted hover:border-gold-dim/45 hover:text-parchment")}
                       >
-                        {label}
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{label}</span>
                       </button>
-                    ))}
-                  </div>
-
-                  {/* Tab Content */}
-                  <div className="km-scroll flex min-h-0 flex-1 flex-col justify-between gap-3 overflow-y-auto p-4">
-                    {editorSectionTab === "origin" && (
-                      <>
-                        <div>
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-gold/90">Herkunft wählen</p>
-                          <div className="mt-2 grid grid-cols-2 gap-2.5">
-                            {HERO_ORIGIN_IDS.map((oid) => {
-                              const o = HERO_ORIGINS[oid];
-                              const active = startOrigin === oid;
-                              return (
-                                <button
-                                  key={oid}
-                                  type="button"
-                                  onClick={() => { sfx("edselect"); setStartOrigin(oid); }}
-                                  className={`flex flex-col items-start rounded-lg border p-3 text-left transition ${
-                                    active
-                                      ? "border-gold bg-crimson/35 text-parchment shadow-[0_0_16px_rgba(212,162,76,0.14)]"
-                                      : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                                  }`}
-                                >
-                                  <span className="text-sm font-semibold text-parchment">{o.name}</span>
-                                  <span className="mt-1 text-xs leading-relaxed opacity-85">{o.blurb}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="border-t border-gold-dim/20 pt-3">
-                          <div className="flex items-center justify-between">
-                            <p className="text-[11px] font-semibold uppercase tracking-wider text-gold/90">
-                              Start-Perks ({startTraits.length}/2 gewählt)
-                            </p>
-                            <span className="text-[11px] text-muted">Klick tauscht ältesten Perk</span>
-                          </div>
-                          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                            {HERO_TRAIT_IDS.map((tid) => {
-                              const tr = HERO_TRAITS[tid];
-                              const picked = startTraits.includes(tid);
-                              return (
-                                <button
-                                  key={tid}
-                                  type="button"
-                                  title={tr.blurb}
-                                  onClick={() => {
-                                    sfx("edselect");
-                                    setStartTraits((prev) =>
-                                      prev.includes(tid)
-                                        ? prev.filter((x) => x !== tid)
-                                        : prev.length >= 2
-                                          ? [prev[1], tid]
-                                          : [...prev, tid],
-                                    );
-                                  }}
-                                  className={`flex flex-col items-start rounded-md border px-2.5 py-2 text-left transition ${
-                                    picked
-                                      ? "border-gold bg-gold/15 text-parchment"
-                                      : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                                  }`}
-                                >
-                                  <span className="text-xs font-semibold">{picked ? "✦ " : ""}{tr.name}</span>
-                                  <span className="mt-0.5 line-clamp-2 text-[10px] leading-snug opacity-80">{tr.blurb}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </>
-                    )}
-
-                    {editorSectionTab === "doctrine" && (
-                      <>
-                        <div className="space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[11px] font-semibold uppercase tracking-wider text-gold/90">
-                                Grimdark-Doktrin
-                              </span>
-                              {coopMode && (
-                                <div className="flex gap-1">
-                                  <button
-                                    type="button"
-                                    className={`rounded border px-2 py-0.5 text-[11px] ${editorPlayerTab === 0 ? "border-gold bg-gold/15 text-gold" : "border-gold-dim/30 text-muted"}`}
-                                    onClick={() => { sfx("edselect"); setEditorPlayerTab(0); }}
-                                  >
-                                    P1 Kommando
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={`rounded border px-2 py-0.5 text-[11px] ${editorPlayerTab === 1 ? "border-sky-400 bg-sky-950/50 text-sky-200" : "border-gold-dim/30 text-muted"}`}
-                                    onClick={() => { sfx("edselect"); setEditorPlayerTab(1); }}
-                                  >
-                                    P2 Verbündeter
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                            {(!coopMode || editorPlayerTab === 0) && (
-                              <select
-                                className="rounded-md border border-gold-dim/45 bg-[#080a10] px-2.5 py-1 text-xs text-parchment outline-none focus:border-gold"
-                                value={startEpithet}
-                                onChange={(e) => { sfx("edselect"); setStartEpithet(e.target.value); }}
-                              >
-                                {HERO_EPITHETS.map((ep) => (
-                                  <option key={ep.id} value={ep.id}>
-                                    Beiname: {ep.title}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                          </div>
-
-                          {coopMode && editorPlayerTab === 1 ? (
-                            <div className="space-y-2.5">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[11px] uppercase tracking-wider text-sky-300">P2 Name</span>
-                                <input
-                                  className="flex-1 rounded-md border border-sky-400/50 bg-[#080a10] px-2.5 py-1 text-xs text-parchment outline-none"
-                                  value={p2NameInput}
-                                  onChange={(e) => setP2NameInput(e.target.value)}
-                                />
-                              </div>
-                              <div className="grid grid-cols-2 gap-2">
-                                {ORIGIN_DOCTRINE_IDS.map((did) => {
-                                  const d = ORIGIN_DOCTRINES[did];
-                                  const active = p2Doctrine === did;
-                                  return (
-                                    <button
-                                      key={`p2-doc-${did}`}
-                                      type="button"
-                                      className={`rounded-lg border p-2.5 text-left transition ${active ? "border-sky-400 bg-sky-950/45 text-parchment" : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-sky-400/50"}`}
-                                      onClick={() => { sfx("edselect"); setP2Doctrine(did); }}
-                                    >
-                                      <div className="text-xs font-semibold text-sky-300">{d.name}</div>
-                                      <div className="mt-0.5 text-[11px] leading-snug text-parchment/80">{d.effectText}</div>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-2 gap-2">
-                              {ORIGIN_DOCTRINE_IDS.map((did) => {
-                                const d = ORIGIN_DOCTRINES[did];
-                                const active = startDoctrine === did;
-                                return (
-                                  <button
-                                    key={`doc-${did}`}
-                                    type="button"
-                                    className={`rounded-lg border p-2.5 text-left transition ${active ? "border-gold bg-gold/15 text-parchment" : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55"}`}
-                                    onClick={() => { sfx("edselect"); setStartDoctrine(did); }}
-                                  >
-                                    <div className="text-xs font-semibold text-gold">{d.name}</div>
-                                    <div className="mt-0.5 text-[11px] leading-snug text-parchment/80">{d.effectText}</div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="border-t border-gold-dim/20 pt-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-gold/90">
-                            🕯️ Expeditions-Schwüre (optional · {startOaths.length} aktiv)
-                          </p>
-                          <div className="mt-2 grid grid-cols-2 gap-2">
-                            {EXPEDITION_OATH_IDS.map((oid) => {
-                              const od = EXPEDITION_OATHS[oid];
-                              const active = startOaths.includes(oid);
-                              return (
-                                <button
-                                  key={oid}
-                                  type="button"
-                                  onClick={() => {
-                                    sfx("click");
-                                    setStartOaths((prev) => (prev.includes(oid) ? prev.filter((x) => x !== oid) : [...prev, oid]));
-                                  }}
-                                  className={`rounded-md border px-2.5 py-2 text-left transition ${
-                                    active ? "border-amber-400 bg-amber-950/45 text-amber-100" : "border-gold-dim/25 bg-white/[0.02] text-parchment/80 hover:border-gold-dim/55"
-                                  }`}
-                                >
-                                  <div className="text-xs font-semibold">{od.icon} {od.name}</div>
-                                  <div className="mt-0.5 text-[10px] leading-snug opacity-80">{od.blurb}</div>
-                                  <div className="mt-0.5 text-[10px] font-medium text-amber-300">{od.rewardLabel}</div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </>
-                    )}
-
-                    {editorSectionTab === "world" && (
-                      <div className="flex flex-col gap-3.5">
-                        {/* Row 1: Map Size */}
-                        <div>
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-gold/90">Kartengröße</p>
-                          <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:grid-cols-6">
-                            {MAP_SIZES.map((sz) => (
-                              <button
-                                key={sz}
-                                type="button"
-                                className={`rounded-md border py-2 text-xs font-semibold transition ${
-                                  mapSize === sz
-                                    ? "border-gold bg-crimson/45 text-parchment"
-                                    : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                                }`}
-                                onClick={() => {
-                                  setMapSize(sz);
-                                  dispatch({ type: "fresh", seed: state.seed, stance, size: sz, difficulty });
-                                }}
-                              >
-                                {sz}×{sz}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Row 2: Difficulty */}
-                        <div>
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-gold/90">Schwierigkeit</p>
-                          <div className="mt-1.5 grid grid-cols-3 gap-2">
-                            {(["relaxed", "kronmark", "iron"] as const).map((diff) => (
-                              <button
-                                key={diff}
-                                type="button"
-                                className={`rounded-md border px-3 py-2 text-left transition ${
-                                  difficulty === diff
-                                    ? "border-gold bg-gold/15 text-parchment"
-                                    : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                                }`}
-                                onClick={() => {
-                                  setDifficulty(diff);
-                                  dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty: diff });
-                                }}
-                              >
-                                <div className="text-xs font-semibold">{DIFFICULTIES[diff].name}</div>
-                                <div className="mt-0.5 line-clamp-1 text-[10px] opacity-80">{DIFFICULTIES[diff].blurb}</div>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Row 3: Game Mode */}
-                        <div>
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-gold/90">Spielmodus</p>
-                          <div className="mt-1.5 grid grid-cols-3 gap-2">
-                            <button
-                              type="button"
-                              className={`rounded-md border px-3 py-2 text-xs font-semibold transition ${
-                                gameMode === "solo"
-                                  ? "border-gold bg-crimson/45 text-parchment"
-                                  : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                              }`}
-                              onClick={() => {
-                                setGameMode("solo");
-                                dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty, heroCfg: { gameMode: "solo", solo: true, coop: false } });
-                              }}
-                            >
-                              🗡 1P Solo
-                            </button>
-                            <button
-                              type="button"
-                              className={`rounded-md border px-3 py-2 text-xs font-semibold transition ${
-                                gameMode === "hotseat"
-                                  ? "border-gold bg-crimson/45 text-parchment"
-                                  : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                              }`}
-                              onClick={() => {
-                                setGameMode("hotseat");
-                                dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty, heroCfg: { gameMode: "hotseat", solo: false, coop: false } });
-                              }}
-                            >
-                              ⚔ 1v1 Hotseat
-                            </button>
-                            <button
-                              type="button"
-                              className={`rounded-md border px-3 py-2 text-xs font-semibold transition ${
-                                coopMode
-                                  ? "border-sky-400 bg-sky-950/60 text-sky-200"
-                                  : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-sky-400/50 hover:text-parchment"
-                              }`}
-                              onClick={() => {
-                                setGameMode("coop");
-                                setStance("foe");
-                                dispatch({ type: "fresh", seed: state.seed, stance: "foe", size: mapSize, difficulty, heroCfg: { gameMode: "coop", solo: false, coop: true } });
-                              }}
-                            >
-                              🤝 2-Spieler-Koop
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Row 4: Fürst Calder */}
-                        <div>
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-gold/90">Fürst Calder</p>
-                          {coopMode ? (
-                            <p className="mt-1.5 rounded-md border border-sky-400/30 bg-sky-950/30 px-3 py-2 text-xs text-sky-200">
-                              Im 2-Spieler-Koop kämpft ihr gemeinsam im Bündnis gegen Fürst Calder.
-                            </p>
-                          ) : (
-                            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-                              {(
-                                [
-                                  ["foe", "Fürst Feind"],
-                                  ["off", "Ohne Fürst"],
-                                  ["red", "Fürst Rot"],
-                                  ["blue", "Fürst Blau"],
-                                ] as const
-                              ).map(([id, label]) => (
-                                <button
-                                  key={id}
-                                  type="button"
-                                  className={`rounded-md border py-2 text-xs font-semibold transition ${
-                                    stance === id
-                                      ? "border-gold bg-gold/15 text-parchment"
-                                      : "border-gold-dim/25 bg-white/[0.02] text-muted hover:border-gold-dim/55 hover:text-parchment"
-                                  }`}
-                                  onClick={() => {
-                                    setStance(id);
-                                    dispatch({ type: "fresh", seed: state.seed, stance: id, size: mapSize, difficulty });
-                                  }}
-                                >
-                                  {label}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Row 5: Shareable Seed Code */}
-                        <div className="border-t border-gold-dim/20 pt-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Karten-Seed laden (optional)</span>
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                value={shareSeedInput}
-                                onChange={(e) => setShareSeedInput(e.target.value)}
-                                placeholder="Seed-Code (KM-…)"
-                                className="w-44 rounded-md border border-gold-dim/40 bg-[#080a10] px-2.5 py-1 text-xs text-parchment outline-none focus:border-gold"
-                              />
-                              <button
-                                type="button"
-                                className="rounded-md border border-gold-dim/40 bg-white/[0.04] px-3 py-1 text-xs text-parchment transition hover:border-gold"
-                                onClick={() => {
-                                  const dec = decodeShareSeed(shareSeedInput.trim());
-                                  if (!dec) {
-                                    setSeedApplyMsg("Ungültiger Code");
-                                    return;
-                                  }
-                                  setMapSize(dec.size);
-                                  setDifficulty(dec.difficulty);
-                                  setGameMode(dec.coop ? "coop" : "solo");
-                                  setStartOaths(dec.oaths);
-                                  setSeedApplyMsg(`Seed #${dec.seed} geladen`);
-                                  sfx("click");
-                                }}
-                              >
-                                Laden
-                              </button>
-                            </div>
-                          </div>
-                          {seedApplyMsg && <p className="mt-1 text-[11px] text-emerald-300">{seedApplyMsg}</p>}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Fixed Bottom Action Bar */}
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-gold-dim/25 bg-black/55 px-5 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  {canLoad && (
-                    <button
-                      type="button"
-                      className="rounded-md border border-gold/55 bg-gold/12 px-4 py-2 text-xs font-semibold text-gold transition hover:bg-gold/20"
-                      onClick={loadBestSaveWithNotice}
-                    >
-                      Weiterspielen
-                    </button>
-                  )}
+              {/* Middle Tab Content (fits cleanly without scrollbar on 1920x1080) */}
+              <div className="flex min-h-0 flex-1 flex-col justify-start gap-4 pt-5 pb-3">
+                {editorSectionTab === "campaign" && (
+                  <>
+                    {/* 2x2 Faction Selector (live-updates 3D Hero Diorama) */}
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                        Fraktion wählen
+                      </p>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        {PLAYABLE_FACTION_IDS.map((fid) => {
+                          const f = PLAYABLE_FACTIONS[fid];
+                          const active = startFaction === fid;
+                          return (
+                            <button
+                              key={fid}
+                              type="button"
+                              onClick={() => { sfx("edselect"); setStartFaction(fid); }}
+                              className={"group relative flex flex-col items-start overflow-hidden rounded-sm border px-3 py-2.5 text-left transition " + (active ? "border-gold/85 bg-gradient-to-br from-gold/16 via-black/60 to-black/75 text-parchment shadow-[0_0_20px_rgba(212,162,76,0.18)]" : "border-white/10 bg-black/45 text-parchment/80 hover:border-gold-dim/55 hover:bg-black/60")}
+                            >
+                              <span
+                                className="absolute top-0 left-0 h-full w-[3px]"
+                                style={{ backgroundColor: active ? f.color : "rgba(255,255,255,0.12)" }}
+                              />
+                              <div className="flex items-center gap-1.5">
+                                <FactionIcon id={fid} className="h-3.5 w-3.5 shrink-0 text-gold" />
+                                <span className="text-xs font-bold tracking-wide">{f.name}</span>
+                              </div>
+                              <span className="mt-1 line-clamp-2 text-[10px] leading-snug text-muted group-hover:text-parchment/75">
+                                {f.title}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-2 text-[11px] leading-relaxed text-parchment/75">
+                        {activeFaction.blurb}
+                      </p>
+                    </div>
+
+                    {/* Difficulty */}
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                        Schwierigkeit
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                        {(["relaxed", "kronmark", "iron"] as const).map((diff) => (
+                          <button
+                            key={diff}
+                            type="button"
+                            onClick={() => {
+                              sfx("edselect");
+                              setDifficulty(diff);
+                              dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty: diff });
+                            }}
+                            className={"rounded-sm border px-2.5 py-2 text-left transition " + (difficulty === diff ? "border-gold/80 bg-gold/15 text-parchment" : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/50 hover:text-parchment")}
+                          >
+                            <div className="text-xs font-semibold">{DIFFICULTIES[diff].name}</div>
+                            <div className="truncate text-[10px] opacity-75">{DIFFICULTIES[diff].blurb}</div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Map Size */}
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                        Kartengröße
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-6 gap-1">
+                        {MAP_SIZES.map((sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => {
+                              sfx("edselect");
+                              setMapSize(sz);
+                              dispatch({ type: "fresh", seed: state.seed, stance, size: sz, difficulty });
+                            }}
+                            className={"rounded-sm border py-1.5 text-[11px] font-semibold transition " + (mapSize === sz ? "border-gold/80 bg-crimson/55 text-parchment" : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/50 hover:text-parchment")}
+                          >
+                            {sz}×{sz}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Game Mode */}
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                        Spielmodus
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            ["solo", "1P Solo", User],
+                            ["hotseat", "1v1 Hotseat", Swords],
+                            ["coop", "2P Koop", Users],
+                          ] as const
+                        ).map(([mId, mLabel, MIcon]) => (
+                          <button
+                            key={mId}
+                            type="button"
+                            onClick={() => {
+                              sfx("edselect");
+                              setGameMode(mId);
+                              if (mId === "coop") setStance("foe");
+                            }}
+                            className={"flex items-center justify-center gap-1.5 rounded-sm border py-2 text-[11px] font-semibold transition " + (gameMode === mId ? "border-gold/80 bg-gold/15 text-parchment" : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/50 hover:text-parchment")}
+                          >
+                            <MIcon className="h-3.5 w-3.5 shrink-0" />
+                            <span>{mLabel}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {editorSectionTab === "commander" && (
+                  <>
+                    {/* Commander Name & Randomize */}
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                        Kommandant &amp; Wappen
+                      </p>
+                      <div className="mt-1.5 flex gap-1.5">
+                        <input
+                          type="text"
+                          value={heroNameInput}
+                          onChange={(e) => setHeroNameInput(e.target.value)}
+                          maxLength={28}
+                          placeholder="Name des Kommandanten"
+                          className="min-w-0 flex-1 rounded-sm border border-gold-dim/45 bg-black/65 px-3 py-1.5 text-xs text-parchment outline-none focus:border-gold"
+                        />
+                        <button
+                          type="button"
+                          title="Zufälliger Name"
+                          onClick={() => {
+                            sfx("edselect");
+                            const names = [
+                              "Vaelen Ascheklinge",
+                              "Kaelen Eisenwacht",
+                              "Morwen Blutkrone",
+                              "Theron Sturmspeer",
+                              "Isolde Schattenmark",
+                              "Draven Runenbrecher",
+                            ];
+                            setHeroNameInput(names[Math.floor(Math.random() * names.length)]);
+                          }}
+                          className="flex items-center justify-center rounded-sm border border-gold-dim/45 bg-black/60 px-2.5 text-gold transition hover:border-gold hover:bg-gold/15"
+                        >
+                          <Dices className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="mt-2 grid grid-cols-4 gap-1.5">
+                        {(
+                          [
+                            ["krone", "Blutkrone", Crown],
+                            ["wolf", "Eisenwolf", Skull],
+                            ["phoenix", "Phönix", Flame],
+                            ["wacht", "Schild", Shield],
+                          ] as const
+                        ).map(([sig, label, SIcon]) => (
+                          <button
+                            key={sig}
+                            type="button"
+                            onClick={() => { sfx("edselect"); setHeroSigil(sig); }}
+                            className={"flex items-center justify-center gap-1 rounded-sm border py-1.5 text-[10px] font-semibold transition " + (heroSigil === sig ? "border-gold/80 bg-gold/15 text-gold" : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/50 hover:text-parchment")}
+                          >
+                            <SIcon className="h-3 w-3 shrink-0" />
+                            <span>{label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Hero Origin (live-updates 3D aura) */}
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                        Herkunft
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {HERO_ORIGIN_IDS.map((oid) => {
+                          const o = HERO_ORIGINS[oid];
+                          const active = startOrigin === oid;
+                          return (
+                            <button
+                              key={oid}
+                              type="button"
+                              onClick={() => { sfx("edselect"); setStartOrigin(oid); }}
+                              className={"flex flex-col items-start rounded-sm border px-2.5 py-2 text-left transition " + (active ? "border-gold/80 bg-gold/15 text-parchment" : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/50 hover:text-parchment")}
+                            >
+                              <span className="text-xs font-semibold">{o.name}</span>
+                              <span className="mt-0.5 line-clamp-2 text-[10px] leading-snug opacity-80">{o.blurb}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Hero Traits (max 2) */}
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                          Eigenschaften
+                        </p>
+                        <span className="text-[10px] text-muted">{startTraits.length} / 2 aktiv</span>
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                        {HERO_TRAIT_IDS.map((tid) => {
+                          const tr = HERO_TRAITS[tid];
+                          const picked = startTraits.includes(tid);
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              title={tr.blurb}
+                              onClick={() => {
+                                sfx("edselect");
+                                setStartTraits((prev) =>
+                                  prev.includes(tid)
+                                    ? prev.filter((x) => x !== tid)
+                                    : prev.length >= 2
+                                      ? [prev[1], tid]
+                                      : [...prev, tid],
+                                );
+                              }}
+                              className={"flex items-center gap-1 rounded-sm border px-2 py-1.5 text-left text-[11px] font-medium transition " + (picked ? "border-gold/80 bg-gold/15 text-parchment" : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/50 hover:text-parchment")}
+                            >
+                              {picked && <Check className="h-3 w-3 shrink-0 text-gold" />}
+                              <span className="truncate">{tr.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Doctrine & Epithet */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-gold/85">Doktrin</p>
+                        <select
+                          className="mt-1 w-full rounded-sm border border-gold-dim/45 bg-black/75 px-2.5 py-1.5 text-xs text-parchment outline-none focus:border-gold"
+                          value={startDoctrine}
+                          onChange={(e) => { sfx("edselect"); setStartDoctrine(e.target.value as DoctrineId); }}
+                        >
+                          {(Object.keys(ORIGIN_DOCTRINES) as DoctrineId[]).map((did) => (
+                            <option key={did} value={did}>
+                              {ORIGIN_DOCTRINES[did].name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-gold/85">Beiname</p>
+                        <select
+                          className="mt-1 w-full rounded-sm border border-gold-dim/45 bg-black/75 px-2.5 py-1.5 text-xs text-parchment outline-none focus:border-gold"
+                          value={startEpithet}
+                          onChange={(e) => { sfx("edselect"); setStartEpithet(e.target.value); }}
+                        >
+                          {HERO_EPITHETS.map((ep) => (
+                            <option key={ep.id} value={ep.id}>
+                              {ep.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {editorSectionTab === "options" && (
+                  <>
+                    {/* Fürst Calder Stance */}
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                        Fürst Calder (Diplomatie)
+                      </p>
+                      {coopMode ? (
+                        <p className="mt-1.5 rounded-sm border border-sky-400/35 bg-sky-950/35 px-3 py-2 text-[11px] text-sky-200">
+                          Im 2P-Koop ist Fürst Calder stets gemeinsamer Feind.
+                        </p>
+                      ) : (
+                        <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              ["off", "Aus"],
+                              ["foe", "Feind"],
+                              ["red", "red"],
+                              ["blue", "blue"],
+                            ] as const
+                          ).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => {
+                                sfx("edselect");
+                                setStance(id);
+                                dispatch({ type: "fresh", seed: state.seed, stance: id, size: mapSize, difficulty });
+                              }}
+                              className={"rounded-sm border py-2 text-xs font-semibold transition " + (stance === id ? "border-gold/80 bg-gold/15 text-parchment" : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/50 hover:text-parchment")}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Expedition Oaths */}
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                          <Flame className="h-3.5 w-3.5 text-gold" />
+                          <span>Expeditions-Schwüre</span>
+                        </p>
+                        <span className="text-[10px] text-muted">{startOaths.length} aktiv</span>
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {EXPEDITION_OATH_IDS.map((oid) => {
+                          const oath = EXPEDITION_OATHS[oid];
+                          const active = startOaths.includes(oid);
+                          return (
+                            <button
+                              key={oid}
+                              type="button"
+                              title={oath.blurb}
+                              onClick={() => {
+                                sfx("edselect");
+                                setStartOaths((prev) =>
+                                  prev.includes(oid) ? prev.filter((x) => x !== oid) : [...prev, oid],
+                                );
+                              }}
+                              className={"flex flex-col items-start rounded-sm border px-2.5 py-2 text-left transition " + (active ? "border-crimson bg-crimson/25 text-parchment" : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/50 hover:text-parchment")}
+                            >
+                              <span className="text-[11px] font-semibold">{oath.name}</span>
+                              <span className="mt-0.5 line-clamp-1 text-[10px] opacity-80">{oath.blurb}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Shareable Seed Code */}
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
+                        Karten-Seed laden (optional)
+                      </p>
+                      <div className="mt-1.5 flex gap-1.5">
+                        <input
+                          type="text"
+                          value={shareSeedInput}
+                          onChange={(e) => setShareSeedInput(e.target.value)}
+                          placeholder="Seed-Code (KM-…)"
+                          className="min-w-0 flex-1 rounded-sm border border-gold-dim/45 bg-black/65 px-3 py-1.5 text-xs text-parchment outline-none focus:border-gold"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const dec = decodeShareSeed(shareSeedInput.trim());
+                            if (!dec) {
+                              setSeedApplyMsg("Ungültiger Code");
+                              return;
+                            }
+                            setMapSize(dec.size);
+                            setDifficulty(dec.difficulty);
+                            setGameMode(dec.coop ? "coop" : "solo");
+                            setStartOaths(dec.oaths);
+                            setSeedApplyMsg("Seed #" + dec.seed + " geladen");
+                            sfx("click");
+                          }}
+                          className="rounded-sm border border-gold-dim/45 bg-black/55 px-3 py-1.5 text-xs font-semibold text-parchment transition hover:border-gold"
+                        >
+                          Laden
+                        </button>
+                      </div>
+                      {seedApplyMsg && <p className="mt-1 text-[11px] text-emerald-300">{seedApplyMsg}</p>}
+                    </div>
+
+                    {/* Intro & Settings */}
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sfx("calderDrum");
+                          setIntroIdx(0);
+                          setIntroOpen(true);
+                        }}
+                        className="flex items-center justify-center gap-1.5 rounded-sm border border-white/15 bg-black/45 px-3 py-2 text-xs font-medium text-parchment/85 transition hover:border-gold/60 hover:text-parchment"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        <span>Intro</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowMainMenu(true)}
+                        className="flex items-center justify-center gap-1.5 rounded-sm border border-white/15 bg-black/45 px-3 py-2 text-xs font-medium text-parchment/85 transition hover:border-gold/60 hover:text-parchment"
+                      >
+                        <Settings className="h-3.5 w-3.5" />
+                        <span>Einstellungen</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Bottom Primary CTA Dock (Max 1 click to play!) */}
+              <div className="shrink-0 space-y-2 border-t border-gold-dim/25 pt-4">
+                {canLoad && (
                   <button
                     type="button"
-                    className="rounded-md border border-gold-dim/35 bg-white/[0.03] px-3 py-2 text-xs text-parchment/85 transition hover:border-gold/60 hover:text-parchment"
-                    onClick={() => {
-                      sfx("calderDrum");
-                      setIntroIdx(0);
-                      setIntroOpen(true);
-                    }}
+                    onClick={loadBestSaveWithNotice}
+                    className="flex w-full items-center justify-center gap-2 rounded-sm border border-gold/65 bg-gold/12 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.16em] text-gold transition hover:bg-gold/22"
                   >
-                    ▶ Intro
+                    <Play className="h-3.5 w-3.5" />
+                    <span>Weiterspielen</span>
                   </button>
-                  <button
-                    type="button"
-                    className="rounded-md border border-gold-dim/35 bg-white/[0.03] px-3 py-2 text-xs text-parchment/85 transition hover:border-gold/60 hover:text-parchment"
-                    onClick={() => setShowMainMenu(true)}
-                  >
-                    ☰ Hauptmenü
-                  </button>
-                </div>
+                )}
                 <button
                   type="button"
-                  className="rounded-md border border-gold bg-gradient-to-r from-[#8c1d24] to-[#b2242c] px-6 py-2.5 text-sm font-bold tracking-wide text-parchment shadow-[0_0_24px_rgba(178,36,44,0.45)] transition hover:brightness-110 active:scale-[0.98]"
-                  onClick={() => {
-                    sfx("spec");
-                    const cleanName = heroNameInput.trim() ? `${heroSigil} ${heroNameInput.trim()}` : undefined;
-                    dispatch({
-                      type: "boot",
-                      stance,
-                      size: mapSize,
-                      difficulty,
-                      heroCfg: {
-                        name: cleanName,
-                        faction: startFaction,
-                        origin: startOrigin,
-                        traits: startTraits,
-                        doctrine: startDoctrine,
-                        crest: heroSigil,
-                        epithet: HERO_EPITHETS.find((e) => e.id === startEpithet)?.title,
-                        gameMode,
-                        solo: gameMode === "solo",
-                        coop: coopMode,
-                        oaths: startOaths,
-                      },
-                      heroCfgP2: coopMode
-                        ? {
-                            name: p2NameInput.trim() || "Seraphina Aschevogt",
-                            doctrine: p2Doctrine,
-                            crest: "⚜",
-                            coop: true,
-                          }
-                        : undefined,
-                    });
-                  }}
+                  onClick={launchCampaign}
+                  className="flex w-full items-center justify-center gap-2.5 rounded-sm border border-gold/90 bg-gradient-to-r from-[#7f161e] via-[#a61f28] to-[#7f161e] px-6 py-3.5 text-sm font-bold uppercase tracking-[0.18em] text-parchment shadow-[0_0_28px_rgba(178,36,44,0.5)] transition hover:brightness-115 active:scale-[0.99]"
                 >
-                  ⚔ Feldzug starten
+                  <Swords className="h-4 w-4 text-gold" />
+                  <span>Feldzug starten</span>
                 </button>
               </div>
+            </div>
+
+            {/* Bottom-Right Diegetic Hero Showcase Caption over the 3D Stage */}
+            <div className="pointer-events-none fixed right-9 bottom-7 z-10 hidden text-right md:block">
+              <div className="ml-auto mb-1.5 h-[2px] w-16" style={{ backgroundColor: activeFaction.color }} />
+              <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-gold/90">
+                {activeFaction.name}
+              </p>
+              <p className="mt-0.5 font-display text-2xl tracking-wide text-parchment drop-shadow-[0_2px_14px_rgba(0,0,0,0.95)]">
+                {heroNameInput.trim() || "Kommandant der Mark"}
+              </p>
+              <p className="mt-0.5 text-xs text-parchment/75">
+                {activeEpithet ? activeEpithet + " · " : ""}{activeOrigin.name} · {activeDoc.name}
+              </p>
             </div>
           </div>
         );

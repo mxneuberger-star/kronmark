@@ -747,3 +747,21 @@
 .km-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(212, 162, 76, 0.6);
 }
+
+/* Live 3D Title & Hero Stage Asymmetric Vignette (BG3 / Diablo IV Reference) */
+.km-title-vignette {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(5, 6, 11, 0.94) 0%,
+      rgba(5, 6, 11, 0.84) 22%,
+      rgba(5, 6, 11, 0.42) 38%,
+      rgba(5, 6, 11, 0.06) 56%,
+      rgba(5, 6, 11, 0.16) 100%
+    ),
+    radial-gradient(
+      ellipse at 66% 48%,
+      rgba(0, 0, 0, 0) 32%,
+      rgba(5, 6, 11, 0.52) 100%
+    );
+}
