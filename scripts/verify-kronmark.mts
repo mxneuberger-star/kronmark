@@ -126,7 +126,7 @@ import {
   sendCoopResources,
   AI_ABILITY_SPEC,
   aiChooseAbility,
-  aiChooseDefend, AI_WAIT_SPEC, aiChooseWait,
+  aiChooseDefend, AI_WAIT_SPEC, aiChooseWait, AI_TARGET_SPEC, aiChooseTarget,
   AI_DEFEND_SPEC,
   explored,
   inSight,
@@ -8638,6 +8638,47 @@ function totalHp(u: Combatant) {
     "KI-Wait: 100 % Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität",
     w1 !== null && snapWait === JSON.stringify(gOor.combat) && JSON.stringify(w1) === JSON.stringify(w2) && JSON.stringify(w1) === JSON.stringify(w3),
     JSON.stringify({ w1, w3 })
+  );
+  // 303-307. KI-Zielwahl mit Bedrohungsfokus (aiChooseTarget)
+  const gTgt = mkWaitCombat([
+    makeUnit(1, "pike", 8, { x: 3, y: 2, mp: 3 }),
+    makeUnit(0, "pike", 6, { x: 4, y: 2, mp: 3 }),
+    makeUnit(0, "pike", 6, { x: 3, y: 3, mp: 3 }),
+  ]);
+  const tc = aiChooseTarget(gTgt);
+  const evs = [1, 2].map((i) => aiEvaluateTarget(gTgt, i)!);
+  check(
+    "KI-Zielwahl: score = baseScore + threatBonus, baseScore === aiEvaluateTarget, gleiche Werte -> niedrigster Index",
+    tc !== null && tc.score === tc.baseScore + tc.threatBonus && tc.baseScore === evs[tc.targetIdx - 1].score && tc.targetIdx === 1,
+    JSON.stringify({ tc, evs: evs.map((e) => e.score) })
+  );
+  const gTgtR = mkWaitCombat(structuredClone(gTgt.combat!.units), "relaxed");
+  const tcR = aiChooseTarget(gTgtR);
+  check(
+    "KI-Zielwahl Guard: relaxed ohne Bedrohungsbonus, Spielerzug=null",
+    tcR !== null && tcR.threatBonus === 0 && aiChooseTarget(mkWaitCombat([makeUnit(0, "pike", 6, { x: 0, y: 2 }), makeUnit(1, "pike", 6, { x: 1, y: 2 })])) === null,
+    JSON.stringify(tcR)
+  );
+  check(
+    "KI-Zielwahl: Überlebendes Ziel erhält positiven Bedrohungsbonus (kronmark < iron)",
+    tc!.threatBonus > 0 && aiChooseTarget(mkWaitCombat(structuredClone(gTgt.combat!.units), "iron"))!.threatBonus > tc!.threatBonus,
+    JSON.stringify(tc)
+  );
+  const gTgtKill = mkWaitCombat([
+    makeUnit(1, "pike", 12, { x: 3, y: 2, mp: 3 }),
+    makeUnit(0, "pike", 12, { x: 4, y: 2, mp: 3 }),
+    makeUnit(0, "pike", 1, { x: 3, y: 3, mp: 3, topHp: 1 }),
+  ]);
+  const tcK = aiChooseTarget(gTgtKill);
+  check("KI-Zielwahl: sicherer Kill hat Vorrang vor Bedrohung", tcK !== null && tcK.kill && tcK.targetIdx === 2 && tcK.threatBonus === 0, JSON.stringify(tcK));
+  const snapT = JSON.stringify(gTgt.combat);
+  const afterT = aiStrike(gTgt);
+  const loadedT = importSaveJson(exportSaveJson(gTgt));
+  check(
+    "KI-Zielwahl: Parität mit aiStrike-Ziel, Purity & kronmark-v2 Save/Load-Determinismus",
+    snapT === JSON.stringify(gTgt.combat) && afterT.combat!.lastAction?.targetIdx === tc!.targetIdx &&
+      loadedT !== null && JSON.stringify(aiChooseTarget(loadedT)) === JSON.stringify(tc),
+    JSON.stringify({ la: afterT.combat?.lastAction, tc })
   );
 }
 

@@ -3222,6 +3222,60 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
   };
 }
 
+export const AI_TARGET_SPEC = {
+  threatWeightKronmark: 0.5,
+  threatWeightIron: 0.9,
+  rangedThreatMult: 1.25,
+  maxThreatBonus: 400,
+} as const;
+
+export interface AiTargetChoice {
+  targetIdx: number;
+  score: number;
+  baseScore: number;
+  threatBonus: number;
+  kill: boolean;
+  reasons: string[];
+}
+
+/** Pure, deterministische Zielwahl fuer KI-Standardangriffe: aiEvaluateTarget-Basis plus Bedrohungsfokus (Restschaden des ueberlebenden Ziels). */
+export function aiChooseTarget(g: Game): AiTargetChoice | null {
+  if (g.mode !== "combat" || !g.combat) return null;
+  const c0 = g.combat;
+  const att0 = activeUnit(c0);
+  if (!att0 || att0.side !== 1 || att0.count <= 0) return null;
+  const diff = g.difficulty ?? "kronmark";
+  let best: AiTargetChoice | null = null;
+  for (let i = 0; i < c0.units.length; i++) {
+    const u = c0.units[i];
+    if (u.side !== 0 || u.count <= 0) continue;
+    const ev = aiEvaluateTarget(g, i);
+    if (!ev) continue;
+    let threatBonus = 0;
+    const reasons: string[] = [];
+    if (ev.kill) reasons.push("Tötung");
+    if (diff !== "relaxed" && ev.reachable && !ev.kill) {
+      const sim = cloneCombatState(g);
+      const c = sim.combat!;
+      const att = activeUnit(c)!;
+      const def = c.units[i];
+      applyDamage(def, ev.estimatedHit);
+      if (def.count > 0 && att.count > 0) {
+        const raw = blowBetween(sim, def, att);
+        const mult = UNITS[def.unitId].ranged ? AI_TARGET_SPEC.rangedThreatMult : 1;
+        const w = diff === "iron" ? AI_TARGET_SPEC.threatWeightIron : AI_TARGET_SPEC.threatWeightKronmark;
+        threatBonus = Math.min(AI_TARGET_SPEC.maxThreatBonus, Math.round(raw * mult * w));
+        if (threatBonus > 0) reasons.push("Bedrohung");
+      }
+    }
+    const score = ev.score + threatBonus;
+    if (!best || score > best.score) {
+      best = { targetIdx: i, score, baseScore: ev.score, threatBonus, kill: ev.kill, reasons };
+    }
+  }
+  return best;
+}
+
 export const AI_PROP_SPEC = {
   minScore: AI_SCORE_REACHABLE + 45,
   overStrikeMargin: 40,
@@ -3800,7 +3854,7 @@ export function aiStrike(state: Game): Game {
     advance(c, g.seed, g);
     return g;
   }
-  const target = c.units[ranked[0].targetIdx];
+  const target = c.units[aiChooseTarget(g)?.targetIdx ?? ranked[0].targetIdx];
   if (!UNITS[att.unitId].ranged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
     const adjNow = manhattan(att, target) === 1;
     const approach = adjNow ? null : pickApproachCell(c, att, target, heroForSide(g, target.side));
