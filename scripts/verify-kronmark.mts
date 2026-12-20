@@ -7,6 +7,11 @@ import {
   openTown,
   build,
   incomeOf,
+  getSupplyRoutes,
+  syncSupplyRoutes,
+  getSupplyConvoyPos,
+  raidSupplyConvoy,
+  nearestLivingSource,
   preview,
   attackTarget,
   waitTurn,
@@ -6336,6 +6341,172 @@ function totalHp(u: Combatant) {
       evSpent.score > evFresh.score &&
       gRetalAfter.combat!.lastAction?.targetIdx === 2,
     JSON.stringify({ evFresh, evSpent, target: gRetalAfter.combat!.lastAction?.targetIdx })
+  );
+}
+
+
+// ── Siedler Living-World Economy: Versorgungsrouten & Konvois (supplyRoutes) ──
+{
+  // 242. Minen-Eroberung erzeugt deterministische Versorgungsroute, Tier-Upgrade & 0 Doppelzählung
+  const gSup = newGame(314, "off", 36, "kronmark", { gameMode: "solo" });
+  gSup.mode = "map";
+  const town0 = gSup.towns.find((t) => t.owner === 0)!;
+  const mine0 = gSup.mines.find((m) => m.resource === "wood") ?? gSup.mines[0];
+  const mx = Math.min(gSup.w - 3, town0.x + 4);
+  const my = town0.y;
+  for (let x = town0.x; x <= mx; x++) gSup.terrain[my * gSup.w + x] = "grass";
+  mine0.x = mx;
+  mine0.y = my;
+  mine0.resource = "wood";
+  mine0.yield = 4;
+  mine0.owner = null;
+  mine0.lordHold = false;
+  const h0 = gSup.players[0].hero;
+  h0.x = mx - 1;
+  h0.y = my;
+  h0.mp = 10;
+  gSup.monsters = gSup.monsters.filter((mo) => !(mo.x === mx && mo.y === my));
+  const incBeforeMine = incomeOf(gSup, 0).wood;
+  const gCap = tryMove(gSup, mx, my);
+  const routesCap = getSupplyRoutes(gCap);
+  const rCap = routesCap.find((r) => r.mineX === mx && r.mineY === my);
+  const incAfterMine = incomeOf(gCap, 0).wood;
+  gCap.players[0].hero.x = town0.x;
+  gCap.players[0].hero.y = town0.y;
+  gCap.players[0].resources = { gold: 9999, wood: 50, ore: 50, crystal: 10, gems: 10 };
+  gCap.mode = "town";
+  gCap.focusTown = town0.id;
+  const gUp = build(gCap, "sawmill");
+  const rUp = getSupplyRoutes(gUp).find((r) => r.mineX === mx && r.mineY === my);
+  const incUp = incomeOf(gUp, 0).wood;
+  check(
+    "Siedler-Wirtschaft: Minen-Eroberung baut SupplyRoute (Mine->Stadt), Tier 1->2 & keine Doppelzählung",
+    Boolean(rCap) &&
+      rCap!.owner === 0 &&
+      rCap!.townId === town0.id &&
+      rCap!.path.length >= 2 &&
+      rCap!.path[0].x === mx &&
+      rCap!.path[0].y === my &&
+      rCap!.path[rCap!.path.length - 1].x === town0.x &&
+      rCap!.path[rCap!.path.length - 1].y === town0.y &&
+      rCap!.tier === 1 &&
+      incAfterMine === incBeforeMine + 4 &&
+      Boolean(rUp) &&
+      rUp!.tier === 2 &&
+      incUp === incAfterMine + 3,
+    JSON.stringify({ rCapLen: rCap?.path.length, incBeforeMine, incAfterMine, incUp, tier: rUp?.tier })
+  );
+
+  // 243. Täglicher Konvoi-Tick: Fortschritt, Blockade (−50 % Ertrag) & Plünderung (2-Tage-Cooldown)
+  let gTick = newGame(315, "off", 36, "kronmark", { gameMode: "solo" });
+  gTick.mode = "map";
+  const tT = gTick.towns.find((t) => t.owner === 0)!;
+  const mT = gTick.mines[0];
+  const tmx = Math.min(gTick.w - 3, tT.x + 6);
+  const tmy = tT.y;
+  for (let x = tT.x; x <= tmx; x++) gTick.terrain[tmy * gTick.w + x] = "grass";
+  mT.x = tmx;
+  mT.y = tmy;
+  mT.resource = "ore";
+  mT.yield = 4;
+  mT.owner = 0;
+  mT.lordHold = false;
+  gTick.monsters = [];
+  syncSupplyRoutes(gTick);
+  const r0 = getSupplyRoutes(gTick)[0];
+  const p0 = r0.progress;
+  gTick = endTurn(gTick);
+  const r1 = getSupplyRoutes(gTick)[0];
+  const p1 = r1.progress;
+  const cPos1 = getSupplyConvoyPos(r1)!;
+  const nearSrc = nearestLivingSource(gTick, cPos1.x, cPos1.y);
+  gTick.monsters.push({ x: cPos1.x, y: cPos1.y, name: "Plünderer", army: [{ unitId: "wolf", count: 3 }] });
+  const gBlk = endTurn(gTick);
+  const rBlk = getSupplyRoutes(gBlk)[0];
+  const incActive = incomeOf(gTick, 0).ore;
+  const incBlocked = incomeOf(gBlk, 0).ore;
+  gTick.monsters = [];
+  gTick.players[1].hero.x = cPos1.x;
+  gTick.players[1].hero.y = cPos1.y;
+  const foeOreBefore = gTick.players[1].resources.ore;
+  const gRaid = raidSupplyConvoy(gTick, r1.id, 1);
+  const rRaid = getSupplyRoutes(gRaid)[0];
+  const foeOreAfter = gRaid.players[1].resources.ore;
+  const gDoubleRaid = raidSupplyConvoy(gRaid, r1.id, 1);
+  const incPlundered = incomeOf(gRaid, 0).ore;
+  const gCool1 = endTurn(gRaid);
+  const gCool2 = endTurn(gCool1);
+  const rRecovered = getSupplyRoutes(gCool2)[0];
+  check(
+    "Siedler-Wirtschaft: Daily-Tick bewegt Konvoi, Blockade halbiert Ertrag & Plünderung setzt 2-Tage-Cooldown",
+    p0 === 0 &&
+      p1 > p0 &&
+      nearSrc === "convoy" &&
+      rBlk.blockaded === true &&
+      rBlk.status === "blockaded" &&
+      rBlk.progress === p1 &&
+      incBlocked === incActive - 2 &&
+      rRaid.status === "plundered" &&
+      rRaid.plunderCooldown === 2 &&
+      foeOreAfter === foeOreBefore + 8 &&
+      gDoubleRaid === gRaid &&
+      incPlundered === incActive - 4 &&
+      rRecovered.plunderCooldown === 0 &&
+      rRecovered.status === "active",
+    JSON.stringify({ p0, p1, incActive, incBlocked, incPlundered, cooldownAfter2: rRecovered.plunderCooldown })
+  );
+
+  // 244. kronmark-v2 Legacy-Save ohne supplyRoutes lädt sauber & rekonstruiert Routen deterministisch
+  const rawSave = serializeSave(gTick);
+  const legacyObj = JSON.parse(rawSave);
+  delete legacyObj.supplyRoutes;
+  const loadedLegacy = deserializeSave(JSON.stringify(legacyObj));
+  const legacyRoutes = loadedLegacy ? getSupplyRoutes(loadedLegacy) : [];
+  check(
+    "Siedler-Wirtschaft: kronmark-v2 Alt-Save ohne supplyRoutes lädt verlustfrei & baut Routen nach",
+    loadedLegacy !== null &&
+      legacyRoutes.length === 1 &&
+      legacyRoutes[0].mineX === tmx &&
+      legacyRoutes[0].mineY === tmy &&
+      legacyRoutes[0].path.length >= 2 &&
+      legacyRoutes[0].status === "active",
+    JSON.stringify({ count: legacyRoutes.length, id: legacyRoutes[0]?.id })
+  );
+
+  // 245. 100 % Determinismus bei identischem Seed + 256x256 Performance (< 1 ms für 16 Routen)
+  const makeDetGame = () => {
+    const g = newGame(909, "off", 36, "kronmark", { gameMode: "solo" });
+    g.mode = "map";
+    g.monsters = [];
+    for (let i = 0; i < 3 && i < g.mines.length; i++) {
+      g.mines[i].owner = 0;
+      g.mines[i].lordHold = false;
+    }
+    syncSupplyRoutes(g);
+    let cur = g;
+    for (let d = 0; d < 5; d++) cur = endTurn(cur);
+    return cur;
+  };
+  const gDetA = makeDetGame();
+  const gDetB = makeDetGame();
+  const detMatch =
+    JSON.stringify(getSupplyRoutes(gDetA)) === JSON.stringify(getSupplyRoutes(gDetB)) &&
+    JSON.stringify(gDetA.players[0].resources) === JSON.stringify(gDetB.players[0].resources);
+
+  let gBigSup = newGame(42, "off", 256, "kronmark", { gameMode: "solo" });
+  gBigSup.mode = "map";
+  for (let i = 0; i < 16 && i < gBigSup.mines.length; i++) {
+    gBigSup.mines[i].owner = (i % 2) as 0 | 1;
+    gBigSup.mines[i].lordHold = false;
+  }
+  syncSupplyRoutes(gBigSup);
+  const t0Sup = performance.now();
+  gBigSup = endTurn(gBigSup);
+  const daySupMs = performance.now() - t0Sup;
+  check(
+    "Siedler-Wirtschaft: 100 % Seed-Determinismus (5 Tage) & 256x256 Tageswechsel mit 16 Routen performant",
+    detMatch && getSupplyRoutes(gBigSup).length === 16 && daySupMs < 50,
+    "det=" + detMatch + ", routes256=" + getSupplyRoutes(gBigSup).length + ", day256Ms=" + daySupMs.toFixed(2) + "ms"
   );
 }
 

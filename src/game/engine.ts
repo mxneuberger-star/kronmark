@@ -485,6 +485,26 @@ export interface TownEconomySummary {
   activeBuildSlot: number | null;
 }
 
+export type SupplyStatus = "active" | "blockaded" | "plundered";
+
+export interface SupplyRoute {
+  id: string;
+  owner: 0 | 1;
+  townId: number;
+  mineX: number;
+  mineY: number;
+  resource: ResKey;
+  baseYield: number;
+  tier: 1 | 2 | 3;
+  path: Array<{ x: number; y: number }>;
+  progress: number;
+  direction: 1 | -1;
+  status: SupplyStatus;
+  blockaded: boolean;
+  plunderCooldown: number;
+  unbrokenDays: number;
+}
+
 export interface TradeRoute {
   id: string;
   owner: 0 | 1;
@@ -783,6 +803,7 @@ export interface Game {
   combatSeq?: number;
   lastMove?: HeroMoveTelemetry;
   tradeRoutes?: TradeRoute[];
+  supplyRoutes?: SupplyRoute[];
   marketState?: DynamicMarketState;
   tradeDiplomacy?: TradeDiplomacyState;
   factionMemory?: Record<string, FactionMemory>;
@@ -2303,6 +2324,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
         town.owner = me;
         town.builtToday = false;
         pruneInvalidTradeRoutes(g);
+        syncSupplyRoutes(g);
         pushLog(g, `${town.name} ist erstürmt.`);
       }
     } else {
@@ -2311,6 +2333,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
         town.owner = me;
         town.builtToday = false;
         pruneInvalidTradeRoutes(g);
+        syncSupplyRoutes(g);
         pushLog(g, `${town.name} wechselt das Banner.`);
       }
       wipeHero(g, foe);
@@ -3965,6 +3988,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     hero.y = dest.y;
     recordMove();
     town.lordHold = false;
+    syncSupplyRoutes(g);
     pushLog(g, `${hero.name} befreit ${town.name}!`);
     syncCoopCapitalCountdown(g, false);
     reveal(g, g.turn);
@@ -3992,6 +4016,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     town.owner = g.turn;
     town.builtToday = false;
     pruneInvalidTradeRoutes(g);
+    syncSupplyRoutes(g);
     pushLog(g, `${town.name} ist genommen.`);
     checkWinner(g);
     reveal(g, g.turn);
@@ -4012,6 +4037,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   if (mine && (mine.lordHold || mine.owner == null || (!g.coop && mine.owner !== g.turn))) {
     mine.owner = g.turn;
     mine.lordHold = false;
+    syncSupplyRoutes(g);
     pushLog(g, `${g.players[g.turn].name} sichert ${labelRes(mine.resource)}.`);
   }
   const ci = g.chests.findIndex((c) => c.x === dest.x && c.y === dest.y);
@@ -4328,6 +4354,9 @@ export function build(state: Game, id: BuildingId): Game {
     refillMana(g, g.turn);
   }
   if (id === "watch") { reveal(g, g.turn); checkExplorationMilestones(g, g.turn); }
+  if (id === "sawmill" || id === "foundry" || id === "silo" || id === "market" || id === "citadel" || id === "watch") {
+    if (g.supplyRoutes?.length) syncSupplyRoutes(g);
+  }
   pushLog(g, `${town.name}: ${def.name} steht.`);
   return g;
 }
@@ -4590,10 +4619,379 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
   return g;
 }
 
+const MAX_SUPPLY_SEARCH_NODES = 512;
+const SUPPLY_DIRS: ReadonlyArray<readonly [number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+function computeSupplyTier(town: Town, resource: ResKey): 1 | 2 | 3 {
+  const b = town.buildings;
+  const hasMarket = b.includes("market");
+  const hasSilo = b.includes("silo");
+  const hasTier3Slot = town.economy?.slots?.some((s) => s != null && s.tier >= 3) ?? false;
+  if (resource === "wood") {
+    if (b.includes("sawmill")) return hasMarket || hasSilo || hasTier3Slot ? 3 : 2;
+    return 1;
+  }
+  if (resource === "ore") {
+    if (b.includes("foundry")) return hasMarket || hasSilo || hasTier3Slot ? 3 : 2;
+    return 1;
+  }
+  if (resource === "crystal" || resource === "gems") {
+    if (hasSilo) return hasMarket || b.includes("spire") || hasTier3Slot ? 3 : 2;
+    return 1;
+  }
+  if (hasMarket) return hasSilo || b.includes("citadel") || hasTier3Slot ? 3 : 2;
+  return 1;
+}
+
+function computeSupplyPath(g: Game, sx: number, sy: number, tx: number, ty: number): Array<{ x: number; y: number }> {
+  if (sx === tx && sy === ty) return [{ x: sx, y: sy }];
+  const w = g.w;
+  const h = g.h;
+  const start = sy * w + sx;
+  const goal = ty * w + tx;
+  const dist = new Map<number, number>([[start, 0]]);
+  const prev = new Map<number, number>();
+  const closed = new Set<number>();
+  const open: number[] = [start];
+  let expanded = 0;
+
+  while (open.length > 0 && expanded < MAX_SUPPLY_SEARCH_NODES) {
+    let bestI = 0;
+    let bestKey = open[0];
+    let bestD = dist.get(bestKey)!;
+    for (let i = 1; i < open.length; i++) {
+      const k = open[i];
+      const d = dist.get(k)!;
+      if (d < bestD || (d === bestD && k < bestKey)) {
+        bestD = d;
+        bestKey = k;
+        bestI = i;
+      }
+    }
+    open.splice(bestI, 1);
+    if (closed.has(bestKey)) continue;
+    closed.add(bestKey);
+    expanded += 1;
+    if (bestKey === goal) {
+      const rev: Array<{ x: number; y: number }> = [];
+      let cur: number | undefined = goal;
+      while (cur !== undefined) {
+        rev.push({ x: cur % w, y: (cur / w) | 0 });
+        if (cur === start) break;
+        cur = prev.get(cur);
+      }
+      rev.reverse();
+      return rev;
+    }
+    const cx = bestKey % w;
+    const cy = (bestKey / w) | 0;
+    for (let di = 0; di < 4; di++) {
+      const nx = cx + SUPPLY_DIRS[di][0];
+      const ny = cy + SUPPLY_DIRS[di][1];
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const nk = ny * w + nx;
+      if (closed.has(nk)) continue;
+      const t = g.terrain[nk];
+      if (nk !== goal && (t === "water" || t === "mountain")) continue;
+      const stepCost = t === "road" ? 1 : t === "forest" ? 4 : 3;
+      const nd = bestD + stepCost;
+      const old = dist.get(nk);
+      if (old === undefined || nd < old) {
+        dist.set(nk, nd);
+        prev.set(nk, bestKey);
+        if (old === undefined) open.push(nk);
+      }
+    }
+  }
+  return [];
+}
+
+export function getSupplyConvoyPos(route: SupplyRoute): { x: number; y: number } | null {
+  if (!route.path.length) return { x: route.mineX, y: route.mineY };
+  const last = route.path.length - 1;
+  const clamped = Math.max(0, Math.min(100, route.progress));
+  const i = Math.round((clamped / 100) * last);
+  return route.path[i] ?? route.path[0];
+}
+
+export function getSupplyRoutes(g: Game): readonly SupplyRoute[] {
+  return g.supplyRoutes ?? [];
+}
+
+export function syncSupplyRoutes(g: Game): SupplyRoute[] {
+  const prevById = new Map<string, SupplyRoute>();
+  if (Array.isArray(g.supplyRoutes)) {
+    for (const r of g.supplyRoutes) prevById.set(r.id, r);
+  }
+  const routes: SupplyRoute[] = [];
+  for (const mine of g.mines) {
+    if (mine.owner == null || mine.lordHold) continue;
+    const owner = mine.owner;
+    let bestTown: Town | null = null;
+    let bestDist = Infinity;
+    for (const town of g.towns) {
+      if (town.owner !== owner || town.lordHold) continue;
+      const d = Math.abs(town.x - mine.x) + Math.abs(town.y - mine.y);
+      if (d < bestDist || (d === bestDist && (!bestTown || town.id < bestTown.id))) {
+        bestDist = d;
+        bestTown = town;
+      }
+    }
+    if (!bestTown) continue;
+    const id = `sup-${bestTown.id}-${mine.x}-${mine.y}`;
+    const tier = computeSupplyTier(bestTown, mine.resource);
+    const old = prevById.get(id);
+    if (
+      old &&
+      old.owner === owner &&
+      old.townId === bestTown.id &&
+      old.mineX === mine.x &&
+      old.mineY === mine.y &&
+      Array.isArray(old.path) &&
+      old.path.length > 0 &&
+      old.path[0].x === mine.x &&
+      old.path[0].y === mine.y &&
+      old.path[old.path.length - 1].x === bestTown.x &&
+      old.path[old.path.length - 1].y === bestTown.y
+    ) {
+      routes.push({
+        ...old,
+        resource: mine.resource,
+        baseYield: mine.yield,
+        tier,
+        progress: Math.max(0, Math.min(100, Math.round(old.progress))),
+        plunderCooldown: Math.max(0, Math.min(2, Math.floor(old.plunderCooldown))),
+        unbrokenDays: Math.max(0, Math.floor(old.unbrokenDays)),
+      });
+    } else {
+      const path = computeSupplyPath(g, mine.x, mine.y, bestTown.x, bestTown.y);
+      routes.push({
+        id,
+        owner,
+        townId: bestTown.id,
+        mineX: mine.x,
+        mineY: mine.y,
+        resource: mine.resource,
+        baseYield: mine.yield,
+        tier,
+        path,
+        progress: 0,
+        direction: 1,
+        status: "active",
+        blockaded: false,
+        plunderCooldown: 0,
+        unbrokenDays: 0,
+      });
+    }
+  }
+  routes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  g.supplyRoutes = routes;
+  return routes;
+}
+
+function isLordHostileTo(lord: Lord, side: 0 | 1): boolean {
+  if (!lord.alive) return false;
+  if (lord.stance === "foe") return true;
+  if (lord.stance === "red") return side !== 0;
+  if (lord.stance === "blue") return side !== 1;
+  return false;
+}
+
+function isRouteEscorted(g: Game, route: SupplyRoute, pos: { x: number; y: number }): boolean {
+  for (const town of g.towns) {
+    if (town.owner !== route.owner || town.lordHold) continue;
+    if (!town.buildings.includes("watch") && !town.buildings.includes("citadel")) continue;
+    if (Math.abs(town.x - pos.x) + Math.abs(town.y - pos.y) <= FORTRESS_BATTLEFIELD_RADIUS) return true;
+  }
+  return false;
+}
+
+function applySupplyPlunder(g: Game, route: SupplyRoute, pos: { x: number; y: number }, raider: 0 | 1 | "lord"): number {
+  const escorted = isRouteEscorted(g, route, pos);
+  const rawLoot = route.resource === "gold" ? 200 * route.tier : Math.max(1, route.baseYield * 2);
+  const loot = escorted ? Math.max(1, Math.floor(rawLoot * 0.75)) : rawLoot;
+  const goldBonus = escorted ? 35 : 50;
+  if (raider === "lord") {
+    if (g.lord) g.lord.gold = (g.lord.gold ?? 0) + (route.resource === "gold" ? loot : 0) + goldBonus;
+  } else {
+    g.players[raider].resources[route.resource] += loot;
+    g.players[raider].resources.gold += goldBonus;
+  }
+  route.status = "plundered";
+  route.blockaded = false;
+  route.plunderCooldown = 2;
+  route.unbrokenDays = 0;
+  if (escorted) paintSightFor(g, route.owner, pos.x, pos.y, 4);
+  pushLog(g, `Konvoi bei (${pos.x},${pos.y}) geplündert (2 Tage Ausfall${escorted ? ", Geleitschutz aktiv" : ""}).`);
+  return loot;
+}
+
+export function raidSupplyConvoy(state: Game, routeId: string, raider?: 0 | 1 | "lord"): Game {
+  const g = cloneGame(state);
+  const route = g.supplyRoutes?.find((r) => r.id === routeId);
+  if (!route || route.plunderCooldown > 0 || route.status === "plundered") return state;
+  const pos = getSupplyConvoyPos(route);
+  if (!pos) return state;
+  const actor: 0 | 1 | "lord" = raider ?? g.turn;
+  if (actor === "lord") {
+    if (!g.lord || !isLordHostileTo(g.lord, route.owner)) return state;
+    if (Math.abs(g.lord.x - pos.x) + Math.abs(g.lord.y - pos.y) > 1) return state;
+  } else {
+    if (actor === route.owner || g.coop) return state;
+    const h = g.players[actor].hero;
+    if (Math.abs(h.x - pos.x) + Math.abs(h.y - pos.y) > 1) return state;
+  }
+  applySupplyPlunder(g, route, pos, actor);
+  return g;
+}
+
+function stepSupplyRoutes(g: Game): void {
+  const routes = g.supplyRoutes;
+  if (!routes || routes.length === 0) return;
+  let terrainCopied = false;
+  for (let i = 0; i < routes.length; i++) {
+    const r = routes[i];
+    if (r.plunderCooldown > 0) {
+      r.plunderCooldown -= 1;
+      if (r.plunderCooldown <= 0) {
+        r.plunderCooldown = 0;
+        r.status = "active";
+        r.blockaded = false;
+      } else {
+        r.status = "plundered";
+        r.blockaded = false;
+      }
+      continue;
+    }
+    const pos = getSupplyConvoyPos(r);
+    if (!pos) continue;
+    if (g.lord && isLordHostileTo(g.lord, r.owner) && g.lord.x === pos.x && g.lord.y === pos.y) {
+      applySupplyPlunder(g, r, pos, "lord");
+      continue;
+    }
+    let blocked = false;
+    if (g.lord && isLordHostileTo(g.lord, r.owner)) {
+      if (Math.abs(g.lord.x - pos.x) + Math.abs(g.lord.y - pos.y) <= 1) blocked = true;
+    }
+    if (!blocked && !g.coop) {
+      const foe = g.players[r.owner === 0 ? 1 : 0].hero;
+      if (Math.abs(foe.x - pos.x) + Math.abs(foe.y - pos.y) <= 1) blocked = true;
+    }
+    if (!blocked) {
+      for (let mi = 0; mi < g.monsters.length; mi++) {
+        const m = g.monsters[mi];
+        if (Math.abs(m.x - pos.x) + Math.abs(m.y - pos.y) <= 1) {
+          blocked = true;
+          break;
+        }
+      }
+    }
+    if (blocked) {
+      r.blockaded = true;
+      r.status = "blockaded";
+      r.unbrokenDays = 0;
+      continue;
+    }
+    r.blockaded = false;
+    r.status = "active";
+    r.unbrokenDays += 1;
+    if (r.path.length > 1) {
+      const speed = r.tier === 1 ? 4 : r.tier === 2 ? 6 : 8;
+      const stepPct = Math.max(10, Math.round((speed / (r.path.length - 1)) * 100));
+      let nextProg = r.progress + r.direction * stepPct;
+      if (nextProg >= 100) {
+        nextProg = 100;
+        r.direction = -1;
+      } else if (nextProg <= 0) {
+        nextProg = 0;
+        r.direction = 1;
+      }
+      r.progress = nextProg;
+      const trampleEvery = r.tier >= 3 ? 5 : 7;
+      if (r.tier >= 2 && r.unbrokenDays > 0 && r.unbrokenDays % trampleEvery === 0) {
+        for (let pi = 1; pi < r.path.length - 1; pi++) {
+          const pt = r.path[pi];
+          const k = pt.y * g.w + pt.x;
+          if (g.terrain[k] === "grass") {
+            if (!terrainCopied) {
+              g.terrain = g.terrain.slice();
+              terrainCopied = true;
+            }
+            g.terrain[k] = "road";
+            break;
+          }
+        }
+      }
+    }
+  }
+}
+
+export function nearestLivingSource(g: Game, tileX: number, tileY: number): "convoy" | "sawmill" | "mine" | null {
+  let bestKind: "convoy" | "sawmill" | "mine" | null = null;
+  let bestD = 5;
+  for (const r of g.supplyRoutes ?? []) {
+    if (r.status === "plundered") continue;
+    const pos = getSupplyConvoyPos(r);
+    if (!pos) continue;
+    const d = Math.abs(pos.x - tileX) + Math.abs(pos.y - tileY);
+    if (d < bestD) { bestD = d; bestKind = "convoy"; }
+  }
+  for (const t of g.towns) {
+    if (!t.buildings.includes("sawmill") && !t.buildings.includes("foundry")) continue;
+    const d = Math.abs(t.x - tileX) + Math.abs(t.y - tileY);
+    if (d < bestD) { bestD = d; bestKind = "sawmill"; }
+  }
+  for (const m of g.mines) {
+    if (m.owner == null || m.lordHold) continue;
+    const d = Math.abs(m.x - tileX) + Math.abs(m.y - tileY);
+    if (d < bestD) { bestD = d; bestKind = "mine"; }
+  }
+  return bestKind;
+}
+
+function supplyRouteMineYield(g: Game, mine: Mine, route: SupplyRoute | undefined): { res: number; bonusGold: number } {
+  if (!route) return { res: mine.yield, bonusGold: 0 };
+  if (route.plunderCooldown > 0 || route.status === "plundered") return { res: 0, bonusGold: 0 };
+  let eff = mine.yield;
+  if (route.path.length === 0) {
+    eff = Math.max(1, Math.floor(eff * 0.75));
+  } else if (route.resource === "crystal" || route.resource === "gems") {
+    if (route.tier === 2 && g.day % 3 === 0) eff += 1;
+    else if (route.tier === 3 && g.day % 2 === 0) eff += 1;
+  } else if (route.tier === 2) {
+    eff = Math.max(eff + 1, Math.round(eff * 1.25));
+  } else if (route.tier === 3) {
+    eff = Math.max(eff + 1, Math.round(eff * 1.5));
+  }
+  const town = g.towns.find((t) => t.id === route.townId);
+  if (route.blockaded || route.status === "blockaded") {
+    const armored = route.tier === 3 && route.resource === "ore" && Boolean(town?.buildings.includes("foundry"));
+    eff = Math.floor(eff * (armored ? 0.75 : 0.5));
+    return { res: eff, bonusGold: 0 };
+  }
+  const bonusGold = route.tier === 3 && Boolean(town?.buildings.includes("market")) ? 50 : 0;
+  return { res: eff, bonusGold };
+}
+
 export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   const out = blankRes();
+  const routes = g.supplyRoutes;
   for (const mine of g.mines) {
-    if (mine.owner === player && !mine.lordHold) out[mine.resource] += mine.yield;
+    if (mine.owner === player && !mine.lordHold) {
+      let route: SupplyRoute | undefined;
+      if (routes) {
+        for (let i = 0; i < routes.length; i++) {
+          const r = routes[i];
+          if (r.owner === player && r.mineX === mine.x && r.mineY === mine.y) {
+            route = r;
+            break;
+          }
+        }
+      }
+      const { res, bonusGold } = supplyRouteMineYield(g, mine, route);
+      out[mine.resource] += res;
+      if (bonusGold > 0) out.gold += bonusGold;
+    }
   }
   const isHarvest = seasonOfWeek(g.day).id === "harvest";
   for (const town of g.towns) {
@@ -5100,6 +5498,7 @@ function actLord(g: Game): number {
           const wasPlayerOwned = mine.owner != null;
           mine.owner = null;
           mine.lordHold = true;
+          syncSupplyRoutes(g);
           lord.gold = (lord.gold ?? 0) + 120;
           pushLog(g, `${lord.name} besetzt ${labelRes(mine.resource)}.`);
           if (wasPlayerOwned) {
@@ -5110,6 +5509,7 @@ function actLord(g: Game): number {
           const friend = lord.stance === "red" ? 0 : 1;
           mine.owner = friend;
           mine.lordHold = false;
+          syncSupplyRoutes(g);
           pushLog(g, `${lord.name} sichert ${labelRes(mine.resource)} für ${g.players[friend].name}.`);
         }
       }
@@ -5296,6 +5696,7 @@ export function endTurn(state: Game): Game {
   for (const town of g.towns) town.builtToday = false;
   tickTownEconomies(g);
   tickTradeRoutesAndMarket(g);
+  stepSupplyRoutes(g);
   if (g.day > 1 && (g.day - 1) % 7 === 0) {
     for (const town of g.towns) {
       const ecoSum = getTownEconomySummary(g, town.id);
@@ -6645,6 +7046,15 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     }
   }
   if (g.tradeRoutes && !Array.isArray(g.tradeRoutes)) g.tradeRoutes = [];
+  if (g.supplyRoutes !== undefined && !Array.isArray(g.supplyRoutes)) {
+    g.supplyRoutes = undefined;
+  }
+  if (g.supplyRoutes === undefined) {
+    if (g.mines.some((m) => m.owner != null && !m.lordHold)) syncSupplyRoutes(g);
+    else g.supplyRoutes = [];
+  } else {
+    syncSupplyRoutes(g);
+  }
   if (g.marketState) {
     for (const good of MARKET_GOODS) {
       const pi = g.marketState.priceIndex?.[good];
