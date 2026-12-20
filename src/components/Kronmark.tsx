@@ -6,6 +6,7 @@ const LazyTitleStage3D = lazy(() => import("./TitleStage3D"));
 const OVERWORLD_3D_READY = true;
 const LazyOverworld3D = lazy(() => import("./Overworld3D"));
 import { OverworldHud } from "@/components/OverworldHud";
+import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
 import { Check, Coins, Crown, Dices, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, User, Users, X, Zap } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, PSY_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
@@ -685,6 +686,7 @@ export function Kronmark() {
   const [armedAbility, setArmedAbility] = useState(false);
   const [combatDrawerOpen, setCombatDrawerOpen] = useState(false);
   const [focus3dTarget, setFocus3dTarget] = useState<{ x: number; y: number; seq: number } | null>(null);
+  const [activeZoneId, setActiveZoneId] = useState<ZoneId>(DEFAULT_ZONE_ID);
   const focus3dTile = (x: number, y: number) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1 }));
   const [combatSpellTrayOpen, setCombatSpellTrayOpen] = useState(false);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
@@ -1255,6 +1257,7 @@ export function Kronmark() {
             <Suspense fallback={<div className="fixed inset-0 bg-[#0d1320]" />}>
               <LazyOverworld3D
                 state={state}
+                zoneId={activeZoneId}
                 quality={gfxQuality}
                 focusTarget={focus3dTarget}
                 onTileHover={(t) => setHover(t)}
@@ -1291,6 +1294,8 @@ export function Kronmark() {
             </Suspense>
             <OverworldHud
               state={state}
+              zoneId={activeZoneId}
+              onChangeZone={(next) => { sfx("click"); setActiveZoneId(next); }}
               isFullscreen={isFullscreen}
               townActionable={state.towns.some((t) => t.owner === state.turn && !t.builtToday)}
               researchActionable={!getResearchState(state).active && getAvailableTechs(state).length > 0}

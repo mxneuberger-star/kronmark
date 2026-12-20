@@ -26,6 +26,7 @@ import {
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
 import { calendar, current, incomeOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { OverworldMinimap } from "./OverworldMinimap";
+import { ZONES, type ZoneId } from "@/game/world/zones";
 
 const RES_ICONS: Record<ResKey, typeof Coins> = {
   gold: Coins,
@@ -37,6 +38,8 @@ const RES_ICONS: Record<ResKey, typeof Coins> = {
 
 export interface OverworldHudProps {
   state: Game;
+  zoneId: ZoneId;
+  onChangeZone: (next: ZoneId) => void;
   isFullscreen: boolean;
   townActionable: boolean;
   researchActionable: boolean;
@@ -57,6 +60,8 @@ export interface OverworldHudProps {
 
 export const OverworldHud = memo(function OverworldHud({
   state,
+  zoneId,
+  onChangeZone,
   isFullscreen,
   townActionable,
   researchActionable,
@@ -146,7 +151,35 @@ export const OverworldHud = memo(function OverworldHud({
           })}
         </ul>
 
-        {/* Right: Utility Icon Buttons */}
+        {/* Zone / Sector Switcher Pill (Zero-Emoji) + Utility Icon Buttons */}
+        <div className="flex items-center gap-2">
+          <div
+            data-zone-switcher="overworld"
+            role="group"
+            aria-label="Sektor-Auswahl"
+            className="flex items-center gap-0.5 rounded border border-gold/30 bg-[#0d1422]/90 p-0.5"
+          >
+            {ZONES.map((z) => {
+              const active = z.id === zoneId;
+              return (
+                <button
+                  key={z.id}
+                  type="button"
+                  data-zone-id={z.id}
+                  aria-pressed={active}
+                  onClick={() => onChangeZone(z.id)}
+                  title={z.name}
+                  className={
+                    active
+                      ? "rounded bg-gold/20 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-gold ring-1 ring-gold/55 transition"
+                      : "rounded px-2 py-0.5 text-[10px] font-medium text-parchment/70 transition hover:bg-white/6 hover:text-parchment"
+                  }
+                >
+                  {z.shortLabel}
+                </button>
+              );
+            })}
+          </div>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -173,6 +206,7 @@ export const OverworldHud = memo(function OverworldHud({
             <Menu className="size-3.5" aria-hidden />
             <span>Menü</span>
           </button>
+        </div>
         </div>
       </header>
 

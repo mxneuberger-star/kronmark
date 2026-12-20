@@ -2,9 +2,11 @@ import { memo, useEffect, useRef } from "react";
 import type { GfxQuality } from "@/game/draw";
 import { findPath, type Game } from "@/game/engine";
 import { Overworld3DEngine } from "@/game/three/overworld3d";
+import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
 
 export interface Overworld3DProps {
   state: Game;
+  zoneId?: ZoneId;
   quality: GfxQuality;
   focusTarget?: { x: number; y: number; seq: number } | null;
   onTileClick: (gx: number, gy: number) => void;
@@ -14,6 +16,7 @@ export interface Overworld3DProps {
 
 const Overworld3D = memo(function Overworld3D({
   state,
+  zoneId = DEFAULT_ZONE_ID,
   quality,
   focusTarget,
   onTileClick,
@@ -30,6 +33,7 @@ const Overworld3D = memo(function Overworld3D({
   stateRef.current = state;
   const initialStateRef = useRef(state);
   const initialQualityRef = useRef(quality);
+  const initialZoneRef = useRef(zoneId);
 
   clickRef.current = onTileClick;
   hoverRef.current = onTileHover;
@@ -47,6 +51,7 @@ const Overworld3D = memo(function Overworld3D({
     const engine = new Overworld3DEngine({
       canvas,
       initialState: initialStateRef.current,
+      initialZoneId: initialZoneRef.current,
       quality: initialQualityRef.current,
       reducedMotion,
       onTileClick: (gx, gy) => clickRef.current(gx, gy),
@@ -60,6 +65,8 @@ const Overworld3D = memo(function Overworld3D({
       getStats: () => engine.getStats(),
       centerOnHero: () => engine.centerOnHero(),
       centerOnTile: (x: number, y: number) => engine.centerOnTile(x, y),
+      setZone: (id: ZoneId) => engine.setZone(id),
+      getZone: () => engine.getZone(),
     };
 
     const syncSize = () => {
@@ -87,6 +94,10 @@ const Overworld3D = memo(function Overworld3D({
   useEffect(() => {
     engineRef.current?.setQuality(quality);
   }, [quality]);
+
+  useEffect(() => {
+    engineRef.current?.setZone(zoneId);
+  }, [zoneId]);
 
   useEffect(() => {
     if (focusTarget) {

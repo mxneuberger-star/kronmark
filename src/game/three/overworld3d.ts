@@ -52,6 +52,7 @@ import {
   type RiggedModelInstance,
 } from "./gltfAssets";
 import { getGrimdarkEnvMap } from "./pbrTextures";
+import { DEFAULT_ZONE_ID, ZONE_BY_ID, type ZoneConfig, type ZoneId } from "../world/zones";
 
 export const OVERWORLD_TILE_SIZE = 3.2;
 const WINDOW_TILES = 34;
@@ -67,11 +68,13 @@ export interface Overworld3DStats {
   unitCount: number;
   glbLoaded: number;
   isSoftwareGl: boolean;
+  zoneId: ZoneId;
 }
 
 export interface Overworld3DOptions {
   canvas: HTMLCanvasElement;
   initialState: Game;
+  initialZoneId?: ZoneId;
   quality?: GfxQuality;
   reducedMotion?: boolean;
   onTileClick?: (gx: number, gy: number) => void;
@@ -109,19 +112,17 @@ function biomeBaseHeight(t: Terrain | null): number {
   }
 }
 
-/** Moody Dark-Fantasy / Sci-Fi twilight highland biome palette (peat, slate, cobble, dark pine). */
-function biomeColorRGB(t: Terrain | null, h: number, isRoadLink: boolean): [number, number, number] {
-  if (isRoadLink) return [0.36, 0.30, 0.23];
+/** Zone-parameterized terrain biome palette (shared across Kronmark, Sektor Muenster, Kepler-IX). */
+function biomeColorRGB(t: Terrain | null, h: number, isRoadLink: boolean, z: ZoneConfig): readonly [number, number, number] {
+  if (isRoadLink) return z.roadLinkRGB;
   switch (t) {
-    case "water": return [0.06, 0.11, 0.18];
-    case "road": return [0.38, 0.31, 0.24];
-    case "sand": return [0.38, 0.33, 0.25];
-    case "forest": return [0.09, 0.15, 0.11];
-    case "mountain":
-      return h > 2.6 ? [0.40, 0.43, 0.49] : [0.20, 0.22, 0.26];
+    case "water": return z.terrainRGB.water;
+    case "road": return z.terrainRGB.road;
+    case "sand": return z.terrainRGB.sand;
+    case "forest": return z.terrainRGB.forest;
+    case "mountain": return h > 2.6 ? z.highPeakRGB : z.terrainRGB.mountain;
     case "grass":
-    default:
-      return h > 0.9 ? [0.21, 0.22, 0.17] : [0.14, 0.20, 0.14];
+    default: return h > 0.9 ? z.highGrassRGB : z.terrainRGB.grass;
   }
 }
 
@@ -251,6 +252,8 @@ export class Overworld3DEngine {
   private onQualityAutoDrop?: (next: GfxQuality) => void;
 
   private state: Game;
+  private zoneId: ZoneId;
+  private zone: ZoneConfig;
   private width = 1280;
   private height = 720;
   private disposed = false;
@@ -267,16 +270,22 @@ export class Overworld3DEngine {
   private camDesiredYaw = 0.24;
   private camPitch = 0.74;
 
+  private skyBgTex: Scene["background"] = null;
+  private hemiLight: HemisphereLight;
   private keyLight: DirectionalLight;
+  private rimLight: DirectionalLight;
   private heroLight: PointLight;
   private flickerLights: PointLight[] = [];
 
   private terrainMesh: Mesh;
   private terrainGeo: PlaneGeometry;
   private outerSkirtMesh: Mesh;
+  private skirtMat: MeshStandardMaterial;
   private waterMesh: Mesh;
+  private waterMat: MeshStandardMaterial;
   private waterNormalTex: ReturnType<typeof loadRepeatTex>;
   private motes: Points;
+  private moteMat: PointsMaterial;
   private moteBaseY: Float32Array;
 
   private worldContentGroup = new Group();
@@ -322,6 +331,8 @@ export class Overworld3DEngine {
   constructor(opts: Overworld3DOptions) {
     this.canvas = opts.canvas;
     this.state = opts.initialState;
+    this.zoneId = opts.initialZoneId ?? DEFAULT_ZONE_ID;
+    this.zone = ZONE_BY_ID[this.zoneId];
     this.quality = opts.quality ?? "ultra";
     this.reducedMotion = Boolean(opts.reducedMotion);
     this.onTileClick = opts.onTileClick;
@@ -338,11 +349,13 @@ export class Overworld3DEngine {
     this.scene.fog = new FogExp2(0x0d1322, 0.0088);
     this.scene.environment = getGrimdarkEnvMap(renderer);
     applyNightSkyEnvironment(this.scene, renderer);
+    this.skyBgTex = this.scene.background;
 
     this.camera = new PerspectiveCamera(42, 16 / 9, 0.5, 360);
 
-    // Moody twilight dark-fantasy lighting: low golden-amber key + cool steel-blue rim
-    this.scene.add(new HemisphereLight(0x4b6a96, 0x131915, 0.82));
+    // Zone-driven atmospheric lighting
+    this.hemiLight = new HemisphereLight(this.zone.hemiSky, this.zone.hemiGround, this.zone.hemiIntensity);
+    this.scene.add(this.hemiLight);
 
     this.keyLight = new DirectionalLight(0xffd08c, 2.65);
     this.keyLight.castShadow = this.quality !== "perf";
@@ -359,9 +372,9 @@ export class Overworld3DEngine {
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
-    const rimDir = new DirectionalLight(0x6aa8ff, 1.18);
-    rimDir.position.set(-38, 20, -34);
-    this.scene.add(rimDir);
+    this.rimLight = new DirectionalLight(this.zone.rimColor, this.zone.rimIntensity);
+    this.rimLight.position.set(-38, 20, -34);
+    this.scene.add(this.rimLight);
 
     this.heroLight = new PointLight(0xf6c96e, 2.4, 14, 1.6);
     this.scene.add(this.heroLight);
@@ -431,10 +444,8 @@ export class Overworld3DEngine {
       sPos.setY(i, hill);
     }
     skirtGeo.computeVertexNormals();
-    this.outerSkirtMesh = new Mesh(
-      skirtGeo,
-      new MeshStandardMaterial({ map: rockDiff, normalMap: rockNor, color: new Color(0x161d29), roughness: 0.95 })
-    );
+    this.skirtMat = new MeshStandardMaterial({ map: rockDiff, normalMap: rockNor, color: new Color(this.zone.skirtColor), roughness: 0.95 });
+    this.outerSkirtMesh = new Mesh(skirtGeo, this.skirtMat);
     this.outerSkirtMesh.position.y = -0.35;
     this.scene.add(this.outerSkirtMesh);
 
@@ -442,13 +453,11 @@ export class Overworld3DEngine {
     this.waterNormalTex = loadRepeatTex("/game/3d/textures/ground_nor.webp", 28, 28, false);
     const waterGeo = new PlaneGeometry(300, 300, 1, 1);
     waterGeo.rotateX(-Math.PI / 2);
-    this.waterMesh = new Mesh(
-      waterGeo,
-      new MeshStandardMaterial({
-        color: new Color(0x0c243a), normalMap: this.waterNormalTex, normalScale: new Vector2(0.5, 0.5),
-        roughness: 0.12, metalness: 0.72, transparent: true, opacity: 0.88, envMapIntensity: 2.0,
-      })
-    );
+    this.waterMat = new MeshStandardMaterial({
+      color: new Color(this.zone.waterColor), normalMap: this.waterNormalTex, normalScale: new Vector2(0.5, 0.5),
+      roughness: 0.12, metalness: 0.72, transparent: true, opacity: this.zone.waterOpacity, envMapIntensity: 2.0,
+    });
+    this.waterMesh = new Mesh(waterGeo, this.waterMat);
     this.waterMesh.position.y = SEA_LEVEL;
     this.waterMesh.receiveShadow = true;
     this.scene.add(this.waterMesh);
@@ -466,10 +475,8 @@ export class Overworld3DEngine {
     }
     const moteGeo = new BufferGeometry();
     moteGeo.setAttribute("position", new Float32BufferAttribute(motePos, 3));
-    this.motes = new Points(
-      moteGeo,
-      new PointsMaterial({ color: 0xffc870, size: 0.22, transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false })
-    );
+    this.moteMat = new PointsMaterial({ color: this.zone.moteColor, size: this.zone.moteSize, transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false });
+    this.motes = new Points(moteGeo, this.moteMat);
     this.scene.add(this.motes);
 
     this.scene.add(this.worldContentGroup);
@@ -492,6 +499,7 @@ export class Overworld3DEngine {
     this.camTarget.set(hx, 0, hz);
     this.camDesiredTarget.set(hx, 0, hz);
 
+    this.applyZoneAtmosphere();
     this.syncState(this.state, true);
     this.updateCameraTransform();
     this.bindInput();
@@ -589,7 +597,7 @@ export class Overworld3DEngine {
     const z0 = Math.floor(fz);
     const tx = Math.max(0, Math.min(1, fx - x0));
     const tz = Math.max(0, Math.min(1, fz - z0));
-    const cAt = (gx: number, gy: number) => biomeColorRGB(this.sampleTile(gx, gy), h, this.roadLinks.has(String(gx) + "," + String(gy)));
+    const cAt = (gx: number, gy: number) => biomeColorRGB(this.sampleTile(gx, gy), h, this.roadLinks.has(String(gx) + "," + String(gy)), this.zone);
     const c00 = cAt(x0, z0);
     const c10 = cAt(x0 + 1, z0);
     const c01 = cAt(x0, z0 + 1);
@@ -636,7 +644,49 @@ export class Overworld3DEngine {
       unitCount: this.units.size,
       glbLoaded: this.glbLoadedCount,
       isSoftwareGl: this.handle.isSoftwareGl,
+      zoneId: this.zoneId,
     };
+  }
+
+  public getZone(): ZoneId {
+    return this.zoneId;
+  }
+
+  public setZone(nextZoneId: ZoneId) {
+    if (this.zoneId === nextZoneId || !ZONE_BY_ID[nextZoneId]) return;
+    this.zoneId = nextZoneId;
+    this.zone = ZONE_BY_ID[nextZoneId];
+    this.applyZoneAtmosphere();
+    this.rebuildTerrainWindow();
+    this.rebuildWorldContent();
+  }
+
+  private applyZoneAtmosphere() {
+    const z = this.zone;
+    this.scene.background = z.architecture === "alien" ? new Color(z.skyHex) : (this.skyBgTex ?? new Color(z.skyHex));
+    const fog = this.scene.fog as FogExp2;
+    fog.color.setHex(z.fogHex);
+    fog.density = z.fogDensity;
+    this.hemiLight.color.setHex(z.hemiSky);
+    this.hemiLight.groundColor.setHex(z.hemiGround);
+    this.hemiLight.intensity = z.hemiIntensity;
+    this.keyLight.color.setHex(z.keyColor);
+    this.keyLight.intensity = z.keyIntensity;
+    this.rimLight.color.setHex(z.rimColor);
+    this.rimLight.intensity = z.rimIntensity;
+    this.heroLight.color.setHex(z.heroLightColor);
+    this.waterMat.color.setHex(z.waterColor);
+    this.waterMat.opacity = z.waterOpacity;
+    this.skirtMat.color.setHex(z.skirtColor);
+    this.moteMat.color.setHex(z.moteColor);
+    this.moteMat.size = z.moteSize;
+    this.rockMat.color.setHex(z.rockTint);
+    this.stoneMat.color.setHex(z.stoneTint);
+    this.slateMat.color.setHex(z.slateTint);
+    this.barkMat.color.setHex(z.barkTint);
+    this.emberMat.color.setHex(z.emberColor);
+    this.emberMat.emissive.setHex(z.emberEmissive);
+    for (let i = 0; i < 3; i++) this.pineMats[i].color.setHex(z.pineTints[i]);
   }
 
   public syncState(nextState: Game, forceRebuild = false) {
@@ -733,9 +783,12 @@ export class Overworld3DEngine {
     for (const s of this.state.sites) occupied.add(String(s.x) + "," + String(s.y));
     for (const c of this.state.chests) occupied.add(String(c.x) + "," + String(c.y));
 
+    const arch = this.zone.architecture;
     const trees: Array<{ x: number; y: number; z: number; scale: number; rot: number; lx: number; lz: number; tint: number }> = [];
     const peaks: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number }> = [];
     const edgeRocks: Array<{ x: number; y: number; z: number; s: number; rot: number }> = [];
+    const zoneSpires: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number; tilt: number }> = [];
+    const zoneRuins: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number }> = [];
 
     for (let gy = minY; gy <= maxY; gy++) {
       for (let gx = minX; gx <= maxX; gx++) {
@@ -746,22 +799,71 @@ export class Overworld3DEngine {
         const [wx, wz] = this.tileToWorld(gx, gy);
 
         if (terr === "forest") {
-          const count = 5 + Math.floor(hash2d(gx, gy, 11) * 3);
-          for (let k = 0; k < count; k++) {
-            const tx = wx + (hash2d(gx, gy, 20 + k * 4) - 0.5) * OVERWORLD_TILE_SIZE * 0.94;
-            const tz = wz + (hash2d(gx, gy, 21 + k * 4) - 0.5) * OVERWORLD_TILE_SIZE * 0.94;
-            const ty = this.terrainHeight(tx, tz);
-            if (ty < SEA_LEVEL + 0.1) continue;
-            trees.push({
-              x: tx, y: ty - 0.16, z: tz,
-              scale: 0.72 + hash2d(gx, gy, 22 + k * 4) * 0.82,
-              rot: hash2d(gx, gy, 23 + k * 4) * Math.PI * 2,
-              lx: (hash2d(gx, gy, 24 + k * 4) - 0.5) * 0.12,
-              lz: (hash2d(gx, gy, 25 + k * 4) - 0.5) * 0.12,
-              tint: k % 3,
-            });
+          const dRoll = hash2d(gx, gy, 19);
+          if (arch === "muenster" && dRoll < 0.36) {
+            // Contrasting decayed/ruined outer stone quarters
+            for (let k = 0; k < 3; k++) {
+              const rx = wx + (hash2d(gx, gy, 30 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.78;
+              const rz = wz + (hash2d(gx, gy, 31 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.78;
+              const ry = this.terrainHeight(rx, rz);
+              if (ry < SEA_LEVEL + 0.1) continue;
+              zoneRuins.push({
+                x: rx, y: ry, z: rz,
+                sx: 0.55 + hash2d(gx, gy, 32 + k * 3) * 0.65,
+                sy: 0.65 + hash2d(gx, gy, 33 + k * 3) * 1.15,
+                sz: 0.45 + hash2d(gx, gy, 34 + k * 3) * 0.55,
+                rot: Math.floor(hash2d(gx, gy, 35 + k * 3) * 4) * (Math.PI / 2),
+              });
+            }
+          } else if (arch === "muenster" && dRoll < 0.62) {
+            // Evolved sci-fi/cyberpunk industrial spires & glowing steel pylons
+            const ry = this.terrainHeight(wx, wz);
+            if (ry >= SEA_LEVEL + 0.1) {
+              zoneSpires.push({
+                x: wx, y: ry, z: wz,
+                sx: 0.65 + hash2d(gx, gy, 41) * 0.4,
+                sy: 2.6 + hash2d(gx, gy, 42) * 2.4,
+                sz: 0.65 + hash2d(gx, gy, 43) * 0.4,
+                rot: Math.floor(hash2d(gx, gy, 44) * 4) * (Math.PI / 2),
+                tilt: 0,
+              });
+            }
+          } else {
+            const count = arch === "muenster" ? 3 : 5 + Math.floor(hash2d(gx, gy, 11) * 3);
+            for (let k = 0; k < count; k++) {
+              const tx = wx + (hash2d(gx, gy, 20 + k * 4) - 0.5) * OVERWORLD_TILE_SIZE * 0.94;
+              const tz = wz + (hash2d(gx, gy, 21 + k * 4) - 0.5) * OVERWORLD_TILE_SIZE * 0.94;
+              const ty = this.terrainHeight(tx, tz);
+              if (ty < SEA_LEVEL + 0.1) continue;
+              if (arch === "alien" && k % 3 === 0) {
+                zoneSpires.push({
+                  x: tx, y: ty - 0.1, z: tz,
+                  sx: 0.28 + hash2d(gx, gy, 22 + k * 4) * 0.34,
+                  sy: 1.65 + hash2d(gx, gy, 23 + k * 4) * 2.35,
+                  sz: 0.28 + hash2d(gx, gy, 24 + k * 4) * 0.34,
+                  rot: hash2d(gx, gy, 25 + k * 4) * Math.PI * 2,
+                  tilt: (hash2d(gx, gy, 26 + k * 4) - 0.5) * 0.42,
+                });
+              } else {
+                trees.push({
+                  x: tx, y: ty - 0.16, z: tz,
+                  scale: 0.72 + hash2d(gx, gy, 22 + k * 4) * 0.82,
+                  rot: hash2d(gx, gy, 23 + k * 4) * Math.PI * 2,
+                  lx: (hash2d(gx, gy, 24 + k * 4) - 0.5) * 0.12,
+                  lz: (hash2d(gx, gy, 25 + k * 4) - 0.5) * 0.12,
+                  tint: k % 3,
+                });
+              }
+            }
           }
         } else if (terr === "mountain") {
+          if (arch === "muenster" && hash2d(gx, gy, 57) > 0.45) {
+            zoneSpires.push({
+              x: wx, y: this.terrainHeight(wx, wz) - 0.4, z: wz,
+              sx: 0.9, sy: 4.2 + hash2d(gx, gy, 58) * 2.6, sz: 0.9,
+              rot: Math.floor(hash2d(gx, gy, 59) * 4) * (Math.PI / 2), tilt: 0,
+            });
+          }
           const count = 2 + Math.floor(hash2d(gx, gy, 51) * 2);
           for (let k = 0; k < count; k++) {
             const px = wx + (hash2d(gx, gy, 60 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.65;
@@ -895,6 +997,78 @@ export class Overworld3DEngine {
       this.worldContentGroup.add(mR);
     }
 
+    // 3b. Zone-specific contrasting district props (Muenster ruined outer quarters & sci-fi spires / Kepler-IX crystal spires)
+    if (zoneRuins.length > 0) {
+      const ruinGeo = new BoxGeometry(1, 1, 1);
+      ruinGeo.translate(0, 0.5, 0);
+      const mRuins = new InstancedMesh(ruinGeo, this.rockMat, zoneRuins.length);
+      mRuins.castShadow = true;
+      mRuins.receiveShadow = true;
+      const d = new Object3D();
+      for (let i = 0; i < zoneRuins.length; i++) {
+        const r = zoneRuins[i];
+        d.position.set(r.x, r.y - 0.08, r.z);
+        d.rotation.set(0, r.rot, (i % 3 - 1) * 0.05);
+        d.scale.set(r.sx, r.sy, r.sz);
+        d.updateMatrix();
+        mRuins.setMatrixAt(i, d.matrix);
+      }
+      mRuins.instanceMatrix.needsUpdate = true;
+      this.worldContentGroup.add(mRuins);
+    }
+    if (zoneSpires.length > 0) {
+      const d = new Object3D();
+      if (arch === "alien") {
+        const crysGeo = new CylinderGeometry(0.06, 0.48, 1.0, 6);
+        crysGeo.translate(0, 0.5, 0);
+        const crysMat = new MeshStandardMaterial({
+          color: 0x38bdf8, emissive: 0x9333ea, emissiveIntensity: 1.55, roughness: 0.18, metalness: 0.35,
+        });
+        const mCrys = new InstancedMesh(crysGeo, crysMat, zoneSpires.length);
+        mCrys.castShadow = true;
+        for (let i = 0; i < zoneSpires.length; i++) {
+          const s = zoneSpires[i];
+          d.position.set(s.x, s.y, s.z);
+          d.rotation.set(s.tilt, s.rot, s.tilt * 0.6);
+          d.scale.set(s.sx, s.sy, s.sz);
+          d.updateMatrix();
+          mCrys.setMatrixAt(i, d.matrix);
+        }
+        mCrys.instanceMatrix.needsUpdate = true;
+        this.worldContentGroup.add(mCrys);
+      } else {
+        const towerGeo = new BoxGeometry(1, 1, 1);
+        towerGeo.translate(0, 0.5, 0);
+        const mBase = new InstancedMesh(towerGeo, this.slateMat, zoneSpires.length);
+        const mCrown = new InstancedMesh(towerGeo, this.ironMat, zoneSpires.length);
+        mBase.castShadow = mCrown.castShadow = true;
+        mBase.receiveShadow = mCrown.receiveShadow = true;
+        const beaconGeo = new BoxGeometry(0.12, 0.95, 0.12);
+        const beaconMat = new MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.4, roughness: 0.2 });
+        const mBeacon = new InstancedMesh(beaconGeo, beaconMat, zoneSpires.length);
+        for (let i = 0; i < zoneSpires.length; i++) {
+          const s = zoneSpires[i];
+          d.position.set(s.x, s.y - 0.12, s.z);
+          d.rotation.set(0, s.rot, 0);
+          d.scale.set(s.sx, s.sy * 0.68, s.sz);
+          d.updateMatrix();
+          mBase.setMatrixAt(i, d.matrix);
+          d.position.set(s.x, s.y + s.sy * 0.62, s.z);
+          d.scale.set(s.sx * 0.56, s.sy * 0.42, s.sz * 0.56);
+          d.updateMatrix();
+          mCrown.setMatrixAt(i, d.matrix);
+          d.position.set(s.x, s.y + s.sy * 0.92, s.z);
+          d.scale.set(1, 1, 1);
+          d.updateMatrix();
+          mBeacon.setMatrixAt(i, d.matrix);
+        }
+        mBase.instanceMatrix.needsUpdate = true;
+        mCrown.instanceMatrix.needsUpdate = true;
+        mBeacon.instanceMatrix.needsUpdate = true;
+        this.worldContentGroup.add(mBase, mCrown, mBeacon);
+      }
+    }
+
     // 4. Monumental Dark-Fantasy / Sci-Fi Landmarks
     for (const town of this.state.towns) {
       if (town.x < minX || town.x > maxX || town.y < minY || town.y > maxY) continue;
@@ -957,7 +1131,7 @@ export class Overworld3DEngine {
     }
   }
 
-  /** Monumental Dark-Fantasy / Sci-Fi Kronmark Citadel (fortified crenellated bastion towers, iron buttresses, gabled gothic keep, integrated Archon spire — ZERO wizard cones, ZERO floating shapes). */
+  /** Monumental Zone-Aware Town Landmark: Kronmark Citadel, Sektor Muenster (St.-Paulus-Dom + Prinzipalmarkt), or Kepler-IX Orbital Outpost. */
   private buildCastleLandmark(town: Town): Group {
     const g = new Group();
     const [wx, wz] = this.tileToWorld(town.x, town.y);
@@ -966,6 +1140,14 @@ export class Overworld3DEngine {
     const accentNum = town.lordHold ? 0xa855f7 : isPlayer ? 0x38bdf8 : 0xef4444;
     const accentHex = town.lordHold ? "#c084fc" : isPlayer ? "#60a5fa" : "#f87171";
     const glowMat = new MeshStandardMaterial({ color: accentNum, emissive: accentNum, emissiveIntensity: 2.0, roughness: 0.25 });
+    const winMat = new MeshBasicMaterial({ color: 0xffb85c });
+
+    if (this.zone.architecture === "muenster") {
+      return this.buildMuensterLandmark(g, town, accentHex, glowMat, winMat);
+    }
+    if (this.zone.architecture === "alien") {
+      return this.buildAlienOutpostLandmark(g, town, accentHex, glowMat);
+    }
 
     addCyl(g, 2.35, 2.75, 1.45, 8, this.rockMat, 0, -0.35, 0, true).rotation.y = Math.PI / 8;
     addBox(g, 3.2, 0.36, 3.2, this.stoneMat, 0, 0.45, 0, true);
@@ -999,7 +1181,6 @@ export class Overworld3DEngine {
     addCyl(g, 0.05, 0.12, 1.35, 6, this.ironMat, 0, 5.95, 0);
     addCyl(g, 0.09, 0.09, 0.52, 6, glowMat, 0, 5.65, 0);
 
-    const winMat = new MeshBasicMaterial({ color: 0xffb85c });
     for (const sx of [-0.36, 0, 0.36]) {
       addBox(g, 0.12, 0.68, 0.06, winMat, sx, 3.05, 0.82);
       addBox(g, 0.06, 0.68, 0.12, winMat, 0.82, 3.05, sx);
@@ -1018,6 +1199,121 @@ export class Overworld3DEngine {
 
     const label = makeNameplateSprite(town.name, town.lordHold ? "Archonten-Feste" : isPlayer ? "Kronmark-Feste" : "Feindliche Feste", accentHex);
     label.position.set(0, 7.25, 0);
+    g.add(label);
+    return g;
+  }
+
+  /** Sektor Muenster (Westfalen-Kronmark): Monumental twin-tower St.-Paulus-Dom + Prinzipalmarkt stepped-gable arcade facades (Stufengiebel). */
+  private buildMuensterLandmark(g: Group, town: Town, accentHex: string, glowMat: MeshStandardMaterial, winMat: MeshBasicMaterial): Group {
+    // Cobblestone Domplatz & Prinzipalmarkt stepped terrace plinth
+    addBox(g, 5.2, 0.65, 5.0, this.rockMat, 0, -0.05, 0.15, true);
+    addBox(g, 4.85, 0.24, 4.65, this.stoneMat, 0, 0.34, 0.15, true);
+
+    // 1. St.-Paulus-Dom: Central Nave, Transept & Dark-Slate Pitched Roofs + Gothic-Industrial Iron Buttresses
+    addBox(g, 1.72, 1.95, 2.45, this.stoneMat, 0, 1.42, -0.62, true);
+    addBox(g, 2.55, 1.72, 0.92, this.stoneMat, 0, 1.32, -0.82, true);
+    addBox(g, 1.15, 0.16, 2.52, this.slateMat, -0.45, 2.66, -0.62, true).rotation.z = 0.62;
+    addBox(g, 1.15, 0.16, 2.52, this.slateMat, 0.45, 2.66, -0.62, true).rotation.z = -0.62;
+    addBox(g, 0.18, 0.24, 2.58, this.ironMat, 0, 3.04, -0.62);
+    for (const bz of [-1.45, -0.82, -0.18]) {
+      addBox(g, 0.16, 1.85, 0.2, this.ironMat, -0.94, 1.35, bz);
+      addBox(g, 0.16, 1.85, 0.2, this.ironMat, 0.94, 1.35, bz);
+      addBox(g, 0.06, 0.72, 0.14, winMat, 0.87, 1.62, bz);
+      addBox(g, 0.06, 0.72, 0.14, winMat, -0.87, 1.62, bz);
+    }
+
+    // 2. Iconic Twin West Towers of St.-Paulus-Dom (sandstone shafts, iron belfries, stepped slate spires)
+    for (const tx of [-0.78, 0.78]) {
+      addBox(g, 0.72, 3.75, 0.72, this.stoneMat, tx, 2.32, 0.46, true);
+      addBox(g, 0.82, 0.18, 0.82, this.ironMat, tx, 3.15, 0.46);
+      addBox(g, 0.84, 0.22, 0.84, this.ironMat, tx, 4.18, 0.46);
+      addBox(g, 0.56, 0.68, 0.56, this.slateMat, tx, 4.62, 0.46, true);
+      addBox(g, 0.36, 0.65, 0.36, this.slateMat, tx, 5.26, 0.46, true);
+      addCyl(g, 0.03, 0.11, 0.85, 6, this.ironMat, tx, 5.95, 0.46);
+      addBox(g, 0.16, 0.55, 0.08, winMat, tx, 3.68, 0.83);
+    }
+
+    // 3. Modernized Archon Rose-Window & Relay Conduit between the Twin Towers
+    const roseFrame = addCyl(g, 0.42, 0.42, 0.16, 12, this.ironMat, 0, 2.38, 0.72);
+    roseFrame.rotation.x = Math.PI / 2;
+    const roseGlow = addCyl(g, 0.3, 0.3, 0.18, 12, glowMat, 0, 2.38, 0.75);
+    roseGlow.rotation.x = Math.PI / 2;
+    addBox(g, 0.62, 0.92, 0.14, this.ironMat, 0, 0.92, 0.64);
+    addBox(g, 0.36, 0.68, 0.16, winMat, 0, 0.82, 0.66);
+
+    // 4. Prinzipalmarkt Stepped-Gable Arcade Row (Stufengiebel + Vaulted Colonnades + Warm Street-Lanterns)
+    const addGableHouse = (hx: number, hz: number, ry: number, hMul: number) => {
+      const h = new Group();
+      h.position.set(hx, 0.46, hz);
+      h.rotation.y = ry;
+      // Ground vaulted colonnade piers + dark recessed arcade + warm lantern
+      addBox(h, 0.92, 0.68, 0.56, this.slateMat, 0, 0.34, -0.06);
+      for (const px of [-0.4, 0, 0.4]) addBox(h, 0.12, 0.68, 0.16, this.stoneMat, px, 0.34, 0.26, true);
+      addBox(h, 0.12, 0.14, 0.12, winMat, 0, 0.56, 0.14);
+      // Upper Westphalian sandstone facade + dark-iron conduit
+      const bodyH = 0.85 * hMul;
+      addBox(h, 0.94, bodyH, 0.72, this.stoneMat, 0, 0.68 + bodyH * 0.5, 0, true);
+      addBox(h, 0.06, bodyH + 0.68, 0.06, this.ironMat, 0.48, (bodyH + 0.68) * 0.5, 0.34);
+      for (const wx2 of [-0.22, 0.22]) addBox(h, 0.12, 0.24, 0.05, winMat, wx2, 0.68 + bodyH * 0.55, 0.37);
+      // Authentic 4-tier Westphalian stepped gable (Stufengiebel)
+      const gBase = 0.68 + bodyH;
+      for (let t = 0; t < 4; t++) {
+        const w = 0.92 - t * 0.2;
+        addBox(h, w, 0.19, 0.16, this.stoneMat, 0, gBase + 0.1 + t * 0.18, 0.28, true);
+        addBox(h, w - 0.04, 0.17, 0.58, this.slateMat, 0, gBase + 0.09 + t * 0.18, -0.06);
+      }
+      g.add(h);
+    };
+    addGableHouse(-1.72, 1.52, 0, 1.12);
+    addGableHouse(-0.74, 1.58, 0, 0.96);
+    addGableHouse(0.74, 1.58, 0, 1.04);
+    addGableHouse(1.72, 1.52, 0, 1.18);
+    addGableHouse(-1.92, 0.32, Math.PI / 2, 1.02);
+    addGableHouse(1.92, 0.32, -Math.PI / 2, 0.94);
+
+    g.add(this.buildWroughtBrazier(-0.36, 0.46, 1.98), this.buildWroughtBrazier(0.36, 0.46, 1.98));
+    if (this.flickerLights.length < 4) {
+      const pl = new PointLight(0xffaa44, 4.2, 20, 1.5);
+      pl.position.set(0, 2.6, 2.3);
+      g.add(pl);
+      this.flickerLights.push(pl);
+    }
+    const label = makeNameplateSprite(town.name, this.zone.townSubtitle, accentHex);
+    label.position.set(0, 7.1, 0);
+    g.add(label);
+    return g;
+  }
+
+  /** Kepler-IX Orbital Dropship Outpost & Armored Command Citadel. */
+  private buildAlienOutpostLandmark(g: Group, town: Town, accentHex: string, glowMat: MeshStandardMaterial): Group {
+    addCyl(g, 2.45, 2.8, 0.55, 8, this.ironMat, 0, 0.22, 0, true);
+    addCyl(g, 1.85, 2.05, 0.24, 8, this.slateMat, 0, 0.62, 0);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      addBox(g, 0.22, 0.16, 0.22, glowMat, Math.cos(a) * 2.15, 0.56, Math.sin(a) * 2.15);
+    }
+    // Central armored command bunker
+    addBox(g, 2.25, 1.55, 2.05, this.stoneMat, 0, 1.48, 0, true);
+    addBox(g, 2.45, 0.22, 2.25, this.ironMat, 0, 2.32, 0);
+    addBox(g, 1.35, 0.26, 0.12, glowMat, 0, 1.85, 1.06);
+    // Twin angled orbital thruster nacelles
+    for (const sx of [-1.45, 1.45]) {
+      const pod = addCyl(g, 0.34, 0.44, 1.85, 8, this.ironMat, sx, 1.65, -0.15, true);
+      pod.rotation.z = sx > 0 ? -0.16 : 0.16;
+      addCyl(g, 0.26, 0.32, 0.24, 8, glowMat, sx * 1.06, 0.85, -0.15);
+    }
+    // Orbital comms / jump-relay mast
+    addCyl(g, 0.14, 0.32, 2.8, 6, this.ironMat, 0, 3.75, 0, true);
+    addCyl(g, 0.48, 0.12, 0.35, 8, this.slateMat, 0, 4.35, 0);
+    addCyl(g, 0.12, 0.12, 0.85, 6, glowMat, 0, 5.15, 0);
+    if (this.flickerLights.length < 4) {
+      const pl = new PointLight(0x38bdf8, 3.8, 18, 1.5);
+      pl.position.set(0, 3.2, 2.1);
+      g.add(pl);
+      this.flickerLights.push(pl);
+    }
+    const label = makeNameplateSprite(town.name, this.zone.townSubtitle, accentHex);
+    label.position.set(0, 6.8, 0);
     g.add(label);
     return g;
   }
