@@ -150,6 +150,15 @@ import {
   EXPEDITION_OATH_IDS,
   EXPEDITION_OATHS,
   CALDER_TECH_COUNTER_DE,
+  SIEGE_WALL_COL,
+  SIEGE_GATE_ROW,
+  SIEGE_GATE_PROP_ID,
+  SIEGE_GATE_HP_BY_TIER,
+  SIEGE_WALL_COVER_PCT,
+  CAMPAIGN_CHAPTERS_DE,
+  type CampaignActId,
+  type CampaignChoiceDef,
+  type CampaignChapterDef,
   type SealCrisisPhase,
   type SealDef,
   type ExpeditionOathId,
@@ -572,6 +581,19 @@ export interface FortressBattlefieldContext {
   summaryLabels: string[];
 }
 
+export interface SiegeBattleState {
+  isSiege: boolean;
+  fortressName: string;
+  wallCol: number;
+  gateRow: number;
+  gatePropId: string;
+  gateHp: number;
+  gateMaxHp: number;
+  gateBreached: boolean;
+  wallCoverPct: number;
+  bastionTier: number;
+}
+
 export interface Combat {
   units: Combatant[];
   order: number[];
@@ -580,6 +602,7 @@ export interface Combat {
   log: string[];
   kind: "monster" | "hero" | "siege";
   siegeWall?: boolean;
+  siegeState?: SiegeBattleState | null;
   monsterIndex: number | null;
   destX: number;
   destY: number;
@@ -626,6 +649,7 @@ export interface CombatAction {
   surface?: SurfaceId;
   chainIds?: string[];
   knockback?: KnockbackResult;
+  gateBreachedNow?: boolean;
 }
 
 export interface HeroMoveTelemetry {
@@ -691,6 +715,15 @@ export interface Game {
   aiTelemetry?: { lastDayMs: number; fieldsComputed: number; roamersMoved: number; day: number };
   oaths?: ExpeditionOathId[];
   sevenSeals?: SevenSealsState | null;
+  campaign?: CampaignState | null;
+}
+
+export interface CampaignState {
+  currentAct: CampaignActId;
+  pendingAct: CampaignActId | null;
+  choices: Partial<Record<CampaignActId, string>>;
+  completedActs: CampaignActId[];
+  chronicleNotes: string[];
 }
 
 export interface PleromaRift {
@@ -1698,6 +1731,8 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (hasSteam && A.ranged) raw *= 0.85;
   const ignoreRubble = Boolean((attTech && attTech.siegePropBonusPct > 0) || (attProg.evolutionActive && attProg.evolution === "aether_arbalest"));
   if (hasRubble && A.ranged && !ignoreRubble) raw *= 0.85;
+  const siegeCover = g.combat ? getSiegeCoverReduction(g.combat, def, A.ranged) : 0;
+  if (siegeCover > 0) raw *= 1 - siegeCover;
   if ((defSurface === "fire" || defTile?.surface === "fire") && opts?.isFire) raw *= 1.1;
   return Math.max(1, Math.floor(raw));
 }
@@ -2240,6 +2275,7 @@ export function preview(
     c.terrain === "forest" ? "Wald-Deckung" : "",
     c.arenaMod ? ARENA_MODIFIERS[c.arenaMod].name : "",
     ranged && surfaceOf(c, def.side) === "steam" ? "Dampfnebel −15 %" : "",
+    getSiegeCoverReduction(c, def, ranged) > 0 ? `Wehrgang −${Math.round(getSiegeCoverReduction(c, def, ranged) * 100)} %` : "",
     isFlanking(c, att, def, heroForSide(g, def.side)) ? "Flanke" : "",
     c.exposed === target ? "bloß" : "",
     c.props?.some((p) => p.intact && p.allyAura && p.side === att.side) ? "Archonten-Pylon (+1)" : "",
@@ -2667,6 +2703,8 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
     if (hasCoil) dmg = Math.round(dmg * 1.15);
     const isOvercharged = heroHasOvercharge(caster);
     if (isOvercharged) dmg = Math.round(dmg * (1 + OVERCHARGE_SPEC.dmgBonusPct));
+    const siegeCover = getSiegeCoverReduction(c, tgt, true);
+    if (siegeCover > 0) dmg = Math.max(1, Math.round(dmg * (1 - siegeCover)));
     const tags = [
       combo ? "bloß +25 %" : "",
       terrainBoost ? (c.terrain === "water" ? "Wasser +15 %" : "Sand +15 %") : "",
@@ -2676,6 +2714,7 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
       arch ? "Erzmagier +20 %" : "",
       frost ? "Blutfrost +10 %" : "",
       hasCoil ? "Archonten-Spule +15 %" : "",
+      siegeCover > 0 ? `Wehrgang −${Math.round(siegeCover * 100)} %` : "",
       isOvercharged ? `Überladung +15 % (−${overchargeBurn} LP)` : "",
     ].filter(Boolean);
     return { dmg, note: tags.length ? tags.join(", ") : "Direktschaden", overchargeBurn };
@@ -2885,7 +2924,41 @@ function beginCombat(
       allyAura: true,
     });
   }
-  const startLogLine = terrainNote ? `Das Feld ist offen (${terrainNote}).` : "Das Feld ist offen.";
+  let siegeState: SiegeBattleState | null = null;
+  if (kind === "siege") {
+    const siegeTown = townAt(g, destX, destY);
+    const bastionTier = siegeTown?.economy?.slots
+      ? Math.max(0, ...siegeTown.economy.slots.map((s) => (s?.chain === "bastion" ? s.tier : 0)))
+      : 0;
+    const clampedTier = Math.max(0, Math.min(3, bastionTier));
+    const gateMaxHp = SIEGE_GATE_HP_BY_TIER[clampedTier] ?? 120;
+    siegeState = {
+      isSiege: true,
+      fortressName: siegeTown?.name ?? fortressContext?.townName ?? "Kronmark-Festung",
+      wallCol: SIEGE_WALL_COL,
+      gateRow: SIEGE_GATE_ROW,
+      gatePropId: SIEGE_GATE_PROP_ID,
+      gateHp: gateMaxHp,
+      gateMaxHp,
+      gateBreached: false,
+      wallCoverPct: SIEGE_WALL_COVER_PCT,
+      bastionTier: clampedTier,
+    };
+    props.push({
+      id: SIEGE_GATE_PROP_ID,
+      kind: "siege_gate",
+      side: 1,
+      intact: true,
+      x: SIEGE_WALL_COL,
+      y: SIEGE_GATE_ROW,
+      hp: gateMaxHp,
+    });
+  }
+  const startLogLine = siegeState
+    ? `Belagerung von ${siegeState.fortressName}: Festungsmauer (Spalte ${siegeState.wallCol + 1}) & Torhaus (${siegeState.gateMaxHp} LP).`
+    : terrainNote
+      ? `Das Feld ist offen (${terrainNote}).`
+      : "Das Feld ist offen.";
   const combatLog = fortressContext?.summaryLabels.length
     ? [`Festungs-Einfluss (${fortressContext.townName}): ${fortressContext.summaryLabels.join(" · ")}`, startLogLine]
     : [startLogLine];
@@ -2897,6 +2970,7 @@ function beginCombat(
     terrain: fieldTerrain,
     log: combatLog,
     kind,
+    ...(siegeState ? { siegeState } : {}),
     monsterIndex,
     destX,
     destY,
@@ -4171,6 +4245,7 @@ export function endTurn(state: Game): Game {
   const roamersMoved = evaluateRoamerBehavior(g);
   tickWorldBoss(g);
   tickSevenSeals(g);
+  tickCampaignChapter(g);
   emitDailyWorldRumors(g);
   const aiElapsed = Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - aiT0);
   g.aiTelemetry = {
@@ -5291,6 +5366,18 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     g.sevenSeals.openedSeals = Math.max(0, Math.min(SEVEN_SEALS_MAX_SEALS, Math.floor(g.sevenSeals.openedSeals ?? 0)));
     g.sevenSeals.sealedCount = Math.max(0, Math.min(SEVEN_SEALS_MAX_SEALS, Math.floor(g.sevenSeals.sealedCount ?? 0)));
   }
+  if (g.campaign && typeof g.campaign === "object") {
+    const validAct = (a: unknown): a is CampaignActId => a === 1 || a === 2 || a === 3;
+    g.campaign.currentAct = validAct(g.campaign.currentAct) ? g.campaign.currentAct : 1;
+    g.campaign.pendingAct = validAct(g.campaign.pendingAct) ? g.campaign.pendingAct : null;
+    if (!g.campaign.choices || typeof g.campaign.choices !== "object") g.campaign.choices = {};
+    g.campaign.completedActs = Array.isArray(g.campaign.completedActs)
+      ? Array.from(new Set(g.campaign.completedActs.filter(validAct))).sort((a, b) => a - b)
+      : [];
+    g.campaign.chronicleNotes = Array.isArray(g.campaign.chronicleNotes)
+      ? g.campaign.chronicleNotes.filter((n): n is string => typeof n === "string").slice(0, 12)
+      : [];
+  }
   if (g.coop) {
     const merged = new Array<boolean>(cells);
     for (let i = 0; i < cells; i++) merged[i] = Boolean(g.seen[0][i] || g.seen[1][i]);
@@ -5899,6 +5986,7 @@ export function abilityPreview(
     ab.stun ? `Betäubt (-${ab.stun} Init)` : "",
     ab.id === "alch_vial" ? "Öl/Wasser-Phiole (3 Felder)" : "",
     ab.id === "archon_seal" ? "Löst Schild & Schutz" : "",
+    getSiegeCoverReduction(c, def, ranged) > 0 ? `Wehrgang −${Math.round(getSiegeCoverReduction(c, def, ranged) * 100)} %` : "",
     overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "",
     knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß 1 Feld" : "") : "",
   ].filter(Boolean);
@@ -6410,6 +6498,8 @@ export interface PropPreviewResult {
   statusTag?: string;
   note: string;
   knockback?: KnockbackResult;
+  gateBreachedNow?: boolean;
+  gateHpRemaining?: number;
 }
 
 const MAX_PROP_CHAIN_STEPS = 3;
@@ -6452,13 +6542,66 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
   let primaryTargetIdx: number | null = null;
   let lastStatus: string | undefined;
   let firstKnockback: KnockbackResult | undefined;
+  let gateBreachedNow = false;
+  let gateHpRemaining: number | undefined;
 
   while (queue.length > 0 && chainIds.length < MAX_PROP_CHAIN_STEPS) {
     const prop = queue.shift()!;
     if (!prop.intact || visited.has(prop.id)) continue;
     visited.add(prop.id);
-    prop.intact = false;
     chainIds.push(prop.id);
+
+    if (prop.kind === "siege_gate") {
+      const att = activeUnit(c);
+      const attUnit = att ? UNITS[att.unitId] : null;
+      const base =
+        att && attUnit
+          ? Math.max(12, Math.round(((attUnit.min + attUnit.max) / 2) * att.count))
+          : 28;
+      const isHeavySiege = att
+        ? att.unitId === "ogre" || att.unitId === "automaton" || att.unitId === "wyrm" || att.unitId === "rider"
+        : false;
+      const attPlayerIdx = att && att.side === 0 ? g.turn : otherIndex(g.turn);
+      const techSiegeBonus = getTechBonuses(g, attPlayerIdx).siegePropBonusPct ?? 0;
+      const rangedFactor = attUnit?.ranged && techSiegeBonus <= 0 ? 0.75 : 1;
+      const heavyFactor = isHeavySiege ? 1.5 : 1;
+      const gateDmg = Math.max(10, Math.round(base * heavyFactor * rangedFactor * (1 + techSiegeBonus)));
+      if (c.siegeState && c.siegeState.isSiege && !c.siegeState.gateBreached) {
+        c.siegeState.gateHp = Math.max(0, c.siegeState.gateHp - gateDmg);
+        prop.hp = c.siegeState.gateHp;
+        gateHpRemaining = c.siegeState.gateHp;
+        totalDmg += gateDmg;
+        if (c.siegeState.gateHp <= 0) {
+          c.siegeState.gateBreached = true;
+          prop.intact = false;
+          if (c.grid && prop.x != null && prop.y != null) {
+            const gt = c.grid[gridCellIdx(prop.x, prop.y)];
+            if (gt) gt.propId = null;
+          }
+          gateBreachedNow = true;
+          lastStatus = "breach";
+          notes.push(`Torhaus zerstört (−${gateDmg} LP) · Bresche offen!`);
+          c.log = [
+            `Bresche! Das Festungstor von ${c.siegeState.fortressName} zerbirst (−${gateDmg} LP) — der Durchmarsch ist offen!`,
+            ...c.log,
+          ].slice(0, 8);
+        } else {
+          prop.intact = true;
+          notes.push(
+            `Torhaus −${gateDmg} LP (${c.siegeState.gateHp}/${c.siegeState.gateMaxHp}${isHeavySiege ? " · Belagerungs-Bonus" : ""})`
+          );
+          c.log = [
+            `${attUnit ? attUnit.name : "Angreifer"} rammt das Festungstor (−${gateDmg} LP, Rest ${c.siegeState.gateHp}/${c.siegeState.gateMaxHp}).`,
+            ...c.log,
+          ].slice(0, 8);
+        }
+      } else {
+        prop.intact = false;
+      }
+      continue;
+    }
+
+    prop.intact = false;
 
     const side = prop.side;
     const curSurface = surfaceOf(c, side);
@@ -6622,6 +6765,8 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
     chainIds,
     ...(lastStatus ? { statusTag: lastStatus } : {}),
     ...(firstKnockback ? { knockback: firstKnockback } : {}),
+    ...(gateBreachedNow ? { gateBreachedNow: true } : {}),
+    ...(gateHpRemaining !== undefined ? { gateHpRemaining } : {}),
     note: notes.join(" · "),
   };
 }
@@ -6664,6 +6809,7 @@ export function triggerArenaProp(state: Game, propId: string): Game {
     chainIds: res.chainIds,
     ...(res.statusTag ? { statusTag: res.statusTag } : {}),
     ...(res.knockback ? { knockback: res.knockback } : {}),
+    ...(res.gateBreachedNow ? { gateBreachedNow: true } : {}),
     killedAll: res.killedAll,
   };
   att.acted = true;
@@ -6997,8 +7143,24 @@ function getOrthogonalNeighbors(x: number, y: number): Array<{ x: number; y: num
   return out;
 }
 
+export function isSiegeWallBlocked(c: Combat, x: number, y: number): boolean {
+  const ss = c.siegeState;
+  if (!ss || !ss.isSiege) return false;
+  if (x !== ss.wallCol) return false;
+  if (y === ss.gateRow) return !ss.gateBreached;
+  return true;
+}
+
+export function getSiegeCoverReduction(c: Combat, target: Combatant, isRanged: boolean): number {
+  const ss = c.siegeState;
+  if (!ss || !ss.isSiege || ss.gateBreached || !isRanged || target.side !== 1) return 0;
+  if (target.x != null && target.x < ss.wallCol) return 0;
+  return Math.max(0, Math.min(0.6, ss.wallCoverPct));
+}
+
 function isCombatCellBlocked(c: Combat, x: number, y: number, self?: Combatant): boolean {
   if (x < 0 || x >= COMBAT_GRID_COLS || y < 0 || y >= COMBAT_GRID_ROWS) return true;
+  if (isSiegeWallBlocked(c, x, y)) return true;
   const tile = c.grid?.[gridCellIdx(x, y)];
   if (tile?.propId) {
     const prop = c.props?.find((p) => p.id === tile.propId && p.intact);
@@ -7053,7 +7215,7 @@ function ensureGridConnectivity(grid: CombatGridTile[], props: CombatProp[]) {
   // Entferne blockierende Objekte deterministisch, bis links <-> rechts verbunden ist
   for (let i = props.length - 1; i >= 0; i--) {
     const p = props[i];
-    if (!p.intact || p.x == null || p.y == null) continue;
+    if (!p.intact || p.x == null || p.y == null || p.kind === "siege_gate") continue;
     const tile = grid[gridCellIdx(p.x, p.y)];
     if (tile) tile.propId = null;
     p.intact = false;
@@ -7118,11 +7280,28 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
 
   // Arena-Props in der Mitte (x ∈ 2..6) platzieren, Zeilen y=1 und y=3 nicht beide blockieren
   const usedPropCells = new Set<number>();
+  if (c.siegeState?.isSiege) {
+    for (let wy = 0; wy < COMBAT_GRID_ROWS; wy++) {
+      const wk = gridCellIdx(c.siegeState.wallCol, wy);
+      usedPropCells.add(wk);
+      grid[wk].surface = "none";
+    }
+  }
   const preferredCols = [3, 5, 4, 2, 6];
   const preferredRows = [2, 0, 4, 1, 3];
   for (let i = 0; i < (c.props?.length ?? 0); i++) {
     const prop = c.props![i];
     if (!prop.intact) continue;
+    if (prop.kind === "siege_gate" && c.siegeState?.isSiege) {
+      const gx = c.siegeState.wallCol;
+      const gy = c.siegeState.gateRow;
+      const gk = gridCellIdx(gx, gy);
+      prop.x = gx;
+      prop.y = gy;
+      grid[gk].propId = prop.id;
+      usedPropCells.add(gk);
+      continue;
+    }
     let placed = false;
     for (let attempt = 0; attempt < 25 && !placed; attempt++) {
       const px = preferredCols[(i + Math.floor(rng() * preferredCols.length) + attempt) % preferredCols.length];
@@ -8533,8 +8712,8 @@ export function resolveKnockback(
   const ny = ty + dy;
   const targetMaxHp = unitHealth(target.unitId, target.upgraded, target.branch, target);
 
-  // Fall 2: Arena-Rand / Wand
-  if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS) {
+  // Fall 2: Arena-Rand / Wand / Belagerungsmauer
+  if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
     const wallDmg = Math.max(4, Math.min(22, Math.round(targetMaxHp * 0.12)));
     applyDamage(target, wallDmg);
     const exposedApplied = target.count > 0;
@@ -9429,15 +9608,17 @@ export function getFortressBattlefieldContext(
 export function getReliquaryDiscount(
   g: Game,
   side: 0 | 1 = g.turn,
-): { discountPct: number; costMul: number; edictActive: boolean; oathActive: boolean } {
+): { discountPct: number; costMul: number; edictActive: boolean; oathActive: boolean; campaignActive: boolean } {
   const edictActive = g.towns.some((t) => t.owner === side && t.economy?.edict === "nigredo_harvest");
   const oathActive = hasExpeditionOath(g, "iron_tithe");
+  const campaignActive = g.campaign?.choices?.[2] === "relic_dissection";
   const rawPct =
     (edictActive ? NIGREDO_RELIQUARY_DISCOUNT_PCT : 0) +
-    (oathActive ? IRON_TITHE_RELIQUARY_DISCOUNT_PCT : 0);
+    (oathActive ? IRON_TITHE_RELIQUARY_DISCOUNT_PCT : 0) +
+    (campaignActive ? 10 : 0);
   const discountPct = Math.min(MAX_RELIQUARY_DISCOUNT_PCT, rawPct);
   const costMul = Math.round((1 - discountPct / 100) * 100) / 100;
-  return { discountPct, costMul, edictActive, oathActive };
+  return { discountPct, costMul, edictActive, oathActive, campaignActive };
 }
 
 function applyCostDiscount(cost: Partial<Record<ResKey, number>>, costMul: number): Partial<Record<ResKey, number>> {
@@ -9863,7 +10044,216 @@ export function clearExpeditionChronicle(): void {
   }
 }
 
+
+// ── Pass 20: 3-Akt-Kampagne mit verzweigten Entscheidungen ──
+
+function createInitialCampaignState(day: number): CampaignState {
+  return {
+    currentAct: 1,
+    pendingAct: day >= 1 ? 1 : null,
+    choices: {},
+    completedActs: [],
+    chronicleNotes: [],
+  };
+}
+
+export function getCampaignState(g: Game): CampaignState {
+  if (!g.campaign) {
+    return createInitialCampaignState(g.day);
+  }
+  return {
+    currentAct: g.campaign.currentAct,
+    pendingAct: g.campaign.pendingAct,
+    choices: { ...g.campaign.choices },
+    completedActs: [...g.campaign.completedActs],
+    chronicleNotes: [...g.campaign.chronicleNotes],
+  };
+}
+
+export function tickCampaignChapter(g: Game): CampaignState {
+  if (!g.campaign) {
+    g.campaign = createInitialCampaignState(g.day);
+  }
+  const c = g.campaign;
+  const act1Done = Boolean(c.choices[1]);
+  const act2Done = Boolean(c.choices[2]);
+  const act3Done = Boolean(c.choices[3]);
+
+  if (!act1Done) {
+    c.currentAct = 1;
+    c.pendingAct = g.day >= 1 ? 1 : null;
+    return getCampaignState(g);
+  }
+
+  if (!act2Done) {
+    if (g.day >= 11) {
+      const newlyUnlocked = c.pendingAct !== 2;
+      c.currentAct = 2;
+      c.pendingAct = 2;
+      if (newlyUnlocked) {
+        const ch = CAMPAIGN_CHAPTERS_DE[1];
+        pushWorldTicker(g, {
+          day: g.day,
+          category: "diplomacy",
+          speaker: "Kronmark-Chronik",
+          text: `${ch.title} erwacht — eine Entscheidung über das Gefäß des Demiurgen steht an.`,
+        });
+      }
+    } else {
+      c.currentAct = 1;
+      c.pendingAct = null;
+    }
+    return getCampaignState(g);
+  }
+
+  if (!act3Done) {
+    const crisisActive = Boolean(g.sevenSeals && g.sevenSeals.openedSeals > 0);
+    if (g.day >= 25 || crisisActive) {
+      const newlyUnlocked = c.pendingAct !== 3;
+      c.currentAct = 3;
+      c.pendingAct = 3;
+      if (newlyUnlocked) {
+        const ch = CAMPAIGN_CHAPTERS_DE[2];
+        pushWorldTicker(g, {
+          day: g.day,
+          category: "diplomacy",
+          speaker: "Kronmark-Chronik",
+          text: `${ch.title} bricht an — die Wahl zwischen Pleroma-Opfer und Archonten-Tribut entscheidet die Endkrise.`,
+        });
+      }
+    } else {
+      c.currentAct = 2;
+      c.pendingAct = null;
+    }
+    return getCampaignState(g);
+  }
+
+  c.currentAct = 3;
+  c.pendingAct = null;
+  return getCampaignState(g);
+}
+
+export function chooseCampaignBranch(state: Game, actId: CampaignActId, choiceId: string): Game {
+  const chapter = CAMPAIGN_CHAPTERS_DE.find((ch) => ch.act === actId);
+  if (!chapter) return state;
+  const choice = chapter.choices.find((ch) => ch.id === choiceId);
+  if (!choice) return state;
+
+  const existing = state.campaign;
+  if (existing?.choices?.[actId]) return state; // Einmal pro Akt wählbar (idempotent)
+  if (actId === 2 && !existing?.choices?.[1]) return state;
+  if (actId === 3 && !existing?.choices?.[2]) return state;
+  const crisisActive = Boolean(state.sevenSeals && state.sevenSeals.openedSeals > 0);
+  if (state.day < chapter.minDay && !(actId === 3 && crisisActive)) return state;
+
+  const g = cloneGame(state);
+  if (!g.campaign) {
+    g.campaign = createInitialCampaignState(g.day);
+  }
+  const c = g.campaign;
+  const side = g.turn;
+  const p = g.players[side];
+  const ownTowns = g.towns.filter((t) => t.owner === side);
+
+  if (actId === 1 && choiceId === "iron_confiscation") {
+    p.resources.gold += 500;
+    p.resources.ore += 5;
+    for (const t of ownTowns) {
+      const eco = ensureTownEconomy(t);
+      eco.order = Math.max(-100, Math.min(100, eco.order - 12));
+    }
+    recordFactionMemory(g, "guild", "high_tariff", -10);
+    recordFactionMemory(g, "order", "embargo", -15);
+  } else if (actId === 1 && choiceId === "hermetic_pact") {
+    p.resources.gold = Math.max(0, p.resources.gold - 250);
+    if (p.research?.active) {
+      p.research.active.daysLeft = Math.max(1, p.research.active.daysLeft - 2);
+    } else {
+      p.hero.xp = (p.hero.xp ?? 0) + 250;
+      p.hero.maxMana = (p.hero.maxMana ?? 0) + 10;
+      p.hero.mana = Math.min(p.hero.maxMana, (p.hero.mana ?? 0) + 10);
+    }
+    recordFactionMemory(g, "order", "shared_defense", 18);
+    recordFactionMemory(g, "guild", "trade_pact", 15);
+  } else if (actId === 2 && choiceId === "relic_dissection") {
+    p.resources.crystal += 2;
+    p.resources.gems += 2;
+    recordFactionMemory(g, "calder", "embargo", -18);
+  } else if (actId === 2 && choiceId === "seal_anchoring") {
+    for (const t of ownTowns) {
+      const eco = ensureTownEconomy(t);
+      eco.order = Math.max(-100, Math.min(100, eco.order + 15));
+      for (const slot of eco.slots) {
+        if (slot?.chain === "bastion" && slot.building) {
+          slot.building.daysLeft = Math.max(1, slot.building.daysLeft - 1);
+        }
+      }
+      if (!t.garrison) t.garrison = [];
+      const pikeStack = t.garrison.find((s) => s.unitId === "pike");
+      if (pikeStack) pikeStack.count += 4;
+      else t.garrison.push({ unitId: "pike", count: 4 });
+    }
+    recordFactionMemory(g, "order", "shared_defense", 15);
+  } else if (actId === 3 && choiceId === "pleroma_sacrifice") {
+    p.resources.gold = Math.max(0, p.resources.gold - 300);
+    p.resources.crystal = Math.max(0, p.resources.crystal - 2);
+    p.resources.gems = Math.max(0, p.resources.gems - 1);
+    const openRift = g.sevenSeals?.activeRifts.find((r) => !r.sealed);
+    if (openRift && g.sevenSeals) {
+      openRift.sealed = true;
+      openRift.sealedBy = side;
+      openRift.sealedDay = g.day;
+      g.sevenSeals.sealedCount = g.sevenSeals.activeRifts.filter((r) => r.sealed).length;
+      if (g.sevenSeals.openedSeals > 0 && g.sevenSeals.sealedCount >= g.sevenSeals.openedSeals) {
+        g.sevenSeals.phase = "sealed";
+        g.sevenSeals.resolvedDay = g.day;
+      }
+    }
+    p.hero.attack += 1;
+    p.hero.xp = (p.hero.xp ?? 0) + 300;
+    recordFactionMemory(g, "order", "common_enemy", 20);
+  } else if (actId === 3 && choiceId === "archon_tribute") {
+    p.resources.gold += 400;
+    for (const tr of g.tradeRoutes ?? []) {
+      if (tr.owner === side) {
+        tr.escortLevel = Math.max(1, tr.escortLevel) as 0 | 1 | 2;
+        tr.raidedDaysLeft = 0;
+      }
+    }
+    recordFactionMemory(g, "guild", "trade_pact", 18);
+    recordFactionMemory(g, "order", "treaty_broken", -20);
+  }
+
+  c.choices[actId] = choiceId;
+  if (!c.completedActs.includes(actId)) {
+    c.completedActs = [...c.completedActs, actId].sort((a, b) => a - b);
+  }
+  c.pendingAct = null;
+
+  const note = `Tag ${g.day} · ${chapter.title}: ${choice.title} (${choice.consequenceLabel})`;
+  c.chronicleNotes = [...c.chronicleNotes, note].slice(-12);
+  pushLog(g, `Kampagne — ${chapter.title}: ${choice.title} gewählt.`);
+  pushWorldTicker(g, {
+    day: g.day,
+    category: "diplomacy",
+    speaker: "Kronmark-Chronik",
+    text: `${chapter.title}: ${choice.title} — ${choice.subtitle}.`,
+  });
+
+  tickCampaignChapter(g);
+  return g;
+}
+
 export {
+  SIEGE_WALL_COL,
+  SIEGE_GATE_ROW,
+  SIEGE_GATE_PROP_ID,
+  SIEGE_GATE_HP_BY_TIER,
+  SIEGE_WALL_COVER_PCT,
+  CAMPAIGN_CHAPTERS_DE,
+  type CampaignActId,
+  type CampaignChoiceDef,
+  type CampaignChapterDef,
   FORTRESS_BATTLEFIELD_RADIUS,
   NIGREDO_RELIQUARY_DISCOUNT_PCT,
   IRON_TITHE_RELIQUARY_DISCOUNT_PCT,

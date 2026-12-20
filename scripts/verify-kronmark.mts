@@ -207,6 +207,17 @@ import {
   decodeFogBitset,
   decodeFogBitsetLevels,
   serializeSave,
+  isSiegeWallBlocked,
+  getSiegeCoverReduction,
+  CAMPAIGN_CHAPTERS_DE,
+  getCampaignState,
+  tickCampaignChapter,
+  chooseCampaignBranch,
+  SIEGE_WALL_COL,
+  SIEGE_GATE_ROW,
+  SIEGE_GATE_PROP_ID,
+  SIEGE_GATE_HP_BY_TIER,
+  SIEGE_WALL_COVER_PCT,
   deserializeSave,
   SEVEN_SEALS_START_DAY,
   SEVEN_SEALS_ARCHON_OATH_START_DAY,
@@ -4932,6 +4943,239 @@ function totalHp(u: Combatant) {
       coopRunA.sealsOpened >= 5 &&
       coopDeterministic,
     `day=${coopRunA.day}, maxGold=${coopRunA.maxGoldSeen}, avgAi=${coopRunA.avgAiMs}ms, det=${coopDeterministic}`
+  );
+}
+
+
+// ── Pass 20: Phase 3 — Taktische Belagerungskämpfe (9×5) & 3-Akt-Kampagne ──
+{
+  function setupSiegeCombat(seed: number, bastionTier: 0 | 1 | 2 | 3, attackerArmy: Array<{ unitId: "pike" | "bow" | "rider" | "ogre" | "automaton"; count: number }>) {
+    const gS = startMapGame(seed, "off");
+    const enemyTown = gS.towns.find((t) => t.owner === 1)!;
+    enemyTown.garrison = [{ unitId: "pike", count: 8 }, { unitId: "bow", count: 6 }];
+    enemyTown.buildings = ["barracks", "archery"];
+    if (bastionTier > 0) {
+      const eco = getTownEconomy(gS, enemyTown.id)!;
+      eco.slots[0] = { chain: "bastion", tier: bastionTier, building: null };
+      enemyTown.economy = eco;
+    }
+    gS.players[1].hero.x = 0;
+    gS.players[1].hero.y = 0;
+    gS.players[0].hero.x = Math.max(0, enemyTown.x - 1);
+    gS.players[0].hero.y = enemyTown.y;
+    gS.players[0].hero.mp = 20;
+    gS.players[0].hero.army = attackerArmy;
+    gS.players[0].hero.mana = 30;
+    gS.players[0].hero.maxMana = 30;
+    gS.players[0].hero.spells = ["bolt", "bless", "ward", "shatter"];
+    gS.terrain[enemyTown.y * gS.w + gS.players[0].hero.x] = "road";
+    gS.terrain[enemyTown.y * gS.w + enemyTown.x] = "road";
+    gS.monsters = gS.monsters.filter((m) => !(m.x === enemyTown.x && m.y === enemyTown.y));
+    gS.seen[0][enemyTown.y * gS.w + enemyTown.x] = true;
+    gS.seen[0][enemyTown.y * gS.w + gS.players[0].hero.x] = true;
+    return tryMove(gS, enemyTown.x, enemyTown.y);
+  }
+
+  // 215. Belagerung: Mauerblockade vor Bresche, Bastions-Tier-Skalierung, Torhaus-Schaden & Breschen-Durchmarsch
+  const gSiegeT0 = setupSiegeCombat(2001, 0, [{ unitId: "ogre", count: 6 }]);
+  const gSiegeT2 = setupSiegeCombat(2001, 2, [{ unitId: "ogre", count: 6 }]);
+  const ss0 = gSiegeT0.combat?.siegeState;
+  const ss2 = gSiegeT2.combat?.siegeState;
+  const wallAllBlockedBefore = ss0 ? [0, 1, 2, 3, 4].every((y) => isSiegeWallBlocked(gSiegeT0.combat!, ss0.wallCol, y)) : false;
+  const gSiegeMove = JSON.parse(JSON.stringify(gSiegeT0)) as Game;
+  const cM = gSiegeMove.combat!;
+  const attIdxM = cM.units.findIndex((u) => u.side === 0 && u.count > 0);
+  const defIdxM = cM.units.findIndex((u) => u.side === 1 && u.count > 0);
+  cM.order = [attIdxM, ...cM.order.filter((i) => i !== attIdxM)];
+  cM.cursor = 0;
+  cM.units[attIdxM].x = 4;
+  cM.units[attIdxM].y = 2;
+  cM.units[attIdxM].mp = 6;
+  cM.units[defIdxM].x = 6;
+  cM.units[defIdxM].y = 2;
+  const reachBefore = getReachableCells(gSiegeMove, attIdxM);
+  const canCrossBefore = reachBefore.some((cell) => cell.x >= SIEGE_WALL_COL);
+  const approachBefore = pickApproachCell(cM, cM.units[attIdxM], cM.units[defIdxM]);
+  const gatePrev1 = propPreview(gSiegeMove, SIEGE_GATE_PROP_ID);
+  let gAfterGate = triggerArenaProp(gSiegeMove, SIEGE_GATE_PROP_ID);
+  const gateHpAfter1 = gAfterGate.combat!.siegeState!.gateHp;
+  const previewGateParity = gatePrev1 != null && gatePrev1.dmg === SIEGE_GATE_HP_BY_TIER[0] - gateHpAfter1;
+  let guardSteps = 0;
+  let breachedFlagSeen = Boolean(gAfterGate.combat?.lastAction?.gateBreachedNow);
+  while (gAfterGate.combat && !gAfterGate.combat.siegeState!.gateBreached && guardSteps < 8) {
+    guardSteps++;
+    const cNow = gAfterGate.combat;
+    cNow.units[attIdxM].acted = false;
+    cNow.order = [attIdxM, ...cNow.order.filter((i) => i !== attIdxM)];
+    cNow.cursor = 0;
+    gAfterGate = triggerArenaProp(gAfterGate, SIEGE_GATE_PROP_ID);
+    if (gAfterGate.combat?.lastAction?.gateBreachedNow) breachedFlagSeen = true;
+  }
+  const ssAfter = gAfterGate.combat!.siegeState!;
+  const gateOpenAfter = !isSiegeWallBlocked(gAfterGate.combat!, SIEGE_WALL_COL, SIEGE_GATE_ROW);
+  const flankingWallsStillBlocked = [0, 1, 3, 4].every((y) => isSiegeWallBlocked(gAfterGate.combat!, SIEGE_WALL_COL, y));
+  gAfterGate.combat!.units[attIdxM].x = 4;
+  gAfterGate.combat!.units[attIdxM].y = 2;
+  gAfterGate.combat!.units[attIdxM].mp = 6;
+  const reachAfter = getReachableCells(gAfterGate, attIdxM);
+  const canCrossAfter = reachAfter.some((cell) => cell.x === SIEGE_WALL_COL && cell.y === SIEGE_GATE_ROW);
+  const approachAfter = pickApproachCell(gAfterGate.combat!, gAfterGate.combat!.units[attIdxM], gAfterGate.combat!.units[defIdxM]);
+  check(
+    "Pass 20 Belagerung (9×5): Mauerblockade, Bastions-Tier-Skalierung, Torhaus-Parität & Breschen-Durchmarsch",
+    Boolean(ss0?.isSiege) &&
+      ss0?.wallCol === SIEGE_WALL_COL &&
+      ss0?.gateRow === SIEGE_GATE_ROW &&
+      ss0?.gateMaxHp === SIEGE_GATE_HP_BY_TIER[0] &&
+      ss2?.bastionTier === 2 &&
+      ss2?.gateMaxHp === SIEGE_GATE_HP_BY_TIER[2] &&
+      wallAllBlockedBefore &&
+      !canCrossBefore &&
+      approachBefore === null &&
+      previewGateParity &&
+      ssAfter.gateBreached &&
+      breachedFlagSeen &&
+      gateOpenAfter &&
+      flankingWallsStillBlocked &&
+      canCrossAfter &&
+      approachAfter !== null &&
+      approachAfter.x === SIEGE_WALL_COL &&
+      approachAfter.y === SIEGE_GATE_ROW,
+    "t0=" + ss0?.gateMaxHp + ", t2=" + ss2?.gateMaxHp + ", crossBefore=" + canCrossBefore + ", parity=" + previewGateParity + ", breached=" + ssAfter.gateBreached + ", flag=" + breachedFlagSeen + ", crossAfter=" + canCrossAfter
+  );
+
+  // 216. Belagerung: Wehrgang-Deckungsbonus (−25 % Fernkampf) & 100 % preview/abilityPreview/spellPreview Parität
+  const gCov = setupSiegeCombat(2002, 1, [{ unitId: "bow", count: 14 }]);
+  const cCov = gCov.combat!;
+  const bowIdx = cCov.units.findIndex((u) => u.side === 0 && u.unitId === "bow");
+  const defCovIdx = cCov.units.findIndex((u) => u.side === 1 && u.count > 0);
+  cCov.order = [bowIdx, ...cCov.order.filter((i) => i !== bowIdx)];
+  cCov.cursor = 0;
+  const coverRangedBefore = getSiegeCoverReduction(cCov, cCov.units[defCovIdx], true);
+  const coverMeleeBefore = getSiegeCoverReduction(cCov, cCov.units[defCovIdx], false);
+  const pvRanged = preview(gCov, defCovIdx)!;
+  const hpDefBefore = totalHp(cCov.units[defCovIdx]);
+  const gCovAfterAtk = attackTarget(gCov, defCovIdx);
+  const dealtRanged = gCovAfterAtk.combat ? hpDefBefore - totalHp(gCovAfterAtk.combat.units[defCovIdx]) : hpDefBefore;
+  const abPrev = abilityPreview(gCov, defCovIdx)!;
+  const gCovAfterAb = useUnitAbility(gCov, defCovIdx);
+  const dealtAb = gCovAfterAb.combat ? hpDefBefore - totalHp(gCovAfterAb.combat.units[defCovIdx]) : hpDefBefore;
+  const spPrevBefore = spellPreview(gCov, "bolt", defCovIdx)!;
+  const gCovAfterSpell = castSpell(gCov, "bolt", defCovIdx);
+  const dealtSpell = gCovAfterSpell.combat ? hpDefBefore - totalHp(gCovAfterSpell.combat.units[defCovIdx]) : hpDefBefore;
+  const gCovBreached = JSON.parse(JSON.stringify(gCov)) as Game;
+  gCovBreached.combat!.siegeState!.gateBreached = true;
+  const coverAfterBreach = getSiegeCoverReduction(gCovBreached.combat!, gCovBreached.combat!.units[defCovIdx], true);
+  const pvAfterBreach = preview(gCovBreached, defCovIdx)!;
+  const spPrevAfter = spellPreview(gCovBreached, "bolt", defCovIdx)!;
+  check(
+    "Pass 20 Belagerung (Wehrgang): −25 % Fernkampf-Deckung & 100 % preview/abilityPreview/spellPreview Parität",
+    coverRangedBefore === SIEGE_WALL_COVER_PCT &&
+      coverMeleeBefore === 0 &&
+      coverAfterBreach === 0 &&
+      Boolean(pvRanged.note?.includes("Wehrgang")) &&
+      pvRanged.hit === dealtRanged &&
+      abPrev.hit === dealtAb &&
+      spPrevBefore.dmg === dealtSpell &&
+      pvAfterBreach.hit > pvRanged.hit &&
+      (spPrevAfter.dmg ?? 0) > (spPrevBefore.dmg ?? 0),
+    "cov=" + coverRangedBefore + "/" + coverAfterBreach + ", pv=" + pvRanged.hit + "/" + dealtRanged + ", ab=" + abPrev.hit + "/" + dealtAb + ", sp=" + spPrevBefore.dmg + "/" + dealtSpell
+  );
+
+  // 217. 3-Akt-Kampagne: Alle 3 Akte, beide Verzweigungs-Pfade, Idempotenz, Reliquiar- & Diplomatie-Auswirkungen
+  let gCampA = startMapGame(2003, "off");
+  const initState = getCampaignState(gCampA);
+  const goldBeforeA1 = gCampA.players[0].resources.gold;
+  const oreBeforeA1 = gCampA.players[0].resources.ore;
+  const orderBeforeA1 = getTownEconomy(gCampA, gCampA.towns.find((t) => t.owner === 0)!.id)!.order;
+  gCampA = chooseCampaignBranch(gCampA, 1, "iron_confiscation");
+  const goldAfterA1 = gCampA.players[0].resources.gold;
+  const oreAfterA1 = gCampA.players[0].resources.ore;
+  const orderAfterA1 = getTownEconomy(gCampA, gCampA.towns.find((t) => t.owner === 0)!.id)!.order;
+  const gCampAIdem = chooseCampaignBranch(gCampA, 1, "hermetic_pact");
+  const act1Idempotent = gCampAIdem === gCampA && gCampA.campaign?.choices[1] === "iron_confiscation";
+  const act2EarlyBlocked = chooseCampaignBranch(gCampA, 2, "relic_dissection") === gCampA;
+  gCampA.day = 11;
+  const stAct2 = tickCampaignChapter(gCampA);
+  const crysBeforeA2 = gCampA.players[0].resources.crystal;
+  gCampA = chooseCampaignBranch(gCampA, 2, "relic_dissection");
+  const crysAfterA2 = gCampA.players[0].resources.crystal;
+  const relDiscA2 = getReliquaryDiscount(gCampA, 0);
+  const calderHostileA2 = (gCampA.factionMemory?.calder?.attitude ?? 0) < 0;
+  gCampA.day = 29;
+  tickSevenSeals(gCampA);
+  const stAct3 = tickCampaignChapter(gCampA);
+  const atkBeforeA3 = gCampA.players[0].hero.attack;
+  const sealedBeforeA3 = gCampA.sevenSeals?.sealedCount ?? 0;
+  gCampA = chooseCampaignBranch(gCampA, 3, "pleroma_sacrifice");
+  const sealedAfterA3 = gCampA.sevenSeals?.sealedCount ?? 0;
+  const tickerHasCamp = (gCampA.worldTicker ?? []).some((e) => e.speaker === "Kronmark-Chronik");
+  let gCampB = startMapGame(2004, "off");
+  const xpBeforeB1 = gCampB.players[0].hero.xp;
+  gCampB = chooseCampaignBranch(gCampB, 1, "hermetic_pact");
+  const orderAttB1 = gCampB.factionMemory?.order?.attitude ?? 0;
+  gCampB.day = 12;
+  tickCampaignChapter(gCampB);
+  const ownTownB = gCampB.towns.find((t) => t.owner === 0)!;
+  const orderBeforeB2 = getTownEconomy(gCampB, ownTownB.id)!.order;
+  gCampB = chooseCampaignBranch(gCampB, 2, "seal_anchoring");
+  const orderAfterB2 = getTownEconomy(gCampB, ownTownB.id)!.order;
+  const garrisonPikesB2 = gCampB.towns.find((t) => t.id === ownTownB.id)!.garrison?.find((s) => s.unitId === "pike")?.count ?? 0;
+  gCampB.day = 25;
+  tickCampaignChapter(gCampB);
+  const goldBeforeB3 = gCampB.players[0].resources.gold;
+  gCampB = chooseCampaignBranch(gCampB, 3, "archon_tribute");
+  const goldAfterB3 = gCampB.players[0].resources.gold;
+  check(
+    "Pass 20 3-Akt-Kampagne: Alle 3 Akte, beide Zweige, Idempotenz, Reliquiar-Rabatt, Diplomatie & Welt-Ticker",
+    CAMPAIGN_CHAPTERS_DE.length === 3 &&
+      initState.currentAct === 1 &&
+      initState.pendingAct === 1 &&
+      goldAfterA1 === goldBeforeA1 + 500 &&
+      oreAfterA1 === oreBeforeA1 + 5 &&
+      orderAfterA1 === orderBeforeA1 - 12 &&
+      act1Idempotent &&
+      act2EarlyBlocked &&
+      stAct2.pendingAct === 2 &&
+      crysAfterA2 === crysBeforeA2 + 2 &&
+      relDiscA2.campaignActive &&
+      relDiscA2.discountPct >= 10 &&
+      calderHostileA2 &&
+      stAct3.pendingAct === 3 &&
+      gCampA.players[0].hero.attack === atkBeforeA3 + 1 &&
+      sealedAfterA3 >= sealedBeforeA3 + 1 &&
+      gCampA.campaign?.completedActs.length === 3 &&
+      tickerHasCamp &&
+      gCampB.players[0].hero.xp >= xpBeforeB1 + 250 &&
+      orderAttB1 > 0 &&
+      orderAfterB2 === orderBeforeB2 + 15 &&
+      garrisonPikesB2 >= 4 &&
+      goldAfterB3 === goldBeforeB3 + 400 &&
+      gCampB.campaign?.completedActs.length === 3,
+    JSON.stringify({ goldA1: goldAfterA1 - goldBeforeA1, oreA1: oreAfterA1 - oreBeforeA1, orderA1: orderAfterA1 - orderBeforeA1, act1Idempotent, act2EarlyBlocked, stAct2P: stAct2.pendingAct, crysA2: crysAfterA2 - crysBeforeA2, relDiscA2, calderHostileA2, stAct3P: stAct3.pendingAct, atkA3: gCampA.players[0].hero.attack - atkBeforeA3, sealedA3: sealedAfterA3 - sealedBeforeA3, tickerHasCamp, xpB1: gCampB.players[0].hero.xp - xpBeforeB1, orderAttB1, orderB2: orderAfterB2 - orderBeforeB2, pikesB2: garrisonPikesB2, goldB3: goldAfterB3 - goldBeforeB3 })
+  );
+
+  // 218. Pass 20 Save/Load-Roundtrip (campaign + siegeState) & 100 % Abwärtskompatibilität alter kronmark-v2-Saves
+  const gSave20 = JSON.parse(JSON.stringify(gSiegeT0)) as Game;
+  gSave20.campaign = gCampA.campaign;
+  const serialized20 = serializeSave(gSave20);
+  const loaded20 = deserializeSave(serialized20);
+  const legacyRaw = JSON.parse(serialized20);
+  delete legacyRaw.campaign;
+  if (legacyRaw.combat) delete legacyRaw.combat.siegeState;
+  const loadedLegacy20 = deserializeSave(JSON.stringify(legacyRaw));
+  const legacyCampFallback = loadedLegacy20 ? getCampaignState(loadedLegacy20) : null;
+  const legacyWallFallback = loadedLegacy20?.combat ? isSiegeWallBlocked(loadedLegacy20.combat, SIEGE_WALL_COL, SIEGE_GATE_ROW) : true;
+  check(
+    "Pass 20 Save/Load-Roundtrip (campaign & siegeState) + 100 % Abwärtskompatibilität alter kronmark-v2-Saves",
+    loaded20 !== null &&
+      loaded20.campaign?.completedActs.length === 3 &&
+      loaded20.campaign?.choices[2] === "relic_dissection" &&
+      loaded20.combat?.siegeState?.isSiege === true &&
+      loaded20.combat?.siegeState?.gateMaxHp === SIEGE_GATE_HP_BY_TIER[0] &&
+      loadedLegacy20 !== null &&
+      legacyCampFallback?.currentAct === 1 &&
+      legacyWallFallback === false,
+    "roundtrip=" + Boolean(loaded20?.campaign && loaded20?.combat?.siegeState) + ", legacyOk=" + Boolean(loadedLegacy20 && legacyCampFallback && !legacyWallFallback)
   );
 }
 

@@ -763,7 +763,7 @@ export const MERCHANT_BUNDLES: Record<MerchantBundleId, MerchantBundleDef> = {
 
 // ── Pass 13b: BG3 / Divinity-Umgebung — Zerstörbare Arena-Objekte & Elementar-Flächen ──
 export type SurfaceId = "none" | "fire" | "water" | "oil" | "steam" | "electrified";
-export type CombatPropKind = "oil_barrel" | "water_cask" | "rune_pylon" | "crumbling_pillar";
+export type CombatPropKind = "oil_barrel" | "water_cask" | "rune_pylon" | "crumbling_pillar" | "siege_gate";
 
 export interface CombatPropDef {
   name: string;
@@ -808,6 +808,12 @@ export const COMBAT_PROPS: Record<CombatPropKind, CombatPropDef> = {
     name: "Brüchige Säule",
     icon: "🏛️",
     desc: "Stürzt ein → rüstungsbrechender Trümmerschaden auf den stärksten lebenden gegnerischen Haufen & setzt Bloßgelegt.",
+    element: "none",
+  },
+  siege_gate: {
+    name: "Festungstor",
+    icon: "🏰",
+    desc: "Zerstörbares Torhaus der Belagerungsmauer. Fällt es auf 0 LP, öffnet sich die Bresche für den Durchmarsch.",
     element: "none",
   },
 };
@@ -2234,3 +2240,105 @@ export const CALDER_TECH_COUNTER_DE: Record<TechBranch, { label: string; strateg
     strategy: "Stützpunkt-Sicherung und gezielte Überzahl-Angriffe.",
   },
 };
+
+// ── Pass 20: Phase 3 — Taktische Belagerungskämpfe (9×5) & 3-Akt-Kampagne ──
+
+export const SIEGE_WALL_COL = 5;
+export const SIEGE_GATE_ROW = 2;
+export const SIEGE_GATE_PROP_ID = "siege-gate";
+export const SIEGE_GATE_HP_BY_TIER: readonly [number, number, number, number] = [120, 180, 250, 340] as const;
+export const SIEGE_WALL_COVER_PCT = 0.25;
+
+export type CampaignActId = 1 | 2 | 3;
+
+export interface CampaignChoiceDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  summary: string;
+  consequenceLabel: string;
+}
+
+export interface CampaignChapterDef {
+  act: CampaignActId;
+  minDay: number;
+  title: string;
+  subtitle: string;
+  intro: string;
+  choices: readonly [CampaignChoiceDef, CampaignChoiceDef];
+}
+
+export const CAMPAIGN_CHAPTERS_DE: readonly CampaignChapterDef[] = [
+  {
+    act: 1,
+    minDay: 1,
+    title: "Akt I: Die Asche-Charta",
+    subtitle: "Tag 1–10 · Grundlegung der Mark",
+    intro:
+      "Die Hochöfen der Kronmark glühen kalt, während die ersten Konvois im Nebel verschwinden. Der Rat verlangt eine erste Charta: eiserne Enteignung für schnelle Kriegskassen oder ein kostspieliger Pakt mit den hermetischen Zirkeln.",
+    choices: [
+      {
+        id: "iron_confiscation",
+        title: "Eiserne Konfiskation",
+        subtitle: "Sofortige Kriegskasse auf Kosten der Ordnung",
+        summary: "Beschlagnahme der Gildenlager füllt Schatzkammer und Schmieden, schürt jedoch Misstrauen und Unruhe.",
+        consequenceLabel: "+500 Gold · +5 Erz · −12 Provinz-Ordnung · −Diplomatie (Gilde & Orden)",
+      },
+      {
+        id: "hermetic_pact",
+        title: "Hermetischer Pakt",
+        subtitle: "Wissen und Vertrauen der Zirkel erkaufen",
+        summary: "Gold fließt an die hermetischen Archive; im Gegenzug beschleunigt sich die Forschung und der Orden schwört Beistand.",
+        consequenceLabel: "−250 Gold · +2 Forschungstage (oder +250 EP & +1 Wissen) · +Diplomatie (Orden & Gilde)",
+      },
+    ],
+  },
+  {
+    act: 2,
+    minDay: 11,
+    title: "Akt II: Das Gefäß des Demiurgen",
+    subtitle: "Tag 11–24 · Zwischen Gnosis und Bastion",
+    intro:
+      "Unter den Basaltbrüchen wurde ein pulsierendes Archonten-Gefäß geborgen. Seine Zerlegung verspricht dunkle Reliquiar-Schmiedekunst — weckt jedoch Fürst Calders Zorn. Alternativ versiegelt sein Gewicht die Festungsmauern.",
+    choices: [
+      {
+        id: "relic_dissection",
+        title: "Relikt-Sezierung",
+        subtitle: "Gnosis-Kerne schürfen, Calder provozieren",
+        summary: "Die Tiegel öffnen das Gefäß: frische Kristalle, Edelsteine und dauerhafter Reliquiar-Rabatt, doch Calder rückt aggressiver vor.",
+        consequenceLabel: "+2 Kristalle · +2 Edelsteine · −10 % Reliquiar-Kosten · +Calder-Aggression",
+      },
+      {
+        id: "seal_anchoring",
+        title: "Siegel-Sicherung",
+        subtitle: "Bollwerke und Provinz-Ordnung verankern",
+        summary: "Das Gefäß wird als Anker in die Grundmauern eingelassen — Unruhe schwindet und die Garnisonen gewinnen an Stärke.",
+        consequenceLabel: "+15 Provinz-Ordnung · Bastions- & Garnisons-Verstärkung · +Diplomatie (Orden)",
+      },
+    ],
+  },
+  {
+    act: 3,
+    minDay: 25,
+    title: "Akt III: Stunde der Bresche",
+    subtitle: "Tag 25+ · Im Schatten der Sieben Siegel",
+    intro:
+      "Die Sieben Siegel des Demiurgen brennen am Horizont. Nur zwei Wege bleiben: ein schweres Pleroma-Opfer, das einen Riss direkt zerreißt und die Truppen stählt, oder ein kalter Archonten-Tribut an die Handelsfürsten.",
+    choices: [
+      {
+        id: "pleroma_sacrifice",
+        title: "Pleroma-Opfer",
+        subtitle: "Ressourcen verbrennen, Riss brechen, Moral stählen",
+        summary: "Ein gezieltes Opfer dämpft die Endkrise sofort (schließt den ersten offenen Riss oder stärkt den Feldherrn) und eint den Orden.",
+        consequenceLabel: "−300 Gold, −2 Kristalle, −1 Edelstein · Schwächt/schließt 1 Pleroma-Riss · +Kampfmoral & +Orden",
+      },
+      {
+        id: "archon_tribute",
+        title: "Archonten-Tribut",
+        subtitle: "Handelsnetz und Eskorten absichern",
+        summary: "Geleitschutz-Verträge sichern alle Karawanen und füllen die Kasse, doch die Puristen des Ordens wenden sich ab.",
+        consequenceLabel: "+400 Gold · Eskorten-Schutz & Überfall-Löschung · +Gilde · −Orden",
+      },
+    ],
+  },
+] as const;
