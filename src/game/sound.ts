@@ -91,6 +91,10 @@ export type SoundKind =
   | "shockwave"
   | "evolve"
   | "transmute"
+  | "sealOpen"
+  | "sealClose"
+  | "finisherHit"
+  | "gateBreach"
   | "error";
 
 export const SOUND_KINDS: readonly SoundKind[] = [
@@ -100,7 +104,7 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
   "season", "tribute", "provoke", "burn", "bleed",
   "branch", "altar", "crypt", "caravan", "mercenary",
-  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave", "evolve", "transmute", "error",
+  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave", "evolve", "transmute", "sealOpen", "sealClose", "finisherHit", "gateBreach", "error",
 ] as const;
 
 let ctx: AudioContext | null = null;
@@ -188,6 +192,10 @@ const KIND_COOLDOWN: Partial<Record<SoundKind, number>> = {
   debrisMetal: 0.08,
   wallSlam: 0.1,
   shockwave: 0.12,
+  finisherHit: 0.14,
+  gateBreach: 0.18,
+  sealOpen: 0.25,
+  sealClose: 0.2,
 };
 
 function chainFactor(audio: AudioContext, kind: SoundKind): number {
@@ -343,7 +351,7 @@ function noiseBurst(
   src.stop(now + duration + 0.02);
 }
 
-const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave"]);
+const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave", "finisherHit", "gateBreach"]);
 
 /**
  * Grimdark / Diablo- & Warhammer-40k-inspiriertes Layer-Klangprofil:
@@ -886,6 +894,47 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 880, 0.36, v * 0.28, "sine", 0.3, 880, 3400, "ui");
       duckAmbient(audio, 0.68, 0.7);
       break;
+    case "sealOpen":
+      // Gnostisch-hermetischer Siegelbruch: tiefer Pleroma-Riss + dissonante Archonten-Resonanz
+      tone(audio, 46.2, 1.35, v * 0.85, "sawtooth", 0, 32.7, 360, "ui");
+      tone(audio, 138.6, 0.95, v * 0.42, "triangle", 0.08, 123.5, 1100, "ui");
+      tone(audio, 293.7, 0.85, v * 0.28, "sine", 0.16, 277.2, 2200, "ui");
+      noiseSweep(audio, 1.1, v * 0.34, "bandpass", 280, 1900, 3.6, 0.04, 0.12, "ui");
+      duckAmbient(audio, 0.48, 1.3);
+      break;
+    case "sealClose":
+      // Pleroma-Riss versiegelt / Kampagnen-Akt besiegelt: schweres Einrasten + sakrale Quinte
+      noiseBurst(audio, 0.055, v * 0.52, "bandpass", 1600, 1.6, 0, "ui");
+      tone(audio, 110, 0.42, v * 0.62, "sawtooth", 0, 73.4, 820, "ui");
+      tone(audio, 220, 0.48, v * 0.46, "triangle", 0.1, 220, 1500, "ui");
+      tone(audio, 329.6, 0.62, v * 0.44, "triangle", 0.2, 329.6, 2100, "ui");
+      tone(audio, 440, 0.72, v * 0.26, "sine", 0.28, 440, 2800, "ui");
+      duckAmbient(audio, 0.58, 0.95);
+      break;
+    case "finisherHit":
+      // Expedition-33-Finisher-Stinger: kurzer Pre-Suck + kolossaler Sub-Drop + Metall-Durchzug + Echo-Tail
+      noiseSweep(audio, 0.14, v * 0.28, "lowpass", 260, 2800, 0.9, 0, 0.12);
+      noiseBurst(audio, 0.06, v * 0.88, "highpass", 2200, 0.85, 0.14);
+      tone(audio, 92, 0.72, v * 1.0, "sine", 0.14, 24, 220);
+      tone(audio, 185, 0.34, v * 0.62, "sawtooth", 0.145, 38, 1280);
+      tone(audio, 587.3, 0.36, v * 0.2, "triangle", 0.15, 293.7, 2600);
+      noiseSweep(audio, 0.62, v * 0.54, "lowpass", 2100, 150, 0.95, 0.16);
+      duckAmbient(audio, 0.35, 1.15);
+      break;
+    case "gateBreach": {
+      // Belagerungs-Torbruch: schweres Zerbersten von Eisen & Eiche + Stein-Kaskade + Schockwelle
+      const c = chainFactor(audio, kind);
+      const w = v * c;
+      noiseBurst(audio, 0.08, w * 0.88, "bandpass", 980, 1.0, 0);
+      tone(audio, jit(74, 0.06), 0.68, w * 0.98, "sine", 0, 24, 240);
+      tone(audio, jit(142, 0.08), 0.38, w * 0.64, "sawtooth", 0.006, 36, 720);
+      noiseSweep(audio, 0.78, w * 0.65, "lowpass", 1900, 160, 0.9, 0.02);
+      for (const d of [0.16, 0.29, 0.44]) {
+        noiseBurst(audio, 0.09, w * 0.28, "bandpass", jit(860, 0.25), 1.6, d);
+      }
+      duckAmbient(audio, 0.38, 1.25);
+      break;
+    }
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);
       tone(audio, 220, 0.18, v * 0.8, "triangle", 0.14, 220, 1300);
