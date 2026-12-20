@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
-import { playSound, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
+import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, PSY_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
 import {
@@ -500,6 +500,11 @@ const INTRO_SCENES = [
   },
 ] as const;
 
+const WEBP_UNITS = new Set(["alchemist", "automaton", "inquisitor"]);
+function unitSpriteSrc(id: string): string {
+  return WEBP_UNITS.has(id) ? `/game/${id}.webp` : `/game/${id}.png`;
+}
+
 const SURFACE_STYLE: Record<SurfaceId, { fill: string; stroke: string; badge: string }> = {
   none: { fill: "transparent", stroke: "transparent", badge: "" },
   fire: { fill: "rgba(220, 38, 38, 0.24)", stroke: "rgba(249, 115, 22, 0.72)", badge: "border-orange-500/70 bg-orange-950/75 text-orange-200" },
@@ -971,10 +976,11 @@ export function Kronmark() {
     }
   }, [state.day, state.turn, state.mode]);
 
-  const sfx = (kind: SoundKind, override?: { enabled?: boolean; volume?: number; uiSfx?: boolean; combatSfx?: boolean }) => {
+  const sfx = (kind: SoundKind, override?: { enabled?: boolean; volume?: number; uiSfx?: boolean; combatSfx?: boolean; resonanceTriggered?: boolean }) => {
     playSound(kind, {
       enabled: override?.enabled ?? soundOnRef.current,
       volume: override?.volume ?? volumeRef.current,
+      resonanceTriggered: override?.resonanceTriggered,
       uiSfx: override?.uiSfx ?? uiSfxRef.current,
       combatSfx: override?.combatSfx ?? combatSfxRef.current,
     });
@@ -3362,7 +3368,7 @@ export function Kronmark() {
                         return (
                           <li key={id} className="flex flex-wrap items-center justify-between gap-2 border border-gold-dim/40 bg-ink/45 px-3 py-2">
                             <div className="flex items-center gap-2.5">
-                              <img src={`/game/${id}.png`} alt="" className="h-14 w-10 object-contain" />
+                              <img src={unitSpriteSrc(id)} alt="" className="h-14 w-10 object-contain" />
                               <div>
                                 <p className="font-display">
                                   {u.name} <span className="text-muted">· {pool} bereit</span>
@@ -4094,6 +4100,9 @@ export function Kronmark() {
                 }`}
               >
                 <defs>
+                  <pattern id="arenaPbrCobble" patternUnits="userSpaceOnUse" width="128" height="128">
+                    <image href="/game/pbr/ruined_cobble.webp" width="128" height="128" opacity="0.24" />
+                  </pattern>
                   <linearGradient id="arenaPadPlayer" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="rgba(48, 36, 26, 0.56)" />
                     <stop offset="100%" stopColor="rgba(16, 12, 16, 0.72)" />
@@ -4486,7 +4495,8 @@ export function Kronmark() {
                               if (!canTarget) return;
                               setActiveAnim(null);
                               if (armedSpell) {
-                                sfx("spell");
+                                const prev = spellPreview(state, armedSpell, i);
+                                sfx(PSY_SPELL_SOUND[armedSpell] ?? "spell", { resonanceTriggered: Boolean(prev?.resonanceTriggered) });
                                 dispatch({ type: "spell", spell: armedSpell, target: i });
                                 setArmedSpell(null);
                               } else if (armedAbility) {
@@ -4501,6 +4511,7 @@ export function Kronmark() {
                           >
                             <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 10} ${cx - tw / 2},${cy + th / 2 + 10}`} fill="rgba(18, 12, 16, 0.72)" />
                             <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 10} ${cx},${cy + th + 10}`} fill="rgba(46, 32, 28, 0.64)" />
+                            <polygon points={pts} fill="url(#arenaPbrCobble)" pointerEvents="none" />
                             <polygon
                               points={pts}
                               fill={u.side === 0 ? "url(#arenaPadPlayer)" : "url(#arenaPadEnemy)"}
@@ -4604,7 +4615,7 @@ export function Kronmark() {
                                     />
                                   )}
                                   <image
-                                    href={`/game/${u.unitId}.png`}
+                                    href={unitSpriteSrc(u.unitId)}
                                     x={cx - 28}
                                     y={cy - 58}
                                     width="56"
@@ -5417,7 +5428,8 @@ export function Kronmark() {
                               }
                               onClick={() => {
                                 if (armedSpell) {
-                                  sfx("spell");
+                                  const prev = spellPreview(state, armedSpell, i);
+                                  sfx(PSY_SPELL_SOUND[armedSpell] ?? "spell", { resonanceTriggered: Boolean(prev?.resonanceTriggered) });
                                   dispatch({ type: "spell", spell: armedSpell, target: i });
                                   setArmedSpell(null);
                                 } else if (armedAbility) {
@@ -5431,7 +5443,7 @@ export function Kronmark() {
                               }}
                             >
                               <img
-                                src={`/game/${u.unitId}.png`}
+                                src={unitSpriteSrc(u.unitId)}
                                 alt=""
                                 className="size-12 shrink-0 object-contain"
                                 onError={(e) => {
@@ -5833,7 +5845,7 @@ export function Kronmark() {
             {player.hero.army.map((s) => (
               <li key={s.unitId} className="flex items-center gap-2">
                 <img
-                  src={`/game/${s.unitId}.png`}
+                  src={unitSpriteSrc(s.unitId)}
                   alt=""
                   className="size-8 object-contain"
                   onError={(e) => {

@@ -198,10 +198,10 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number) {
 function groundSrc(t: Terrain, x: number, y: number) {
   if (t === "grass") return hash(x, y) % 5 === 0 ? "/game/grass2.png" : "/game/grass.png";
   if (t === "forest") return "/game/forest.png";
-  if (t === "road") return "/game/road.png";
+  if (t === "road") return "/game/pbr/ruined_cobble.webp";
   if (t === "sand") return "/game/sand.png";
   if (t === "water") return "/game/water.png";
-  return "/game/rock.png";
+  return "/game/pbr/basalt_stone.webp";
 }
 
 function groundTint(t: Terrain) {
@@ -368,7 +368,7 @@ function paintWall(ctx: CanvasRenderingContext2D, pts: [number, number][], src: 
 function drawWalls(ctx: CanvasRenderingContext2D, game: Game, x: number, y: number, px: number, py: number, lift: number, t: Terrain) {
   const sw = y + 1 < game.h ? liftOf(terrainAt(game, x, y + 1)) : 0;
   const se = x + 1 < game.w ? liftOf(terrainAt(game, x + 1, y)) : 0;
-  const src = t === "mountain" || t === "sand" ? "/game/rock.png" : "/game/road.png";
+  const src = t === "mountain" ? "/game/pbr/basalt_stone.webp" : t === "sand" ? "/game/pbr/weathered_metal.webp" : "/game/pbr/ruined_cobble.webp";
   const left = t === "mountain" ? "rgba(12,10,8,0.45)" : "rgba(28,14,6,0.5)";
   const right = t === "mountain" ? "rgba(20,16,12,0.22)" : "rgba(40,22,8,0.28)";
   if (lift > sw) {
