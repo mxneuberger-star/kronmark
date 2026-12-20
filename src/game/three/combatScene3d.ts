@@ -52,6 +52,8 @@ import {
 
 export { ARENA_COLS, ARENA_ROWS };
 
+export type CombatCameraPreset = "side" | "rear" | "free";
+
 export interface CombatUnitSnapshot3D {
   key: string;
   unitId: string;
@@ -79,24 +81,29 @@ export interface UnitScreenPos {
 
 export interface CombatArena3DOptions {
   canvas: HTMLCanvasElement;
+  host?: HTMLElement;
   terrain: Terrain;
   isSiege?: boolean;
   quality: GfxQuality;
   reducedMotion?: boolean;
   onQualityAutoDrop?: (next: GfxQuality) => void;
   onFrameProject?: (positions: UnitScreenPos[]) => void;
+  onCameraPresetChange?: (preset: CombatCameraPreset) => void;
 }
 
-/**
- * Full AAA Three.js / WebGL2 9x5 3D Combat Arena.
- * Sculpted terrain heightfield, procedural PBR + PMREM reflections, articulated 3D units & props,
- * PCFSoftShadowMap + subtle UnrealBloomPass, visceral 3D blood/gore/slash/projectile VFX,
- * persistent glossy blood floor decals, and Zero-GC render loop.
- */
+// [yaw, pitch, dist, fx, fz]
+type Pose = [number, number, number, number, number];
+const PRESETS: Record<"side" | "rear", Pose> = {
+  side: [0, 0.56, 18.2, 0, -0.45],
+  rear: [-1.44, 0.54, 19.6, -1.1, 0],
+};
+const HOLD_KEY = /^(w|a|s|d|q|e|\+|=|-|_|arrow(up|down|left|right))$/;
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+
 export class CombatArena3D {
   private readonly handle: KronmarkRendererHandle;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(37, 16 / 9, 0.5, 120);
+  private readonly camera = new PerspectiveCamera(37, 16 / 9, 0.5, 130);
   private readonly perfGuard = new FramePerfGuard();
   private readonly raycaster = new Raycaster();
   private readonly ndc = new Vector2();
@@ -126,6 +133,16 @@ export class CombatArena3D {
   private emberBaseY: Float32Array | null = null;
   private reliefAmp = 0.1;
 
+  private preset: CombatCameraPreset = "side";
+  private lastPreset: "side" | "rear" = "side";
+  private cam: Pose = [...PRESETS.side];
+  private tgt: Pose = [...PRESETS.side];
+  private anim: { t: number; from: Pose; to: Pose } | null = null;
+  private readonly keys = new Set<string>();
+  private cleanupInput?: () => void;
+  private dragged = false;
+  isDragging = false;
+
   private quality: GfxQuality;
   private reducedMotion: boolean;
   private rafId = 0;
@@ -137,20 +154,21 @@ export class CombatArena3D {
   private viewH = 720;
   private readonly onQualityAutoDrop?: (next: GfxQuality) => void;
   private readonly onFrameProject?: (positions: UnitScreenPos[]) => void;
+  private readonly onCameraPresetChange?: (preset: CombatCameraPreset) => void;
 
   constructor(opts: CombatArena3DOptions) {
     this.quality = opts.quality;
     this.reducedMotion = Boolean(opts.reducedMotion);
     this.onQualityAutoDrop = opts.onQualityAutoDrop;
     this.onFrameProject = opts.onFrameProject;
+    this.onCameraPresetChange = opts.onCameraPresetChange;
 
     this.handle = createKronmarkRenderer(opts.canvas, opts.quality);
     const theme = resolveBiomeTheme3D(opts.terrain, opts.isSiege);
 
     this.scene.background = new Color(theme.skyHex);
-    this.scene.fog = new Fog(0x0d1018, 19, 54);
+    this.scene.fog = new Fog(0x0d1018, 25, 72);
 
-    // Build delicate L-bracket corner geometry for reachable tactical cells (NO boxy squares!)
     const s = CELL_SIZE * 0.43;
     const t = CELL_SIZE * 0.14;
     const verts = [
@@ -162,19 +180,11 @@ export class CombatArena3D {
     this.reachGeo = new BufferGeometry();
     this.reachGeo.setAttribute("position", new Float32BufferAttribute(verts, 3));
 
-    // PMREM reflections + real Poly Haven night-sky equirectangular environment
     try {
       this.scene.environment = getGrimdarkEnvMap(this.handle.renderer);
-    } catch {
-      // Safe fallback
-    }
+    } catch {}
     applyNightSkyEnvironment(this.scene, this.handle.renderer);
 
-    // Cinematic low-horizon 3/4 tactical camera showcasing sky, gothic ruins & heroic 3D units
-    this.camera.position.set(0, 7.6, 16.4);
-    this.camera.lookAt(0, 1.45, -1.6);
-
-    // 3-Point Grimdark Lighting (Key Sun + Hemisphere Sky/Ground + Cyan/Amber Rim)
     const sun = new DirectionalLight(theme.sunHex, theme.sunIntensity * 1.15);
     sun.position.set(theme.sunPos[0], theme.sunPos[1], theme.sunPos[2]);
     sun.castShadow = true;
@@ -198,12 +208,10 @@ export class CombatArena3D {
     rim.position.set(10, 7.5, -11);
     this.scene.add(rim);
 
-    // Subtle cool front fill so shadowed armor faces retain sculpted detail
     const fill = new DirectionalLight(0x6b88b0, 0.42);
     fill.position.set(5, 4, 12);
     this.scene.add(fill);
 
-    // Sculpted 3D Photogrammetry Terrain, Ruined Arches, Boulders, Braziers & Embers
     const env = buildArenaEnvironment3D(opts.terrain, theme);
     this.reliefAmp = env.reliefAmp;
     this.brazierLights = env.brazierLights;
@@ -211,7 +219,6 @@ export class CombatArena3D {
     this.emberBaseY = env.emberBaseY;
     this.scene.add(env.root);
 
-    // Tactical Cell Overlays (Active spinning ring + Hover target + Reachable tiles)
     const activeGeo = new RingGeometry(0.68, 0.88, 28);
     activeGeo.rotateX(-Math.PI / 2);
     this.activeRing = new Mesh(
@@ -231,12 +238,196 @@ export class CombatArena3D {
     this.hoverDecal.visible = false;
     this.scene.add(this.hoverDecal);
 
-    this.scene.add(this.reachGroup);
-    this.scene.add(this.propGroup);
-    this.scene.add(this.unitGroup);
-    this.scene.add(this.vfx.root);
-
+    this.scene.add(this.reachGroup, this.propGroup, this.unitGroup, this.vfx.root);
+    if (opts.host) this.bindControls(opts.host);
+    this.stepCamera(0);
     this.startLoop();
+  }
+
+  private bindControls(host: HTMLElement) {
+    let on = false;
+    let pan = false;
+    let sx = 0, sy = 0, lx = 0, ly = 0, moved = false, pid = -1;
+
+    const down = (e: PointerEvent) => {
+      if ((e.target as HTMLElement | null)?.closest("[data-cam-hud]") || e.button > 2) return;
+      if (e.button > 0) e.preventDefault();
+      on = true;
+      pan = e.button === 1 || (e.shiftKey && e.button !== 1);
+      sx = lx = e.clientX;
+      sy = ly = e.clientY;
+      moved = false;
+      pid = e.pointerId;
+      this.dragged = false;
+    };
+    const move = (e: PointerEvent) => {
+      if (!on) return;
+      const dx = e.clientX - lx;
+      const dy = e.clientY - ly;
+      if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) > 6) {
+        moved = true;
+        this.isDragging = true;
+        try { host.setPointerCapture(e.pointerId); } catch {}
+      }
+      if (!moved) return;
+      lx = e.clientX;
+      ly = e.clientY;
+      this.freeCam();
+      if (pan) {
+        const sc = (this.tgt[2] * 1.15) / Math.max(360, this.viewH);
+        const s = Math.sin(this.cam[0]), c = Math.cos(this.cam[0]);
+        this.tgt[3] = clamp(this.tgt[3] + (-dx * c - dy * s) * sc, -8.5, 8.5);
+        this.tgt[4] = clamp(this.tgt[4] + (dx * s - dy * c) * sc, -5.2, 5.2);
+      } else {
+        this.tgt[0] -= dx * 0.0068;
+        this.tgt[1] = clamp(this.tgt[1] + dy * 0.0056, 0.22, 1.28);
+      }
+    };
+    const up = () => {
+      if (!on) return;
+      if (moved) this.dragged = true;
+      on = false;
+      this.isDragging = false;
+      try { if (host.hasPointerCapture(pid)) host.releasePointerCapture(pid); } catch {}
+    };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const raw = e.deltaMode === 1 ? e.deltaY * 28 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
+      this.zoomBy(clamp(raw, -140, 140) * 0.00115);
+    };
+    const ctx = (e: MouseEvent) => e.preventDefault();
+    const onKey = (e: KeyboardEvent, isDown: boolean) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      if (HOLD_KEY.test(k)) {
+        if (isDown && k.startsWith("arrow")) e.preventDefault();
+        if (isDown) this.keys.add(k);
+        else this.keys.delete(k);
+      } else if (isDown && !e.repeat) {
+        if (k === "c") this.setCameraPreset((this.preset === "free" ? this.lastPreset : this.preset) === "side" ? "rear" : "side");
+        else if (k === "r") this.setCameraPreset(this.lastPreset);
+      }
+    };
+    const kd = (e: KeyboardEvent) => onKey(e, true);
+    const ku = (e: KeyboardEvent) => onKey(e, false);
+    const bl = () => this.keys.clear();
+
+    host.addEventListener("pointerdown", down);
+    host.addEventListener("pointermove", move);
+    host.addEventListener("pointerup", up);
+    host.addEventListener("pointercancel", up);
+    host.addEventListener("wheel", wheel, { passive: false });
+    host.addEventListener("contextmenu", ctx);
+    window.addEventListener("keydown", kd);
+    window.addEventListener("keyup", ku);
+    window.addEventListener("blur", bl);
+    this.cleanupInput = () => {
+      host.removeEventListener("pointerdown", down);
+      host.removeEventListener("pointermove", move);
+      host.removeEventListener("pointerup", up);
+      host.removeEventListener("pointercancel", up);
+      host.removeEventListener("wheel", wheel);
+      host.removeEventListener("contextmenu", ctx);
+      window.removeEventListener("keydown", kd);
+      window.removeEventListener("keyup", ku);
+      window.removeEventListener("blur", bl);
+    };
+  }
+
+  consumeDragged() {
+    const d = this.dragged;
+    this.dragged = false;
+    return d;
+  }
+
+  private freeCam() {
+    if (this.anim) {
+      this.tgt = [...this.cam];
+      this.anim = null;
+    }
+    if (this.preset !== "free") {
+      this.preset = "free";
+      this.onCameraPresetChange?.("free");
+    }
+  }
+
+  setCameraPreset(p: "side" | "rear" | "reset") {
+    const target = p === "reset" ? this.lastPreset : p;
+    const b = PRESETS[target];
+    let dy = (b[0] - this.cam[0] + Math.PI) % (Math.PI * 2);
+    if (dy < 0) dy += Math.PI * 2;
+    const to: Pose = [this.cam[0] + dy - Math.PI, b[1], b[2], b[3], b[4]];
+    this.lastPreset = target;
+    this.preset = target;
+    this.onCameraPresetChange?.(target);
+    this.tgt = [...to];
+    if (this.reducedMotion) {
+      this.cam = [...to];
+      this.anim = null;
+    } else {
+      this.anim = { t: 0, from: [...this.cam], to };
+    }
+  }
+
+  zoomBy(d: number) {
+    this.freeCam();
+    this.tgt[2] = clamp(this.tgt[2] * Math.exp(d), 8.5, 29);
+  }
+
+  getCameraState() {
+    return {
+      preset: this.preset,
+      yaw: this.cam[0],
+      pitch: this.cam[1],
+      dist: this.cam[2],
+      fx: this.cam[3],
+      fz: this.cam[4],
+      pos: [this.camera.position.x, this.camera.position.y, this.camera.position.z] as [number, number, number],
+    };
+  }
+
+  private stepCamera(dt: number) {
+    if (dt > 0 && this.keys.size) {
+      const k = this.keys;
+      const pf = (k.has("w") || k.has("arrowup") ? 1 : 0) - (k.has("s") || k.has("arrowdown") ? 1 : 0);
+      const pr = (k.has("d") || k.has("arrowright") ? 1 : 0) - (k.has("a") || k.has("arrowleft") ? 1 : 0);
+      const rt = (k.has("e") ? 1 : 0) - (k.has("q") ? 1 : 0);
+      const zm = (k.has("-") || k.has("_") ? 1 : 0) - (k.has("+") || k.has("=") ? 1 : 0);
+      if (pf || pr || rt || zm) {
+        this.freeCam();
+        if (pf || pr) {
+          const sp = this.tgt[2] * 0.58 * dt;
+          const sy = Math.sin(this.cam[0]), cy = Math.cos(this.cam[0]);
+          this.tgt[3] = clamp(this.tgt[3] + (pr * cy - pf * sy) * sp, -8.5, 8.5);
+          this.tgt[4] = clamp(this.tgt[4] + (-pr * sy - pf * cy) * sp, -5.2, 5.2);
+        }
+        if (rt) this.tgt[0] += rt * 1.55 * dt;
+        if (zm) this.tgt[2] = clamp(this.tgt[2] * Math.exp(zm * 1.15 * dt), 8.5, 29);
+      }
+    }
+
+    if (this.anim && dt > 0) {
+      this.anim.t += dt;
+      const p = Math.min(1, this.anim.t / 0.45);
+      const u = 1 - (1 - p) ** 3;
+      for (let i = 0; i < 5; i++) this.cam[i] = this.anim.from[i] + (this.anim.to[i] - this.anim.from[i]) * u;
+      if (p >= 1) this.anim = null;
+    } else if (dt > 0) {
+      const a = this.reducedMotion ? 1 : 1 - Math.exp(-11 * dt);
+      for (let i = 0; i < 5; i++) this.cam[i] += (this.tgt[i] - this.cam[i]) * a;
+    }
+
+    const shake = this.vfx.cameraShakeOffset;
+    const sx = shake > 0 ? Math.sin(this.elapsed * 68) * shake : 0;
+    const sy = shake > 0 ? Math.cos(this.elapsed * 59) * shake * 0.6 : 0;
+    const sway = this.reducedMotion || this.preset === "free" ? 0 : Math.sin(this.elapsed * 0.35) * 0.08;
+    const cp = Math.cos(this.cam[1]);
+    const cx = this.cam[3] + this.cam[2] * cp * Math.sin(this.cam[0]) + sway + sx;
+    const cz = this.cam[4] + this.cam[2] * cp * Math.cos(this.cam[0]);
+    const cy = Math.max(terrainHeight(cx, cz, this.reliefAmp) + 1.8, 0.85 + this.cam[2] * Math.sin(this.cam[1])) + sy;
+    this.camera.position.set(cx, cy, cz);
+    this.camera.lookAt(this.cam[3], 0.85, this.cam[4]);
   }
 
   getStats() {
@@ -250,12 +441,11 @@ export class CombatArena3D {
       isSoftwareGl: this.handle.isSoftwareGl,
       width: this.viewW,
       height: this.viewH,
+      cameraPreset: this.preset,
     };
   }
 
-  sampleTerrainY = (x: number, z: number): number => {
-    return terrainHeight(x, z, this.reliefAmp);
-  };
+  sampleTerrainY = (x: number, z: number): number => terrainHeight(x, z, this.reliefAmp);
 
   resize(width: number, height: number) {
     if (this.disposed) return;
@@ -295,7 +485,6 @@ export class CombatArena3D {
       if (!s.alive && rig.anim !== "dead") {
         rig.anim = "dead";
         rig.animT = 0;
-        // Death blood pool underneath collapsed unit
         this.vfx.spawnFloorDecal(wx, wy, wz, rig.goreType, 1.35);
       }
 
@@ -325,7 +514,6 @@ export class CombatArena3D {
       if (prev) {
         this.propGroup.remove(prev.group);
         disposeObject3D(prev.group);
-        // Trigger shatter burst when prop breaks!
         if (prev.intact && !p.intact) {
           const [px, py, pz] = gridToWorld(p.col, p.row, this.reliefAmp);
           this.vfx.spawnSpellBurst(
@@ -371,9 +559,7 @@ export class CombatArena3D {
       m.visible = true;
       used++;
     }
-    for (let i = used; i < this.reachBrackets.length; i++) {
-      this.reachBrackets[i].visible = false;
-    }
+    for (let i = used; i < this.reachBrackets.length; i++) this.reachBrackets[i].visible = false;
   }
 
   setHoverCell(col: number | null, row: number | null, mode: "move" | "attack" | "spell" = "move") {
@@ -383,15 +569,12 @@ export class CombatArena3D {
     }
     const [wx, wy, wz] = gridToWorld(col, row, this.reliefAmp);
     this.hoverDecal.position.set(wx, wy + 0.05, wz);
-    const mat = this.hoverDecal.material as MeshBasicMaterial;
-    mat.color.setHex(mode === "attack" ? 0xef4444 : mode === "spell" ? 0xc084fc : 0x38bdf8);
+    (this.hoverDecal.material as MeshBasicMaterial).color.setHex(
+      mode === "attack" ? 0xef4444 : mode === "spell" ? 0xc084fc : 0x38bdf8
+    );
     this.hoverDecal.visible = true;
   }
 
-  /**
-   * Triggers a complete 3D combat strike: attacker lunge/shoot/cast, weapon slash or projectile,
-   * directional blood/gore particle burst, persistent glossy floor blood decal, hit-stop & shake!
-   */
   triggerCombatAction(opts: {
     actorKey: string;
     targetKey: string | null;
@@ -409,7 +592,6 @@ export class CombatArena3D {
       actor.animT = 0;
       actor.animDur = anim === "lunge" ? 0.44 : 0.38;
     }
-
     if (!target) return;
 
     const ax = actor ? actor.root.position.x : target.root.position.x - 2;
@@ -418,8 +600,6 @@ export class CombatArena3D {
     const tx = target.root.position.x;
     const ty = target.root.position.y;
     const tz = target.root.position.z;
-    const dirX = tx - ax;
-    const dirZ = tz - az;
 
     const applyImpact = () => {
       if (target.anim !== "dead") {
@@ -431,8 +611,8 @@ export class CombatArena3D {
         tx,
         ty + 0.95,
         tz,
-        dirX,
-        dirZ,
+        tx - ax,
+        tz - az,
         target.goreType,
         opts.isCritOrKill,
         ty,
@@ -457,13 +637,11 @@ export class CombatArena3D {
         applyImpact
       );
     } else {
-      // Melee energy slash arc + visceral immediate blood burst
       this.vfx.spawnSlashArc(tx, ty, tz, actor?.facing ?? 1, actor?.facing === 1 ? 0x5ce1ff : 0xff5a36);
       applyImpact();
     }
   }
 
-  /** Raycasts client coordinates onto the 9x5 tactical grid. */
   pickCell(clientX: number, clientY: number, rect: DOMRect): { x: number; y: number } | null {
     if (rect.width <= 0 || rect.height <= 0) return null;
     this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -482,14 +660,11 @@ export class CombatArena3D {
       this.lastTs = ts;
 
       this.perfGuard.sample(rawDt, () => {
-        if (this.quality === "ultra") {
-          this.quality = "high";
-          this.handle.setQuality("high");
-                    this.onQualityAutoDrop?.("high");
-        } else if (this.quality === "high") {
-          this.quality = "perf";
-          this.handle.setQuality("perf");
-                    this.onQualityAutoDrop?.("perf");
+        const next = this.quality === "ultra" ? "high" : this.quality === "high" ? "perf" : null;
+        if (next) {
+          this.quality = next;
+          this.handle.setQuality(next);
+          this.onQualityAutoDrop?.(next);
         }
       });
 
@@ -501,51 +676,34 @@ export class CombatArena3D {
 
       this.elapsed += rawDt;
 
-      // Animate drifting atmospheric embers
       if (this.embers && this.emberBaseY && !this.reducedMotion) {
         const attr = this.embers.geometry.attributes.position as Float32BufferAttribute;
         for (let i = 0; i < this.emberBaseY.length; i++) {
-          const y = ((this.emberBaseY[i] + this.elapsed * (0.45 + (i % 5) * 0.08)) % 6.8) + 0.35;
-          attr.setY(i, y);
+          attr.setY(i, ((this.emberBaseY[i] + this.elapsed * (0.45 + (i % 5) * 0.08)) % 6.8) + 0.35);
         }
         attr.needsUpdate = true;
       }
 
-      // Subtle brazier firelight flicker
       for (let i = 0; i < this.brazierLights.length; i++) {
         this.brazierLights[i].intensity =
           4.8 + Math.sin(this.elapsed * 7.3 + i * 2.1) * 0.65 + Math.cos(this.elapsed * 13.1 + i) * 0.3;
       }
 
-      // Spin active tactical ring & rune pylon rings
-      if (this.activeRing.visible) {
-        this.activeRing.rotation.z = this.elapsed * 0.85;
-      }
+      if (this.activeRing.visible) this.activeRing.rotation.z = this.elapsed * 0.85;
       for (const p of this.props.values()) {
         if (!p.intact) continue;
         const sr = p.group.getObjectByName("spinRing");
         if (sr) sr.rotation.z = this.elapsed * 1.1;
       }
 
-      // Update all grounded articulated 3D units
       for (const rig of this.units.values()) {
         updateUnitRig3D(rig, rawDt, this.elapsed, this.reducedMotion, this.sampleTerrainY);
       }
 
-      // Update blood/gore particles, slashes, projectiles & shake
       this.vfx.update(rawDt, this.sampleTerrainY);
-
-      // Subtle camera breathing + impact shake
-      const shake = this.vfx.cameraShakeOffset;
-      const sx = shake > 0 ? Math.sin(this.elapsed * 68) * shake : 0;
-      const sy = shake > 0 ? Math.cos(this.elapsed * 59) * shake * 0.6 : 0;
-      const swayX = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.35) * 0.14;
-      this.camera.position.set(swayX + sx, 7.6 + sy, 16.4);
-      this.camera.lookAt(0, 1.45, -1.6);
-
+      this.stepCamera(rawDt);
       this.renderFrame();
 
-      // Project living unit anchor points for crisp diegetic floating HUD badges
       if (this.onFrameProject) {
         const out: UnitScreenPos[] = [];
         for (const [key, rig] of this.units.entries()) {
@@ -555,12 +713,11 @@ export class CombatArena3D {
             rig.root.position.z
           );
           this.projVec.project(this.camera);
-          const visible = this.projVec.z >= -1 && this.projVec.z <= 1;
           out.push({
             key,
             x: (this.projVec.x * 0.5 + 0.5) * this.viewW,
             y: (-this.projVec.y * 0.5 + 0.5) * this.viewH,
-            visible,
+            visible: this.projVec.z >= -1 && this.projVec.z <= 1,
           });
         }
         this.onFrameProject(out);
@@ -577,6 +734,8 @@ export class CombatArena3D {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
+    this.cleanupInput?.();
+    this.keys.clear();
     this.vfx.dispose();
     this.reachGeo.dispose();
     this.reachMat.dispose();

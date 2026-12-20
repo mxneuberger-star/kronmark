@@ -11,6 +11,7 @@ export {
   ARENA_COLS,
   ARENA_ROWS,
   type CombatArena3DOptions,
+  type CombatCameraPreset,
   type CombatPropSnapshot3D,
   type CombatUnitSnapshot3D,
   type UnitScreenPos,
