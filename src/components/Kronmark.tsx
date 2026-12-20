@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } f
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, PSY_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -60,6 +60,7 @@ import {
   seasonOfWeek,
   type DiplomacyKind,
   spellPreview,
+  isPsySpell,
   upgradeCost,
   upgradeStack,
   exportSeedCode,
@@ -684,8 +685,30 @@ export function Kronmark() {
       sfx("debrisWood");
       sfx("shockwave");
     } else if (activeAnim.kind === "spell") {
-      engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "bolt", "#38bdf8");
-      engine.spawnShockwave(tPos.x, tPos.y, "#a855f7", 118, 260);
+      const psyTag = activeAnim.statusTag;
+      const isPsy = Boolean((activeAnim.spellId && activeAnim.spellId in SPELLS && isPsySpell(activeAnim.spellId as SpellId)) || psyTag?.startsWith("psy_"));
+      if (psyTag === "psy_telekinesis") {
+        engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "bolt", "#e879f9");
+        engine.spawnShockwave(tPos.x, tPos.y, "#38bdf8", 136, 300);
+        engine.spawnShockwave(tPos.x, tPos.y, "#d946ef", 96, 240);
+        engine.spawnDebrisBurst(tPos.x, tPos.y, 14, "spark", dirX, 1.15);
+      } else if (psyTag === "psy_mind_rend") {
+        engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "bolt", "#d946ef");
+        engine.spawnShockwave(tPos.x, tPos.y, "#c026d3", 128, 280);
+        engine.spawnDebrisBurst(tPos.x, tPos.y, 12, "spark", dirX, 1.0);
+      } else if (psyTag === "psy_shatter_will") {
+        engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "bolt", "#f43f5e");
+        engine.spawnShockwave(tPos.x, tPos.y, "#e879f9", 112, 260);
+      } else if (psyTag === "psy_aegis" || psyTag === "psy_precognition") {
+        engine.spawnShockwave(tPos.x, tPos.y, psyTag === "psy_aegis" ? "#22d3ee" : "#e879f9", 124, 300);
+        engine.spawnShockwave(tPos.x, tPos.y, "#a855f7", 84, 220);
+      } else if (isPsy) {
+        engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "bolt", "#e879f9");
+        engine.spawnShockwave(tPos.x, tPos.y, "#38bdf8", 122, 270);
+      } else {
+        engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "bolt", "#38bdf8");
+        engine.spawnShockwave(tPos.x, tPos.y, "#a855f7", 118, 260);
+      }
       sfx("shockwave");
     } else if (activeAnim.kind === "ability") {
       engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "flask", "#f97316");
@@ -718,7 +741,10 @@ export function Kronmark() {
         sfx("debrisWood");
         sfx("shockwave");
       } else if (kb.moved) {
-        engine.spawnDebrisBurst(kx, ky, 10, "slag", dirX, 0.85);
+        engine.spawnDebrisBurst(kx, ky, 10, activeAnim.statusTag === "psy_telekinesis" ? "spark" : "slag", dirX, 0.95);
+        if (activeAnim.statusTag === "psy_telekinesis") {
+          engine.spawnShockwave(kx, ky, "#38bdf8", 92, 240);
+        }
       }
     }
     if (activeAnim.gateBreachedNow && c.siegeState) {
@@ -826,7 +852,17 @@ export function Kronmark() {
         la.kind === "ability"
           ? `⚡ -${la.dmg}${la.killed > 0 ? ` (☠${la.killed})` : ""}`
           : la.kind === "spell"
-            ? (la.dmg > 0 ? `⚡ -${la.dmg}` : "✦ Zauber")
+            ? (la.statusTag === "psy_mind_rend"
+                ? `✦ Gedankenriss -${la.dmg}`
+                : la.statusTag === "psy_telekinesis"
+                  ? (la.dmg > 0 ? `✦ Telekinese -${la.dmg}` : "✦ Telekinese")
+                  : la.statusTag === "psy_aegis"
+                    ? "◈ Geistbarriere"
+                    : la.statusTag === "psy_shatter_will"
+                      ? "💔 Willensbruch"
+                      : la.statusTag === "psy_precognition"
+                        ? "👁 Präkognition"
+                        : la.dmg > 0 ? `⚡ -${la.dmg}` : "✦ Zauber")
             : `${la.flanking ? "⚔ Flanke -" : "⚔ -"}${la.dmg}${la.killed > 0 ? ` (☠${la.killed})` : ""}`;
       pushPopup(la.targetIdx, tag, tone);
     }
@@ -3827,23 +3863,48 @@ export function Kronmark() {
                   })}
                 </ol>
               </div>
-              {(player.hero.spells?.length ?? 0) > 0 && (
+              {(player.hero.spells?.length ?? 0) > 0 && (() => {
+                const heroSpells = player.hero.spells!;
+                const psyRes = state.combat!.psyResonance?.[0] ?? 0;
+                const psyThreshold = PSY_SPEC.resonanceThreshold;
+                const hasPsy = heroSpells.some((sid) => isPsySpell(sid)) || psyRes > 0;
+                const psyReady = psyRes >= psyThreshold;
+                return (
                 <div className="mt-2 border border-gold-dim bg-ink/60 p-2" aria-label="Zauberbuch">
-                  <div className="mb-1.5 flex items-center justify-between text-xs text-muted">
-                    <span className="font-display text-gold">
-                      Zauberbuch · Magie {player.hero.mana ?? 0}/{player.hero.maxMana ?? 0}
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-gold">
+                        Zauberbuch · Magie {player.hero.mana ?? 0}/{player.hero.maxMana ?? 0}
+                      </span>
+                      {hasPsy && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            psyReady
+                              ? "km-psy-resonance-ready border-fuchsia-400/80 bg-fuchsia-950/75 text-fuchsia-100"
+                              : "border-fuchsia-500/40 bg-fuchsia-950/40 text-fuchsia-200/90"
+                          }`}
+                          title="Psionische Resonanz: Nach 2 Psy-Sprüchen verstärkt der 3. Psy-Spruch Schaden, Rückstoß oder Dauer."
+                        >
+                          ✦ Psy-Resonanz {psyRes}/{psyThreshold}
+                          <span aria-hidden="true">
+                            {"◆".repeat(Math.min(psyThreshold, psyRes))}{"◇".repeat(Math.max(0, psyThreshold - psyRes))}
+                          </span>
+                          {psyReady ? " · BEREIT" : ""}
+                        </span>
+                      )}
                     </span>
                     <span>
-                      {state.combat.spellUsed
+                      {state.combat!.spellUsed
                         ? "Spruch dieser Runde gewirkt"
                         : armedSpell
-                          ? `Ziel wählen: ${SPELLS[armedSpell].name} (${SPELLS[armedSpell].target === "ally" ? "eigener Haufen" : "Gegner"})`
+                          ? `Ziel wählen: ${isPsySpell(armedSpell) ? "✦ " : ""}${SPELLS[armedSpell].name} (${SPELLS[armedSpell].target === "ally" ? "eigener Haufen" : "Gegner"})`
                           : "1 Spruch pro Runde"}
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {player.hero.spells!.map((sid) => {
+                    {heroSpells.map((sid) => {
                       const sp = SPELLS[sid];
+                      const psy = isPsySpell(sid);
                       const active = armedSpell === sid;
                       const blocked =
                         activeUnit(state.combat!)?.side !== 0 ||
@@ -3852,18 +3913,19 @@ export function Kronmark() {
                       return (
                         <button
                           key={sid}
-                          className={`btn btn-tiny ${active ? "btn-primary" : ""}`}
+                          className={`btn btn-tiny ${psy ? "km-psy-btn" : ""} ${active ? "btn-primary" : ""}`}
                           disabled={blocked}
-                          title={sp.blurb}
+                          title={`${psy ? "[Psionik] " : ""}${sp.blurb}${psy && psyReady ? " · ✦ Psy-Resonanz aktiv!" : ""}`}
                           onClick={() => setArmedSpell((cur) => (cur === sid ? null : sid))}
                         >
-                          {sp.name} ({sp.cost})
+                          {psy ? "✦ " : ""}{sp.name} ({sp.cost})
                         </button>
                       );
                     })}
                   </div>
                 </div>
-              )}
+                );
+              })()}
               {(() => {
                 const au = activeUnit(state.combat!);
                 if (!au || au.side !== 0) return null;
@@ -3919,11 +3981,21 @@ export function Kronmark() {
                     <span className="font-semibold text-orange-300">
                       💥 IN HINDERNIS GESCHLEUDERT! Kettenreaktion ausgelöst
                     </span>
-                  ) : activeAnim.knockback.moved ? (
-                    <span className="font-semibold text-gold">
-                      💨 1 Feld zurückgestoßen{activeAnim.knockback.fireStepDmg ? ` (+${activeAnim.knockback.fireStepDmg} Feuerschaden)` : ""}
-                    </span>
-                  ) : null}
+                  ) : activeAnim.knockback.moved ? (() => {
+                    const kbDist = Math.max(
+                      1,
+                      Math.abs(activeAnim.knockback!.to.x - activeAnim.knockback!.from.x) +
+                        Math.abs(activeAnim.knockback!.to.y - activeAnim.knockback!.from.y)
+                    );
+                    const isTk = activeAnim.statusTag === "psy_telekinesis";
+                    return (
+                      <span className={`font-semibold ${isTk ? "text-fuchsia-200" : "text-gold"}`}>
+                        {isTk ? "✦ Telekinese: " : "💨 "}
+                        {kbDist} {kbDist === 1 ? "Feld" : "Felder"} zurückgestoßen
+                        {activeAnim.knockback!.fireStepDmg ? ` (+${activeAnim.knockback!.fireStepDmg} Feuerschaden)` : ""}
+                      </span>
+                    );
+                  })() : null}
                 </div>
               )}
               <div className="relative mt-3 overflow-hidden border border-gold-dim bg-[#140e0b]">
@@ -4387,6 +4459,33 @@ export function Kronmark() {
                                   {gfxQuality !== "perf" && reflective && (
                                     <ellipse cx={cx} cy={cy + 22} rx="15" ry="4.5" fill={rimColor} opacity="0.34" pointerEvents="none" />
                                   )}
+                                  {(u.psyAegis ?? 0) > 0 && (
+                                    <ellipse
+                                      cx={cx}
+                                      cy={cy - 14}
+                                      rx="27"
+                                      ry="34"
+                                      fill="rgba(34, 211, 238, 0.11)"
+                                      stroke="#22d3ee"
+                                      strokeWidth="1.7"
+                                      strokeDasharray="6 3"
+                                      className="km-psy-aegis-ring"
+                                      pointerEvents="none"
+                                    />
+                                  )}
+                                  {(u.psyPrecog ?? 0) > 0 && (
+                                    <ellipse
+                                      cx={cx}
+                                      cy={cy + th * 0.44}
+                                      rx={tw * 0.46}
+                                      ry={th * 0.36}
+                                      fill="none"
+                                      stroke="#e879f9"
+                                      strokeWidth="1.6"
+                                      strokeDasharray="4 3"
+                                      pointerEvents="none"
+                                    />
+                                  )}
                                   <image
                                     href={`/game/${u.unitId}.png`}
                                     x={cx - 28}
@@ -4399,6 +4498,34 @@ export function Kronmark() {
                                         : { filter: `drop-shadow(0 0 ${gfxQuality === "ultra" ? 5 : 3}px ${rimColor}) drop-shadow(0 5px 5px rgba(0,0,0,0.78))` }
                                     }
                                   />
+                                  {(u.psyWillBroken ?? 0) > 0 && (
+                                    <path
+                                      d={`M ${cx - 10} ${cy - 54} L ${cx - 2} ${cy - 44} L ${cx - 7} ${cy - 38} L ${cx + 4} ${cy - 26}`}
+                                      fill="none"
+                                      stroke="#f43f5e"
+                                      strokeWidth="2.1"
+                                      strokeLinecap="round"
+                                      opacity="0.9"
+                                      pointerEvents="none"
+                                    />
+                                  )}
+                                  {((u.psyAegis ?? 0) > 0 || (u.psyPrecog ?? 0) > 0 || (u.psyWillBroken ?? 0) > 0) && (
+                                    <g pointerEvents="none">
+                                      <rect
+                                        x={cx - 26}
+                                        y={cy - 68}
+                                        width="52"
+                                        height="13"
+                                        rx="3"
+                                        fill="rgba(18, 8, 28, 0.9)"
+                                        stroke={(u.psyWillBroken ?? 0) > 0 ? "#f43f5e" : (u.psyAegis ?? 0) > 0 ? "#22d3ee" : "#e879f9"}
+                                        strokeWidth="0.9"
+                                      />
+                                      <text x={cx} y={cy - 58.5} textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#f5d0fe">
+                                        {[(u.psyAegis ?? 0) > 0 ? `◈${u.psyAegis}` : "", (u.psyPrecog ?? 0) > 0 ? `👁${u.psyPrecog}` : "", (u.psyWillBroken ?? 0) > 0 ? `💔${u.psyWillBroken}` : ""].filter(Boolean).join(" ")}
+                                      </text>
+                                    </g>
+                                  )}
                                 </>
                               );
                             })()}
@@ -4502,6 +4629,91 @@ export function Kronmark() {
                                 </g>
                               );
                             })()}
+                            {canTarget && hoverUnitIdx === i && armedSpell && (() => {
+                              const spPrev = spellPreview(state, armedSpell, i);
+                              if (!spPrev) return null;
+                              const psy = isPsySpell(armedSpell);
+                              const kb = spPrev.knockback;
+                              const kbDest = kb && hasGrid ? { cx: gx(kb.to.x) + 32, cy: gy(kb.to.y) + 6 } : null;
+                              const badgeLabel =
+                                spPrev.dmg != null && spPrev.dmg > 0
+                                  ? `${psy ? "✦" : "⚡"} -${spPrev.dmg} DMG${spPrev.resonanceTriggered ? " · RES" : ""}`
+                                  : `${psy ? "✦ " : ""}${SPELLS[armedSpell].name}${spPrev.resonanceTriggered ? " · RES" : ""}`;
+                              return (
+                                <g pointerEvents="none">
+                                  <rect
+                                    x={cx - 52}
+                                    y={cy - 58}
+                                    width="104"
+                                    height="16"
+                                    rx="3"
+                                    fill={psy ? "rgba(32, 10, 44, 0.94)" : "rgba(10, 14, 26, 0.94)"}
+                                    stroke={spPrev.resonanceTriggered ? "#e879f9" : psy ? "#c084fc" : "#38bdf8"}
+                                    strokeWidth="1.2"
+                                  />
+                                  <text x={cx} y={cy - 47} textAnchor="middle" fontSize="8.8" fontWeight="800" fill={psy ? "#f5d0fe" : "#bae6fd"}>
+                                    {badgeLabel}
+                                  </text>
+                                  {kb && kbDest && (
+                                    <>
+                                      {kb.moved && (
+                                        <>
+                                          <line
+                                            x1={cx}
+                                            y1={cy + th / 2}
+                                            x2={kbDest.cx}
+                                            y2={kbDest.cy + th / 2}
+                                            stroke={kb.collision === "wall" || kb.collision === "unit" ? "#f43f5e" : kb.collision === "prop" ? "#f97316" : "#e879f9"}
+                                            strokeWidth="2.6"
+                                            strokeDasharray="5 3"
+                                          />
+                                          <ellipse
+                                            cx={kbDest.cx}
+                                            cy={kbDest.cy + th / 2}
+                                            rx={tw * 0.36}
+                                            ry={th * 0.34}
+                                            fill="rgba(232, 121, 249, 0.22)"
+                                            stroke={kb.collision === "wall" || kb.collision === "unit" ? "#f43f5e" : kb.collision === "prop" ? "#f97316" : "#e879f9"}
+                                            strokeWidth="1.8"
+                                            strokeDasharray="4 2"
+                                            className="km-knockback-ghost"
+                                          />
+                                        </>
+                                      )}
+                                      <rect
+                                        x={kbDest.cx - 50}
+                                        y={kbDest.cy - 22}
+                                        width="100"
+                                        height="16"
+                                        rx="3"
+                                        fill="rgba(22, 8, 32, 0.94)"
+                                        stroke={kb.collision === "wall" || kb.collision === "unit" ? "#f43f5e" : kb.collision === "prop" ? "#f97316" : kb.immuneReason ? "#94a3b8" : "#e879f9"}
+                                        strokeWidth="1.1"
+                                      />
+                                      <text x={kbDest.cx} y={kbDest.cy - 11} textAnchor="middle" fontSize="8.5" fontWeight="800" fill="#fae8ff">
+                                        {kb.immuneReason
+                                          ? "🛡 Standhaft"
+                                          : kb.collision === "wall"
+                                            ? `💥 Wand +${kb.impactDmgTarget}`
+                                            : kb.collision === "unit"
+                                              ? `⚔ Kollision +${kb.impactDmgTarget}`
+                                              : kb.collision === "prop"
+                                                ? "🔥 Fass-Kette"
+                                                : `✦ Stoß (${Math.max(1, Math.abs(kb.to.x - kb.from.x) + Math.abs(kb.to.y - kb.from.y))} F.)`}
+                                      </text>
+                                    </>
+                                  )}
+                                  {((spPrev.overchargeBurn ?? 0) > 0 || (kb?.fireStepDmg ?? 0) > 0) && (
+                                    <>
+                                      <rect x={cx - 48} y={cy - 76} width="96" height="15" rx="3" fill="rgba(40, 8, 12, 0.92)" stroke="#ef4444" strokeWidth="1" />
+                                      <text x={cx} y={cy - 65.5} textAnchor="middle" fontSize="8.5" fontWeight="800" fill="#fca5a5">
+                                        {kb?.fireStepDmg ? `🔥 Brand +${kb.fireStepDmg}` : `🩸 Überladung -${spPrev.overchargeBurn}`}
+                                      </text>
+                                    </>
+                                  )}
+                                </g>
+                              );
+                            })()}
                             {isAttacker && activeAnim?.kind === "ability" && actorUnit?.unitId === "pike" && (
                               <g className="combat-shield-fx" pointerEvents="none">
                                 <polygon
@@ -4553,6 +4765,27 @@ export function Kronmark() {
                                 {activeAnim.flanking && (
                                   <path d={`M ${cx - 28} ${cy - 46} L ${cx + 28} ${cy + 6}`} fill="none" stroke="#38bdf8" strokeWidth="3.4" className="combat-slash-fx" />
                                 )}
+                                {activeAnim.kind === "spell" && activeAnim.statusTag === "psy_telekinesis" && (
+                                  <>
+                                    <circle cx={cx} cy={cy - 10} r="22" fill="none" stroke="#e879f9" strokeWidth="3" className="combat-shockwave" />
+                                    <circle cx={cx} cy={cy - 10} r="13" fill="none" stroke="#38bdf8" strokeWidth="2.4" className="combat-shockwave" />
+                                  </>
+                                )}
+                                {activeAnim.kind === "spell" && (activeAnim.statusTag === "psy_mind_rend" || activeAnim.statusTag === "psy_shatter_will") && (
+                                  <>
+                                    <path d={`M ${cx - 18} ${cy - 54} L ${cx + 4} ${cy - 30} L ${cx - 6} ${cy - 22} L ${cx + 16} ${cy + 4}`} fill="none" stroke={activeAnim.statusTag === "psy_mind_rend" ? "#e879f9" : "#f43f5e"} strokeWidth="3.2" className="combat-slash-fx" />
+                                    <circle cx={cx} cy={cy - 20} r="16" fill="none" stroke="#c026d3" strokeWidth="2" className="combat-shockwave" />
+                                  </>
+                                )}
+                                {activeAnim.kind === "spell" && (activeAnim.statusTag === "psy_aegis" || activeAnim.statusTag === "psy_precognition") && (
+                                  <polygon
+                                    points={`${cx},${cy - 54} ${cx + 26},${cy - 36} ${cx + 22},${cy + 4} ${cx},${cy + 18} ${cx - 22},${cy + 4} ${cx - 26},${cy - 36}`}
+                                    fill={activeAnim.statusTag === "psy_aegis" ? "rgba(34, 211, 238, 0.22)" : "rgba(232, 121, 249, 0.22)"}
+                                    stroke={activeAnim.statusTag === "psy_aegis" ? "#22d3ee" : "#e879f9"}
+                                    strokeWidth="2.4"
+                                    className="combat-shield-fx"
+                                  />
+                                )}
                               </g>
                             )}
                             {isTarget && activeAnim && (
@@ -4571,7 +4804,17 @@ export function Kronmark() {
                                   {activeAnim.kind === "ability"
                                     ? `⚡ -${activeAnim.dmg}${activeAnim.killed > 0 ? ` (☠${activeAnim.killed})` : ""}`
                                     : activeAnim.kind === "spell"
-                                      ? (activeAnim.dmg > 0 ? `⚡ -${activeAnim.dmg}` : "✦ Zauber")
+                                      ? (activeAnim.statusTag === "psy_mind_rend"
+                                          ? `✦ -${activeAnim.dmg}`
+                                          : activeAnim.statusTag === "psy_telekinesis"
+                                            ? (activeAnim.dmg > 0 ? `✦ Telekinese -${activeAnim.dmg}` : "✦ Telekinese")
+                                            : activeAnim.statusTag === "psy_aegis"
+                                              ? "◈ Geistbarriere"
+                                              : activeAnim.statusTag === "psy_shatter_will"
+                                                ? "💔 Willensbruch"
+                                                : activeAnim.statusTag === "psy_precognition"
+                                                  ? "👁 Präkognition"
+                                                  : activeAnim.dmg > 0 ? `⚡ -${activeAnim.dmg}` : "✦ Zauber")
                                       : `${activeAnim.flanking ? "⚔ FLANKE -" : "⚔ -"}${activeAnim.dmg}${activeAnim.killed > 0 ? ` (☠${activeAnim.killed})` : ""}`}
                                 </text>
                               </g>
@@ -5062,10 +5305,10 @@ export function Kronmark() {
                                 </span>
                                 <span className="block text-xs">
                                   {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {initiative(u)}
-                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{(u.vet ?? 0) > 0 ? ` · ${"★".repeat(u.vet ?? 0)}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}{(u.bleeding ?? 0) > 0 ? ` · 🩸 Blutung (${u.bleeding})` : ""}{(u.burning ?? 0) > 0 ? ` · 🔥 Brand (${u.burning})` : ""}
+                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{(u.vet ?? 0) > 0 ? ` · ${"★".repeat(u.vet ?? 0)}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}{(u.psyAegis ?? 0) > 0 ? <span className="text-cyan-300">{` · ◈ Geistbarriere (${u.psyAegis})`}</span> : null}{(u.psyPrecog ?? 0) > 0 ? <span className="text-fuchsia-300">{` · 👁 Präkognition (${u.psyPrecog})`}</span> : null}{(u.psyWillBroken ?? 0) > 0 ? <span className="text-rose-300">{` · 💔 Willensbruch (${u.psyWillBroken})`}</span> : null}{(u.bleeding ?? 0) > 0 ? ` · 🩸 Blutung (${u.bleeding})` : ""}{(u.burning ?? 0) > 0 ? ` · 🔥 Brand (${u.burning})` : ""}
                                   {look && !spLook && !abLook ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
                                   {abLook ? <span className="text-purple-300">{` · ⚡ ${abLook.ability.name}: -${abLook.hit}${abLook.back != null ? `, Gegen ${abLook.back}` : ""} · ${abLook.note}`}</span> : null}
-                                  {spLook ? <span className="text-sky-300">{` · ⚡ ${spLook.dmg != null ? `-${spLook.dmg} · ` : ""}${spLook.note}`}</span> : null}
+                                  {spLook ? <span className={armedSpell && isPsySpell(armedSpell) ? "text-fuchsia-300" : "text-sky-300"}>{` · ${armedSpell && isPsySpell(armedSpell) ? "✦" : "⚡"} ${spLook.resonanceTriggered ? "RESONANZ · " : ""}${spLook.dmg != null ? `-${spLook.dmg} · ` : ""}${spLook.note}`}</span> : null}
                                 </span>
                               </span>
                             </button>

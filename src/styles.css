@@ -557,3 +557,32 @@
     animation: none !important;
   }
 }
+
+/* Pass 22: Psionics (Grimdark Aether-Violet / Cyan accents, GPU-only) */
+.km-psy-btn {
+  border-color: rgba(217, 70, 239, 0.58) !important;
+  background: linear-gradient(180deg, rgba(64, 18, 78, 0.86), rgba(26, 10, 38, 0.92)) !important;
+  color: #f5d0fe !important;
+}
+.km-psy-btn:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.85) !important;
+  box-shadow: 0 0 10px rgba(217, 70, 239, 0.35);
+}
+.km-psy-btn.btn-primary {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.45), inset 0 0 8px rgba(217, 70, 239, 0.35);
+}
+@keyframes kmPsyPulse {
+  0%, 100% { opacity: 0.78; }
+  50% { opacity: 1; }
+}
+.km-psy-resonance-ready,
+.km-psy-aegis-ring {
+  animation: kmPsyPulse 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-psy-resonance-ready,
+  .km-psy-aegis-ring {
+    animation: none !important;
+  }
+}
