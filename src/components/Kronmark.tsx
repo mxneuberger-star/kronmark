@@ -3,6 +3,9 @@ import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type 
 const COMBAT_3D_READY = true;
 const LazyCombatScene3D = lazy(() => import("./CombatScene3D"));
 const LazyTitleStage3D = lazy(() => import("./TitleStage3D"));
+const OVERWORLD_3D_READY = true;
+const LazyOverworld3D = lazy(() => import("./Overworld3D"));
+import { OverworldHud } from "@/components/OverworldHud";
 import { Check, Coins, Crown, Dices, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, User, Users, X, Zap } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
@@ -205,8 +208,7 @@ import {
   type PathNode,
   type Stance,
 } from "@/game/engine";
-import { cameraOn, minimapAt, pickTile, renderWorld, setGfxQuality, setMapLens, setShowYields, setViewZoom, type GfxQuality, type MapLens } from "@/game/draw";
-import { WorldMapHudOverlay, type PriorityAlert } from "@/components/WorldMapHudOverlay";
+import type { GfxQuality, MapLens } from "@/game/draw";
 import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
@@ -683,6 +685,8 @@ export function Kronmark() {
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
   const [armedAbility, setArmedAbility] = useState(false);
   const [combatDrawerOpen, setCombatDrawerOpen] = useState(false);
+  const [focus3dTarget, setFocus3dTarget] = useState<{ x: number; y: number; seq: number } | null>(null);
+  const focus3dTile = (x: number, y: number) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1 }));
   const [combatSpellTrayOpen, setCombatSpellTrayOpen] = useState(false);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
   const [walkingUnits, setWalkingUnits] = useState<Record<number, number>>({});
@@ -906,7 +910,7 @@ export function Kronmark() {
     }
   }, [state]);
   useEffect(() => {
-    setMapLens(mapLens);
+    
   }, [mapLens]);
   useEffect(() => {
     const onLensKey = (e: KeyboardEvent) => {
@@ -921,7 +925,7 @@ export function Kronmark() {
   }, []);
   useEffect(() => {
     gfxQualityRef.current = gfxQuality;
-    setGfxQuality(gfxQuality);
+    
     try {
       localStorage.setItem("kronmark-gfx", gfxQuality);
     } catch {
@@ -1147,7 +1151,7 @@ export function Kronmark() {
       if (saved.zoom) {
         setZoom(saved.zoom);
         zoomRef.current = saved.zoom;
-        setViewZoom(saved.zoom);
+        
       }
       if (saved.ui) setUiScale(saved.ui);
       if (saved.alpha) setPanelAlpha(saved.alpha);
@@ -1159,7 +1163,7 @@ export function Kronmark() {
       if ((saved as { yieldLens?: boolean }).yieldLens != null) {
         const yl = Boolean((saved as { yieldLens?: boolean }).yieldLens);
         setYieldLens(yl);
-        setShowYields(yl);
+        
       }
       if (saved.sidebarWidth) setSidebarWidth(Math.max(220, Math.min(460, saved.sidebarWidth)));
     } catch {
@@ -1168,7 +1172,7 @@ export function Kronmark() {
   }, []);
 
   useEffect(() => {
-    setShowYields(yieldLens);
+    
     const id = window.setTimeout(() => {
       try {
         localStorage.setItem(
@@ -1212,7 +1216,7 @@ export function Kronmark() {
     lookRef.current = false;
     const r = el.getBoundingClientRect();
     const h = state.players[state.turn].hero;
-    const nextCam = cameraOn(h.x, h.y, r.width, r.height);
+    focus3dTile(h.x, h.y); const nextCam = camRef.current;
     if (smoothAnimRef.current) camTargetRef.current = nextCam;
     else {
       camTargetRef.current = null;
@@ -1273,7 +1277,7 @@ export function Kronmark() {
         const el = wrapRef.current;
         if (own && el) {
           const r = el.getBoundingClientRect();
-          const nextCam = cameraOn(own.x, own.y, r.width, r.height);
+          focus3dTile(own.x, own.y); const nextCam = camRef.current;
           if (smoothAnimRef.current) camTargetRef.current = nextCam;
           else {
             camTargetRef.current = null;
@@ -1285,18 +1289,18 @@ export function Kronmark() {
         const next = Math.min(1.75, Math.round((zoomRef.current + 0.1) * 100) / 100);
         zoomRef.current = next;
         setZoom(next);
-        setViewZoom(next);
+        
       }
       if (e.key === "-" && document.activeElement?.tagName !== "INPUT") {
         const next = Math.max(0.35, Math.round((zoomRef.current - 0.1) * 100) / 100);
         zoomRef.current = next;
         setZoom(next);
-        setViewZoom(next);
+        
       }
       if (e.key === "0" && document.activeElement?.tagName !== "INPUT") {
         zoomRef.current = 1;
         setZoom(1);
-        setViewZoom(1);
+        
       }
       if (e.key === "F1") {
         e.preventDefault();
@@ -1308,7 +1312,7 @@ export function Kronmark() {
         if (!el) return;
         const r = el.getBoundingClientRect();
         const h = stateRef.current.players[stateRef.current.turn].hero;
-        const nextCam = cameraOn(h.x, h.y, r.width, r.height);
+        focus3dTile(h.x, h.y); const nextCam = camRef.current;
         if (smoothAnimRef.current) camTargetRef.current = nextCam;
         else {
           camTargetRef.current = null;
@@ -1338,9 +1342,7 @@ export function Kronmark() {
             const ownTown = st.towns.find((t) => t.owner === st.turn);
             const focusTown = tabFocusRef.current === "hero" && ownTown;
             tabFocusRef.current = focusTown ? "town" : "hero";
-            const pt = focusTown && ownTown
-              ? cameraOn(ownTown.x, ownTown.y, r.width, r.height)
-              : cameraOn(st.players[st.turn].hero.x, st.players[st.turn].hero.y, r.width, r.height);
+            if (focusTown && ownTown) focus3dTile(ownTown.x, ownTown.y); else focus3dTile(st.players[st.turn].hero.x, st.players[st.turn].hero.y); const pt = camRef.current;
             if (smoothAnimRef.current) camTargetRef.current = pt;
             else {
               camTargetRef.current = null;
@@ -1363,134 +1365,9 @@ export function Kronmark() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const wrap = wrapRef.current;
-    if (!canvas || !wrap) return;
-    let frame = 0;
-    let lastT = 0;
-    let slowFrames = 0;
-    const loop = (t: number) => {
-      if (lastT > 0 && stateRef.current.mode === "map") {
-        const dt = t - lastT;
-        if (dt > 28 && dt < 250) {
-          slowFrames++;
-          if (slowFrames >= 10 && gfxQualityRef.current === "ultra") {
-            slowFrames = 0;
-            setGfxQualityState("high");
-          }
-        } else {
-          slowFrames = Math.max(0, slowFrames - 1);
-        }
-      }
-      lastT = t;
-      const rect = wrap.getBoundingClientRect();
-      const dpr = gfxQualityRef.current === "perf" ? 1 : Math.min(2, window.devicePixelRatio || 1);
-      const w = Math.max(1, rect.width);
-      const h = Math.max(1, rect.height);
-      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
-        canvas.width = Math.floor(w * dpr);
-        canvas.height = Math.floor(h * dpr);
-      }
-      if (camTargetRef.current) {
-        const tgt = camTargetRef.current;
-        const dx = tgt.x - camRef.current.x;
-        const dy = tgt.y - camRef.current.y;
-        if (Math.abs(dx) < 0.8 && Math.abs(dy) < 0.8) {
-          camRef.current = tgt;
-          camTargetRef.current = null;
-        } else {
-          camRef.current = { x: camRef.current.x + dx * 0.16, y: camRef.current.y + dy * 0.16 };
-        }
-      }
-      const g = stateRef.current;
-      if (g.mode === "combat" || g.mode === "town") {
-        frame = requestAnimationFrame(loop);
-        return;
-      }
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        setViewZoom(zoomRef.current);
-        const showReach = g.mode === "map";
-        renderWorld(
-          ctx,
-          w,
-          h,
-          g,
-          camRef.current,
-          hoverRef.current,
-          showReach ? reachRef.current : NO_REACH,
-          showReach ? pathRef.current : NO_PATH,
-          t,
-        );
-      }
-      frame = requestAnimationFrame(loop);
-    };
-    frame = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
-
-  const onDown = (e: PointerEvent<HTMLDivElement>) => {
-    drag.current = { x: e.clientX, y: e.clientY, cx: camRef.current.x, cy: camRef.current.y, moved: false };
-  };
-  const onMove = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (d) {
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true;
-      if (d.moved) {
-        lookRef.current = true;
-        camTargetRef.current = null;
-        camRef.current = { x: d.cx + (e.clientX - d.x), y: d.cy + (e.clientY - d.y) };
-        return;
-      }
-    }
-    if (stateRef.current.mode !== "map") return;
-    const rect = wrapRef.current?.getBoundingClientRect();
-    if (rect) {
-      setViewZoom(zoomRef.current);
-      const local = pickTile(e.clientX - rect.left, e.clientY - rect.top, camRef.current, stateRef.current);
-      const prev = hoverRef.current;
-      if (local?.x !== prev?.x || local?.y !== prev?.y) setHover(local);
-    }
-  };
-  const onUp = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    drag.current = null;
-    if (!d || d.moved || state.mode !== "map") return;
-    const rect = wrapRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setViewZoom(zoomRef.current);
-    const local = pickTile(e.clientX - rect.left, e.clientY - rect.top, camRef.current, stateRef.current);
-    const glance = minimapAt(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
-    if (glance) {
-      lookRef.current = true;
-      const nextMini = cameraOn(glance.x, glance.y, rect.width, rect.height);
-      if (smoothAnimRef.current) camTargetRef.current = nextMini;
-      else {
-        camTargetRef.current = null;
-        camRef.current = nextMini;
-      }
-      return;
-    }
-    if (!local) return;
-    const key = `${local.x},${local.y}`;
-    if (!reachRef.current.has(key)) {
-      const diag = diagnoseTileReach(stateRef.current, local.x, local.y);
-      if (!diag.reachable) {
-        sfx("error");
-        setReachToast(diag.labelDe);
-        if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-        reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
-        return;
-      }
-    }
-    setReachToast(null);
-    sfx("step");
-    dispatch({ type: "move", x: local.x, y: local.y });
-  };
+  const onDown = (_e: PointerEvent<HTMLDivElement>) => {};
+  const onMove = (_e: PointerEvent<HTMLDivElement>) => {};
+  const onUp = (_e: PointerEvent<HTMLDivElement>) => {};
 
   const player = current(state);
   const income = incomeOf(state, state.turn);
@@ -1507,7 +1384,6 @@ export function Kronmark() {
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerLeave={() => {
-          drag.current = null;
           setHover(null);
         }}
         onWheel={(e) => {
@@ -1515,279 +1391,117 @@ export function Kronmark() {
           const next = Math.max(0.35, Math.min(1.75, zoomRef.current + (e.deltaY > 0 ? -0.08 : 0.08)));
           zoomRef.current = next;
           setZoom(next);
-          setViewZoom(next);
+          
         }}
       >
-        <canvas ref={canvasRef} className="h-full w-full" />
-        {state.mode !== "title" && !state.combat && (
-        <button
-          className="fixed top-3 right-3 z-[70] flex items-center gap-2 rounded border-2 border-gold bg-crimson/95 px-3.5 py-2 text-sm font-bold tracking-wide text-parchment shadow-[0_6px_22px_rgba(0,0,0,0.85)] transition hover:bg-crimson active:scale-95"
-          title="Hauptmenü öffnen: Optionen, Speichern, Laden & Neubeginn (Esc)"
-          onClick={() => setShowMainMenu((v) => !v)}
-        >
-          <span>☰</span>
-          <span>Hauptmenü</span>
-        </button>
-        )}
-        {state.mode !== "title" && !state.combat && (
-        <div className="absolute top-24 right-3 z-40 flex flex-col gap-2">
-          <button
-            className={`btn btn-tiny ${player.hero.mp > 0 && state.mode === "map" ? "border-sky-400/75 text-sky-200" : ""}`}
-            title="Kamera auf eigenen Helden zentrieren (Pos1 / Tab)"
-            onClick={() => {
-              const w = wrapRef.current?.clientWidth ?? 900;
-              const h = wrapRef.current?.clientHeight ?? 600;
-              const pt = cameraOn(player.hero.x, player.hero.y, w, h);
-              if (smoothAnimRef.current) camTargetRef.current = pt;
-              else camRef.current = pt;
-              sfx("click");
-            }}
-          >
-            Held · {player.hero.mp} MP
-          </button>
-          <button
-            className={`btn btn-tiny ${state.towns.some((t) => t.owner === state.turn && !t.builtToday) ? "btn-primary" : ""}`}
-            title="Kamera auf eigene Stadt zentrieren"
-            onClick={() => {
-              const own = state.towns.find((t) => t.owner === state.turn);
-              if (!own) return;
-              const w = wrapRef.current?.clientWidth ?? 900;
-              const h = wrapRef.current?.clientHeight ?? 600;
-              const pt = cameraOn(own.x, own.y, w, h);
-              if (smoothAnimRef.current) camTargetRef.current = pt;
-              else camRef.current = pt;
-              sfx("click");
-            }}
-          >
-            Stadt{state.towns.some((t) => t.owner === state.turn && !t.builtToday) ? " · Bau!" : ""}
-          </button>
-          <button
-            className={`btn btn-tiny ${COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id)) ? "btn-primary" : ""}`}
-            title="3×3-Kronrat öffnen (Taste C)"
-            disabled={state.mode !== "map" && state.mode !== "town"}
-            onClick={() => {
-              sfx("click");
-              setShowCouncil((v) => !v);
-            }}
-          >
-            Kronrat{COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id)) ? " · Neu!" : ""}
-          </button>
-          {(() => {
-            const rs = getResearchState(state);
-            const avail = getAvailableTechs(state).length;
-            return (
-              <button
-                className={`btn btn-tiny ${!rs.active && avail > 0 ? "btn-primary" : ""}`}
-                title="3×4-Forschungsbaum & Gnosis öffnen (Taste T)"
-                disabled={state.mode !== "map" && state.mode !== "town"}
-                onClick={() => {
-                  sfx("click");
-                  setShowTechTree((v) => !v);
+        {OVERWORLD_3D_READY && state.mode === "map" ? (
+          <>
+            <Suspense fallback={<div className="fixed inset-0 bg-[#0d1320]" />}>
+              <LazyOverworld3D
+                state={state}
+                quality={gfxQuality}
+                focusTarget={focus3dTarget}
+                onTileHover={(t) => setHover(t)}
+                onQualityAutoDrop={(nextQ) => {
+                  setGfxQualityState(nextQ);
+                  setPerfAutoAdjusted(nextQ === "perf" ? "Leistung" : "Hoch");
                 }}
-              >
-                ⚗️ {rs.active ? `${TECH_TREE[rs.active.id].name} (${rs.active.daysLeft}T)` : avail > 0 ? "Forschung · Frei!" : "Forschung"}
-              </button>
-            );
-          })()}
-          <button
-            className={`btn btn-tiny ${showEco ? "btn-primary" : ""}`}
-            title="Festungsbau, Steuern, Edikte & Kontor-Handel öffnen (Taste W)"
-            disabled={state.mode !== "map" && state.mode !== "town"}
-            onClick={() => {
-              sfx("click");
-              setShowEco((v) => !v);
-              setShowTechTree(false);
-            }}
-          >
-            🏛️ Reich
-          </button>
-          <button
-            className={`btn btn-tiny ${showReliquary ? "btn-primary" : ""}`}
-            title="Einheiten-Evolution (T1–T4) & Reliquiar-Schmiede öffnen (Taste E)"
-            disabled={state.mode !== "map" && state.mode !== "town"}
-            onClick={() => {
-              sfx("click");
-              setShowReliquary((v) => !v);
-              setShowTechTree(false);
-              setShowEco(false);
-            }}
-          >
-            🔮 Reliquiar
-          </button>
-          <button
-            className={`btn btn-tiny ${showWorldIntel ? "btn-primary" : ""}`}
-            title="Welt-KI, Fürst-Calder-Absichten, Diplomatie-Gedächtnis & Gerüchte (Taste D)"
-            disabled={state.mode !== "map" && state.mode !== "town"}
-            onClick={() => {
-              sfx("click");
-              setShowWorldIntel((v) => !v);
-              setShowTechTree(false);
-              setShowEco(false);
-              setShowReliquary(false);
-            }}
-          >
-            🕊️ Welt
-          </button>
-          <button
-            className={`btn btn-tiny ${showCampaign ? "btn-primary" : ""}`}
-            title="3-Akt-Kampagne & verzweigte Entscheidungen"
-            disabled={state.mode !== "map" && state.mode !== "town"}
-            onClick={() => {
-              sfx("click");
-              setShowCampaign((v) => !v);
-              setShowWorldIntel(false);
-              setShowTechTree(false);
-              setShowEco(false);
-              setShowReliquary(false);
-            }}
-          >
-            📜 Kampagne{getCampaignState(state).pendingAct != null ? " !" : ""}
-          </button>
-          <button className="btn btn-tiny" onClick={toggleFullscreen}>
-            {isFullscreen ? "Fenster" : "Vollbild"}
-          </button>
-          <button className={`btn btn-tiny ${yieldLens ? "btn-primary" : ""}`} title="Ertrags-Linse umschalten (Taste Y)" onClick={() => setYieldLens((v) => !v)}>
-            {yieldLens ? "Erträge an" : "Erträge aus"}
-          </button>
-          <button
-            className={`btn btn-tiny ${fastAnim ? "btn-primary" : ""}`}
-            title="Kampf- & Animations-Tempo umschalten (Tasten 1 / 2)"
-            onClick={() => { sfx("click"); setFastAnim((v) => !v); }}
-          >
-            {fastAnim ? "⚡ Tempo 2×" : "Tempo 1×"}
-          </button>
-          <button
-            className={`btn btn-tiny ${gfxQuality === "ultra" ? "btn-primary" : ""}`}
-            title="3D-Grafikstufe umschalten (Ultra / Hoch / Leistung · automatischer 60-FPS-Schutz)"
-            onClick={() => {
-              sfx("click");
-              setGfxQualityState((q) => (q === "ultra" ? "high" : q === "high" ? "perf" : "ultra"));
-            }}
-          >
-            {gfxQuality === "ultra" ? "✨ 3D Ultra" : gfxQuality === "high" ? "✨ 3D Hoch" : "⚡ Leistung"}
-          </button>
-          <button className="btn btn-tiny" onClick={() => setMenu((v) => !v)}>
-            {menu ? "Leiste zu" : "Leiste auf"}
-          </button>
-          {lastAutosaveAt && (
-            <span
-              className="rounded border border-gold-dim/40 bg-ink/85 px-2 py-0.5 text-center text-[10px] text-muted"
-              title="Letzte automatische Sicherung"
-            >
-              💾 {lastAutosaveAt}
-            </span>
-          )}
-          <button
-            className="btn btn-tiny"
-            onClick={() => {
-              const next = Math.min(1.75, Math.round((zoomRef.current + 0.1) * 100) / 100);
-              zoomRef.current = next;
-              setZoom(next);
-              setViewZoom(next);
-            }}
-          >
-            Näher
-          </button>
-          <button
-            className="btn btn-tiny"
-            onClick={() => {
-              const next = Math.max(0.35, Math.round((zoomRef.current - 0.1) * 100) / 100);
-              zoomRef.current = next;
-              setZoom(next);
-              setViewZoom(next);
-            }}
-          >
-            Weiter
-          </button>
-          <button
-            className="btn btn-tiny"
-            title="Zoom auf 100 % zurücksetzen"
-            onClick={() => {
-              zoomRef.current = 1;
-              setZoom(1);
-              setViewZoom(1);
-            }}
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-        </div>
-        )}
-        {state.mode !== "title" && state.mode !== "victory" && (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-end gap-3 bg-gradient-to-b from-ink via-ink/80 to-transparent px-3 pt-2 pb-8" style={{ opacity: panelAlpha }}>
-            <img
-              src={state.turn === 0 ? "/game/hero-red.png" : "/game/hero-blue.png"}
-              alt=""
-              className="h-16 w-16 object-contain drop-shadow"
+                onTileClick={(gx, gy) => {
+                  const cur = stateRef.current;
+                  if (cur.mode !== "map") return;
+                  const hero = cur.players[cur.turn].hero;
+                  const clickedOwnTown = cur.towns.find((t) => t.owner === cur.turn && t.x === gx && t.y === gy);
+                  if (clickedOwnTown && Math.abs(clickedOwnTown.x - hero.x) + Math.abs(clickedOwnTown.y - hero.y) <= 1) {
+                    sfx("click");
+                    dispatch({ type: "town" });
+                    return;
+                  }
+                  const key = `${gx},${gy}`;
+                  if (!reachRef.current.has(key)) {
+                    const diag = diagnoseTileReach(cur, gx, gy);
+                    if (!diag.reachable) {
+                      sfx("error");
+                      setReachToast(diag.labelDe);
+                      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
+                      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                      return;
+                    }
+                  }
+                  setReachToast(null);
+                  sfx("step");
+                  dispatch({ type: "move", x: gx, y: gy });
+                }}
+              />
+            </Suspense>
+            <OverworldHud
+              state={state}
+              isFullscreen={isFullscreen}
+              townActionable={state.towns.some((t) => t.owner === state.turn && !t.builtToday)}
+              researchActionable={!getResearchState(state).active && getAvailableTechs(state).length > 0}
+              councilActionable={COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id))}
+              questActionable={getCampaignState(state).pendingAct != null || state.quests.some((q) => !q.done)}
+              onCenterHero={() => {
+                sfx("click");
+                focus3dTile(player.hero.x, player.hero.y);
+              }}
+              onToggleFullscreen={toggleFullscreen}
+              onOpenMainMenu={() => {
+                sfx("click");
+                setShowMainMenu((v) => !v);
+              }}
+              onChangeStance={(st) => {
+                sfx("click");
+                dispatch({ type: "heroStance", stance: st });
+              }}
+              onMinimapSelect={(gx, gy) => {
+                sfx("click");
+                focus3dTile(gx, gy);
+              }}
+              onOpenTown={() => {
+                sfx("click");
+                if (adjacentOwnTown(state)) {
+                  dispatch({ type: "town" });
+                } else {
+                  const own = state.towns.find((t) => t.owner === state.turn);
+                  if (own) focus3dTile(own.x, own.y);
+                }
+              }}
+              onOpenResearch={() => {
+                sfx("click");
+                setShowTechTree((v) => !v);
+                setShowCouncil(false);
+                setShowEco(false);
+                setShowCampaign(false);
+              }}
+              onOpenCouncil={() => {
+                sfx("click");
+                setShowCouncil((v) => !v);
+                setShowTechTree(false);
+                setShowEco(false);
+                setShowCampaign(false);
+              }}
+              onOpenRealm={() => {
+                sfx("click");
+                setShowEco((v) => !v);
+                setShowTechTree(false);
+                setShowCouncil(false);
+                setShowCampaign(false);
+              }}
+              onOpenQuest={() => {
+                sfx("click");
+                setShowCampaign((v) => !v);
+                setShowTechTree(false);
+                setShowCouncil(false);
+                setShowEco(false);
+              }}
+              onEndTurn={() => {
+                sfx("click");
+                dispatch({ type: "end" });
+              }}
             />
-            <div className="pb-1">
-              <p className={`font-display text-lg leading-none ${tone}`}>{player.hero.name}</p>
-              <p className="mt-1 text-xs text-gold">
-                Stufe {player.hero.level} · Macht {power(player.hero.army)} · Marsch {player.hero.mp}
-              </p>
-              <div className="xp mt-1" title={`${player.hero.xp} von ${40 * player.hero.level} Erfahrung`}>
-                <span style={{ width: `${Math.min(100, (player.hero.xp / (40 * player.hero.level)) * 100)}%` }} />
-              </div>
-            </div>
-            <ul className="mb-1 ml-auto flex max-w-[60%] flex-wrap justify-end gap-1.5">
-              {(() => {
-                const we = currentWeekEvent(state);
-                const isBm = we.id === "bloodmoon";
-                const reg = regionAt(state, player.hero.x, player.hero.y);
-                const sea = seasonOfWeek(state.day);
-                const seaIcon = sea.id === "thaw" ? "🌱" : sea.id === "harvest" ? "🌾" : sea.id === "bloodfrost" ? "❄" : "🌋";
-                return (
-                  <>
-                    <li className="hud-chip border-gold-dim/70 text-xs text-parchment" title={`${reg.name}: ${reg.trait}`}>
-                      <span>⚔ {reg.name}</span>
-                    </li>
-                    <li className="hud-chip border-gold-dim/70 text-xs text-parchment" title={`${sea.name}: ${sea.effect}`}>
-                      <span>{seaIcon} {sea.name}</span>
-                    </li>
-                    <li
-                      className={`hud-chip text-xs ${isBm ? "border-crimson bg-crimson/30 font-semibold text-red-200" : "text-gold"}`}
-                      title={we.blurb}
-                    >
-                      <span>{isBm ? `🩸 ${we.title}` : we.title}</span>
-                    </li>
-                    {(state.bloodToll ?? 0) > 0 && (
-                      <li
-                        className="hud-chip border-crimson/70 text-xs text-red-300"
-                        title="Gefallene Krieger in dieser Kampagne"
-                      >
-                        <span>🩸 Blutzoll {state.bloodToll}</span>
-                      </li>
-                    )}
-                  </>
-                );
-              })()}
-              {RES_KEYS.map((key) => {
-                const Icon = ICONS[key];
-                return (
-                  <li key={key} className="hud-chip">
-                    <Icon className="size-3.5 text-gold" aria-hidden />
-                    <span>{player.resources[key]}</span>
-                    {income[key] > 0 && <span className="text-gold">+{income[key]}</span>}
-                  </li>
-                );
-              })}
-              {state.chronicle && state.chronicle.length > 0 && (
-                <li className="hud-chip border-crimson/60 bg-ink/85 text-xs text-parchment">
-                  <button
-                    type="button"
-                    className="max-w-[260px] truncate text-left hover:text-gold"
-                    title="Neuestes Welt-Ereignis – klicken für Chronik & Kampagnen-Analyse"
-                    onClick={() => {
-                      sfx("click");
-                      setMenuTab("chronicle");
-                      setShowMainMenu(true);
-                    }}
-                  >
-                    📜 {state.chronicle[state.chronicle.length - 1]}
-                  </button>
-                </li>
-              )}
-            </ul>
-          </div>
+          </>
+        ) : (
+          <canvas ref={canvasRef} className="h-full w-full" />
         )}
         {state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
@@ -2516,135 +2230,9 @@ export function Kronmark() {
             </div>
           );
         })()}
-        {state.mode === "map" && (() => {
-          const alerts: PriorityAlert[] = [];
-          const curPlayer = state.players[state.turn];
-          const activeHero = curPlayer?.hero;
-          if (activeHero && activeHero.mp > 0) {
-            alerts.push({
-              id: "idle-hero",
-              icon: "⚔",
-              label: `${activeHero.name}: ${activeHero.mp} BP`,
-              tone: "cyan",
-              onClick: () => {
-                sfx("click");
-                const cv = canvasRef.current;
-                if (cv) camRef.current = cameraOn(activeHero.x, activeHero.y, cv.clientWidth, cv.clientHeight);
-              },
-            });
-          }
-          const hasTech = Boolean(curPlayer?.research?.active);
-          if (!hasTech) {
-            alerts.push({
-              id: "no-tech",
-              icon: "⚗",
-              label: "Forschung frei",
-              tone: "gold",
-              onClick: () => { sfx("click"); setShowTechTree(true); },
-            });
-          }
-          const canEvolve = Boolean(
-            activeHero?.army.some((st) => st && (st.xp ?? 0) >= 60 && (st.rank ?? 1) < 4 && !st.evolution)
-          );
-          if (canEvolve) {
-            alerts.push({
-              id: "evolve-ready",
-              icon: "🔮",
-              label: "Evolution bereit",
-              tone: "gold",
-              onClick: () => { sfx("click"); setShowReliquary(true); },
-            });
-          }
-          if (state.coopCapitalCountdown) {
-            const cc = state.coopCapitalCountdown;
-            const townObj = state.towns.find((t) => t.id === cc.townId);
-            alerts.push({
-              id: "coop-capital-timer",
-              icon: "🔥",
-              label: `Hauptstadt retten: ${cc.daysLeft} T`,
-              tone: "crimson",
-              onClick: () => {
-                sfx("click");
-                const cv = canvasRef.current;
-                if (cv && townObj) camRef.current = cameraOn(townObj.x, townObj.y, cv.clientWidth, cv.clientHeight);
-              },
-            });
-          }
-          const campaignSt = getCampaignState(state);
-          if (campaignSt.pendingAct != null) {
-            const roman = campaignSt.pendingAct === 1 ? "I" : campaignSt.pendingAct === 2 ? "II" : "III";
-            alerts.push({
-              id: "campaign-act",
-              icon: "📜",
-              label: `Akt ${roman} entscheiden`,
-              tone: "gold",
-              onClick: () => { sfx("click"); setShowCampaign(true); },
-            });
-          }
-          const openRift = getSevenSealsSummary(state).activeRifts.find((r) => !r.sealed);
-          if (openRift) {
-            alerts.push({
-              id: "open-rift",
-              icon: "🌀",
-              label: `Siegel #${openRift.sealIndex} offen`,
-              tone: "crimson",
-              onClick: () => {
-                sfx("click");
-                const cv = canvasRef.current;
-                if (cv) camRef.current = cameraOn(openRift.x, openRift.y, cv.clientWidth, cv.clientHeight);
-                setShowWorldIntel(true);
-              },
-            });
-          }
-          const riskyRoute = (state.tradeRoutes ?? []).find((r) => evaluateRouteSafety(state, r.id)?.dangerWarning);
-          if (riskyRoute) {
-            alerts.push({
-              id: "risky-route",
-              icon: "⚠",
-              label: "Karawane gefährdet",
-              tone: "crimson",
-              onClick: () => { sfx("click"); setMapLensState("trade"); setShowWorldIntel(true); },
-            });
-          }
-          return (
-            <WorldMapHudOverlay
-              lens={mapLens}
-              onChangeLens={(l) => { sfx("click"); setMapLensState(l); }}
-              alerts={alerts}
-              perfAutoAdjusted={perfAutoAdjusted}
-            />
-          );
-        })()}
-        {state.mode === "map" && (() => {
-          const ticker = getWorldTicker(state);
-          const latest = ticker[0];
-          const lord = state.lord;
-          const lordVisible = Boolean(lord?.alive && (inSight(state, lord.x, lord.y) || lord.stance !== "foe"));
-          const lordIntent = lordVisible ? getLordIntent(state) : null;
-          if (!latest && !lordIntent) return null;
-          return (
-            <button
-              type="button"
-              onClick={() => { sfx("click"); setShowWorldIntel(true); }}
-              className="fixed bottom-2 left-1/2 z-20 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded border border-gold/40 bg-[#0d090e]/90 px-3 py-1 text-left text-[11px] text-parchment shadow-lg backdrop-blur-sm hover:border-gold"
-              title="Welt-KI, Diplomatie-Gedächtnis & Gerüchte öffnen [D]"
-            >
-              {lordIntent && (
-                <span className="shrink-0 rounded bg-amber-950/80 px-1.5 py-0.5 font-semibold text-gold">
-                  👁 {state.lord?.name ?? "Calder"}: {AI_INTENT_LABELS_DE[lordIntent.intent].badge} {AI_INTENT_LABELS_DE[lordIntent.intent].name}
-                </span>
-              )}
-              {latest && (
-                <span className="truncate opacity-90">
-                  📜 Tag {latest.day}{latest.speaker ? ` · ${latest.speaker}` : ""}: {latest.text}
-                </span>
-              )}
-            </button>
-          );
-        })()}
         {reachToast && state.mode === "map" && (
           <div className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl backdrop-blur-sm">
-            ⚠ {reachToast}
+            {reachToast}
           </div>
         )}
         {state.mode === "map" && state.lastCombatSummary && (() => {
@@ -2680,7 +2268,7 @@ export function Kronmark() {
             onFocusTile={(x, y) => {
               sfx("click");
               const cv = canvasRef.current;
-              if (cv) camRef.current = cameraOn(x, y, cv.clientWidth, cv.clientHeight);
+              focus3dTile(x, y);
             }}
           />
         )}
@@ -5708,7 +5296,7 @@ export function Kronmark() {
           );
         })()}
       </div>
-      {menu && (
+      {menu && !state.combat && state.mode !== "title" && (!OVERWORLD_3D_READY || state.mode !== "map") && (!OVERWORLD_3D_READY || state.mode !== "map") && (
         <div
           role="separator"
           aria-orientation="vertical"
@@ -5737,8 +5325,8 @@ export function Kronmark() {
         </div>
       )}
       <aside
-        className={`frame flex max-h-[48vh] min-h-0 w-full flex-col overflow-hidden transition-[opacity] duration-200 lg:h-screen lg:max-h-none lg:shrink-0 ${menu && !state.combat && state.mode !== "title" ? "" : "hidden"}`}
-        style={{ opacity: panelAlpha, zoom: uiScale, flexBasis: menu && !state.combat && state.mode !== "title" ? `${sidebarWidth}px` : undefined }}
+        className={`frame flex max-h-[48vh] min-h-0 w-full flex-col overflow-hidden transition-[opacity] duration-200 lg:h-screen lg:max-h-none lg:shrink-0 ${menu && !state.combat && state.mode !== "title" && (!OVERWORLD_3D_READY || state.mode !== "map") ? "" : "hidden"}`}
+        style={{ opacity: panelAlpha, zoom: uiScale, flexBasis: menu && !state.combat && state.mode !== "title" && (!OVERWORLD_3D_READY || state.mode !== "map") ? `${sidebarWidth}px` : undefined }}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         {state.coopCapitalCountdown && (

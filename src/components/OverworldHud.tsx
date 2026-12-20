@@ -1,0 +1,266 @@
+import { memo } from "react";
+import {
+  ArrowRight,
+  Castle,
+  CloudRain,
+  Coins,
+  Crosshair,
+  Crown,
+  FlaskConical,
+  Footprints,
+  Gem,
+  Landmark,
+  Maximize2,
+  Menu,
+  Minimize2,
+  Mountain,
+  ScrollText,
+  Shield,
+  Snowflake,
+  Sparkles,
+  Sun,
+  Tent,
+  Trees,
+  Wind,
+} from "lucide-react";
+import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
+import { calendar, current, incomeOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
+import { OverworldMinimap } from "./OverworldMinimap";
+
+const RES_ICONS: Record<ResKey, typeof Coins> = {
+  gold: Coins,
+  wood: Trees,
+  ore: Mountain,
+  crystal: Sparkles,
+  gems: Gem,
+};
+
+export interface OverworldHudProps {
+  state: Game;
+  isFullscreen: boolean;
+  townActionable: boolean;
+  researchActionable: boolean;
+  councilActionable: boolean;
+  questActionable: boolean;
+  onCenterHero: () => void;
+  onToggleFullscreen: () => void;
+  onOpenMainMenu: () => void;
+  onChangeStance: (stance: HeroStance) => void;
+  onMinimapSelect: (gx: number, gy: number) => void;
+  onOpenTown: () => void;
+  onOpenResearch: () => void;
+  onOpenCouncil: () => void;
+  onOpenRealm: () => void;
+  onOpenQuest: () => void;
+  onEndTurn: () => void;
+}
+
+export const OverworldHud = memo(function OverworldHud({
+  state,
+  isFullscreen,
+  townActionable,
+  researchActionable,
+  councilActionable,
+  questActionable,
+  onCenterHero,
+  onToggleFullscreen,
+  onOpenMainMenu,
+  onChangeStance,
+  onMinimapSelect,
+  onOpenTown,
+  onOpenResearch,
+  onOpenCouncil,
+  onOpenRealm,
+  onOpenQuest,
+  onEndTurn,
+}: OverworldHudProps) {
+  const player = current(state);
+  const hero = player.hero;
+  const income = incomeOf(state, state.turn);
+  const cal = calendar(state.day);
+  const season = seasonOfWeek(state.day);
+  const factionName = hero.faction ? PLAYABLE_FACTIONS[hero.faction]?.name ?? "Kronmark" : "Kronmark";
+  const mpPct = hero.maxMp > 0 ? Math.max(0, Math.min(100, (hero.mp / hero.maxMp) * 100)) : 0;
+  const curStance: HeroStance = hero.marchStance ?? "normal";
+
+  const SeasonIcon =
+    season.id === "bloodfrost" ? Snowflake : season.id === "ashstorm" ? Wind : season.id === "thaw" ? CloudRain : Sun;
+
+  const navButtons = [
+    { id: "town", label: "Stadt", Icon: Castle, badge: townActionable, onClick: onOpenTown },
+    { id: "research", label: "Forschung", Icon: FlaskConical, badge: researchActionable, onClick: onOpenResearch },
+    { id: "council", label: "Kronrat", Icon: Crown, badge: councilActionable, onClick: onOpenCouncil },
+    { id: "realm", label: "Reich", Icon: Landmark, badge: false, onClick: onOpenRealm },
+    { id: "quest", label: "Quest", Icon: ScrollText, badge: questActionable, onClick: onOpenQuest },
+  ];
+
+  const stances: Array<{ id: HeroStance; label: string; Icon: typeof Shield }> = [
+    { id: "normal", label: "Normal", Icon: Shield },
+    { id: "march", label: "Eilmarsch", Icon: Footprints },
+    { id: "camp", label: "Lager", Icon: Tent },
+  ];
+
+  return (
+    <div data-overworld-hud="aaa" className="pointer-events-none fixed inset-0 z-30 select-none">
+      {/* ANCHOR 1: Slim 44px Top Bar */}
+      <header
+        data-hud-anchor="top"
+        className="pointer-events-auto fixed inset-x-0 top-0 flex h-11 items-center justify-between border-b border-gold/25 bg-[#090d16]/82 px-3.5 text-xs text-parchment shadow-[0_6px_24px_rgba(0,0,0,0.55)] backdrop-blur-md"
+      >
+        {/* Left: Realm & Date + Weather SVG */}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 font-serif text-sm font-semibold tracking-wide text-gold">
+            <Crown className="size-4 text-gold" aria-hidden />
+            <span>{factionName}</span>
+          </div>
+          <span className="h-3.5 w-px bg-gold/25" aria-hidden />
+          <div className="flex items-center gap-2 text-[11px] font-medium text-parchment/85">
+            <span>Monat {cal.month} · Woche {cal.week} · Tag {cal.day}</span>
+            <span className="inline-flex items-center gap-1 rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-parchment/80" title={season.name}>
+              <SeasonIcon className="size-3 text-gold" aria-hidden />
+              <span>{season.name}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Center: Resources */}
+        <ul className="hidden items-center gap-3 md:flex" aria-label="Ressourcen">
+          {RES_KEYS.map((key) => {
+            const Icon = RES_ICONS[key];
+            const inc = income[key] ?? 0;
+            return (
+              <li
+                key={key}
+                title={RES_LABEL[key]}
+                className="flex items-center gap-1.5 rounded border border-white/8 bg-white/[0.03] px-2 py-1 text-[11px] font-medium tabular-nums"
+              >
+                <Icon className="size-3.5 text-gold" aria-hidden />
+                <span className="text-parchment">{player.resources[key]}</span>
+                {inc !== 0 && (
+                  <span className={inc > 0 ? "text-[10px] text-amber-300/90" : "text-[10px] text-rose-400"}>
+                    {inc > 0 ? "+" + String(inc) : String(inc)}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* Right: Utility Icon Buttons */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onCenterHero}
+            title="Kamera auf Held zentrieren"
+            className="flex h-7 w-7 items-center justify-center rounded border border-white/12 bg-white/[0.04] text-parchment/85 transition hover:border-gold/60 hover:text-gold"
+          >
+            <Crosshair className="size-3.5" aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            title={isFullscreen ? "Fenstermodus" : "Vollbild"}
+            className="flex h-7 w-7 items-center justify-center rounded border border-white/12 bg-white/[0.04] text-parchment/85 transition hover:border-gold/60 hover:text-gold"
+          >
+            {isFullscreen ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenMainMenu}
+            title="Hauptmenü (Esc)"
+            className="flex h-7 items-center gap-1.5 rounded border border-gold/45 bg-gold/10 px-2.5 text-[11px] font-semibold text-gold transition hover:bg-gold/20"
+          >
+            <Menu className="size-3.5" aria-hidden />
+            <span>Menü</span>
+          </button>
+        </div>
+      </header>
+
+      {/* ANCHOR 2: Compact Bottom-Left Dock (Hero Card + Framed Minimap) */}
+      <section
+        data-hud-anchor="bottom-left"
+        className="pointer-events-auto fixed bottom-3 left-3 flex items-end gap-2.5"
+      >
+        <div className="w-[258px] rounded-md border border-gold/35 bg-[#090d16]/86 p-2.5 text-parchment shadow-[0_10px_30px_rgba(0,0,0,0.7)] backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate font-serif text-sm font-semibold text-parchment">{hero.name}</p>
+              <p className="text-[10px] tracking-wider text-gold/85 uppercase">Stufe {hero.level}</p>
+            </div>
+            <div className="rounded border border-sky-400/35 bg-sky-950/50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-sky-200">
+              {hero.mp}/{hero.maxMp} MP
+            </div>
+          </div>
+
+          {/* MP Bar */}
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-sky-500 to-amber-300 transition-all duration-300"
+              style={{ width: String(mpPct) + "%" }}
+            />
+          </div>
+
+          {/* Compact Stance Toggle */}
+          <div className="mt-2.5 grid grid-cols-3 gap-1" role="group" aria-label="Marschhaltung">
+            {stances.map(({ id, label, Icon }) => {
+              const active = curStance === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onChangeStance(id)}
+                  className={
+                    "flex items-center justify-center gap-1 rounded border px-1.5 py-1 text-[10px] font-medium transition " +
+                    (active
+                      ? "border-gold/75 bg-gold/20 text-gold"
+                      : "border-white/10 bg-white/[0.03] text-parchment/70 hover:border-white/25 hover:text-parchment")
+                  }
+                >
+                  <Icon className="size-3 shrink-0" aria-hidden />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <OverworldMinimap state={state} onSelectTile={onMinimapSelect} />
+      </section>
+
+      {/* ANCHOR 3: Compact Bottom-Right Dock (5 Action Buttons + End Turn) */}
+      <section
+        data-hud-anchor="bottom-right"
+        className="pointer-events-auto fixed right-3 bottom-3 flex items-center gap-2"
+      >
+        <div className="flex items-center gap-1 rounded-md border border-gold/30 bg-[#090d16]/86 p-1 shadow-[0_10px_30px_rgba(0,0,0,0.7)] backdrop-blur-md">
+          {navButtons.map(({ id, label, Icon, badge, onClick }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={onClick}
+              className="relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[10px] font-medium text-parchment/85 transition hover:bg-white/8 hover:text-gold"
+            >
+              {badge && (
+                <span
+                  className="absolute top-1 right-1.5 h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"
+                  aria-hidden
+                />
+              )}
+              <Icon className="size-4 text-gold/90" aria-hidden />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={onEndTurn}
+          className="flex h-12 items-center gap-2 rounded-md border border-amber-300/60 bg-gradient-to-b from-[#9e222f] to-[#68121d] px-4 text-xs font-bold tracking-wider text-parchment uppercase shadow-[0_10px_28px_rgba(120,16,28,0.55)] transition hover:brightness-110 active:scale-[0.98]"
+        >
+          <span>Zug beenden</span>
+          <ArrowRight className="size-4 text-amber-200" aria-hidden />
+        </button>
+      </section>
+    </div>
+  );
+});

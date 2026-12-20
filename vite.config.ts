@@ -163,7 +163,7 @@ export default defineConfig(({ command, isPreview }) => ({
         rollupOptions: {
           output: {
             manualChunks(id: string) {
-              if (id.includes("node_modules/three") || id.includes("/src/game/three/")) {
+              if (id.includes("node_modules/three") || (id.includes("/src/game/three/") && !id.includes("overworld3d"))) {
                 return "three-engine";
               }
             },
