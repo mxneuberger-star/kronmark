@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
 // Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
 const COMBAT_3D_READY = true;
 const LazyCombatScene3D = lazy(() => import("./CombatScene3D"));
@@ -1365,9 +1365,6 @@ export function Kronmark() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const onDown = (_e: PointerEvent<HTMLDivElement>) => {};
-  const onMove = (_e: PointerEvent<HTMLDivElement>) => {};
-  const onUp = (_e: PointerEvent<HTMLDivElement>) => {};
 
   const player = current(state);
   const income = incomeOf(state, state.turn);
@@ -1380,19 +1377,7 @@ export function Kronmark() {
       <div
         ref={wrapRef}
         className="relative min-h-[52vh] flex-1 touch-none lg:min-h-0"
-        onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerUp={onUp}
-        onPointerLeave={() => {
-          setHover(null);
-        }}
-        onWheel={(e) => {
-          e.preventDefault();
-          const next = Math.max(0.35, Math.min(1.75, zoomRef.current + (e.deltaY > 0 ? -0.08 : 0.08)));
-          zoomRef.current = next;
-          setZoom(next);
-          
-        }}
+
       >
         {OVERWORLD_3D_READY && state.mode === "map" ? (
           <>
