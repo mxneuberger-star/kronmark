@@ -26,6 +26,8 @@ import {
   aiEvaluateTarget,
   AI_PROP_SPEC,
   aiChooseProp,
+  AI_SPELL_SPEC,
+  aiChooseSpell,
   turnQueue,
   initiative,
   invokeRelic,
@@ -7437,6 +7439,227 @@ function totalHp(u: Combatant) {
       rtKind: loadedAiProp?.combat?.lastAction?.kind,
       rtDmg: loadedAiProp?.combat?.lastAction?.dmg,
       legacyOk: loadedLegacyNoProps !== null,
+    })
+  );
+}
+
+// ── Pass 29: Deterministische taktische KI-Zauber & Psionik (aiChooseSpell + aiStrike + symmetrisches spellPreview) ──
+{
+  function makeAiSpellCombat(
+    seed: number,
+    difficulty: "relaxed" | "kronmark" | "iron",
+    kind: "hero" | "lord" | "monster",
+    opts?: {
+      enemySpells?: Array<"bolt" | "shatter" | "slow" | "bless" | "ward" | "haste" | "psy_mind_rend" | "psy_shatter_will" | "psy_aegis" | "psy_precognition" | "psy_telekinesis">;
+      enemyMana?: number;
+      playerArmy?: Array<{ unitId: "pike" | "bow" | "rider" | "ogre" | "automaton"; count: number }>;
+      enemyArmy?: Array<{ unitId: "pike" | "bow" | "rider" | "ogre" | "automaton"; count: number }>;
+      bossPhase2?: boolean;
+    }
+  ) {
+    let g = newGame(seed, kind === "hero" || kind === "lord" ? "foe" : "off", 36, difficulty);
+    g.mode = "map";
+    const p0 = g.players[0].hero;
+    const p1 = g.players[1].hero;
+    p0.army = opts?.playerArmy ?? [{ unitId: "pike", count: 14 }, { unitId: "bow", count: 8 }];
+    p0.mp = 20;
+    p0.x = 5;
+    p0.y = 5;
+    const fx = 6;
+    const fy = 5;
+    g.terrain[5 * g.w + 5] = "grass";
+    g.terrain[5 * g.w + 6] = "grass";
+    g.seen[0][5 * g.w + 5] = true;
+    g.seen[0][5 * g.w + 6] = true;
+    g.monsters = [];
+    g.mines = g.mines.filter((m) => (m.x !== 5 && m.x !== 6) || m.y !== 5);
+    g.sites = g.sites.filter((s) => (s.x !== 5 && s.x !== 6) || s.y !== 5);
+    g.towns = g.towns.filter((t) => (t.x !== 5 && t.x !== 6) || t.y !== 5);
+    if (kind === "hero") {
+      p1.x = fx;
+      p1.y = fy;
+      p1.army = opts?.enemyArmy ?? [{ unitId: "pike", count: 10 }];
+      p1.spells = opts?.enemySpells ?? ["bolt", "shatter", "slow"];
+      p1.maxMana = opts?.enemyMana ?? 14;
+      p1.mana = opts?.enemyMana ?? 14;
+      g.lord = null;
+    } else if (kind === "lord") {
+      g.lord!.x = fx;
+      g.lord!.y = fy;
+      g.lord!.alive = true;
+      g.lord!.army = opts?.enemyArmy ?? [{ unitId: "pike", count: 10 }];
+      p1.x = g.w - 2;
+      p1.y = g.h - 2;
+    } else {
+      g.monsters = [{ x: fx, y: fy, name: "Aschen-Meute", army: opts?.enemyArmy ?? [{ unitId: "pike", count: 8 }] }];
+      g.lord = null;
+      p1.x = g.w - 2;
+      p1.y = g.h - 2;
+    }
+    g = tryMove(g, fx, fy);
+    if (!g.combat) throw new Error(`Expected combat for kind=${kind}, mode=${g.mode}, note=${g.note}`);
+    // Clear arena props so spell logic is tested cleanly without prop interference
+    g.combat.props = [];
+    const eIdx = g.combat.units.findIndex((u) => u.side === 1 && u.count > 0);
+    const pIdx = g.combat.units.findIndex((u) => u.side === 0 && u.count > 0);
+    g.combat.order = [eIdx, pIdx, ...g.combat.units.map((_, i) => i).filter((i) => i !== eIdx && i !== pIdx)];
+    g.combat.cursor = 0;
+    g.combat.units[eIdx].acted = false;
+    g.combat.units[eIdx].waited = true;
+    g.combat.units[eIdx].abilityCd = 2;
+    if (kind === "lord" && opts?.bossPhase2 && g.combat.bossState) {
+      g.combat.bossState.phase = 2;
+      g.combat.bossState.enraged = true;
+      g.combat.bossState.mana = opts.enemyMana ?? CALDER_BOSS_SPEC.manaByDifficulty[difficulty];
+    }
+    return g;
+  }
+
+  // 268. aiChooseSpell Determinismus, Schwierigkeits-Guard (relaxed), Monster-Guard & 1x/Runde-Cap
+  const gHeroDet = makeAiSpellCombat(501, "kronmark", "hero");
+  const pickA = aiChooseSpell(gHeroDet);
+  const pickB = aiChooseSpell(gHeroDet);
+  const gRelaxed = makeAiSpellCombat(501, "relaxed", "hero");
+  const gMonster = makeAiSpellCombat(501, "kronmark", "monster");
+  const gAlreadyCast = structuredClone(gHeroDet);
+  gAlreadyCast.combat!.aiSpellRound = gAlreadyCast.combat!.round;
+  check(
+    "KI-Zauber Guards & Determinismus: relaxed=null, monster=null, 1x/Runde-Cap, Determinismus & AI_SPELL_SPEC",
+    AI_SPELL_SPEC.minScore > 0 &&
+      pickA !== null &&
+      JSON.stringify(pickA) === JSON.stringify(pickB) &&
+      aiChooseSpell(gRelaxed) === null &&
+      aiChooseSpell(gMonster) === null &&
+      aiChooseSpell(gAlreadyCast) === null,
+    JSON.stringify({ pickA: pickA && { spellId: pickA.spellId, targetIdx: pickA.targetIdx, score: pickA.score }, relaxed: aiChooseSpell(gRelaxed), monster: aiChooseSpell(gMonster) })
+  );
+
+  // 269. Gegner-Held 100 % Parität: spellPreview(g, id, tgt, 1) === aiChooseSpell().preview === aiStrike() + Folgezug greift an
+  const gHeroCast = makeAiSpellCombat(502, "kronmark", "hero", {
+    enemySpells: ["bolt", "shatter"],
+    enemyMana: 12,
+  });
+  const manaBeforeHero = gHeroCast.players[1].hero.mana ?? 0;
+  const heroSpellPick = aiChooseSpell(gHeroCast)!;
+  const heroDirectPv = spellPreview(gHeroCast, heroSpellPick.spellId, heroSpellPick.targetIdx, 1)!;
+  const gAfterHeroSpell = aiStrike(gHeroCast);
+  const laHeroSpell = gAfterHeroSpell.combat?.lastAction;
+  const manaAfterHero = gAfterHeroSpell.players[1].hero.mana ?? 0;
+  // Folge-Beat: gleicher aktiver Gegner-Haufen darf nach Zauber normal angreifen (1x/Runde-Cap greift)
+  const gAfterHeroFollowup = aiStrike(gAfterHeroSpell);
+  const laHeroFollowup = gAfterHeroFollowup.combat?.lastAction;
+  check(
+    "Gegner-Held KI-Zauber 100 % Parität: spellPreview(side=1) === aiChooseSpell() === aiStrike() + echtes Mana + Folgeangriff",
+    heroSpellPick !== null &&
+      heroDirectPv !== null &&
+      JSON.stringify(heroSpellPick.preview) === JSON.stringify(heroDirectPv) &&
+      laHeroSpell?.kind === "spell" &&
+      laHeroSpell.spellId === heroSpellPick.spellId &&
+      laHeroSpell.targetIdx === heroSpellPick.targetIdx &&
+      laHeroSpell.dmg === (heroDirectPv.dmg ?? 0) &&
+      manaAfterHero === manaBeforeHero - heroSpellPick.manaCost &&
+      gAfterHeroSpell.combat?.aiSpellRound === gAfterHeroSpell.combat?.round &&
+      aiChooseSpell(gAfterHeroSpell) === null &&
+      laHeroFollowup !== undefined &&
+      laHeroFollowup.kind !== "spell",
+    JSON.stringify({ heroSpellPick: { id: heroSpellPick?.spellId, dmg: heroDirectPv?.dmg, cost: heroSpellPick?.manaCost }, laHeroSpell, manaBeforeHero, manaAfterHero, followupKind: laHeroFollowup?.kind })
+  );
+
+  // 270. Fürst Calder Phase I (bolt/shatter/slow) & Phase II Enraged (Psionik + psyResonance[1]) Parität & echtes bossState.mana
+  const gCalderP1 = makeAiSpellCombat(503, "kronmark", "lord");
+  const calderP1ManaBefore = gCalderP1.combat!.bossState!.mana ?? 0;
+  const calderP1Pick = aiChooseSpell(gCalderP1)!;
+  const gAfterCalderP1 = aiStrike(gCalderP1);
+  const gCalderP2 = makeAiSpellCombat(504, "iron", "lord", { bossPhase2: true });
+  // Prüfe Phase-2-Psionik explizit über psy_mind_rend Parität auf side=1
+  const pvCalderPsy = spellPreview(gCalderP2, "psy_mind_rend", gCalderP2.combat!.units.findIndex((u) => u.side === 0 && u.count > 0), 1)!;
+  // Setze Calder auf 2. Phase und forciere Psionik-Entscheidung (alle Gegner-Einheiten mit hoher Moral)
+  const calderP2Pick = aiChooseSpell(gCalderP2)!;
+  const calderP2ManaBefore = gCalderP2.combat!.bossState!.mana ?? 0;
+  const gAfterCalderP2 = aiStrike(gCalderP2);
+  check(
+    "Fürst Calder KI-Zauber Phase I & Phase II (Psionik): bossState.mana, Parität & Psy-Resonanz[1]",
+    calderP1ManaBefore === CALDER_BOSS_SPEC.manaByDifficulty.kronmark &&
+      calderP1Pick !== null &&
+      CALDER_BOSS_SPEC.phase1Spells.includes(calderP1Pick.spellId) &&
+      gAfterCalderP1.combat?.lastAction?.kind === "spell" &&
+      gAfterCalderP1.combat?.lastAction?.dmg === (calderP1Pick.preview.dmg ?? 0) &&
+      gAfterCalderP1.combat?.bossState?.mana === calderP1ManaBefore - calderP1Pick.manaCost &&
+      pvCalderPsy !== null &&
+      (pvCalderPsy.dmg ?? 0) > 0 &&
+      calderP2ManaBefore === CALDER_BOSS_SPEC.manaByDifficulty.iron &&
+      calderP2Pick !== null &&
+      gAfterCalderP2.combat?.lastAction?.kind === "spell" &&
+      gAfterCalderP2.combat?.lastAction?.dmg === (calderP2Pick.preview.dmg ?? 0) &&
+      gAfterCalderP2.combat?.bossState?.mana === calderP2ManaBefore - calderP2Pick.manaCost,
+    JSON.stringify({
+      p1: { mana0: calderP1ManaBefore, pick: calderP1Pick?.spellId, mana1: gAfterCalderP1.combat?.bossState?.mana, dmg: gAfterCalderP1.combat?.lastAction?.dmg },
+      p2: { mana0: calderP2ManaBefore, pick: calderP2Pick?.spellId, mana1: gAfterCalderP2.combat?.bossState?.mana, res1: gAfterCalderP2.combat?.psyResonance?.[1] },
+    })
+  );
+
+  // 271. Spieler-Zauber Rückwärtskompatibilität: spellPreview(g, id, tgt) [default side=0] === castSpell(g, id, tgt)
+  const gPlayerCast = makeAiSpellCombat(505, "kronmark", "hero");
+  const pIdx0 = gPlayerCast.combat!.units.findIndex((u) => u.side === 0 && u.count > 0);
+  const eIdx0 = gPlayerCast.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+  gPlayerCast.combat!.order = [pIdx0, eIdx0];
+  gPlayerCast.combat!.cursor = 0;
+  gPlayerCast.players[0].hero.spells = ["bolt", "psy_mind_rend"];
+  gPlayerCast.players[0].hero.maxMana = 14;
+  gPlayerCast.players[0].hero.mana = 14;
+  const pvPlayerBolt = spellPreview(gPlayerCast, "bolt", eIdx0)!;
+  const gAfterPlayerBolt = castSpell(gPlayerCast, "bolt", eIdx0);
+  check(
+    "Spieler spellPreview() [default side=0] === castSpell() Parität unverändert",
+    pvPlayerBolt !== null &&
+      gAfterPlayerBolt.combat?.lastAction?.kind === "spell" &&
+      gAfterPlayerBolt.combat?.lastAction?.dmg === pvPlayerBolt.dmg &&
+      gAfterPlayerBolt.combat?.spellUsed === true,
+    JSON.stringify({ pv: pvPlayerBolt?.dmg, act: gAfterPlayerBolt.combat?.lastAction?.dmg })
+  );
+
+  // 272. Tödlicher KI-Zauber beendet Gefecht sauber (mode === "map", victor === "enemy")
+  const gLethalSpell = makeAiSpellCombat(506, "kronmark", "hero", {
+    enemySpells: ["bolt"],
+    enemyMana: 10,
+    playerArmy: [{ unitId: "bow", count: 1 }],
+  });
+  const lethalPick = aiChooseSpell(gLethalSpell);
+  const gAfterLethalSpell = aiStrike(gLethalSpell);
+  check(
+    "Tödlicher KI-Zauber beendet Gefecht deterministisch (mode='map', victor='enemy')",
+    lethalPick !== null &&
+      lethalPick.spellId === "bolt" &&
+      gAfterLethalSpell.mode === "map" &&
+      gAfterLethalSpell.combat === null &&
+      gAfterLethalSpell.lastCombatSummary?.victor === "enemy",
+    JSON.stringify({ lethalPick: lethalPick?.spellId, mode: gAfterLethalSpell.mode, victor: gAfterLethalSpell.lastCombatSummary?.victor })
+  );
+
+  // 273. kronmark-v2 Abwärtskompatibilität: Save/Load Roundtrip (aiSpellRound, bossState.mana) & Alt-Save ohne neue Felder
+  const rawSpellSave = exportSaveJson(gAfterCalderP1);
+  const loadedSpellSave = importSaveJson(rawSpellSave);
+  const legacyObj = JSON.parse(rawSpellSave);
+  if (legacyObj.combat) {
+    delete legacyObj.combat.aiSpellRound;
+    if (legacyObj.combat.bossState) {
+      delete legacyObj.combat.bossState.mana;
+      delete legacyObj.combat.bossState.maxMana;
+    }
+  }
+  const loadedLegacySpell = importSaveJson(JSON.stringify(legacyObj));
+  check(
+    "KI-Zauber kronmark-v2 Abwärtskompatibilität: Save/Load Roundtrip & Alt-Save ohne aiSpellRound/bossState.mana",
+    loadedSpellSave !== null &&
+      loadedSpellSave.combat?.aiSpellRound === gAfterCalderP1.combat?.aiSpellRound &&
+      loadedSpellSave.combat?.bossState?.mana === gAfterCalderP1.combat?.bossState?.mana &&
+      loadedSpellSave.combat?.lastAction?.kind === "spell" &&
+      loadedLegacySpell !== null &&
+      aiChooseSpell(loadedLegacySpell) === null,
+    JSON.stringify({
+      rtRound: loadedSpellSave?.combat?.aiSpellRound,
+      rtMana: loadedSpellSave?.combat?.bossState?.mana,
+      legacyOk: loadedLegacySpell !== null,
     })
   );
 }

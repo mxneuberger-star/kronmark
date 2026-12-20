@@ -695,6 +695,13 @@ export const CALDER_BOSS_SPEC = {
     kronmark: 1,
     iron: 2,
   },
+  manaByDifficulty: {
+    relaxed: 0,
+    kronmark: 10,
+    iron: 16,
+  },
+  phase1Spells: ["bolt", "shatter", "slow"] as readonly SpellId[],
+  phase2ExtraSpells: ["psy_mind_rend", "psy_shatter_will"] as readonly SpellId[],
 } as const;
 
 export interface CalderBossState {
@@ -705,6 +712,8 @@ export interface CalderBossState {
   enrageThresholdPower: number;
   auraAttackBonus: number;
   auraDefenseBonus: number;
+  mana?: number;
+  maxMana?: number;
 }
 
 export interface Combat {
@@ -735,6 +744,7 @@ export interface Combat {
   lastAction?: CombatAction;
   arenaMod?: ArenaModId;
   aiAbilityRound?: number;
+  aiSpellRound?: number;
   props?: CombatProp[];
   surfaces?: Record<Side, SurfaceId>;
   grid?: CombatGridTile[];
@@ -1202,9 +1212,7 @@ function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: 
 
     const cx = cur % w;
     const cy = (cur - cx) / w;
-    // 4-neighbor expansion: right, left, down, up
-    if (cx + 1 < w) {
-      const nk = cur + 1;
+    const relax = (nk: number) => {
       const mk = cellMask[nk];
       if ((!seen || seen[nk]) && mk !== 2 && !(goalCell >= 0 && nk !== goalCell && mk === 1)) {
         const price = stepPrice(g.terrain[nk], hero);
@@ -1217,52 +1225,11 @@ function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: 
           }
         }
       }
-    }
-    if (cx > 0) {
-      const nk = cur - 1;
-      const mk = cellMask[nk];
-      if ((!seen || seen[nk]) && mk !== 2 && !(goalCell >= 0 && nk !== goalCell && mk === 1)) {
-        const price = stepPrice(g.terrain[nk], hero);
-        if (price != null) {
-          const nd = cost + price;
-          if (nd <= maxMp && nd < dist[nk]) {
-            dist[nk] = nd;
-            prev[nk] = cur;
-            pushHeap(nd, nk);
-          }
-        }
-      }
-    }
-    if (cy + 1 < h) {
-      const nk = cur + w;
-      const mk = cellMask[nk];
-      if ((!seen || seen[nk]) && mk !== 2 && !(goalCell >= 0 && nk !== goalCell && mk === 1)) {
-        const price = stepPrice(g.terrain[nk], hero);
-        if (price != null) {
-          const nd = cost + price;
-          if (nd <= maxMp && nd < dist[nk]) {
-            dist[nk] = nd;
-            prev[nk] = cur;
-            pushHeap(nd, nk);
-          }
-        }
-      }
-    }
-    if (cy > 0) {
-      const nk = cur - w;
-      const mk = cellMask[nk];
-      if ((!seen || seen[nk]) && mk !== 2 && !(goalCell >= 0 && nk !== goalCell && mk === 1)) {
-        const price = stepPrice(g.terrain[nk], hero);
-        if (price != null) {
-          const nd = cost + price;
-          if (nd <= maxMp && nd < dist[nk]) {
-            dist[nk] = nd;
-            prev[nk] = cur;
-            pushHeap(nd, nk);
-          }
-        }
-      }
-    }
+    };
+    if (cx + 1 < w) relax(cur + 1);
+    if (cx > 0) relax(cur - 1);
+    if (cy + 1 < h) relax(cur + w);
+    if (cy > 0) relax(cur - w);
   }
   return { dist, prev, visited, w };
 }
@@ -1781,10 +1748,20 @@ export function moveOf(h: Hero) {
   return n;
 }
 
-function heroForSide(g: Game, side: 0 | 1): Hero | null {
+function igniteStack(u: Combatant, rounds: number): boolean {
+  if (u.count <= 0 || u.unitId === "automaton") return false;
+  u.burning = Math.max(u.burning ?? 0, rounds);
+  return true;
+}
+
+function playerIdxForSide(g: Game, side: Side): 0 | 1 | null {
   if ((g.combat?.kind === "monster" || g.combat?.kind === "lord") && side === 1) return null;
-  const player = side === 0 ? g.turn : otherIndex(g.turn);
-  return g.players[player].hero;
+  return side === 0 ? g.turn : otherIndex(g.turn);
+}
+
+function heroForSide(g: Game, side: 0 | 1): Hero | null {
+  const p = playerIdxForSide(g, side);
+  return p == null ? null : g.players[p].hero;
 }
 
 function luckMult(g: Game, h: Hero, att: Combatant, def: Combatant) {
@@ -1927,6 +1904,12 @@ export function evaluateCombatCombo(
   return null;
 }
 
+function nextActionSeq(c: Combat): number { return (c.lastAction?.seq ?? 0) + 1; }
+
+function blowBetween(g: Game, att: Combatant, def: Combatant, opts?: Parameters<typeof blow>[5]) {
+  return blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), opts);
+}
+
 function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number; isRetaliation?: boolean; isFire?: boolean; abilityId?: string | null }) {
   const A = UNITS[att.unitId];
   const D = UNITS[def.unitId];
@@ -1978,7 +1961,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const defWounded = def.topHp < defMaxUnitHp;
   if (owner?.doctrine === "ash_inquisitor" && defWounded) day1DmgBonus += 0.1;
   heroPct += Math.min(0.15, day1DmgBonus);
-  const attPlayerIdx = (g.combat?.kind === "monster" || g.combat?.kind === "lord") && att.side === 1 ? null : (att.side === 0 ? g.turn : otherIndex(g.turn));
+  const attPlayerIdx = playerIdxForSide(g, att.side);
   const attTech = attPlayerIdx != null ? getTechBonuses(g, attPlayerIdx) : null;
   const defHeroForFlank = heroForSide(g, def.side);
   if (isFlanking(g.combat, att, def, defHeroForFlank)) {
@@ -2401,10 +2384,23 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
           : rawNextXp;
       return { ...st, xp: cappedXp, rank: cappedRank };
     });
-    g.players[me].hero.x = c.destX;
-    g.players[me].hero.y = c.destY;
+    const myP = g.players[me];
+    const myH = myP.hero;
+    myH.x = c.destX;
+    myH.y = c.destY;
     let lootGold = 0;
     let lootArtifactName: string | undefined;
+    const addLootGold = (amt: number, msg: string) => { myP.resources.gold += amt; lootGold += amt; pushLog(g, msg); };
+    const claimTown = (clearGarrison: boolean, verb: string) => {
+      const town = townAt(g, c.destX, c.destY);
+      if (!town || town.owner === me) return;
+      if (clearGarrison) town.garrison = [];
+      town.owner = me;
+      town.builtToday = false;
+      pruneInvalidTradeRoutes(g);
+      syncSupplyRoutes(g);
+      pushLog(g, `${town.name} ${verb}.`);
+    };
     if (c.kind === "monster" && c.monsterIndex != null) {
       const name = g.monsters[c.monsterIndex]?.name ?? "Gegner";
       g.monsters.splice(c.monsterIndex, 1);
@@ -2412,55 +2408,32 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       const art = grantTrophy(g, name, c.destX, c.destY);
       if (art) lootArtifactName = ARTS[art].name;
     } else if (c.kind === "siege") {
-      const town = townAt(g, c.destX, c.destY);
-      if (town && town.owner !== me) {
-        town.garrison = [];
-        town.owner = me;
-        town.builtToday = false;
-        pruneInvalidTradeRoutes(g);
-        syncSupplyRoutes(g);
-        pushLog(g, `${town.name} ist erstürmt.`);
-      }
+      claimTown(true, "ist erstürmt");
     } else if (c.kind === "lord") {
       if (g.lord) {
         g.lord.alive = false;
         g.lord.army = [];
-        pushLog(g, `${g.players[me].hero.name} schlägt ${g.lord.name} auf dem Schlachtfeld. Der Fürst fällt.`);
+        pushLog(g, `${myH.name} schlägt ${g.lord.name} auf dem Schlachtfeld. Der Fürst fällt.`);
         pushCalderReaction(g, "defeat", { x: c.destX, y: c.destY });
       }
     } else {
-      const town = townAt(g, c.destX, c.destY);
-      if (town && town.owner !== me) {
-        town.owner = me;
-        town.builtToday = false;
-        pruneInvalidTradeRoutes(g);
-        syncSupplyRoutes(g);
-        pushLog(g, `${town.name} wechselt das Banner.`);
-      }
+      claimTown(false, "wechselt das Banner");
       wipeHero(g, foe);
       pushLog(g, `${g.players[foe].hero.name} weicht.`);
     }
-    const xpGain = g.players[me].hero.traits?.includes("scholar") ? Math.round(c.prize * 1.2) : c.prize;
-    g.players[me].hero.xp += xpGain;
-    if (g.players[me].hero.doctrine === "blood_mercenary") {
-      g.players[me].resources.gold += 120;
-      lootGold += 120;
-      pushLog(g, `Blut-Söldner: +120 Gold Beute nach dem Sieg.`);
-    }
-    pushLog(g, `${g.players[me].hero.name} gewinnt ${xpGain} Erfahrung.`);
-    if (g.players[me].hero.traits?.includes("raider") && c.prize > 0) {
+    const xpGain = myH.traits?.includes("scholar") ? Math.round(c.prize * 1.2) : c.prize;
+    myH.xp += xpGain;
+    if (myH.doctrine === "blood_mercenary") addLootGold(120, "Blut-Söldner: +120 Gold Beute nach dem Sieg.");
+    pushLog(g, `${myH.name} gewinnt ${xpGain} Erfahrung.`);
+    if (myH.traits?.includes("raider") && c.prize > 0) {
       const bonusGold = Math.max(50, Math.round(c.prize * 0.25) * 4);
-      g.players[me].resources.gold += bonusGold;
-      lootGold += bonusGold;
-      pushLog(g, `Plünderer-Beute: +${bonusGold} Gold.`);
+      addLootGold(bonusGold, `Plünderer-Beute: +${bonusGold} Gold.`);
     }
     if (hasExpeditionOath(g, "burning_march") && c.prize > 0) {
       const oathGold = Math.max(30, Math.round(c.prize * 0.25) * 4);
-      g.players[me].resources.gold += oathGold;
-      lootGold += oathGold;
-      pushLog(g, `Brennende Mark: +${oathGold} Gold Kampf-Beute.`);
+      addLootGold(oathGold, `Brennende Mark: +${oathGold} Gold Kampf-Beute.`);
     }
-    const levelBefore = g.players[me].hero.level;
+    const levelBefore = myH.level;
     reveal(g, me);
     g.combat = null;
     g.mode = "map";
@@ -2621,6 +2594,59 @@ function knockbackTag(kb: KnockbackResult | undefined, movedLabel = "Rückstoß"
   return kb.moved ? movedLabel : "";
 }
 
+function runApproachStep(g: Game, c: Combat, att: Combatant, def: Combatant): { cell: { x: number; y: number } | null; steps: number; fireDmg: number } {
+  const sx = att.x, sy = att.y;
+  const ap = applyApproachMove(g, c, att, def);
+  const steps = ap.movedTo && sx != null && sy != null ? Math.abs(ap.movedTo.x - sx) + Math.abs(ap.movedTo.y - sy) : 0;
+  return { cell: ap.movedTo, steps, fireDmg: ap.fireDmg };
+}
+
+function consumeStrikeFlags(c: Combat, att: Combatant, def: Combatant, ranged: boolean, combo: CombatComboResult | null, target: number, clearBuffs: boolean): void {
+  if (combo?.consumesExposed && c.exposed === target) c.exposed = null;
+  if (c.volley && att.side === 0 && ranged) c.volley = false;
+  if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
+  if (c.sureLuck && att.side === 0) c.sureLuck = false;
+  if (clearBuffs) {
+    if (att.blessed) att.blessed = false;
+    if (def.warded) def.warded = false;
+  }
+}
+
+function applyPostHitCores(g: Game, c: Combat, att: Combatant, def: Combatant, attOwner: Hero | null, defBefore: number): number {
+  const defOwner = heroForSide(g, def.side);
+  if (heroHasCore(defOwner, "steam_veil") && !def.steamVeilUsed && def.count > 0) {
+    def.steamVeilUsed = true;
+    const dt = c.grid && def.x != null && def.y != null ? c.grid[def.y * COMBAT_GRID_COLS + def.x] : null;
+    if (dt) { dt.surface = "steam"; dt.ttl = 1; }
+    else { c.surfaces ??= { 0: "none", 1: "none" }; c.surfaces[def.side] = "steam"; }
+  }
+  if (heroHasCore(attOwner, "blood_sigil") && defBefore > def.count && att.count > 0) {
+    if (att.bloodHealRound !== c.round) { att.bloodHealRound = c.round; att.bloodHealPctThisRound = 0; }
+    if ((att.bloodHealPctThisRound ?? 0) < 0.1) {
+      const maxAttHp = unitMaxHp(att);
+      att.topHp = Math.min(maxAttHp, att.topHp + Math.max(1, Math.round(maxAttHp * 0.05)));
+      att.bloodHealPctThisRound = Number(((att.bloodHealPctThisRound ?? 0) + 0.05).toFixed(2));
+    }
+  }
+  const burn = computeOverchargeBurn(att, attOwner);
+  if (burn > 0) {
+    applyDamage(att, burn);
+    pushCombatLog(c, `Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${burn} Rückkopplungs-Brand.`);
+  }
+  return burn;
+}
+
+function applyRetaliation(g: Game, c: Combat, att: Combatant, def: Combatant, canRetal: boolean): number {
+  if (!canRetal || def.count <= 0 || att.count <= 0 || def.retaliated) return 0;
+  def.retaliated = true;
+  const attWarded = !!att.warded;
+  const back = blowBetween(g, def, att, { isRetaliation: true });
+  if (attWarded) att.warded = false;
+  applyDamage(att, back);
+  pushCombatLog(c, `Gegenschlag ${back}${attWarded ? " (Schild)" : ""}.`);
+  return back;
+}
+
 function strike(g: Game, att: Combatant, def: Combatant) {
   const c = g.combat!;
   const ranged = UNITS[att.unitId].ranged;
@@ -2653,26 +2679,19 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const attOwner = heroForSide(g, att.side);
   const crit = Boolean(forced || (attOwner && luckMult(g, attOwner, att, def) > 1));
   const combo = evaluateCombatCombo(c, def);
-  const amount = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
-  if (combo?.consumesExposed && c.exposed === c.units.indexOf(def)) c.exposed = null;
-  if (volley) {
-    c.volley = false;
-    c.exposed = c.units.indexOf(def);
-  }
-  if (charge) c.bannerStrike = false;
-  if (forced) c.sureLuck = false;
-  if (blessed) att.blessed = false;
-  if (warded) def.warded = false;
+  const amount = blowBetween(g, att, def);
+  const defIdx = c.units.indexOf(def);
+  consumeStrikeFlags(c, att, def, ranged, combo, defIdx, true);
+  if (volley) c.exposed = defIdx;
   applyDamage(def, amount);
   const attProg = getStackProgression(att);
   const defTile = c.grid && def.x != null && def.y != null ? c.grid[def.y * COMBAT_GRID_COLS + def.x] : null;
-  const defOwner = heroForSide(g, def.side);
   // Pass 16: Evolutions- & Gnosis-Kern-Treffereffekte
   if (attProg.evolutionActive) {
     if (attProg.evolution === "ash_lancer" && defTile?.surface === "oil") {
       defTile.surface = "fire";
       defTile.ttl = 2;
-      if (def.count > 0 && def.unitId !== "automaton") def.burning = Math.max(def.burning ?? 0, 1);
+      igniteStack(def, 1);
     } else if (attProg.evolution === "null_halberdier" && def.count > 0) {
       def.guard = false;
       def.warded = false;
@@ -2681,7 +2700,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       if (defTile.surface === "grass") defTile.wasGrass = true;
       defTile.surface = "fire";
       defTile.ttl = 2;
-      if (def.count > 0 && def.unitId !== "automaton") def.burning = Math.max(def.burning ?? 0, 1);
+      igniteStack(def, 1);
     } else if (attProg.evolution === "pleroma_lancer" && flanking && def.count > 0) {
       c.exposed = c.units.indexOf(def);
     }
@@ -2690,36 +2709,9 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     att.nigredoOilUsed = true;
     defTile.surface = "fire";
     defTile.ttl = 2;
-    if (def.count > 0 && def.unitId !== "automaton") def.burning = Math.max(def.burning ?? 0, 1);
+    igniteStack(def, 1);
   }
-  if (heroHasCore(defOwner, "steam_veil") && !def.steamVeilUsed && def.count > 0) {
-    def.steamVeilUsed = true;
-    if (defTile) {
-      defTile.surface = "steam";
-      defTile.ttl = 1;
-    } else {
-      if (!c.surfaces) c.surfaces = { 0: "none", 1: "none" };
-      c.surfaces[def.side] = "steam";
-    }
-  }
-  const killedNow = Math.max(0, defCountBefore - def.count);
-  if (heroHasCore(attOwner, "blood_sigil") && killedNow > 0 && att.count > 0) {
-    if (att.bloodHealRound !== c.round) {
-      att.bloodHealRound = c.round;
-      att.bloodHealPctThisRound = 0;
-    }
-    if ((att.bloodHealPctThisRound ?? 0) < 0.1) {
-      const maxAttHp = unitMaxHp(att);
-      const healAmt = Math.max(1, Math.round(maxAttHp * 0.05));
-      att.topHp = Math.min(maxAttHp, att.topHp + healAmt);
-      att.bloodHealPctThisRound = Number(((att.bloodHealPctThisRound ?? 0) + 0.05).toFixed(2));
-    }
-  }
-  const overchargeBurn = computeOverchargeBurn(att, attOwner);
-  if (overchargeBurn > 0) {
-    applyDamage(att, overchargeBurn);
-    pushCombatLog(c, `Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${overchargeBurn} Rückkopplungs-Brand.`);
-  }
+  const overchargeBurn = applyPostHitCores(g, c, att, def, attOwner, defCountBefore);
   let knockback: KnockbackResult | undefined;
   const shouldKnockback = canMeleeKnockback(c, att, def, ranged, approachSteps);
   if (shouldKnockback) {
@@ -2735,20 +2727,10 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     }
   }
   const tags = [combo ? combo.label : "", flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "", (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "", (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockbackTag(knockback)].filter(Boolean).join(", ");
-  let backDmg = 0;
-  const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
-  pushCombatLog(c, line);
-  if (!ranged && !charge && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated) {
-    def.retaliated = true;
-    const attWarded = !!att.warded;
-    const back = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true });
-    if (attWarded) att.warded = false;
-    backDmg = back;
-    applyDamage(att, back);
-    pushCombatLog(c, `Gegenschlag ${back}${attWarded ? " (Schild)" : ""}.`);
-  }
+  pushCombatLog(c, `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`);
+  const backDmg = applyRetaliation(g, c, att, def, !ranged && !charge && !combo?.noRetaliation);
   c.lastAction = {
-    seq: (c.lastAction?.seq ?? 0) + 1,
+    seq: nextActionSeq(c),
     kind: ranged ? "ranged" : "melee",
     actorIdx: c.units.indexOf(att),
     targetIdx: c.units.indexOf(def),
@@ -2796,21 +2778,10 @@ export function preview(
   const def = c.units[target];
   if (!att || att.side !== 0 || !def || def.count <= 0 || def.side === att.side) return null;
   const ranged = UNITS[att.unitId].ranged;
-  const attStartX = att.x;
-  const attStartY = att.y;
-  let approachCell: { x: number; y: number } | null = null;
-  let approachSteps = 0;
-  let hazardDmg = 0;
-  if (!ranged && c.grid) {
-    const ap = applyApproachMove(g, c, att, def);
-    approachCell = ap.movedTo;
-    hazardDmg = ap.fireDmg;
-    if (ap.movedTo && attStartX != null && attStartY != null) {
-      approachSteps = Math.abs(ap.movedTo.x - attStartX) + Math.abs(ap.movedTo.y - attStartY);
-    }
-    if (att.count <= 0) {
-      return { hit: 0, back: null, note: `Feuerfeld-Anmarsch (−${hazardDmg} LP)`, approachCell, hazardDmg };
-    }
+  const ap = !ranged && c.grid ? runApproachStep(g, c, att, def) : { cell: null, steps: 0, fireDmg: 0 };
+  const approachCell = ap.cell, approachSteps = ap.steps, hazardDmg = ap.fireDmg;
+  if (att.count <= 0) {
+    return { hit: 0, back: null, note: `Feuerfeld-Anmarsch (−${hazardDmg} LP)`, approachCell, hazardDmg };
   }
   const volley = c.volley && att.side === 0 && ranged;
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
@@ -2839,16 +2810,9 @@ export function preview(
     c.props?.some((p) => p.intact && p.allyAura && p.side === att.side) ? "Archonten-Pylon (+1)" : "",
     c.fortressContext?.unrestMoralePenalty && c.fortressContext.owner === g.turn ? "Provinz-Unruhe (−1 ANG)" : "",
   ].filter(Boolean);
-  const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
-  if (combo?.consumesExposed && c.exposed === target) c.exposed = null;
-  if (volley) {
-    c.volley = false;
-    c.exposed = target;
-  }
-  if (charge) c.bannerStrike = false;
-  if (forced) c.sureLuck = false;
-  if (att.blessed) att.blessed = false;
-  if (def.warded) def.warded = false;
+  const hit = blowBetween(g, att, def);
+  consumeStrikeFlags(c, att, def, ranged, combo, target, true);
+  if (volley) c.exposed = target;
   applyDamage(def, hit);
   const attOwnerPrev = heroForSide(g, att.side);
   const overchargeBurn = computeOverchargeBurn(att, attOwnerPrev);
@@ -2860,15 +2824,15 @@ export function preview(
   const shouldKnockback = canMeleeKnockback(c, att, def, ranged, approachSteps);
   if (shouldKnockback) {
     knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
-    if (knockback.immuneReason) notes.push("Standhaft");
-    else if (knockback.collision === "wall") notes.push(`Wand-Aufprall −${knockback.impactDmgTarget} LP`);
-    else if (knockback.collision === "unit") notes.push(`Kollision −${knockback.impactDmgTarget}/−${knockback.impactDmgOther} LP`);
-    else if (knockback.collision === "prop") notes.push("Fass-Aufprall");
-    else if (knockback.moved) notes.push(knockback.fireStepDmg ? `Rückstoß (Feuer −${knockback.fireStepDmg})` : "Rückstoß 1 Feld");
+    const kbNote = knockback.collision === "wall" ? `Wand-Aufprall −${knockback.impactDmgTarget} LP`
+      : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}/−${knockback.impactDmgOther} LP`
+      : knockback.moved && knockback.fireStepDmg ? `Rückstoß (Feuer −${knockback.fireStepDmg})`
+      : knockbackTag(knockback, "Rückstoß 1 Feld");
+    if (kbNote) notes.push(kbNote);
   }
   const back =
     !ranged && !charge && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
-      ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
+      ? blowBetween(g, def, att, { isRetaliation: true })
       : null;
   if (hazardDmg > 0) notes.push(`Feuer-Anmarsch −${hazardDmg} LP`);
   return { hit, back, note: notes.length ? notes.join(" · ") : null, approachCell, hazardDmg, overchargeBurn, ...(knockback ? { knockback } : {}), ...(combo ? { combo } : {}) };
@@ -2887,7 +2851,7 @@ export function waitTurn(state: Game): Game {
   }
   att.waited = true;
   att.acted = true;
-  c.lastAction = { seq: (c.lastAction?.seq ?? 0) + 1, kind: "wait", actorIdx: c.units.indexOf(att), targetIdx: null, dmg: 0, backDmg: 0, killed: 0 };
+  c.lastAction = { seq: nextActionSeq(c), kind: "wait", actorIdx: c.units.indexOf(att), targetIdx: null, dmg: 0, backDmg: 0, killed: 0 };
   pushCombatLog(c, `${UNITS[att.unitId].name} wartet.`);
   advance(c, g.seed, g);
   return g;
@@ -3023,24 +2987,13 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
 
   const ranged = UNITS[att.unitId].ranged;
   const diff = g.difficulty ?? "kronmark";
-  const maxDefHp = unitMaxHp(def);
-  const hpBefore = (def.count - 1) * maxDefHp + def.topHp;
-
-  let reachable = true;
-  let hazardDmg = 0;
-  let approachSteps = 0;
-  if (!ranged && c.grid && att.x != null && att.y != null && def.x != null && def.y != null) {
-    const attStartX = att.x;
-    const attStartY = att.y;
-    const adjNow = manhattan(att, def) === 1;
-    if (!adjNow) {
-      const ap = applyApproachMove(sim, c, att, def);
-      reachable = ap.movedTo !== null;
-      hazardDmg = ap.fireDmg;
-      if (ap.movedTo) {
-        approachSteps = Math.abs(ap.movedTo.x - attStartX) + Math.abs(ap.movedTo.y - attStartY);
-      }
-    }
+  const hpBefore = stackTotalHp(def);
+  let reachable = true, hazardDmg = 0, approachSteps = 0;
+  if (!ranged && c.grid && att.x != null && att.y != null && def.x != null && def.y != null && manhattan(att, def) !== 1) {
+    const ap = runApproachStep(sim, c, att, def);
+    reachable = ap.cell !== null;
+    hazardDmg = ap.fireDmg;
+    approachSteps = ap.steps;
   }
 
   if (att.count <= 0) {
@@ -3059,7 +3012,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
 
   const flanking = isFlanking(c, att, def, heroForSide(sim, 0));
   const combo = evaluateCombatCombo(c, def);
-  const estimatedHit = blow(sim, att, def, sideBonus(sim, 1, "attack"), sideBonus(sim, 0, "defense"));
+  const estimatedHit = blowBetween(sim, att, def);
   applyDamage(def, estimatedHit);
 
   let knockbackBonus = 0;
@@ -3068,9 +3021,9 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
     canMeleeKnockback(c, att, def, ranged, approachSteps);
 
   if (shouldKnockback) {
-    const hpAfterHit = (def.count - 1) * maxDefHp + def.topHp;
+    const hpAfterHit = stackTotalHp(def);
     const kb = resolveKnockback(sim, c, targetIdx, { x: att.x!, y: att.y! }, att.side);
-    const hpAfterKb = def.count > 0 ? (def.count - 1) * maxDefHp + def.topHp : 0;
+    const hpAfterKb = stackTotalHp(def);
     extraTargetDmg = Math.max(0, hpAfterHit - hpAfterKb);
     if (diff !== "relaxed") {
       if (kb.collision === "wall") {
@@ -3088,7 +3041,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
   const kill = def.count <= 0;
   const estimatedRetaliation =
     !ranged && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
-      ? blow(sim, def, att, sideBonus(sim, 0, "attack"), sideBonus(sim, 1, "defense"), { isRetaliation: true })
+      ? blowBetween(sim, def, att, { isRetaliation: true })
       : 0;
 
   const rangedBonus = UNITS[def.unitId].ranged ? AI_SCORE_RANGED : 0;
@@ -3248,14 +3201,107 @@ export function aiChooseProp(g: Game): AiPropChoice | null {
   return out[0];
 }
 
+export const AI_SPELL_SPEC = {
+  minScore: 140,
+  killBonus: 420,
+  dmgWeight: 5.5,
+  moraleWeight: 85,
+  initWeight: 42,
+  exposeBonus: 210,
+  shieldBonus: 120,
+  bleedBonus: 110,
+  willBonus: 110,
+  buffs: { bless: 220, ward: 170, psy_aegis: 230, psy_precognition: 210, haste: 155 },
+  burnPenalty: 6,
+  manaPenalty: 8,
+} as const;
+
+export interface AiSpellChoice {
+  spellId: SpellId;
+  targetIdx: number;
+  score: number;
+  manaCost: number;
+  preview: SpellPreviewResult;
+}
+
+function aiSpellCasterPool(g: Game): { spells: readonly SpellId[]; mana: number } | null {
+  const c = g.combat;
+  if (!c) return null;
+  if (c.kind === "lord") {
+    const bs = c.bossState;
+    const mana = bs?.mana ?? 0;
+    if (mana <= 0) return null;
+    const spells = bs?.phase === 2 || bs?.enraged ? [...CALDER_BOSS_SPEC.phase1Spells, ...CALDER_BOSS_SPEC.phase2ExtraSpells] : CALDER_BOSS_SPEC.phase1Spells;
+    return { spells, mana };
+  }
+  if (c.kind === "hero" || (c.kind === "siege" && townAt(g, c.destX, c.destY)?.owner === otherIndex(g.turn))) {
+    const h = heroForSide(g, 1);
+    if (!h || !h.spells?.length || (h.mana ?? 0) <= 0) return null;
+    return { spells: h.spells, mana: h.mana ?? 0 };
+  }
+  return null;
+}
+
+export function aiChooseSpell(g: Game): AiSpellChoice | null {
+  if (g.mode !== "combat" || !g.combat) return null;
+  const c = g.combat;
+  if ((g.difficulty ?? "kronmark") === "relaxed") return null;
+  if (c.aiSpellRound === c.round) return null;
+  const att = activeUnit(c);
+  if (!att || att.side !== 1) return null;
+  const pool = aiSpellCasterPool(g);
+  if (!pool) return null;
+  let best: AiSpellChoice | null = null;
+  for (const spellId of pool.spells) {
+    const def = SPELLS[spellId];
+    const manaCost = spellManaCost(c, spellId);
+    if (pool.mana < manaCost) continue;
+    const wantSide: Side = def.target === "ally" ? 1 : 0;
+    for (let i = 0; i < c.units.length; i++) {
+      const u = c.units[i];
+      if (u.count <= 0 || u.side !== wantSide) continue;
+      const pv = spellPreview(g, spellId, i, 1);
+      if (!pv) continue;
+      const S = AI_SPELL_SPEC;
+      const totalHp = stackTotalHp(u);
+      let score = 0;
+      if (spellId === "bolt" || spellId === "psy_mind_rend") {
+        const d = pv.dmg ?? 0;
+        score = d * S.dmgWeight + (d >= totalHp ? S.killBonus : 0) + Math.abs(pv.moraleDelta ?? 0) * S.moraleWeight;
+      } else if (spellId === "psy_telekinesis") {
+        const kb = pv.knockback;
+        const tot = kb ? kb.impactDmgTarget + kb.impactDmgOther + (kb.fireStepDmg ?? 0) : 0;
+        if (!kb || tot <= 0) continue;
+        score = tot * S.dmgWeight + (kb.impactDmgTarget + (kb.fireStepDmg ?? 0) >= totalHp ? S.killBonus : 0) + (kb.collision === "wall" && c.exposed !== i ? S.exposeBonus * 0.5 : 0);
+      } else if (spellId === "shatter") {
+        if (c.exposed === i && !u.guard && !u.warded) continue;
+        score = S.exposeBonus + (u.guard || u.warded ? S.shieldBonus : 0) + ((u.bleeding ?? 0) > 0 ? S.bleedBonus : 0);
+      } else if (spellId === "slow" || spellId === "psy_shatter_will") {
+        if (u.acted && spellId === "slow") continue;
+        score = Math.abs(pv.initDelta ?? 0) * S.initWeight + Math.abs(pv.moraleDelta ?? 0) * S.moraleWeight + (spellId === "psy_shatter_will" && !(u.psyWillBroken ?? 0) ? S.willBonus : 0);
+      } else {
+        if ((spellId === "bless" && u.blessed) || (spellId === "ward" && u.warded) || (spellId === "psy_aegis" && (u.psyAegis ?? 0) > 0) || (spellId === "psy_precognition" && (u.psyPrecog ?? 0) > 0) || (spellId === "haste" && (u.acted || u.haste >= 2))) continue;
+        score = S.buffs[spellId] + (u === att && spellId !== "haste" ? 35 : 0) + (u.haste < 0 && (spellId === "bless" || spellId === "psy_aegis") ? 40 : 0);
+      }
+      score -= (pv.overchargeBurn ?? 0) * S.burnPenalty + manaCost * S.manaPenalty;
+      if (score >= S.minScore) {
+        const s = Math.round(score);
+        if (!best || s > best.score || (s === best.score && (spellId < best.spellId || (spellId === best.spellId && i < best.targetIdx)))) {
+          best = { spellId, targetIdx: i, score: s, manaCost, preview: pv };
+        }
+      }
+    }
+  }
+  return best;
+}
+
 export function aiStrike(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const peek = activeUnit(state.combat);
   if (!peek || peek.side !== 1) return state;
   const g = cloneGame(state);
   const c = g.combat!;
-  const att = activeUnit(c);
-  if (!att || att.side !== 1) return state;
+  const att = activeUnit(c)!;
   const pending = c.units.some((u) => u !== att && u.count > 0 && !u.acted && !u.waited);
   const fasterFoe = c.units.some((u) => u.side === 0 && u.count > 0 && !u.acted && !u.waited && initiative(u) > initiative(att));
   if (!att.waited && pending && fasterFoe) {
@@ -3281,11 +3327,16 @@ export function aiStrike(state: Game): Game {
   if (!ranked.length) return state;
   ranked.sort((a, b) => b.score - a.score || a.targetIdx - b.targetIdx);
   const propChoice = aiChooseProp(g);
-  if (
+  const propQualifies = Boolean(
     propChoice &&
-    propChoice.score >= Math.max(AI_PROP_SPEC.minScore, (ranked[0]?.score ?? 0) + AI_PROP_SPEC.overStrikeMargin)
-  ) {
-    const afterProp = commitArenaPropAction(g, c, att, propChoice.propId);
+      propChoice.score >= Math.max(AI_PROP_SPEC.minScore, (ranked[0]?.score ?? 0) + AI_PROP_SPEC.overStrikeMargin),
+  );
+  const spellChoice = aiChooseSpell(g);
+  if (spellChoice && (!propQualifies || spellChoice.score > propChoice!.score)) {
+    return commitSpellAction(g, spellChoice.spellId, spellChoice.targetIdx, 1);
+  }
+  if (propQualifies) {
+    const afterProp = commitArenaPropAction(g, c, att, propChoice!.propId);
     if (afterProp) return afterProp;
   }
   const target = c.units[ranked[0].targetIdx];
@@ -3610,36 +3661,55 @@ export interface SpellPreviewResult {
   resonanceTriggered?: boolean;
 }
 
-export function spellPreview(state: Game, spellId: SpellId, targetIndex: number): SpellPreviewResult | null {
+function spellManaCost(c: Combat, spellId: SpellId): number {
+  const cost = SPELLS[spellId].cost;
+  return c.arenaMod === "runestone" ? Math.max(1, cost - 2) : cost;
+}
+
+function psyMoraleDeltaFor(c: Combat, side: Side, penalty: number): { delta: number; wardBlocked: boolean } {
+  const wardBlocked = hasMentalWard(c, side);
+  const cur = c.psyMoraleDelta?.[side] ?? 0;
+  const next = wardBlocked ? cur : Math.max(PSY_SPEC.minPsyMoraleDelta, cur + penalty);
+  return { delta: next - cur, wardBlocked };
+}
+
+function applyPsyMoraleDelta(c: Combat, side: Side, delta: number | undefined): void {
+  if ((delta ?? 0) < 0) {
+    c.psyMoraleDelta ??= { 0: 0, 1: 0 };
+    c.psyMoraleDelta[side] = Math.max(PSY_SPEC.minPsyMoraleDelta, (c.psyMoraleDelta[side] ?? 0) + delta!);
+  }
+}
+
+export function spellPreview(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side = 0): SpellPreviewResult | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const c = state.combat;
   const tgt = c.units[targetIndex];
   if (!tgt || tgt.count <= 0) return null;
-  const caster = state.players[state.turn].hero;
+  const caster = heroForSide(state, casterSide);
+  const casterPlayerIdx = casterSide === 0 ? state.turn : (c.kind === "hero" || c.kind === "siege") ? otherIndex(state.turn) : null;
+  const arcane = casterPlayerIdx != null && !!state.players[casterPlayerIdx].council?.includes("arcane3");
+  const arch = caster?.spec === "archmage";
+  const isOvercharged = caster ? heroHasOvercharge(caster) : false;
   const actorNow = activeUnit(c);
-  const overchargeBurn = actorNow && actorNow.side === 0 ? computeOverchargeBurn(actorNow, caster) : 0;
-  const def = SPELLS[spellId];
-  const manaCost = c.arenaMod === "runestone" ? Math.max(1, def.cost - 2) : def.cost;
-  const curRes = c.psyResonance?.[0] ?? 0;
+  const overchargeBurn = caster && actorNow && actorNow.side === casterSide ? computeOverchargeBurn(actorNow, caster) : 0;
+  const manaCost = spellManaCost(c, spellId);
+  const curRes = c.psyResonance?.[casterSide] ?? 0;
   const resonanceTriggered = isPsySpell(spellId) && curRes >= PSY_SPEC.resonanceThreshold;
 
   if (spellId === "bolt") {
     const combo = c.exposed === targetIndex;
-    const arcane = !!state.players[state.turn].council?.includes("arcane3");
     const terrainBoost = c.terrain === "water" || c.terrain === "sand";
     let dmg = arcane ? 30 : 24;
     if (combo) dmg = Math.round(dmg * 1.25);
     if (terrainBoost) dmg = Math.round(dmg * 1.15);
-    const arch = caster.spec === "archmage";
     if (arch) dmg = Math.round(dmg * 1.2);
     const frost = seasonOfWeek(state.day).id === "bloodfrost";
     if (frost) dmg = Math.round(dmg * 1.1);
     const tgtSurface = surfaceOf(c, tgt.side);
     if (tgtSurface === "electrified") dmg = Math.round(dmg * 1.2);
     else if (tgtSurface === "water") dmg = Math.round(dmg * 1.35);
-    const hasCoil = heroHasCore(caster, "archon_coil");
+    const hasCoil = caster ? heroHasCore(caster, "archon_coil") : false;
     if (hasCoil) dmg = Math.round(dmg * 1.15);
-    const isOvercharged = heroHasOvercharge(caster);
     if (isOvercharged) dmg = Math.round(dmg * (1 + OVERCHARGE_SPEC.dmgBonusPct));
     const siegeCover = getSiegeCoverReduction(c, tgt, true);
     if (siegeCover > 0) dmg = Math.max(1, Math.round(dmg * (1 - siegeCover)));
@@ -3653,33 +3723,23 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
       frost ? "Blutfrost +10 %" : "",
       hasCoil ? "Archonten-Spule +15 %" : "",
       siegeCover > 0 ? `Wehrgang −${Math.round(siegeCover * 100)} %` : "",
-      hasCoopFlankingBonus(state, c.destX, c.destY, state.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
+      casterSide === 0 && hasCoopFlankingBonus(state, c.destX, c.destY, state.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
       isOvercharged ? `Überladung +15 % (−${overchargeBurn} LP)` : "",
     ].filter(Boolean);
     return { dmg, note: tags.length ? tags.join(", ") : "Direktschaden", overchargeBurn, manaCost };
   }
 
   if (spellId === "psy_mind_rend") {
-    const arcane = !!state.players[state.turn].council?.includes("arcane3");
-    const lvlBonus = Math.min(PSY_SPEC.mindRendLevelCap, Math.max(0, (caster.level ?? 1) - 1) * PSY_SPEC.mindRendLevelBonus);
+    const lvlBonus = Math.min(PSY_SPEC.mindRendLevelCap, Math.max(0, (caster?.level ?? 1) - 1) * PSY_SPEC.mindRendLevelBonus);
     let dmg = (arcane ? PSY_SPEC.mindRendArcane3Dmg : PSY_SPEC.mindRendBaseDmg) + lvlBonus;
     const combo = c.exposed === targetIndex;
     if (combo) dmg = Math.round(dmg * 1.15);
-    const arch = caster.spec === "archmage";
     if (arch) dmg = Math.round(dmg * 1.15);
     if (resonanceTriggered) dmg = Math.round(dmg * (1 + PSY_SPEC.resonanceDmgBonusPct));
-    const isOvercharged = heroHasOvercharge(caster);
     if (isOvercharged) dmg = Math.round(dmg * (1 + OVERCHARGE_SPEC.dmgBonusPct));
-    // Psionik durchdringt 50 % der Belagerungsdeckung und ignoriert physischen Schild/Deckung
-    const rawCover = getSiegeCoverReduction(c, tgt, true);
-    const effCover = rawCover * (1 - PSY_SPEC.mindRendCoverBypassPct);
+    const effCover = getSiegeCoverReduction(c, tgt, true) * (1 - PSY_SPEC.mindRendCoverBypassPct);
     if (effCover > 0) dmg = Math.max(1, Math.round(dmg * (1 - effCover)));
-    const wardBlocked = hasMentalWard(c, tgt.side);
-    const curPsyMorale = c.psyMoraleDelta?.[tgt.side] ?? 0;
-    const nextPsyMorale = wardBlocked
-      ? curPsyMorale
-      : Math.max(PSY_SPEC.minPsyMoraleDelta, curPsyMorale + PSY_SPEC.mindRendMoralePenalty);
-    const moraleDelta = nextPsyMorale - curPsyMorale;
+    const { delta: moraleDelta, wardBlocked } = psyMoraleDeltaFor(c, tgt.side, PSY_SPEC.mindRendMoralePenalty);
     const tags = [
       "Psionik",
       lvlBonus > 0 ? `Stufe +${lvlBonus}` : "",
@@ -3690,15 +3750,7 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
       moraleDelta < 0 ? `Moral ${moraleDelta}` : wardBlocked ? "Geistbarriere schützt Moral" : "",
       isOvercharged ? `Überladung +15 % (−${overchargeBurn} LP)` : "",
     ].filter(Boolean);
-    return {
-      dmg,
-      note: tags.join(", "),
-      overchargeBurn,
-      moraleDelta,
-      manaCost,
-      psyResonance: curRes,
-      resonanceTriggered,
-    };
+    return { dmg, note: tags.join(", "), overchargeBurn, moraleDelta, manaCost, psyResonance: curRes, resonanceTriggered };
   }
 
   if (spellId === "psy_telekinesis") {
@@ -3706,7 +3758,7 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
     const simC = sim.combat!;
     const simActor = activeUnit(simC);
     const srcPos = simActor && simActor.x != null && simActor.y != null ? { x: simActor.x, y: simActor.y } : null;
-    const kb = resolveTelekinesisPush(sim, simC, targetIndex, srcPos, 0, resonanceTriggered);
+    const kb = resolveTelekinesisPush(sim, simC, targetIndex, srcPos, casterSide, resonanceTriggered);
     const tags = [
       kb.moved ? `Stoß (${kb.from.x},${kb.from.y})→(${kb.to.x},${kb.to.y})` : "",
       kb.collision === "wall" ? `Wand-Aufprall −${kb.impactDmgTarget} LP (bloß)` : "",
@@ -3714,65 +3766,31 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
       kb.collision === "prop" ? `Hindernis-Aufprall −${kb.impactDmgTarget} LP` : "",
       kb.fireStepDmg ? `Feuerfeld −${kb.fireStepDmg} LP` : "",
       resonanceTriggered ? `Psy-Resonanz (+${PSY_SPEC.resonanceTelekinesisBonusDmg} Aufprall)` : "",
-      heroHasOvercharge(caster) && overchargeBurn > 0 ? `Überladung (−${overchargeBurn} LP)` : "",
+      isOvercharged && overchargeBurn > 0 ? `Überladung (−${overchargeBurn} LP)` : "",
     ].filter(Boolean);
-    return {
-      dmg: kb.impactDmgTarget > 0 ? kb.impactDmgTarget : null,
-      note: tags.length ? tags.join(", ") : "Telekinese (kein Ziel-Effekt)",
-      overchargeBurn,
-      knockback: kb,
-      manaCost,
-      psyResonance: curRes,
-      resonanceTriggered,
-    };
+    return { dmg: kb.impactDmgTarget > 0 ? kb.impactDmgTarget : null, note: tags.length ? tags.join(", ") : "Telekinese (kein Ziel-Effekt)", overchargeBurn, knockback: kb, manaCost, psyResonance: curRes, resonanceTriggered };
   }
 
   if (spellId === "psy_aegis") {
     const rounds = PSY_SPEC.aegisRounds + (resonanceTriggered ? 1 : 0);
-    return {
-      dmg: null,
-      note: `−${Math.round(PSY_SPEC.aegisDmgReduction * 100)} % Schaden (${rounds} Rd.), Mentalschutz & löst Langsam${resonanceTriggered ? " · Psy-Resonanz" : ""}`,
-      manaCost,
-      psyResonance: curRes,
-      resonanceTriggered,
-    };
+    return { dmg: null, note: `−${Math.round(PSY_SPEC.aegisDmgReduction * 100)} % Schaden (${rounds} Rd.), Mentalschutz & löst Langsam${resonanceTriggered ? " · Psy-Resonanz" : ""}`, manaCost, psyResonance: curRes, resonanceTriggered };
   }
 
   if (spellId === "psy_shatter_will") {
     const initDelta = -(PSY_SPEC.shatterWillInitPenalty + (resonanceTriggered ? 1 : 0));
-    const wardBlocked = hasMentalWard(c, tgt.side);
-    const curPsyMorale = c.psyMoraleDelta?.[tgt.side] ?? 0;
-    const nextPsyMorale = wardBlocked
-      ? curPsyMorale
-      : Math.max(PSY_SPEC.minPsyMoraleDelta, curPsyMorale + PSY_SPEC.shatterWillMoralePenalty);
-    const moraleDelta = nextPsyMorale - curPsyMorale;
+    const { delta: moraleDelta, wardBlocked } = psyMoraleDeltaFor(c, tgt.side, PSY_SPEC.shatterWillMoralePenalty);
     const tags = [
       `${initDelta} Initiative`,
       `−${PSY_SPEC.shatterWillAtkPenalty} Angriff (${PSY_SPEC.shatterWillRounds} Rd.)`,
       moraleDelta < 0 ? `Moral ${moraleDelta}` : wardBlocked ? "Geistbarriere schützt Moral" : "",
       resonanceTriggered ? "Psy-Resonanz" : "",
     ].filter(Boolean);
-    return {
-      dmg: null,
-      note: tags.join(", "),
-      initDelta,
-      moraleDelta,
-      manaCost,
-      psyResonance: curRes,
-      resonanceTriggered,
-    };
+    return { dmg: null, note: tags.join(", "), initDelta, moraleDelta, manaCost, psyResonance: curRes, resonanceTriggered };
   }
 
   if (spellId === "psy_precognition") {
     const rounds = PSY_SPEC.precognitionRounds + (resonanceTriggered ? 1 : 0);
-    return {
-      dmg: null,
-      note: `+${PSY_SPEC.precognitionInitBonus} Initiative, −${Math.round(PSY_SPEC.precognitionEvasionReduction * 100)} % erlitten & +${Math.round(PSY_SPEC.precognitionRetalBonus * 100)} % Gegenschlag (${rounds} Rd.)${resonanceTriggered ? " · Psy-Resonanz" : ""}`,
-      initDelta: PSY_SPEC.precognitionInitBonus,
-      manaCost,
-      psyResonance: curRes,
-      resonanceTriggered,
-    };
+    return { dmg: null, note: `+${PSY_SPEC.precognitionInitBonus} Initiative, −${Math.round(PSY_SPEC.precognitionEvasionReduction * 100)} % erlitten & +${Math.round(PSY_SPEC.precognitionRetalBonus * 100)} % Gegenschlag (${rounds} Rd.)${resonanceTriggered ? " · Psy-Resonanz" : ""}`, initDelta: PSY_SPEC.precognitionInitBonus, manaCost, psyResonance: curRes, resonanceTriggered };
   }
 
   if (spellId === "shatter") return { dmg: null, note: "Löst Schild/Deckung & setzt bloß", manaCost };
@@ -3782,56 +3800,42 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
   return { dmg: null, note: "−2 Initiative", initDelta: -2, manaCost };
 }
 
-export function castSpell(state: Game, spellId: SpellId, targetIndex: number): Game {
-  if (state.mode !== "combat" || !state.combat) return state;
-  const h0 = state.players[state.turn].hero;
-  const spells = h0.spells ?? [];
-  if (!spells.includes(spellId)) return noted(state, "Kein Zauberbuch für diesen Spruch.");
-  if (state.combat.spellUsed) return noted(state, "In dieser Runde wurde schon gezaubert.");
-  const att0 = activeUnit(state.combat);
-  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
-  const def = SPELLS[spellId];
-  const mana = h0.mana ?? 0;
-  const spellCost = state.combat.arenaMod === "runestone" ? Math.max(1, def.cost - 2) : def.cost;
-  if (mana < spellCost) return noted(state, `Zu wenig Magiepunkte (${mana}/${spellCost}).`);
-  const tgt0 = state.combat.units[targetIndex];
-  if (!tgt0 || tgt0.count <= 0) return noted(state, "Kein gültiges Ziel.");
-  if (def.target === "ally" && tgt0.side !== 0) return noted(state, `${def.name} wirkt nur auf eigene Haufen.`);
-  if (def.target === "enemy" && tgt0.side !== 1) return noted(state, `${def.name} wirkt nur auf Gegner.`);
-
-  const g = cloneGame(state);
+function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, casterSide: Side): Game {
   const c = g.combat!;
-  const h = g.players[g.turn].hero;
   const tgt = c.units[targetIndex];
-  const effCost = c.arenaMod === "runestone" ? Math.max(1, def.cost - 2) : def.cost;
-  h.mana = Math.max(0, (h.mana ?? 0) - effCost);
-  c.spellUsed = true;
+  const tgtName = unitLabel(tgt.unitId, tgt.upgraded);
+  const effCost = spellManaCost(c, spellId);
+  if (casterSide === 0) {
+    const h = g.players[g.turn].hero;
+    h.mana = Math.max(0, (h.mana ?? 0) - effCost);
+    c.spellUsed = true;
+  } else {
+    if (c.kind === "lord" && c.bossState) {
+      c.bossState.mana = Math.max(0, (c.bossState.mana ?? 0) - effCost);
+    } else {
+      const eh = heroForSide(g, 1);
+      if (eh) eh.mana = Math.max(0, (eh.mana ?? 0) - effCost);
+    }
+    c.aiSpellRound = c.round;
+  }
 
   const actorNow = activeUnit(c);
   const actorIdx = actorNow ? c.units.indexOf(actorNow) : 0;
   const tgtBefore = tgt.count;
+  const prev = spellPreview(g, spellId, targetIndex, casterSide)!;
   let spellDmg = 0;
   let spellStatus: string | undefined;
   let spellKnockback: KnockbackResult | undefined;
 
-  if (spellId === "haste") {
-    tgt.haste += 2;
+  if (spellId === "haste" || spellId === "slow") {
+    tgt.haste += spellId === "haste" ? 2 : -2;
     reorderRemaining(c);
-    spellStatus = "haste";
-    pushCombatLog(c, `Eile: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`);
-  } else if (spellId === "slow") {
-    tgt.haste -= 2;
-    reorderRemaining(c);
-    spellStatus = "slow";
-    pushCombatLog(c, `Langsam: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`);
+    spellStatus = spellId;
+    pushCombatLog(c, `${spellId === "haste" ? "Eile" : "Langsam"}: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`);
   } else if (spellId === "bless") {
     tgt.blessed = true;
-    let cleansed = false;
-    if (tgt.haste < 0) {
-      tgt.haste = 0;
-      reorderRemaining(c);
-      cleansed = true;
-    }
+    const cleansed = tgt.haste < 0;
+    if (cleansed) { tgt.haste = 0; reorderRemaining(c); }
     spellStatus = "bless";
     pushCombatLog(c, `Segen liegt auf ${UNITS[tgt.unitId].name}${cleansed ? " (Langsam gelöst)" : ""}.`);
   } else if (spellId === "ward") {
@@ -3845,84 +3849,64 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     spellStatus = "exposed";
     pushCombatLog(c, `Rüstungsbruch macht ${UNITS[tgt.unitId].name} bloß (Schild & Deckung gelöst).`);
   } else if (spellId === "bolt") {
-    const prev = spellPreview(g, "bolt", targetIndex)!;
     const dmg = prev.dmg ?? 24;
     spellDmg = dmg;
     applyDamage(tgt, dmg);
     if (surfaceOf(c, tgt.side) === "water") {
-      if (!c.surfaces) c.surfaces = { 0: "none", 1: "none" };
+      c.surfaces ??= { 0: "none", 1: "none" };
       c.surfaces[tgt.side] = "electrified";
     }
-    const ignited = tgt.count > 0 && tgt.unitId !== "automaton" && (c.terrain === "sand" || c.terrain === "forest");
-    if (ignited) {
-      tgt.burning = Math.max(tgt.burning ?? 0, 2);
-      spellStatus = "burn";
-    }
+    const ignited = (c.terrain === "sand" || c.terrain === "forest") && igniteStack(tgt, 2);
+    if (ignited) spellStatus = "burn";
     applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
-    pushCombatLog(c, `Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`);
+    pushCombatLog(c, `Blitz trifft ${tgtName} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`);
   } else if (spellId === "psy_mind_rend") {
-    const prev = spellPreview(g, "psy_mind_rend", targetIndex)!;
     const dmg = prev.dmg ?? PSY_SPEC.mindRendBaseDmg;
     spellDmg = dmg;
     applyDamage(tgt, dmg);
-    if ((prev.moraleDelta ?? 0) < 0) {
-      if (!c.psyMoraleDelta) c.psyMoraleDelta = { 0: 0, 1: 0 };
-      c.psyMoraleDelta[tgt.side] = Math.max(PSY_SPEC.minPsyMoraleDelta, (c.psyMoraleDelta[tgt.side] ?? 0) + prev.moraleDelta!);
-    }
+    applyPsyMoraleDelta(c, tgt.side, prev.moraleDelta);
     applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
     spellStatus = "psy_mind_rend";
-    pushCombatLog(c, `Gedankenriss trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg} (${prev.note}).`);
+    pushCombatLog(c, `Gedankenriss trifft ${tgtName} für ${dmg} (${prev.note}).`);
   } else if (spellId === "psy_telekinesis") {
-    const prev = spellPreview(g, "psy_telekinesis", targetIndex)!;
     const srcPos = actorNow && actorNow.x != null && actorNow.y != null ? { x: actorNow.x, y: actorNow.y } : null;
-    const kb = resolveTelekinesisPush(g, c, targetIndex, srcPos, 0, Boolean(prev.resonanceTriggered));
+    const kb = resolveTelekinesisPush(g, c, targetIndex, srcPos, casterSide, Boolean(prev.resonanceTriggered));
     spellKnockback = kb;
     spellDmg = kb.impactDmgTarget;
     applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
     spellStatus = "psy_telekinesis";
-    pushCombatLog(c, `Telekinese-Stoß auf ${unitLabel(tgt.unitId, tgt.upgraded)}: ${prev.note}.`);
+    pushCombatLog(c, `Telekinese-Stoß auf ${tgtName}: ${prev.note}.`);
   } else if (spellId === "psy_aegis") {
-    const prev = spellPreview(g, "psy_aegis", targetIndex)!;
     const rounds = PSY_SPEC.aegisRounds + (prev.resonanceTriggered ? 1 : 0);
     tgt.psyAegis = Math.max(tgt.psyAegis ?? 0, rounds);
-    let cleansed = false;
-    if (tgt.haste < 0) {
-      tgt.haste = 0;
-      reorderRemaining(c);
-      cleansed = true;
-    }
+    const cleansed = tgt.haste < 0;
+    if (cleansed) { tgt.haste = 0; reorderRemaining(c); }
     spellStatus = "psy_aegis";
-    pushCombatLog(c, `Geistbarriere umhüllt ${unitLabel(tgt.unitId, tgt.upgraded)} (${rounds} Rd.${cleansed ? ", Langsam gelöst" : ""}).`);
+    pushCombatLog(c, `Geistbarriere umhüllt ${tgtName} (${rounds} Rd.${cleansed ? ", Langsam gelöst" : ""}).`);
   } else if (spellId === "psy_shatter_will") {
-    const prev = spellPreview(g, "psy_shatter_will", targetIndex)!;
-    const initDelta = prev.initDelta ?? -PSY_SPEC.shatterWillInitPenalty;
-    tgt.haste += initDelta;
+    tgt.haste += prev.initDelta ?? -PSY_SPEC.shatterWillInitPenalty;
     tgt.psyWillBroken = Math.max(tgt.psyWillBroken ?? 0, PSY_SPEC.shatterWillRounds);
-    if ((prev.moraleDelta ?? 0) < 0) {
-      if (!c.psyMoraleDelta) c.psyMoraleDelta = { 0: 0, 1: 0 };
-      c.psyMoraleDelta[tgt.side] = Math.max(PSY_SPEC.minPsyMoraleDelta, (c.psyMoraleDelta[tgt.side] ?? 0) + prev.moraleDelta!);
-    }
+    applyPsyMoraleDelta(c, tgt.side, prev.moraleDelta);
     reorderRemaining(c);
     spellStatus = "psy_shatter_will";
-    pushCombatLog(c, `Willensbruch trifft ${unitLabel(tgt.unitId, tgt.upgraded)} (${prev.note}).`);
+    pushCombatLog(c, `Willensbruch trifft ${tgtName} (${prev.note}).`);
   } else if (spellId === "psy_precognition") {
-    const prev = spellPreview(g, "psy_precognition", targetIndex)!;
     const rounds = PSY_SPEC.precognitionRounds + (prev.resonanceTriggered ? 1 : 0);
     tgt.haste += PSY_SPEC.precognitionInitBonus;
     tgt.psyPrecog = Math.max(tgt.psyPrecog ?? 0, rounds);
     reorderRemaining(c);
     spellStatus = "psy_precognition";
-    pushCombatLog(c, `Präkognition stärkt ${unitLabel(tgt.unitId, tgt.upgraded)} (${rounds} Rd., Initiative ${initiative(tgt)}).`);
+    pushCombatLog(c, `Präkognition stärkt ${tgtName} (${rounds} Rd., Initiative ${initiative(tgt)}).`);
   }
 
   if (isPsySpell(spellId)) {
-    if (!c.psyResonance) c.psyResonance = { 0: 0, 1: 0 };
-    const curRes = c.psyResonance[0] ?? 0;
-    c.psyResonance[0] = curRes >= PSY_SPEC.resonanceThreshold ? 0 : Math.min(PSY_SPEC.resonanceThreshold, curRes + 1);
+    c.psyResonance ??= { 0: 0, 1: 0 };
+    const curRes = c.psyResonance[casterSide] ?? 0;
+    c.psyResonance[casterSide] = curRes >= PSY_SPEC.resonanceThreshold ? 0 : Math.min(PSY_SPEC.resonanceThreshold, curRes + 1);
   }
 
   c.lastAction = {
-    seq: (c.lastAction?.seq ?? 0) + 1,
+    seq: nextActionSeq(c),
     kind: "spell",
     actorIdx,
     targetIdx: targetIndex,
@@ -3935,12 +3919,31 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     ...(spellKnockback ? { knockback: spellKnockback } : {}),
     killedAll: tgt.count <= 0,
   };
-  if ((spellId === "bolt" || spellId === "psy_mind_rend" || spellId === "psy_telekinesis") && !living(c, 1)) {
-    finishCombat(g, "win");
+  const foeSide: Side = casterSide === 0 ? 1 : 0;
+  if ((spellId === "bolt" || spellId === "psy_mind_rend" || spellId === "psy_telekinesis") && !living(c, foeSide)) {
+    finishCombat(g, casterSide === 0 ? "win" : "lose");
     return g;
   }
   syncCalderBossPhase(c);
   return g;
+}
+
+export function castSpell(state: Game, spellId: SpellId, targetIndex: number): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  const h0 = state.players[state.turn].hero;
+  if (!(h0.spells ?? []).includes(spellId)) return noted(state, "Kein Zauberbuch für diesen Spruch.");
+  if (state.combat.spellUsed) return noted(state, "In dieser Runde wurde schon gezaubert.");
+  const att0 = activeUnit(state.combat);
+  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
+  const def = SPELLS[spellId];
+  const mana = h0.mana ?? 0;
+  const spellCost = spellManaCost(state.combat, spellId);
+  if (mana < spellCost) return noted(state, `Zu wenig Magiepunkte (${mana}/${spellCost}).`);
+  const tgt0 = state.combat.units[targetIndex];
+  if (!tgt0 || tgt0.count <= 0) return noted(state, "Kein gültiges Ziel.");
+  if (def.target === "ally" && tgt0.side !== 0) return noted(state, `${def.name} wirkt nur auf eigene Haufen.`);
+  if (def.target === "enemy" && tgt0.side !== 1) return noted(state, `${def.name} wirkt nur auf Gegner.`);
+  return commitSpellAction(cloneGame(state), spellId, targetIndex, 0);
 }
 
 export function maxManaOf(h: Hero): number {
@@ -3983,7 +3986,7 @@ export function autoResolveCombat(state: Game): Game {
     for (const f of foes) {
       const pv = preview(g, f.i);
       const hit = pv?.hit ?? 0;
-      const totalHp = (f.u.count - 1) * UNITS[f.u.unitId].health + f.u.topHp;
+      const totalHp = stackTotalHp(f.u);
       const kills = hit >= totalHp ? 1 : 0;
       const score = kills * 10000 + hit - (pv?.back ?? 0) * 0.5;
       if (score > bestScore) {
@@ -4095,6 +4098,8 @@ function beginCombat(
       enrageThresholdPower: Math.max(1, Math.floor(foePow * CALDER_BOSS_SPEC.enrageThresholdPct)),
       auraAttackBonus: aura.attack,
       auraDefenseBonus: aura.defense,
+      mana: CALDER_BOSS_SPEC.manaByDifficulty[diff],
+      maxMana: CALDER_BOSS_SPEC.manaByDifficulty[diff],
     };
     const pylonCount = CALDER_BOSS_SPEC.extraRunePylons[diff];
     for (let i = 0; i < pylonCount; i++) {
@@ -6734,21 +6739,13 @@ export function newGame(
   addSite("camp", openNear({ x: Math.round(w / 3), y: Math.round((h * 5) / 9) }, 2, Math.max(8, sc(8))), "camp", "Söldnerlager", CAMP_TXT);
   if (w >= 54) {
     addSite("camp-b", openNear({ x: Math.round((w * 2) / 3), y: Math.round((h * 4) / 9) }, 2, 10), "camp", "Söldnerlager", CAMP_TXT);
-    const shrineMid = pairAround({ x: Math.round(w * 0.28), y: Math.round(h * 0.3) }, 2, 10);
-    if (shrineMid) {
-      addSite("shrine-c", shrineMid[0], "shrine", "Wegschrein", SHRINE_TXT);
-      addSite("shrine-d", shrineMid[1], "shrine", "Wegschrein", SHRINE_TXT);
-    }
-    const towers = pairAround({ x: Math.round(w * 0.34), y: Math.round(h * 0.24) }, 2, 12);
-    if (towers) {
-      addSite("watch-a", towers[0], "watchtower", "Aussichtsturm", "Weite Sicht über die Mark, oder alte Karten studieren.");
-      addSite("watch-b", towers[1], "watchtower", "Aussichtsturm", "Weite Sicht über die Mark, oder alte Karten studieren.");
-    }
-    const wells = pairAround({ x: Math.round(w * 0.28), y: Math.round(h * 0.72) }, 2, 12);
-    if (wells) {
-      addSite("well-a", wells[0], "well", "Heilquelle", "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.");
-      addSite("well-b", wells[1], "well", "Heilquelle", "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.");
-    }
+    const addSitePair = (a: string, b: string, fx: number, fy: number, rad: number, kind: Site["kind"], title: string, txt: string) => {
+      const pair = pairAround({ x: Math.round(w * fx), y: Math.round(h * fy) }, 2, rad);
+      if (pair) { addSite(a, pair[0], kind, title, txt); addSite(b, pair[1], kind, title, txt); }
+    };
+    addSitePair("shrine-c", "shrine-d", 0.28, 0.3, 10, "shrine", "Wegschrein", SHRINE_TXT);
+    addSitePair("watch-a", "watch-b", 0.34, 0.24, 12, "watchtower", "Aussichtsturm", "Weite Sicht über die Mark, oder alte Karten studieren.");
+    addSitePair("well-a", "well-b", 0.28, 0.72, 12, "well", "Heilquelle", "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.");
     const wonders = pairAround({ x: Math.round(w * 0.38), y: Math.round(h * 0.22) }, 2, 14);
     if (wonders) {
       addSite("wonder-a", wonders[0], "wonder", "Pleroma-Krater", WONDER_TXT);
@@ -7290,45 +7287,34 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       Array.from({ length: cells }, () => false),
     ];
   }
-  if (g.offer === undefined) g.offer = null;
-  if (!g.deals) g.deals = [];
-  if (!g.sites) g.sites = [];
-  if (!g.quests) g.quests = [];
-  if (!g.chronicle) g.chronicle = [...(g.log ?? [])];
-  if (g.event === undefined) g.event = null;
-  if (g.lord === undefined) g.lord = null;
+  g.offer ??= null;
+  g.deals ||= [];
+  g.sites ||= [];
+  g.quests ||= [];
+  g.chronicle ||= [...(g.log ?? [])];
+  g.event ??= null;
+  g.lord ??= null;
   for (const p of g.players) {
-    if (p.hero.xp == null) p.hero.xp = 0;
-    if (p.hero.mana == null) p.hero.mana = 0;
-    if (p.hero.maxMana == null) p.hero.maxMana = 0;
-    if (!p.hero.spells) p.hero.spells = [];
-    if ((p.hero.maxMana ?? 0) > 0 && p.hero.spells.length > 0) {
-      if (!p.hero.spells.includes("ward")) p.hero.spells = [...p.hero.spells, "ward"];
-      if (!p.hero.spells.includes("shatter")) p.hero.spells = [...p.hero.spells, "shatter"];
+    const h = p.hero;
+    h.xp ??= 0; h.mana ??= 0; h.maxMana ??= 0; h.level ??= 1; h.trail ??= false;
+    h.spells ||= []; h.skills ||= {}; h.bag ||= []; h.worn ||= {}; h.spent ||= [];
+    if (h.maxMana > 0 && h.spells.length > 0) {
+      if (!h.spells.includes("ward")) h.spells = [...h.spells, "ward"];
+      if (!h.spells.includes("shatter")) h.spells = [...h.spells, "shatter"];
     }
-    if (p.hero.level == null) p.hero.level = 1;
-    if (!p.hero.skills) p.hero.skills = {};
-    if (!p.hero.bag) p.hero.bag = [];
-    if (!p.hero.worn) p.hero.worn = {};
-    if (!p.hero.spent) p.hero.spent = [];
-    if (p.hero.trail == null) p.hero.trail = false;
     if (p.research) {
       if (!Array.isArray(p.research.completed)) p.research.completed = [];
-      if (p.research.active === undefined) p.research.active = null;
+      p.research.active ??= null;
     }
   }
   for (const t of g.towns ?? []) {
     if (t.economy) {
-      if (!Array.isArray(t.economy.slots) || t.economy.slots.length !== FORTRESS_SLOT_COUNT) {
-        const prev = Array.isArray(t.economy.slots) ? t.economy.slots : [];
-        t.economy.slots = Array.from({ length: FORTRESS_SLOT_COUNT }, (_, i) => prev[i] ?? null);
-      }
-      if (!TAX_LEVEL_IDS.includes(t.economy.tax)) t.economy.tax = "normal";
-      if (typeof t.economy.order !== "number" || Number.isNaN(t.economy.order)) t.economy.order = 25;
-      t.economy.order = Math.max(-100, Math.min(100, Math.round(t.economy.order)));
-      if (!EDICT_IDS.includes(t.economy.edict)) t.economy.edict = "none";
-      if (typeof t.economy.edictCooldownUntilDay !== "number") t.economy.edictCooldownUntilDay = 0;
-      if (typeof t.economy.rebelCooldown !== "number") t.economy.rebelCooldown = 0;
+      const e = ensureTownEconomy(t);
+      if (!TAX_LEVEL_IDS.includes(e.tax)) e.tax = "normal";
+      e.order = Math.max(-100, Math.min(100, Math.round(typeof e.order === "number" && !Number.isNaN(e.order) ? e.order : 25)));
+      if (!EDICT_IDS.includes(e.edict)) e.edict = "none";
+      if (typeof e.edictCooldownUntilDay !== "number") e.edictCooldownUntilDay = 0;
+      if (typeof e.rebelCooldown !== "number") e.rebelCooldown = 0;
     }
   }
   if (g.tradeRoutes && !Array.isArray(g.tradeRoutes)) g.tradeRoutes = [];
@@ -7377,22 +7363,21 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       new Set(g.oaths.filter((o): o is ExpeditionOathId => (EXPEDITION_OATH_IDS as readonly string[]).includes(o)))
     );
   }
-  if (g.sevenSeals && typeof g.sevenSeals === "object") {
-    if (!Array.isArray(g.sevenSeals.activeRifts)) g.sevenSeals.activeRifts = [];
-    g.sevenSeals.openedSeals = Math.max(0, Math.min(SEVEN_SEALS_MAX_SEALS, Math.floor(g.sevenSeals.openedSeals ?? 0)));
-    g.sevenSeals.sealedCount = Math.max(0, Math.min(SEVEN_SEALS_MAX_SEALS, Math.floor(g.sevenSeals.sealedCount ?? 0)));
+  const clamp0 = (v: unknown, hi: number) => Math.max(0, Math.min(hi, Math.floor(typeof v === "number" ? v : 0)));
+  const ss = g.sevenSeals;
+  if (ss && typeof ss === "object") {
+    if (!Array.isArray(ss.activeRifts)) ss.activeRifts = [];
+    ss.openedSeals = clamp0(ss.openedSeals, SEVEN_SEALS_MAX_SEALS);
+    ss.sealedCount = clamp0(ss.sealedCount, SEVEN_SEALS_MAX_SEALS);
   }
-  if (g.campaign && typeof g.campaign === "object") {
+  const cp = g.campaign;
+  if (cp && typeof cp === "object") {
     const validAct = (a: unknown): a is CampaignActId => a === 1 || a === 2 || a === 3;
-    g.campaign.currentAct = validAct(g.campaign.currentAct) ? g.campaign.currentAct : 1;
-    g.campaign.pendingAct = validAct(g.campaign.pendingAct) ? g.campaign.pendingAct : null;
-    if (!g.campaign.choices || typeof g.campaign.choices !== "object") g.campaign.choices = {};
-    g.campaign.completedActs = Array.isArray(g.campaign.completedActs)
-      ? Array.from(new Set(g.campaign.completedActs.filter(validAct))).sort((a, b) => a - b)
-      : [];
-    g.campaign.chronicleNotes = Array.isArray(g.campaign.chronicleNotes)
-      ? g.campaign.chronicleNotes.filter((n): n is string => typeof n === "string").slice(0, 12)
-      : [];
+    cp.currentAct = validAct(cp.currentAct) ? cp.currentAct : 1;
+    cp.pendingAct = validAct(cp.pendingAct) ? cp.pendingAct : null;
+    if (!cp.choices || typeof cp.choices !== "object") cp.choices = {};
+    cp.completedActs = Array.isArray(cp.completedActs) ? Array.from(new Set(cp.completedActs.filter(validAct))).sort((a, b) => a - b) : [];
+    cp.chronicleNotes = Array.isArray(cp.chronicleNotes) ? cp.chronicleNotes.filter((n): n is string => typeof n === "string").slice(0, 12) : [];
   }
   if (g.solo != null) g.solo = Boolean(g.solo) && !g.coop;
   if (g.coopCapitalCountdown != null) {
@@ -7408,7 +7393,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       g.coopCapitalCountdown = {
         playerId: cc.playerId,
         townId: typeof cc.townId === "number" ? cc.townId : cc.playerId,
-        daysLeft: Math.max(0, Math.min(COOP_CAPITAL_RECAPTURE_DAYS, Math.floor(cc.daysLeft))),
+        daysLeft: clamp0(cc.daysLeft, COOP_CAPITAL_RECAPTURE_DAYS),
       };
     }
   }
@@ -8066,116 +8051,34 @@ export function resolveMapEvent(state: Game, choiceIndex: number): Game {
   const p = g.players[g.turn];
   const h = p.hero;
   const r = p.resources;
+  const addArmy = (uid: UnitId, cnt: number) => { const st = h.army.find((s) => s.unitId === uid); if (st) st.count += cnt; else h.army.push({ unitId: uid, count: cnt }); };
+  const pay = (k: ResKey, amt: number, msg: string) => (r[k] < amt ? noted(state, msg) : ((r[k] -= amt), null));
+  const c0 = choiceIndex === 0;
+  let blocked: Game | null = null;
   if (id === "blood_altar") {
-    if (choiceIndex === 0) {
-      if (r.gold < 200) return noted(state, "Benötigt 200 Gold für das Blutopfer.");
-      r.gold -= 200;
-      h.attack += 2;
-      h.xp += 150;
-    } else if (choiceIndex === 1) {
-      r.gold += 500;
-      h.mana = Math.max(0, (h.mana ?? 0) - 2);
-    } else {
-      h.mana = (h.mana ?? 0) + 6;
-      h.xp += 100;
-    }
-  } else if (id === "relic_wagon") {
-    if (choiceIndex === 0) {
-      r.gems += 3;
-      r.crystal += 2;
-    } else {
-      r.gold += 400;
-      h.xp += 150;
-    }
-  } else if (id === "iron_deserters") {
-    if (choiceIndex === 0) {
-      if (r.gold < 300) return noted(state, "Benötigt 300 Gold zum Anwerben.");
-      r.gold -= 300;
-      const st = h.army.find((s) => s.unitId === "pike");
-      if (st) st.count += 6;
-      else h.army.push({ unitId: "pike", count: 6 });
-    } else {
-      r.ore += 3;
-      r.gold += 200;
-    }
-  } else if (id === "heretic_library") {
-    if (choiceIndex === 0) {
-      h.mana = (h.mana ?? 0) + 8;
-      h.xp += 220;
-    } else {
-      h.defense += 1;
-      r.gold += 250;
-    }
-  } else if (id === "plague_caravan") {
-    if (choiceIndex === 0) {
-      if (r.gold < 200) return noted(state, "Benötigt 200 Gold für die Vorräte.");
-      r.gold -= 200;
-      r.gems += 2;
-      h.xp += 250;
-    } else {
-      r.gold += 650;
-      r.wood += 2;
-    }
+    if (c0) { if ((blocked = pay("gold", 200, "Benötigt 200 Gold für das Blutopfer."))) return blocked; h.attack += 2; h.xp += 150; }
+    else if (choiceIndex === 1) { r.gold += 500; h.mana = Math.max(0, (h.mana ?? 0) - 2); }
+    else { h.mana = (h.mana ?? 0) + 6; h.xp += 100; }
+  } else if (id === "relic_wagon") { if (c0) { r.gems += 3; r.crystal += 2; } else { r.gold += 400; h.xp += 150; } }
+  else if (id === "iron_deserters") {
+    if (c0) { if ((blocked = pay("gold", 300, "Benötigt 300 Gold zum Anwerben."))) return blocked; addArmy("pike", 6); }
+    else { r.ore += 3; r.gold += 200; }
+  } else if (id === "heretic_library") { if (c0) { h.mana = (h.mana ?? 0) + 8; h.xp += 220; } else { h.defense += 1; r.gold += 250; } }
+  else if (id === "plague_caravan") {
+    if (c0) { if ((blocked = pay("gold", 200, "Benötigt 200 Gold für die Vorräte."))) return blocked; r.gems += 2; h.xp += 250; }
+    else { r.gold += 650; r.wood += 2; }
   } else if (id === "bloodmoon_forge") {
-    if (choiceIndex === 0) {
-      if (r.ore < 2) return noted(state, "Benötigt 2 Erz zum Härten.");
-      r.ore -= 2;
-      h.attack += 1;
-      h.defense += 1;
-    } else {
-      r.gold += 420;
-      r.crystal += 1;
-    }
+    if (c0) { if ((blocked = pay("ore", 2, "Benötigt 2 Erz zum Härten."))) return blocked; h.attack += 1; h.defense += 1; }
+    else { r.gold += 420; r.crystal += 1; }
   } else if (id === "shadow_scouts") {
-    if (choiceIndex === 0) {
-      if (r.gold < 150) return noted(state, "Benötigt 150 Gold für die Karten.");
-      r.gold -= 150;
-      h.mp += 3;
-      h.xp += 180;
-    } else {
-      const st = h.army.find((s) => s.unitId === "wolf");
-      if (st) st.count += 4;
-      else h.army.push({ unitId: "wolf", count: 4 });
-      h.xp += 100;
-    }
-  } else if (id === "ashlord_pact") {
-    if (choiceIndex === 0) {
-      r.gold += 700;
-      r.crystal += 2;
-    } else {
-      h.defense += 2;
-      h.xp += 250;
-    }
-  } else if (id === "pleroma_rift_monolith") {
-    if (choiceIndex === 0) {
-      r.crystal += 3;
-      h.mana = (h.mana ?? 0) + 8;
-      h.xp += 200;
-    } else {
-      r.ore += 4;
-      h.defense += 1;
-      h.xp += 150;
-    }
-  } else if (id === "archon_reliquary") {
-    if (choiceIndex === 0) {
-      h.attack += 1;
-      h.defense += 1;
-      h.xp += 180;
-    } else {
-      r.gems += 3;
-      r.crystal += 2;
-      r.gold += 350;
-    }
-  } else if (id === "nigredo_crucible") {
-    if (choiceIndex === 0) {
-      if (r.crystal < 2) return noted(state, "Benötigt 2 Kristalle für den Nigredo-Ritus.");
-      r.crystal -= 2;
-      h.attack += 2;
-      h.xp += 200;
-    } else {
-      r.gold += 550;
-      r.ore += 3;
-    }
+    if (c0) { if ((blocked = pay("gold", 150, "Benötigt 150 Gold für die Karten."))) return blocked; h.mp += 3; h.xp += 180; }
+    else { addArmy("wolf", 4); h.xp += 100; }
+  } else if (id === "ashlord_pact") { if (c0) { r.gold += 700; r.crystal += 2; } else { h.defense += 2; h.xp += 250; } }
+  else if (id === "pleroma_rift_monolith") { if (c0) { r.crystal += 3; h.mana = (h.mana ?? 0) + 8; h.xp += 200; } else { r.ore += 4; h.defense += 1; h.xp += 150; } }
+  else if (id === "archon_reliquary") { if (c0) { h.attack += 1; h.defense += 1; h.xp += 180; } else { r.gems += 3; r.crystal += 2; r.gold += 350; } }
+  else if (id === "nigredo_crucible") {
+    if (c0) { if ((blocked = pay("crystal", 2, "Benötigt 2 Kristalle für den Nigredo-Ritus."))) return blocked; h.attack += 2; h.xp += 200; }
+    else { r.gold += 550; r.ore += 3; }
   }
   g.activeMapEvent = null;
   g.resolvedMapEvents = [...(g.resolvedMapEvents ?? []), `${id}@${g.day}`].slice(-60);
@@ -8191,6 +8094,12 @@ export interface MapEventSite {
 }
 
 // ── Pass 10: Aktive Einheiten-Fähigkeiten im Kampf (mit exakter Vorschau-Parität) ──
+function tryAbilityKnockback(g: Game, c: Combat, abId: string, att: Combatant, def: Combatant, target: number): KnockbackResult | undefined {
+  return (abId === "smash" || abId === "lance" || att.unitId === "automaton") && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null
+    ? resolveKnockback(g, c, target, { x: att.x, y: att.y }, att.side)
+    : undefined;
+}
+
 export function abilityPreview(
   state: Game,
   target?: number,
@@ -8209,29 +8118,22 @@ export function abilityPreview(
   const def = c.units[target];
   if (!def || def.side === att.side || def.count <= 0) return null;
   const combo = evaluateCombatCombo(c, def, ab.id);
-  const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
+  const hit = blowBetween(g, att, def, {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
     isFire: Boolean(ab.burn),
     abilityId: ab.id,
   });
-  if (combo?.consumesExposed && c.exposed === target) c.exposed = null;
   const ranged = UNITS[att.unitId].ranged;
-  if (c.volley && att.side === 0 && ranged) c.volley = false;
-  if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
-  if (c.sureLuck && att.side === 0) c.sureLuck = false;
+  consumeStrikeFlags(c, att, def, ranged, combo, target, false);
   applyDamage(def, hit);
   const attOwnerAb = heroForSide(g, att.side);
   const overchargeBurn = computeOverchargeBurn(att, attOwnerAb);
   if (overchargeBurn > 0) applyDamage(att, overchargeBurn);
-  let knockback: KnockbackResult | undefined;
-  const abTriggersKb = (ab.id === "smash" || ab.id === "lance" || att.unitId === "automaton") && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null;
-  if (abTriggersKb) {
-    knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
-  }
+  const knockback = tryAbilityKnockback(g, c, ab.id, att, def, target);
   const back =
     !ranged && !ab.noRetaliation && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
-      ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
+      ? blowBetween(g, def, att, { isRetaliation: true })
       : null;
   const tags = [
     ab.name,
@@ -8266,7 +8168,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     att.abilityCd = ab.cooldown;
     att.acted = true;
     c.lastAction = {
-      seq: (c.lastAction?.seq ?? 0) + 1,
+      seq: nextActionSeq(c),
       kind: "ability",
       actorIdx,
       targetIdx: actorIdx,
@@ -8291,19 +8193,14 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   const forced = c.sureLuck && att.side === 0;
   const crit = Boolean(forced || (attOwner && luckMult(g, attOwner, att, def) > 1));
   const combo = evaluateCombatCombo(c, def, ab.id);
-  const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
+  const hit = blowBetween(g, att, def, {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
     isFire: Boolean(ab.burn),
     abilityId: ab.id,
   });
-  if (combo?.consumesExposed && c.exposed === target) c.exposed = null;
   const rangedAb = UNITS[att.unitId].ranged;
-  if (c.volley && att.side === 0 && rangedAb) c.volley = false;
-  if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
-  if (c.sureLuck && att.side === 0) c.sureLuck = false;
-  if (att.blessed) att.blessed = false;
-  if (def.warded) def.warded = false;
+  consumeStrikeFlags(c, att, def, rangedAb, combo, target, true);
   applyDamage(def, hit);
   if (ab.id === "archon_seal") {
     def.guard = false;
@@ -8329,57 +8226,17 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   const extraBleed = att.unitId === "bow" && att.branch === "reaper" && ab.id === "pierce" ? 2 : 0;
   const totalBleed = Math.max(ab.bleed ?? 0, extraBleed);
   if (totalBleed > 0 && def.count > 0 && def.unitId !== "automaton") def.bleeding = Math.max(def.bleeding ?? 0, totalBleed);
-  if (ab.burn && def.count > 0 && def.unitId !== "automaton") def.burning = Math.max(def.burning ?? 0, ab.burn);
+  if (ab.burn) igniteStack(def, ab.burn);
   if (ab.stun && def.count > 0) def.haste = (def.haste ?? 0) - ab.stun;
-  const overchargeBurn = computeOverchargeBurn(att, attOwner);
-  if (overchargeBurn > 0) {
-    applyDamage(att, overchargeBurn);
-    pushCombatLog(c, `Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${overchargeBurn} Rückkopplungs-Brand.`);
-  }
-  const defOwnerAb = heroForSide(g, def.side);
-  if (heroHasCore(defOwnerAb, "steam_veil") && !def.steamVeilUsed && def.count > 0) {
-    def.steamVeilUsed = true;
-    if (c.grid && def.x != null && def.y != null) {
-      const dt = c.grid[def.y * COMBAT_GRID_COLS + def.x];
-      dt.surface = "steam";
-      dt.ttl = 1;
-    } else {
-      if (!c.surfaces) c.surfaces = { 0: "none", 1: "none" };
-      c.surfaces[def.side] = "steam";
-    }
-  }
-  const killedAb = Math.max(0, defBefore - def.count);
-  if (heroHasCore(attOwner, "blood_sigil") && killedAb > 0 && att.count > 0) {
-    if (att.bloodHealRound !== c.round) {
-      att.bloodHealRound = c.round;
-      att.bloodHealPctThisRound = 0;
-    }
-    if ((att.bloodHealPctThisRound ?? 0) < 0.1) {
-      const maxAttHp = unitMaxHp(att);
-      att.topHp = Math.min(maxAttHp, att.topHp + Math.max(1, Math.round(maxAttHp * 0.05)));
-      att.bloodHealPctThisRound = Number(((att.bloodHealPctThisRound ?? 0) + 0.05).toFixed(2));
-    }
-  }
-  let knockback: KnockbackResult | undefined;
-  const abTriggersKb = (ab.id === "smash" || ab.id === "lance" || att.unitId === "automaton") && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null;
-  if (abTriggersKb) {
-    knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
-  }
+  applyPostHitCores(g, c, att, def, attOwner, defBefore);
+  const knockback = tryAbilityKnockback(g, c, ab.id, att, def, target);
   att.abilityCd = ab.cooldown;
   pushCombatLog(c, `${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!${combo ? ` (${combo.label})` : ""}`);
-  let backDmg = 0;
   const ranged = UNITS[att.unitId].ranged;
-  if (!ranged && !ab.noRetaliation && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated) {
-    def.retaliated = true;
-    const attWarded = !!att.warded;
-    backDmg = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true });
-    if (attWarded) att.warded = false;
-    applyDamage(att, backDmg);
-    pushCombatLog(c, `Gegenschlag ${backDmg}${attWarded ? " (Schild)" : ""}.`);
-  }
+  const backDmg = applyRetaliation(g, c, att, def, !ranged && !ab.noRetaliation && !combo?.noRetaliation);
   const statusTag = totalBleed > 0 ? "bleed" : ab.burn ? "burn" : ab.stun ? "stun" : ab.expose ? "exposed" : undefined;
   c.lastAction = {
-    seq: (c.lastAction?.seq ?? 0) + 1,
+    seq: nextActionSeq(c),
     kind: "ability",
     actorIdx,
     targetIdx: target,
@@ -8797,7 +8654,7 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
   if (!c || !c.props) return null;
   const root = c.props.find((p) => p.id === propId && p.intact);
   if (!root) return null;
-  if (!c.surfaces) c.surfaces = { 0: "none", 1: "none" };
+  c.surfaces ??= { 0: "none", 1: "none" };
   const attActor = activeUnit(c);
   const actorSide: Side = attActor ? attActor.side : (root.side === 0 ? 1 : 0);
   const foeSide: Side = actorSide === 0 ? 1 : 0;
@@ -9001,7 +8858,7 @@ function commitArenaPropAction(g: Game, c: Combat, att: Combatant, propId: strin
   const res = resolveArenaProp(g, propId);
   if (!res) return null;
   c.lastAction = {
-    seq: (c.lastAction?.seq ?? 0) + 1,
+    seq: nextActionSeq(c),
     kind: "prop",
     actorIdx,
     targetIdx: res.targetIdx,
@@ -9662,7 +9519,7 @@ export function pickApproachCell(c: Combat, att: Combatant, def: Combatant): Com
 function fireStepDamage(g: Game, u: Combatant): number {
   const maxHp = unitHealth(u.unitId, u.upgraded, u.branch);
   let dmg = Math.max(2, Math.min(15, Math.round(maxHp * 0.08)));
-  const pIdx = (g.combat?.kind === "monster" || g.combat?.kind === "lord") && u.side === 1 ? null : (u.side === 0 ? g.turn : otherIndex(g.turn));
+  const pIdx = playerIdxForSide(g, u.side);
   if (pIdx != null) {
     const red = getTechBonuses(g, pIdx).surfaceDamageReductionPct;
     if (red > 0) dmg = Math.max(1, Math.round(dmg * (1 - red)));
@@ -9769,7 +9626,7 @@ export function resolveSurfaceChain(
   };
   if (!c.grid || startIdx < 0 || startIdx >= c.grid.length) return result;
 
-  const actorPlayerIdx = (c.kind === "monster" || c.kind === "lord") && actorSide === 1 ? null : (actorSide === 0 ? g.turn : otherIndex(g.turn));
+  const actorPlayerIdx = playerIdxForSide(g, actorSide);
   const actorTech = actorPlayerIdx != null ? getTechBonuses(g, actorPlayerIdx) : null;
   const fireTtl = Math.min(3, 2 + (actorTech?.fireExtraTtl ?? 0));
 
@@ -9789,7 +9646,7 @@ export function resolveSurfaceChain(
         continue;
       }
       let dmg = baseDmg;
-      const uPlayerIdx = (c.kind === "monster" || c.kind === "lord") && u.side === 1 ? null : (u.side === 0 ? g.turn : otherIndex(g.turn));
+      const uPlayerIdx = playerIdxForSide(g, u.side);
       if (uPlayerIdx != null) {
         const red = getTechBonuses(g, uPlayerIdx).surfaceDamageReductionPct;
         if (red > 0) dmg = Math.max(1, Math.round(dmg * (1 - red)));
@@ -9798,9 +9655,7 @@ export function resolveSurfaceChain(
         applyDamage(u, dmg);
         result.totalDamageByUnit[ui] = (result.totalDamageByUnit[ui] ?? 0) + dmg;
       }
-      if (status === "burn" && u.count > 0 && u.unitId !== "automaton") {
-        u.burning = Math.max(u.burning ?? 0, Math.min(3, 2 + (actorTech?.fireExtraTtl ?? 0)));
-      }
+      if (status === "burn") igniteStack(u, Math.min(3, 2 + (actorTech?.fireExtraTtl ?? 0)));
       if (status === "exposed" && u.count > 0) {
         c.exposed = ui;
       }
@@ -9865,17 +9720,10 @@ export function resolveSurfaceChain(
         tile.propId = null;
         result.ignitedProps.push(prop.id);
       }
-      if (tile.surface === "fire") {
-        tile.surface = "steam";
-        tile.ttl = 2;
-        tile.wasGrass = false;
-        damageUnitOnTile(cur.idx, 0, "clear_burn");
-      } else {
-        tile.surface = "water";
-        tile.ttl = 3;
-        tile.wasGrass = false;
-        damageUnitOnTile(cur.idx, 0, "clear_burn");
-      }
+      tile.surface = tile.surface === "fire" ? "steam" : "water";
+      tile.ttl = tile.surface === "steam" ? 2 : 3;
+      tile.wasGrass = false;
+      damageUnitOnTile(cur.idx, 0, "clear_burn");
       if (cur.depth === 0) {
         for (const nb of getOrthogonalNeighbors(cx, cy)) {
           if (visited.has(nb.idx)) continue;
@@ -10121,13 +9969,19 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
   };
 }
 
-export function startSlotBuild(state: Game, townId: number, slotIndex: number, chain: ChainId): Game {
-  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= FORTRESS_SLOT_COUNT) return state;
-  if (!CHAIN_IDS.includes(chain)) return state;
+function cloneOwnedTownEco(state: Game, townId: number, slotIndex?: number): { g: Game; town: Town; eco: TownEconomy } | null {
+  if (slotIndex != null && (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= FORTRESS_SLOT_COUNT)) return null;
   const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === townId);
-  if (!town || town.owner !== g.turn) return state;
-  const eco = ensureTownEconomy(town);
+  if (!town || town.owner !== g.turn) return null;
+  return { g, town, eco: ensureTownEconomy(town) };
+}
+
+export function startSlotBuild(state: Game, townId: number, slotIndex: number, chain: ChainId): Game {
+  if (!CHAIN_IDS.includes(chain)) return state;
+  const ctx = cloneOwnedTownEco(state, townId, slotIndex);
+  if (!ctx) return state;
+  const { g, town, eco } = ctx;
   if (eco.bankruptPaused) {
     g.note = "Bau-Stopp wegen erschöpfter Schatzkammer.";
     return g;
@@ -10179,11 +10033,9 @@ export function startSlotBuild(state: Game, townId: number, slotIndex: number, c
 }
 
 export function cancelSlotBuild(state: Game, townId: number, slotIndex: number): Game {
-  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= FORTRESS_SLOT_COUNT) return state;
-  const g = cloneGame(state);
-  const town = g.towns.find((t) => t.id === townId);
-  if (!town || town.owner !== g.turn) return state;
-  const eco = ensureTownEconomy(town);
+  const ctx = cloneOwnedTownEco(state, townId, slotIndex);
+  if (!ctx) return state;
+  const { g, town, eco } = ctx;
   const slot = eco.slots[slotIndex];
   if (!slot || !slot.building) return state;
   const res = g.players[g.turn].resources;
@@ -10203,11 +10055,9 @@ export function cancelSlotBuild(state: Game, townId: number, slotIndex: number):
 }
 
 export function demolishSlotBuilding(state: Game, townId: number, slotIndex: number): Game {
-  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= FORTRESS_SLOT_COUNT) return state;
-  const g = cloneGame(state);
-  const town = g.towns.find((t) => t.id === townId);
-  if (!town || town.owner !== g.turn) return state;
-  const eco = ensureTownEconomy(town);
+  const ctx = cloneOwnedTownEco(state, townId, slotIndex);
+  if (!ctx) return state;
+  const { g, town, eco } = ctx;
   const slot = eco.slots[slotIndex];
   if (!slot) return state;
   const name = BUILDING_CHAINS[slot.chain].name;
@@ -10218,10 +10068,9 @@ export function demolishSlotBuilding(state: Game, townId: number, slotIndex: num
 
 export function setProvinceEdict(state: Game, townId: number, edict: EdictId): Game {
   if (!EDICT_IDS.includes(edict)) return state;
-  const g = cloneGame(state);
-  const town = g.towns.find((t) => t.id === townId);
-  if (!town || town.owner !== g.turn) return state;
-  const eco = ensureTownEconomy(town);
+  const ctx = cloneOwnedTownEco(state, townId);
+  if (!ctx) return state;
+  const { g, town, eco } = ctx;
   if (eco.edict === edict) return state;
   if (g.day < eco.edictCooldownUntilDay) {
     g.note = `Edikt-Wechselsperre aktiv bis Tag ${eco.edictCooldownUntilDay}.`;
@@ -10235,10 +10084,9 @@ export function setProvinceEdict(state: Game, townId: number, edict: EdictId): G
 
 export function setTownTax(state: Game, townId: number, tax: TaxLevel): Game {
   if (!TAX_LEVEL_IDS.includes(tax)) return state;
-  const g = cloneGame(state);
-  const town = g.towns.find((t) => t.id === townId);
-  if (!town || town.owner !== g.turn) return state;
-  const eco = ensureTownEconomy(town);
+  const ctx = cloneOwnedTownEco(state, townId);
+  if (!ctx) return state;
+  const { g, town, eco } = ctx;
   if (eco.tax === tax) return state;
   eco.tax = tax;
   if (tax === "extortion" && (g.tradeRoutes ?? []).some((r) => r.fromTownId === townId || r.toTownId === townId)) {
