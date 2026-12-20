@@ -505,6 +505,29 @@ function unitSpriteSrc(id: string): string {
   return WEBP_UNITS.has(id) ? `/game/${id}.webp` : `/game/${id}.png`;
 }
 
+function arenaBiomeTheme(c: NonNullable<Game["combat"]>) {
+  if (c.arenaMod === "runestone") {
+    return { bg: "/game/combat-bg-runestone.jpg", tex: "/game/pbr/basalt_stone.webp", tint: "rgba(44, 24, 68, 0.42)" };
+  }
+  if (c.kind === "siege" || c.siegeState || c.terrain === "road" || c.arenaMod === "ruins") {
+    return { bg: "/game/combat-bg-ruins.jpg", tex: "/game/pbr/ruined_cobble.webp", tint: "rgba(42, 34, 30, 0.44)" };
+  }
+  if (c.terrain === "mountain" || c.arenaMod === "highground") {
+    return { bg: "/game/combat-bg-highground.jpg", tex: "/game/pbr/basalt_stone.webp", tint: "rgba(38, 36, 42, 0.46)" };
+  }
+  if (c.terrain === "forest") {
+    return { bg: "/game/combat-bg-highground.jpg", tex: "/game/forest.png", tint: "rgba(22, 42, 26, 0.46)" };
+  }
+  if (c.terrain === "sand" || c.arenaMod === "ashfog" || c.arenaMod === "bloodground") {
+    return {
+      bg: c.arenaMod === "bloodground" ? "/game/combat-bg-bloodground.jpg" : "/game/combat-bg-ashfog.jpg",
+      tex: "/game/sand.png",
+      tint: c.arenaMod === "bloodground" ? "rgba(62, 20, 22, 0.44)" : "rgba(60, 44, 28, 0.42)",
+    };
+  }
+  return { bg: "/game/combat-bg.jpg", tex: null as string | null, tint: "rgba(30, 48, 26, 0.42)" };
+}
+
 const SURFACE_STYLE: Record<SurfaceId, { fill: string; stroke: string; badge: string }> = {
   none: { fill: "transparent", stroke: "transparent", badge: "" },
   fire: { fill: "rgba(220, 38, 38, 0.24)", stroke: "rgba(249, 115, 22, 0.72)", badge: "border-orange-500/70 bg-orange-950/75 text-orange-200" },
@@ -3842,6 +3865,7 @@ export function Kronmark() {
           const psyRes = state.combat!.psyResonance?.[0] ?? 0;
           const psyThreshold = PSY_SPEC.resonanceThreshold;
           const psyReady = psyRes >= psyThreshold;
+          const biome = arenaBiomeTheme(state.combat!);
           const enemyTitle =
             state.combat!.kind === "siege"
               ? state.combat!.siegeState?.fortressName ?? "Belagerung"
@@ -3863,8 +3887,7 @@ export function Kronmark() {
           <div
             className="absolute inset-0 z-20 flex flex-col bg-ink/88 bg-cover bg-center p-2 sm:p-3"
             style={{
-              backgroundImage:
-                'linear-gradient(180deg, rgba(8,5,10,0.74) 0%, rgba(16,8,12,0.88) 100%), url("/game/combat-bg.jpg")',
+              backgroundImage: `linear-gradient(180deg, rgba(8,5,10,0.74) 0%, rgba(16,8,12,0.88) 100%), url("${biome.bg}")`,
             }}
           >
             <div className="mx-auto flex h-full w-full max-w-[1160px] min-h-0 flex-col gap-2">
@@ -3938,9 +3961,11 @@ export function Kronmark() {
                 }`}
               >
                 <defs>
-                  <pattern id="arenaPbrCobble" patternUnits="userSpaceOnUse" width="128" height="128">
-                    <image href="/game/pbr/ruined_cobble.webp" width="128" height="128" opacity="0.24" />
-                  </pattern>
+                  {biome.tex && (
+                    <pattern id="arenaBiomeTex" patternUnits="userSpaceOnUse" width="128" height="128">
+                      <image href={biome.tex} width="128" height="128" opacity="0.24" />
+                    </pattern>
+                  )}
                   <linearGradient id="arenaPadPlayer" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="rgba(48, 36, 26, 0.56)" />
                     <stop offset="100%" stopColor="rgba(16, 12, 16, 0.72)" />
@@ -3961,26 +3986,15 @@ export function Kronmark() {
                   </linearGradient>
                 </defs>
                 <g className={activeAnim && activeAnim.kind !== "wait" ? "combat-bg-parallax" : ""}>
-                  {(() => {
-                    const bgHref = state.combat.arenaMod
-                      ? `/game/combat-bg-${state.combat.arenaMod}.jpg`
-                      : state.combat.siegeState || state.combat.terrain === "sand"
-                        ? "/game/combat-bg-ruins.jpg"
-                        : state.combat.terrain === "mountain" || state.combat.terrain === "forest"
-                          ? "/game/combat-bg-highground.jpg"
-                          : "/game/combat-bg.jpg";
-                    return (
-                      <image
-                        href={bgHref}
-                        x="-4"
-                        y="-4"
-                        width="648"
-                        height="240"
-                        preserveAspectRatio="xMidYMid slice"
-                        opacity="0.76"
-                      />
-                    );
-                  })()}
+                  <image
+                    href={biome.bg}
+                    x="-4"
+                    y="-4"
+                    width="648"
+                    height="240"
+                    preserveAspectRatio="xMidYMid slice"
+                    opacity="0.78"
+                  />
                   {gfxQuality !== "perf" && (
                     <polygon points="0,0 248,0 486,232 142,232" fill="url(#arenaKeyBeam)" pointerEvents="none" />
                   )}
@@ -4349,10 +4363,12 @@ export function Kronmark() {
                           >
                             <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 10} ${cx - tw / 2},${cy + th / 2 + 10}`} fill="rgba(18, 12, 16, 0.72)" />
                             <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 10} ${cx},${cy + th + 10}`} fill="rgba(46, 32, 28, 0.64)" />
-                            <polygon points={pts} fill="url(#arenaPbrCobble)" pointerEvents="none" />
+                            {biome.tex && <polygon points={pts} fill="url(#arenaBiomeTex)" pointerEvents="none" />}
+                            <polygon points={pts} fill={biome.tint} pointerEvents="none" />
                             <polygon
                               points={pts}
                               fill={u.side === 0 ? "url(#arenaPadPlayer)" : "url(#arenaPadEnemy)"}
+                              fillOpacity="0.58"
                               stroke={
                                 flashUnit?.idx === i
                                   ? flashUnit.kind === "spell"
