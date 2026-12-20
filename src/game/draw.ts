@@ -530,6 +530,13 @@ const MINI_BOX = 168;
 let miniCanvas: HTMLCanvasElement | null = null;
 let miniGameRef: Game | null = null;
 
+// Pass 19 (@richter): 16x16 Terrain Chunk Cache for 256x256 Minimap (zero full redraw on non-fog ticks)
+let miniSeed = -1;
+let miniTurn = -1;
+const MINI_CHUNK = 16;
+const miniChunkHashes = new Int32Array(Math.ceil(MINI_BOX / MINI_CHUNK) * Math.ceil(MINI_BOX / MINI_CHUNK));
+let miniImgCache: ImageData | null = null;
+
 function getMinimapCanvas(game: Game): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
   if (!miniCanvas) {
@@ -543,34 +550,63 @@ function getMinimapCanvas(game: Game): HTMLCanvasElement | null {
   if (!mctx) return miniCanvas;
   const W = game.w;
   const H = game.h;
-  const img = mctx.createImageData(MINI_BOX, MINI_BOX);
-  const data = img.data;
-  for (let py = 0; py < MINI_BOX; py++) {
-    const gy = Math.min(H - 1, Math.floor((py / MINI_BOX) * H));
-    for (let px = 0; px < MINI_BOX; px++) {
-      const gx = Math.min(W - 1, Math.floor((px / MINI_BOX) * W));
-      const off = (py * MINI_BOX + px) * 4;
-      if (!explored(game, gx, gy)) {
-        data[off] = 16;
-        data[off + 1] = 12;
-        data[off + 2] = 9;
-        data[off + 3] = 255;
-        continue;
+  if (!miniImgCache || miniSeed !== game.seed || miniTurn !== game.turn) {
+    miniSeed = game.seed;
+    miniTurn = game.turn;
+    miniChunkHashes.fill(-1);
+    miniImgCache = mctx.createImageData(MINI_BOX, MINI_BOX);
+  }
+  const data = miniImgCache.data;
+  const chunksX = Math.ceil(MINI_BOX / MINI_CHUNK);
+  const chunksY = Math.ceil(MINI_BOX / MINI_CHUNK);
+  let dirty = false;
+  for (let cy = 0; cy < chunksY; cy++) {
+    const py0 = cy * MINI_CHUNK;
+    const py1 = Math.min(MINI_BOX, py0 + MINI_CHUNK);
+    for (let cx = 0; cx < chunksX; cx++) {
+      const px0 = cx * MINI_CHUNK;
+      const px1 = Math.min(MINI_BOX, px0 + MINI_CHUNK);
+      // Fast 4-corner + center fog signature per 16x16 chunk
+      let h = 0;
+      for (let py = py0; py < py1; py += 4) {
+        const gy = Math.min(H - 1, Math.floor((py / MINI_BOX) * H));
+        for (let px = px0; px < px1; px += 4) {
+          const gx = Math.min(W - 1, Math.floor((px / MINI_BOX) * W));
+          h = ((h << 1) | (explored(game, gx, gy) ? 1 : 0)) | 0;
+        }
       }
-      const t = terrainAt(game, gx, gy);
-      let r = 61, g = 106, b = 52;
-      if (t === "water") { r = 27; g = 78; b = 104; }
-      else if (t === "mountain") { r = 106; g = 103; b = 95; }
-      else if (t === "forest") { r = 36; g = 88; b = 40; }
-      else if (t === "road") { r = 196; g = 154; b = 98; }
-      else if (t === "sand") { r = 210; g = 188; b = 120; }
-      data[off] = r;
-      data[off + 1] = g;
-      data[off + 2] = b;
-      data[off + 3] = 255;
+      const cIdx = cy * chunksX + cx;
+      if (miniChunkHashes[cIdx] === h) continue;
+      miniChunkHashes[cIdx] = h;
+      dirty = true;
+      for (let py = py0; py < py1; py++) {
+        const gy = Math.min(H - 1, Math.floor((py / MINI_BOX) * H));
+        for (let px = px0; px < px1; px++) {
+          const gx = Math.min(W - 1, Math.floor((px / MINI_BOX) * W));
+          const off = (py * MINI_BOX + px) * 4;
+          if (!explored(game, gx, gy)) {
+            data[off] = 16;
+            data[off + 1] = 12;
+            data[off + 2] = 9;
+            data[off + 3] = 255;
+            continue;
+          }
+          const t = terrainAt(game, gx, gy);
+          let r = 61, g = 106, b = 52;
+          if (t === "water") { r = 27; g = 78; b = 104; }
+          else if (t === "mountain") { r = 106; g = 103; b = 95; }
+          else if (t === "forest") { r = 36; g = 88; b = 40; }
+          else if (t === "road") { r = 196; g = 154; b = 98; }
+          else if (t === "sand") { r = 210; g = 188; b = 120; }
+          data[off] = r;
+          data[off + 1] = g;
+          data[off + 2] = b;
+          data[off + 3] = 255;
+        }
+      }
     }
   }
-  mctx.putImageData(img, 0, 0);
+  if (dirty) mctx.putImageData(miniImgCache, 0, 0);
   return miniCanvas;
 }
 
@@ -629,7 +665,6 @@ export function renderWorld(
 ) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = currentGfxQuality === "perf" ? "medium" : "high";
-  ctx.imageSmoothingQuality = "high";
   ctx.clearRect(0, 0, viewW, viewH);
   const sky = ctx.createLinearGradient(0, 0, 0, viewH);
   sky.addColorStop(0, "#08060a");
@@ -640,7 +675,8 @@ export function renderWorld(
 
   const W = game.w;
   const H = game.h;
-  const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
+  const pathIndexMap = new Map<string, number>();
+  for (let pi = 0; pi < path.length; pi++) pathIndexMap.set(`${path[pi].x},${path[pi].y}`, pi);
   const scroll = Math.floor(time / 80);
   const dt = lastLerpTime > 0 ? Math.min(0.08, Math.max(0.004, (time - lastLerpTime) / 1000)) : 0.016;
   lastLerpTime = time;
@@ -689,8 +725,9 @@ export function renderWorld(
           ctx.fillStyle = "rgba(232, 196, 110, 0.16)";
           ctx.fill();
         }
-        if (pathSet.has(key)) {
-          const idx = path.findIndex((n) => n.x === x && n.y === y);
+        const pathIdx = pathIndexMap.get(key);
+        if (pathIdx !== undefined) {
+          const idx = pathIdx;
           const pulse = 0.65 + 0.35 * Math.sin(time / 180 - idx * 0.6);
           ctx.fillStyle = `rgba(248, 226, 156, ${pulse.toFixed(2)})`;
           ctx.beginPath();

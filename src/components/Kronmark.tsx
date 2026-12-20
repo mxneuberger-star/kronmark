@@ -172,6 +172,7 @@ import {
   getFactionTradeBonusPct,
   evaluateRouteSafety,
   inSight,
+  terrainAt,
   ORIGIN_DOCTRINES,
   ORIGIN_DOCTRINE_IDS,
   HERO_EPITHETS,
@@ -187,6 +188,7 @@ import {
 } from "@/game/engine";
 import { cameraOn, minimapAt, pickTile, renderWorld, setGfxQuality, setMapLens, setShowYields, setViewZoom, type GfxQuality, type MapLens } from "@/game/draw";
 import { WorldMapHudOverlay, type PriorityAlert } from "@/components/WorldMapHudOverlay";
+import { WorldIntelModal } from "@/components/WorldIntelModal";
 
 type Action =
   | { type: "move"; x: number; y: number }
@@ -2129,160 +2131,9 @@ export function Kronmark() {
             </button>
           );
         })()}
-        {showWorldIntel && (state.mode === "map" || state.mode === "town") && (() => {
-          const lord = state.lord;
-          const lordVisible = Boolean(lord?.alive && (inSight(state, lord.x, lord.y) || lord.stance !== "foe"));
-          const lordIntent = lordVisible ? getLordIntent(state) : null;
-          const memories = Object.values(getFactionMemory(state));
-          const ticker = getWorldTicker(state);
-          const routes = getTradeRoutes(state, state.turn);
-          const bosses = state.worldBoss ? [state.worldBoss] : [];
-          return (
-            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm" onClick={() => setShowWorldIntel(false)}>
-              <div
-                className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
-                  <div>
-                    <h2 className="font-display text-lg text-gold">🕊️ Lebendige Welt, Spähbericht &amp; Diplomatie-Gedächtnis</h2>
-                    <p className="text-xs text-muted">
-                      Utility-KI-Telegraphing (Fog-of-War-treu), Fraktions-Haltung (−100 bis +100), Karawanen-Sicherheit &amp; Welt-Chronik
-                    </p>
-                  </div>
-                  <button className="btn btn-tiny" onClick={() => setShowWorldIntel(false)}>
-                    Schließen [D]
-                  </button>
-                </div>
-
-                <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-                  {/* Fürst Calder Spähbericht */}
-                  <div className="km-eco-panel">
-                    <strong className="mb-1.5 block text-xs text-gold">👁️ Spähbericht: {lord?.name ?? "Fürst Calder"}</strong>
-                    {!lord?.alive ? (
-                      <div className="text-xs text-muted">Fürst Calder ist gefallen.</div>
-                    ) : !lordVisible || !lordIntent ? (
-                      <div className="text-xs text-muted">
-                        Fürst Calder operiert im unaufgeklärten Nebel — keine direkten Absichtsdaten (kein Fog-of-War-Leak).
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-1 text-xs">
-                        <div>
-                          Aktuelle Absicht:{" "}
-                          <strong className="text-gold">{AI_INTENT_LABELS_DE[lordIntent.intent].badge} {AI_INTENT_LABELS_DE[lordIntent.intent].name}</strong>
-                          {lordIntent.targetLabel ? ` → ${lordIntent.targetLabel}` : ""}
-                        </div>
-                        <div className="text-[11px] text-muted">
-                          Lageeinschätzung: {lordIntent.reason} · Bindung: noch {lordIntent.lockTurnsLeft} Tag(e)
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Weltbosse & Karawanen-Sicherheit */}
-                  <div className="km-eco-panel">
-                    <strong className="mb-1.5 block text-xs text-gold">🐉 Weltbosse &amp; Karawanen-Gefahr</strong>
-                    <div className="flex flex-col gap-1 text-xs">
-                      {bosses.length === 0 ? (
-                        <div className="text-muted">Derzeit keine aktiven Weltbosse gemeldet.</div>
-                      ) : (
-                        bosses.map((b) => {
-                          const vis = inSight(state, b.x, b.y);
-                          return (
-                            <div key={b.id} className="flex items-center justify-between text-[11px]">
-                              <span>🐉 <strong>{b.name}</strong></span>
-                              <span className={b.alive ? "text-amber-300" : "text-emerald-400"}>
-                                {b.alive ? (vis ? `Gesichtet (${b.x},${b.y})` : "Streift im Nebel") : "Bezwungen"}
-                              </span>
-                            </div>
-                          );
-                        })
-                      )}
-                      {routes.length > 0 && (
-                        <div className="mt-1.5 border-t border-white/10 pt-1.5">
-                          {routes.map((r) => {
-                            const rep = evaluateRouteSafety(state, r.id);
-                            if (!rep) return null;
-                            const col = rep.dangerWarning ? "#ef4444" : rep.threatScore >= 30 ? "#f97316" : "#22c55e";
-                            return (
-                              <div key={r.id} className="flex items-center justify-between text-[11px]">
-                                <span>🐪 Route #{r.fromTownId}⇄#{r.toTownId}</span>
-                                <span style={{ color: col }}>
-                                  {rep.dangerWarning ? "⚠ HOHE GEFAHR" : "Stabil"} ({Math.round(rep.threatScore)}% · Empf. Eskorte 🛡{rep.recommendedEscort})
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Diplomatie-Gedächtnis */}
-                <div className="km-eco-panel mt-3">
-                  <strong className="mb-2 block text-xs text-gold">⚖️ Diplomatie-Gedächtnis (−100 bis +100)</strong>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {memories.map((fm) => {
-                      const pct = Math.max(0, Math.min(100, ((fm.attitude + 100) / 200) * 100));
-                      const barColor = fm.attitude >= 30 ? "#22c55e" : fm.attitude >= -20 ? "#d4a24c" : "#ef4444";
-                      const tradeBonus = getFactionTradeBonusPct(state, fm.factionId);
-                      return (
-                        <div key={fm.factionId} className="km-eco-slot">
-                          <div className="flex items-center justify-between text-xs">
-                            <strong>{fm.name}</strong>
-                            <span style={{ color: barColor }} className="font-semibold">
-                              {DIPLOMACY_STANCE_LABELS_DE[fm.stance].name} ({fm.attitude > 0 ? `+${fm.attitude}` : fm.attitude})
-                            </span>
-                          </div>
-                          <div className="my-1.5 h-2 w-full overflow-hidden rounded bg-white/10">
-                            <div style={{ width: `${pct}%`, height: "100%", background: barColor }} />
-                          </div>
-                          {tradeBonus > 0 && (
-                            <div className="mb-1 text-[11px] text-emerald-300">🤝 Handelsbonus aktiv: +{tradeBonus} %</div>
-                          )}
-                          {fm.entries.length === 0 ? (
-                            <div className="text-[11px] text-muted">Noch keine prägenden Ereignisse verzeichnet.</div>
-                          ) : (
-                            <div className="flex flex-col gap-0.5 text-[11px]">
-                              {fm.entries.slice(0, 6).map((en, idx) => (
-                                <div key={`${en.reason}-${en.day}-${idx}`} className="flex items-center justify-between gap-2">
-                                  <span className="truncate opacity-85">
-                                    Tag {en.day}: {MEMORY_REASON_SPEC[en.reason]?.label ?? en.reason}
-                                  </span>
-                                  <span className={en.delta >= 0 ? "text-emerald-300 font-semibold" : "text-red-300 font-semibold"}>
-                                    {en.delta >= 0 ? `+${en.delta}` : en.delta}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Welt-Chronik & Gerüchte */}
-                <div className="km-eco-panel mt-3">
-                  <strong className="mb-1.5 block text-xs text-gold">📜 Welt-Chronik, Reaktionen &amp; Gerüchte ({ticker.length})</strong>
-                  {ticker.length === 0 ? (
-                    <div className="text-xs text-muted">Die Kronmark liegt still. Beende einen Tag, um neue Berichte zu erhalten.</div>
-                  ) : (
-                    <div className="flex max-h-48 flex-col gap-1 overflow-y-auto text-xs">
-                      {ticker.map((e) => (
-                        <div key={e.id} className="rounded bg-white/5 px-2 py-1 text-[11px]">
-                          <span className="font-semibold text-gold">Tag {e.day}</span>
-                          {e.speaker ? <span className="text-sky-300"> · {e.speaker}</span> : null}: {e.text}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+        {showWorldIntel && (state.mode === "map" || state.mode === "town") && (
+          <WorldIntelModal state={state} onClose={() => setShowWorldIntel(false)} />
+        )}
         {showReliquary && (state.mode === "map" || state.mode === "town") && (() => {
           const hero = state.players[state.turn].hero;
           const res = state.players[state.turn].resources;
@@ -5380,17 +5231,37 @@ export function Kronmark() {
                     </>
                   );
                 })()}
-                {gfxQuality !== "perf" && (
-                  <rect
-                    x="-40"
-                    y="176"
-                    width="720"
-                    height="58"
-                    fill="url(#kmMistGrad)"
-                    className="km-ground-mist"
-                    pointerEvents="none"
-                  />
-                )}
+                {(() => {
+                  const bossActive = Boolean(state.worldBoss?.alive);
+                  const isSiege = state.combat?.kind === "siege";
+                  const isBloodmoon = currentWeekEvent(state).id === "bloodmoon";
+                  const terrain = state.combat ? terrainAt(state, state.combat.destX, state.combat.destY) : "grass";
+                  const atmo = isSiege
+                    ? { label: "🔥 Belagerungs-Glut", tint: "rgba(239, 68, 68, 0.14)", rim: "#f97316" }
+                    : bossActive
+                    ? { label: "🌀 Pleroma-Anomalie", tint: "rgba(168, 85, 247, 0.15)", rim: "#c084fc" }
+                    : isBloodmoon
+                    ? { label: "🌑 Blutmond-Omen", tint: "rgba(185, 28, 28, 0.14)", rim: "#ef4444" }
+                    : terrain === "sand"
+                    ? { label: "🏜 Asche-Ödnis", tint: "rgba(217, 119, 6, 0.12)", rim: "#f59e0b" }
+                    : terrain === "forest"
+                    ? { label: "🌲 Düsterforst", tint: "rgba(16, 185, 129, 0.1)", rim: "#34d399" }
+                    : { label: "⚔ Kronmark-Front", tint: "rgba(56, 189, 248, 0.08)", rim: "#38bdf8" };
+                  return (
+                    <g pointerEvents="none">
+                      {gfxQuality !== "perf" && (
+                        <>
+                          <rect x="0" y="0" width="640" height="232" fill={atmo.tint} />
+                          <rect x="-40" y="176" width="720" height="58" fill="url(#kmMistGrad)" className="km-ground-mist" />
+                        </>
+                      )}
+                      <rect x="502" y="6" width="132" height="16" rx="3" fill="rgba(10, 12, 18, 0.82)" stroke={atmo.rim} strokeWidth="0.9" />
+                      <text x="568" y="17" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#e2e8f0">
+                        {atmo.label}
+                      </text>
+                    </g>
+                  );
+                })()}
               </svg>
               <canvas
                 ref={physCanvasRef}
