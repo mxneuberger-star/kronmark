@@ -54,3 +54,13 @@ Alle 7 Legacy-Einheiten-Sprites vollständig durch moderne Sci-Fi-Grimdark-HD-Sp
 - `public/game/arena-mountain.webp` — Eigenproduktion (KI-generiert, Grok Bot), Perspektiv-Kampfarena-Hintergrund 1280×720 WebP, 189420 B
 - `public/game/arena-sand.webp` — Eigenproduktion (KI-generiert, Grok Bot), Perspektiv-Kampfarena-Hintergrund 1280×720 WebP, 170708 B
 - `public/game/arena-ruins.webp` — Eigenproduktion (KI-generiert, Grok Bot), Perspektiv-Kampfarena-Hintergrund 1280×720 WebP, 204266 B
+
+## Arena-Props (3/4-Perspektive, HD)
+
+| Datei | Bytes | Quelle / Lizenz |
+|---|---|---|
+| public/game/props/pillar.webp | 9126 | Eigenproduktion / Projekt Kronmark (KI-generiert, freigestellt) |
+| public/game/props/oil_barrel.webp | 9500 | Eigenproduktion / Projekt Kronmark (KI-generiert, freigestellt) |
+| public/game/props/water_cask.webp | 11254 | Eigenproduktion / Projekt Kronmark (KI-generiert, freigestellt) |
+| public/game/props/rune_pylon.webp | 6164 | Eigenproduktion / Projekt Kronmark (KI-generiert, freigestellt) |
+| public/game/props/cover_barricade.webp | 8036 | Eigenproduktion / Projekt Kronmark (KI-generiert, freigestellt) |
