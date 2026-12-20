@@ -4030,9 +4030,14 @@ export function Kronmark() {
                 }`}
               >
                 <defs>
-                  <pattern id="sod" patternUnits="userSpaceOnUse" width="96" height="96">
-                    <image href="/game/grass.png" width="96" height="96" />
-                  </pattern>
+                  <linearGradient id="arenaPadPlayer" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="rgba(48, 36, 26, 0.56)" />
+                    <stop offset="100%" stopColor="rgba(16, 12, 16, 0.72)" />
+                  </linearGradient>
+                  <linearGradient id="arenaPadEnemy" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="rgba(54, 22, 26, 0.56)" />
+                    <stop offset="100%" stopColor="rgba(18, 10, 14, 0.74)" />
+                  </linearGradient>
                   <radialGradient id="arenaVignette" cx="50%" cy="48%" r="65%">
                     <stop offset="0%" stopColor="rgba(180, 120, 60, 0.14)" />
                     <stop offset="70%" stopColor="rgba(18, 8, 12, 0.45)" />
@@ -4045,20 +4050,28 @@ export function Kronmark() {
                   </linearGradient>
                 </defs>
                 <g className={activeAnim && activeAnim.kind !== "wait" ? "combat-bg-parallax" : ""}>
-                  <image href="/game/combat-bg.jpg" x="-4" y="-4" width="648" height="240" preserveAspectRatio="xMidYMid slice" opacity="0.54" />
+                  {(() => {
+                    const bgHref = state.combat.arenaMod
+                      ? `/game/combat-bg-${state.combat.arenaMod}.jpg`
+                      : state.combat.siegeState || state.combat.terrain === "sand"
+                        ? "/game/combat-bg-ruins.jpg"
+                        : state.combat.terrain === "mountain" || state.combat.terrain === "forest"
+                          ? "/game/combat-bg-highground.jpg"
+                          : "/game/combat-bg.jpg";
+                    return (
+                      <image
+                        href={bgHref}
+                        x="-4"
+                        y="-4"
+                        width="648"
+                        height="240"
+                        preserveAspectRatio="xMidYMid slice"
+                        opacity="0.76"
+                      />
+                    );
+                  })()}
                   {gfxQuality !== "perf" && (
                     <polygon points="0,0 248,0 486,232 142,232" fill="url(#arenaKeyBeam)" pointerEvents="none" />
-                  )}
-                  {state.combat.arenaMod && (
-                    <image
-                      href={`/game/combat-bg-${state.combat.arenaMod}.jpg`}
-                      x="-4"
-                      y="-4"
-                      width="648"
-                      height="240"
-                      preserveAspectRatio="xMidYMid slice"
-                      opacity="0.68"
-                    />
                   )}
                 </g>
                 <rect x="0" y="0" width="640" height="232" fill="url(#arenaVignette)" />
@@ -4391,7 +4404,9 @@ export function Kronmark() {
                             ? "combat-lunge-right"
                             : "combat-lunge-left"
                           : isTarget
-                            ? "combat-hit-shake"
+                            ? activeAnim?.killedAll
+                              ? "combat-death-fall"
+                              : "combat-hit-shake"
                             : isFloatUnit
                               ? "combat-idle-hover"
                               : "combat-idle";
@@ -4420,11 +4435,11 @@ export function Kronmark() {
                               }
                             }}
                           >
-                            <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 12} ${cx - tw / 2},${cy + th / 2 + 12}`} fill="#3a2515" />
-                            <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 12} ${cx},${cy + th + 12}`} fill="#7c5638" />
+                            <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 10} ${cx - tw / 2},${cy + th / 2 + 10}`} fill="rgba(18, 12, 16, 0.72)" />
+                            <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 10} ${cx},${cy + th + 10}`} fill="rgba(46, 32, 28, 0.64)" />
                             <polygon
                               points={pts}
-                              fill="url(#sod)"
+                              fill={u.side === 0 ? "url(#arenaPadPlayer)" : "url(#arenaPadEnemy)"}
                               stroke={
                                 flashUnit?.idx === i
                                   ? flashUnit.kind === "spell"
@@ -5101,6 +5116,7 @@ export function Kronmark() {
                             })()}
                             {activeAnim && activeAnim.targetIdx != null && coords.get(activeAnim.targetIdx) && (() => {
                               const tc = coords.get(activeAnim.targetIdx)!;
+                              const actorU = state.combat!.units[activeAnim.actorIdx];
                               const fxFile =
                                 activeAnim.kind === "prop"
                                   ? activeAnim.propKind === "oil_barrel"
@@ -5110,9 +5126,29 @@ export function Kronmark() {
                                       : activeAnim.propKind === "rune_pylon"
                                         ? "lightning_chain_arc.webp"
                                         : "dust_pillar_debris.webp"
-                                  : activeAnim.kind === "spell" || activeAnim.kind === "ability"
-                                    ? "rune_arcane_vortex.webp"
-                                    : "blood_crit_impact.webp";
+                                  : activeAnim.kind === "spell"
+                                    ? activeAnim.statusTag === "psy_aegis" || activeAnim.statusTag === "psy_precognition"
+                                      ? "rune_magic_circle.webp"
+                                      : activeAnim.statusTag === "psy_mind_rend" || activeAnim.statusTag === "psy_shatter_will"
+                                        ? "rune_dark_bolt.webp"
+                                        : activeAnim.statusTag === "psy_telekinesis"
+                                          ? "dust_shockwave_impact.webp"
+                                          : activeAnim.spellId === "bolt"
+                                            ? "lightning_bolt_strike.webp"
+                                            : "rune_arcane_vortex.webp"
+                                    : activeAnim.kind === "ability"
+                                      ? actorU?.unitId === "wyrm"
+                                        ? "fire_blast_cloud.webp"
+                                        : actorU?.unitId === "bow"
+                                          ? "lightning_spark_impact.webp"
+                                          : actorU?.unitId === "bandit"
+                                            ? "blood_slash_arc.webp"
+                                            : "steam_volumetric_burst.webp"
+                                      : activeAnim.flanking || activeAnim.killedAll
+                                        ? "blood_crit_impact.webp"
+                                        : activeAnim.ranged
+                                          ? "blood_hit_splatter.webp"
+                                          : "blood_slash_arc.webp";
                               return (
                                 <foreignObject x={tc.cx - 48} y={tc.cy - 54} width={96} height={96} pointerEvents="none">
                                   <div

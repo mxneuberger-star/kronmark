@@ -371,8 +371,9 @@ export class ArenaPhysics25D {
     this.windPhase += dt * 1.4;
     const windX = Math.sin(this.windPhase) * 12;
 
-    // 1. Ambient drifting embers/ash that react physically to shockwaves (Ultra / High)
+    // 1. Ambient drifting embers/ash that react physically to shockwaves (Ultra / High, additive glow)
     const moteCount = this.quality === "ultra" ? MAX_MOTES : this.quality === "high" ? 18 : 0;
+    ctx.globalCompositeOperation = "lighter";
     for (let i = 0; i < moteCount; i++) {
       const m = this.motes[i];
       // Damped relaxation back toward gentle drift + wind
@@ -388,13 +389,18 @@ export class ArenaPhysics25D {
       }
       if (m.y > this.height - 6) m.y = 22;
 
-      ctx.globalAlpha = m.alpha;
+      ctx.globalAlpha = m.alpha * 0.45;
       ctx.fillStyle = m.color;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+      ctx.arc(m.x, m.y, m.size * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = m.alpha;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.size * 0.85, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
 
     // 2. Radial Shockwave Rings (elliptical 2.5D ground projection)
     for (const w of this.waves) {
@@ -407,9 +413,10 @@ export class ArenaPhysics25D {
       }
       const p = w.life / w.maxLife;
       ctx.save();
-      ctx.globalAlpha = (1 - p) * 0.65;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = (1 - p) * 0.72;
       ctx.strokeStyle = w.color;
-      ctx.lineWidth = Math.max(1, (1 - p) * 4.2);
+      ctx.lineWidth = Math.max(1, (1 - p) * 4.8);
       ctx.beginPath();
       ctx.ellipse(w.x, w.y, w.radius, w.radius * 0.42, 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -517,6 +524,19 @@ export class ArenaPhysics25D {
       ctx.fillStyle = d.color;
       if (d.kind === "wood" || d.kind === "metal") {
         ctx.fillRect(-d.size, -d.size * 0.45, d.size * 2, d.size * 0.9);
+      } else if (d.kind === "spark") {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = d.color;
+        ctx.lineWidth = Math.max(1.2, d.size * 0.62);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-d.size * 2.4, 0);
+        ctx.lineTo(d.size * 0.9, 0);
+        ctx.stroke();
+        ctx.fillStyle = "#fff8dc";
+        ctx.beginPath();
+        ctx.arc(d.size * 0.6, 0, d.size * 0.42, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.beginPath();
         ctx.arc(0, 0, d.size * 0.65, 0, Math.PI * 2);

@@ -308,12 +308,15 @@ function paintGround(
 function blit(ctx: CanvasRenderingContext2D, img: HTMLImageElement, footX: number, footY: number, height: number) {
   const scale = height / img.naturalHeight;
   const w = img.naturalWidth * scale;
-  ctx.save();
-  ctx.fillStyle = "rgba(0,0,0,0.34)";
+  const rx = Math.max(12, w * 0.34);
+  ctx.fillStyle = "rgba(6, 4, 8, 0.22)";
   ctx.beginPath();
-  ctx.ellipse(footX + 6, footY + 2, Math.max(12, w * 0.32), 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(footX + 5, footY + 3, rx * 1.28, 6.8, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
+  ctx.fillStyle = "rgba(6, 4, 8, 0.54)";
+  ctx.beginPath();
+  ctx.ellipse(footX + 2, footY + 1.5, rx * 0.88, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.drawImage(img, footX - w / 2, footY - height, w, height);
 }
 
