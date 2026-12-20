@@ -1,4 +1,10 @@
 # Changelog — Projekt Kronmark
+## 2026-12-20 — Grafik- & Lore-Offensive Welle 4A (Moderne Sci-Fi HD-Einheiten, Lore-Mandat & Initial-Entry-Budget)
+- **7 moderne Sci-Fi-Grimdark HD-Einheiten-Sprites (`public/game/`):** `pike`, `bow`, `rider`, `bandit`, `ogre`, `wolf`, `wyrm` komplett neu im Stil Halo × Warhammer × Dead Space × Gears of War × Destiny erstellt, sauber freigestellt (RGBA-Alpha ohne weiße Ränder) und jeweils als `512×512` WebP (55–90 KB) sowie `256×256` PNG (76–107 KB) ersetzt.
+- **Lore-Bibel (`lore-bibel.md`):** Neues Kapitel 9 mit Max' Mandat vom 2026-12-20 (Moderne Sci-Fi als Primär-Fokus, Visuelle/Licht-/Bombast-Referenzen, *Starship-Troopers*-Zynismus im ernsten Ton, welt-verankerte Figuren-Leitlinie, 9-Fraktionen-Übersicht inkl. Bio-Schwarm, Wirt-Parasiten & Interdimensionale Gefäß-Wesen, Multi-Planeten-Biom-Konzept).
+- **Budget-Gate (`scripts/check-budgets.mjs`, `budgets.json`, `budgets.md`):** Neue Metrik `clientInitialEntryRawBytes` (größter Entry-JS-Chunk + CSS, Limit `666.230 B`) zusätzlich zu den bestehenden Gesamt-Bundle- und 12-MiB-Asset-Gates ergänzt; Asset-Stand auf 103 Dateien (6471924 B) aktualisiert.
+- **Credits & Status:** `CREDITS.md` und `STATE.md` auf Welle 4A aktualisiert.
+
 Verantwortlich: Chef Grok Bot
 
 ## 2026-12-20

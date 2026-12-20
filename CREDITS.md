@@ -37,3 +37,13 @@
 |---|---|---|---|---|---|---|
 | `public/game/fx/*.webp` (15 Bestands-Sheets + `fx-manifest.json`) | FX-Spritesheets | Projekt Kronmark / CC0-Pipeline | CC0 1.0 | Projekt Kronmark | 2026-12-19 | aktiv |
 | `public/game/*.png`, `*.jpg` (Bestands-Sprites, Hintergründe & Icons) | Sprites / BG / Icons | Projekt Kronmark (Voll-Audit gem. Befehl C Punkt 6 offen) | Projekt Kronmark | Projekt Kronmark | 2026-12-19 | Audit offen |
+
+### Welle 4A — Moderne Sci-Fi-Grimdark HD-Einheiten-Sprites (2026-12-20)
+Alle 7 Legacy-Einheiten-Sprites vollständig durch moderne Sci-Fi-Grimdark-HD-Sprites (Halo × Warhammer × Dead Space × Gears of War × Destiny, RGBA-Alpha ohne Ränder, null Pixel-Art) ersetzt — jeweils als `512×512` WebP (Q84) und `256×256` PNG:
+- `public/game/pike.webp` (58.358 B, 512×512) & `public/game/pike.png` (80.482 B, 256×256) — Heavy Shock-Lancer (Eigenproduktion / Projekt Kronmark)
+- `public/game/bow.webp` (55.812 B, 512×512) & `public/game/bow.png` (76.104 B, 256×256) — Recon Rail-Marksman (Eigenproduktion / Projekt Kronmark)
+- `public/game/rider.webp` (74.284 B, 512×512) & `public/game/rider.png` (103.944 B, 256×256) — Armored Hover-Lancer / Cyber-Cavalry (Eigenproduktion / Projekt Kronmark)
+- `public/game/bandit.webp` (55.256 B, 512×512) & `public/game/bandit.png` (78.266 B, 256×256) — Wasteland Raider (Eigenproduktion / Projekt Kronmark)
+- `public/game/ogre.webp` (72.176 B, 512×512) & `public/game/ogre.png` (103.611 B, 256×256) — Siege-Juggernaut Exo-Brute (Eigenproduktion / Projekt Kronmark)
+- `public/game/wolf.webp` (59.502 B, 512×512) & `public/game/wolf.png` (81.819 B, 256×256) — Cybernetic Stalker-Hound (Eigenproduktion / Projekt Kronmark)
+- `public/game/wyrm.webp` (90.464 B, 512×512) & `public/game/wyrm.png` (106.948 B, 256×256) — Void-Leviathan Bio-Dragon (Eigenproduktion / Projekt Kronmark)

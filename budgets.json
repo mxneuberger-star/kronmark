@@ -32,11 +32,11 @@
       }
     },
     "publicGameAssetsTotalBytes": {
-      "measured": 5894721,
+      "measured": 6471924,
       "limit": 12582912,
       "unit": "bytes",
       "headroomPct": 10,
-      "fileCount": 96,
+      "fileCount": 103,
       "status": "measured",
       "command": "du -sb public/game",
       "perFileSoftCapBytes": 256000,
@@ -169,6 +169,19 @@
           "measuredP99Ms": null
         }
       }
+    },
+    "clientInitialEntryRawBytes": {
+      "measured": 605664,
+      "limit": 666230,
+      "unit": "bytes",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "largest *.js + *.css in .vercel/output/static/assets",
+      "breakdown": {
+        "largestEntryJsRawBytes": 526618,
+        "stylesCssRawBytes": 79046
+      },
+      "note": "Welle 4A (2026-12-20): Trackt den größten Entry-JS-Chunk + CSS separat vom Gesamt-Bundle, damit künftiges React.lazy Code-Splitting unabhängig messbar bleibt."
     }
   }
 }

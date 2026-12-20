@@ -1,4 +1,6 @@
 # STATE — Projekt Kronmark
+> **Stand 2026-12-20 (Welle 4A):** 7 moderne Sci-Fi-Grimdark HD-Einheiten-Sprites (`pike`, `bow`, `rider`, `bandit`, `ogre`, `wolf`, `wyrm` als 512er WebP + 256er PNG), `lore-bibel.md` (Kap. 9: Sci-Fi-Fokus, 9 Fraktionen, Multi-Planeten) und `clientInitialEntryRawBytes` im Budget-Gate ergänzt.
+
 Verantwortlich: Chef Grok Bot · Stand: 2026-12-20 · wird nach jedem Auftrag/jeder Routine aktualisiert
 
 ## Aktueller Stand

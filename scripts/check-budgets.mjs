@@ -36,13 +36,24 @@ if (!existsSync(assetsDir)) {
 const assetFiles = walk(assetsDir).filter((f) => /\.(js|css)$/.test(f));
 let raw = 0;
 let gz = 0;
+let largestJs = 0;
+let cssTotal = 0;
 for (const f of assetFiles) {
   const buf = readFileSync(f);
   raw += buf.length;
   gz += gzipSync(buf, { level: 9 }).length;
+  if (/\.js$/.test(f)) {
+    if (buf.length > largestJs) largestJs = buf.length;
+  } else if (/\.css$/.test(f)) {
+    cssTotal += buf.length;
+  }
 }
 check("clientBundleTotalRawBytes (" + assetFiles.length + " js/css)", raw, m.clientBundleTotalRawBytes.limit);
 check("clientBundleTotalGzipBytes", gz, m.clientBundleTotalGzipBytes.limit);
+if (m.clientInitialEntryRawBytes) {
+  const initialEntryRaw = largestJs + cssTotal;
+  check("clientInitialEntryRawBytes (largest js + css)", initialEntryRaw, m.clientInitialEntryRawBytes.limit);
+}
 
 const gameFiles = walk(join(root, "public/game"));
 const gameBytes = gameFiles.reduce((a, f) => a + statSync(f).size, 0);

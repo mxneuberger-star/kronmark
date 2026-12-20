@@ -229,3 +229,31 @@ Die Akte I–III spiegeln den bestehenden Stand in `CAMPAIGN_CHAPTERS_DE` (`cont
 3. **Schreibweisen-Drift `Blut-Sigil` vs. `Blut-Sigille`:** `GNOSIS_CORES.blood_sigil` heißt `"Blut-Sigil"`, alle übrigen Texte nutzen `"Blut-Sigille(n)"`.
 4. **Alt-Fantasy-Reste vs. Grimdark-Kanon:** Einzelne alte Bezeichner in `content.ts`/`MASTERPLAN.md` (*Glücksklee* `clover`, *Weltenbaum*, *Sonnenspitze*, *Segen*, *Woche der Ernte*) beißen sich mit dem gnostisch-hermetischen Ton.
 5. **Weltboss-Konstante fehlt noch im Code:** `WorldBossState` (`engine.ts`) und `WORLD_RUMORS_DE` (`content.ts`: *Chrom-Wyrm*, *Asche-Juggernaut*) sind vorhanden, aber keine zentrale `WORLD_BOSSES`-Tabelle in `content.ts`.
+
+---
+
+## 9. Kreativ- & Technik-Mandat (Update 2026-12-20 — Moderne Sci-Fi, 9 Fraktionen & Multi-Planeten)
+
+### 9.1 Primär-Genre & Ästhetische Leitplanken
+- **Primärer Genre-Fokus:** **Moderne Sci-Fi an erster Stelle**, verbunden mit Dark-Fantasy-, Steampunk-, Cyberpunk- und okkult-psionischen Akzenten (kein klassisches Mittelalter-Übergewicht).
+- **Visuelle & Licht-Referenzen:**
+  - **Dead Space & Cyberpunk:** Kaltes, schweres Industrielicht, volumetrischer Nebel, diegetische Rüstungs- und Helm-Leuchten.
+  - **Gears of War & Warhammer:** Wuchtige, abgenutzte Panzer-Silhouetten, brutales Gewicht und spürbare Treffer-Wucht.
+  - **Halo & Destiny:** Scharfe Energie-Kanten, holografische Schilde, monumentale sakrale Sci-Fi-Relikte und klare Licht-gegen-Dunkelheit-Kontraste.
+  - **Kontrast-Achse der Zivilisationen:** Glatte, saubere High-Tech-Ästhetik (*Star Trek* / *Halo*) im direkten Kontrast zu dreckiger, brutaler Megacity-Dystopie (*Judge Dredd* × *Cyberpunk*), jeweils mit passenden, eher düsteren Fraktions-Stimmen.
+- **Technik-Regel:** Strikt **modern & hochauflösend** (stylized AAA HD, PBR-Materialien, künftiger WebGL-/Shader-Licht-Layer) — **null Retro, null Pixel-Art**.
+
+### 9.2 Story-Bombast, Ton & Figuren-Leitlinie
+- **Präsentation & Inszenierung:** Epischer Story-Bombast im Maßstab von **World of Warcraft**, **Diablo** und **Destiny** (düstere Kapitel-Intros, inszenierte Schlüsselmomente, wuchtige Erzähler- und Fraktions-Stimmen).
+- **Ton & Humor:** Trockener, zynischer Galgen- und Propaganda-Humor im Geist von **Starship Troopers** — subtil und bissig, niemals albern oder überdreht; Welt und Konflikt nehmen sich jederzeit ernst.
+- **Welt-verankerte Figuren-Leitlinie:** Story, Dialoge und Charakter-Design bleiben strikt in der Spielwelt verankert (keine belehrende Gegenwartspolitik). Figuren werden über Fraktion, Rolle und Handlung definiert; das Design bleibt markant und attraktiv, grotesk oder monströs nur dort, wo die Lore es verlangt (Mutationen, Schwarm, Dämonen, Maschinen, fremde Spezies).
+
+### 9.3 Erweiterte 9-Fraktionen-Übersicht
+Aufbauend auf den **6 Kern-Fraktionen** der Kronmark (Menschliche Bastion / Eiserne Charta, Orden der Siegelwächter, Gilden-Hanse, Psionik-Konklave, Archonten-Konstrukte, Riss-Kultisten) wird die Mythologie um **3 neue Fremd-Fraktionen** erweitert:
+7. **Insektoider Bio-Schwarm (*Zerg*-Archetyp):** Biologische Schwarmintelligenz aus Chitin-Kriegerkasten, organischen Sporen-Nestern und unaufhaltsamer Biomasse-Expansion.
+8. **Wirt-Parasiten / Symbionten-Fraktion (*Pilz-Parasit / Stargate*-Archetyp):** Eine parasitäre Lebensform, die lebende Wirte übernimmt, deren Körper und Technik kapert und sich über Sporen oder Symbionten-Implantate in fremde Gesellschaften und Armeen hineinfrisst.
+9. **Interdimensionale Gefäß-Wesen:** Fremde Bewusstseine aus einer anderen Realitätsebene, die in unserer Welt nicht körperlich bestehen können und sich deshalb über besessene Gefäße, Relikt-Körper oder veränderte Wirte manifestieren.
+
+### 9.4 Multi-Planeten- & Biom-Konzept
+- Konflikte und Kampagnen können über **verschiedene Planeten** hinweg stattfinden (angelehnt an die Biom-Vielfalt von *No Man's Sky*, jedoch deutlich düsterer und stilisiert).
+- Jeder Planet bringt eine eigene **Atmosphäre, fremdartige Vegetation, Licht-Palette und Gelände-Logik** mit (z. B. Asche-Industriewelten, biolumineszente Sporen-Dschungel, obsidian-kristalline Mond-Ödlande, vereiste Relikt-Welten), die sich direkt auf den deterministischen Karten-Generator und die 1:1-Biom-Arenen abbilden lässt.
