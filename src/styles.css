@@ -531,3 +531,29 @@
 @media (prefers-reduced-motion: reduce) {
   .km-spring-recoil, .km-cloth-sway { animation: none !important; }
 }
+
+/* Pass 19: Expedition-33 Context-Driven Finisher Dramaturgy (GPU-only) */
+@keyframes kmFinisherZoom {
+  0% { transform: scale(1) translateZ(0); filter: contrast(1); }
+  14% { transform: scale(1.065) translateZ(0); filter: contrast(1.18) saturate(1.15); }
+  38% { transform: scale(1.045) translateZ(0); filter: contrast(1.08); }
+  100% { transform: scale(1) translateZ(0); filter: contrast(1); }
+}
+.km-finisher-zoom {
+  animation: kmFinisherZoom 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: center center;
+  will-change: transform, filter;
+}
+@keyframes kmKnockbackGhostPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.92; }
+}
+.km-knockback-ghost {
+  animation: kmKnockbackGhostPulse 900ms ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-finisher-zoom,
+  .km-knockback-ghost {
+    animation: none !important;
+  }
+}

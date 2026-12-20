@@ -1,10 +1,12 @@
-import { UNITS } from "./content";
+import { AI_INTENT_LABELS_DE, UNITS } from "./content";
 import {
   MAP_H,
   MAP_W,
   currentWeekEvent,
   seasonOfWeek,
   explored,
+  evaluateRouteSafety,
+  getLordIntent,
   inSight,
   power,
   type Game,
@@ -44,6 +46,15 @@ export function getViewZoom() {
   return zoom;
 }
 let showYields = true;
+export type MapLens = "normal" | "trade" | "order" | "ai";
+let currentMapLens: MapLens = "normal";
+export function setMapLens(lens: MapLens) {
+  currentMapLens = lens;
+}
+export function getMapLens(): MapLens {
+  return currentMapLens;
+}
+
 export function setShowYields(on: boolean) {
   showYields = on;
 }
@@ -1260,17 +1271,106 @@ export function renderWorld(
       ctx.moveTo(pa.x, pa.y);
       ctx.quadraticCurveTo(mx, my, pb.x, pb.y);
       const raided = r.raidedDaysLeft > 0;
-      ctx.strokeStyle = raided
-        ? "rgba(239, 68, 68, 0.58)"
-        : r.partnerSide === "coop"
-        ? "rgba(56, 189, 248, 0.56)"
-        : "rgba(212, 162, 76, 0.56)";
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash(raided ? [5, 5] : [9, 6]);
+      const rep = currentMapLens === "trade" ? evaluateRouteSafety(game, r.id) : null;
+      ctx.strokeStyle =
+        currentMapLens === "trade" && rep
+          ? rep.dangerWarning
+            ? "rgba(239, 68, 68, 0.92)"
+            : rep.threatScore >= 30
+            ? "rgba(249, 115, 22, 0.88)"
+            : "rgba(34, 197, 94, 0.88)"
+          : raided
+          ? "rgba(239, 68, 68, 0.58)"
+          : r.partnerSide === "coop"
+          ? "rgba(56, 189, 248, 0.56)"
+          : "rgba(212, 162, 76, 0.56)";
+      ctx.lineWidth = currentMapLens === "trade" ? 3.5 : 2.2;
+      ctx.setLineDash(raided || rep?.dangerWarning ? [5, 5] : [9, 6]);
       ctx.lineDashOffset = -(time * 0.024) % 150;
       ctx.stroke();
+      if (currentMapLens === "trade" && rep) {
+        const lx = mx;
+        const ly = my - 6;
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(10, 12, 18, 0.88)";
+        ctx.strokeStyle = rep.dangerWarning ? "#ef4444" : rep.threatScore >= 30 ? "#f97316" : "#22c55e";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(lx - 44, ly - 10, 88, 19, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#f1f5f9";
+        ctx.font = "700 10px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`${rep.dangerWarning ? "⚠" : "🐪"} ${Math.round(rep.threatScore)}% · 🛡${rep.recommendedEscort}`, lx, ly + 3);
+        ctx.restore();
+      }
     }
     ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Pass 19: Strategic World Map Lenses (F3 Public Order, F4 AI Intent & World Boss — strictly FoW-safe)
+  if (currentMapLens === "order") {
+    ctx.save();
+    for (const t of game.towns) {
+      if (!inSight(game, t.x, t.y)) continue;
+      const p = iso(t.x, t.y, cam);
+      const po = t.economy?.order ?? 75;
+      const col = po >= 70 ? "#22c55e" : po >= 40 ? "#eab308" : "#ef4444";
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 4, 34, 18, 0, 0, Math.PI * 2);
+      ctx.fillStyle = po >= 70 ? "rgba(34,197,94,0.16)" : po >= 40 ? "rgba(234,179,8,0.18)" : "rgba(239,68,68,0.22)";
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "rgba(10,12,18,0.9)";
+      ctx.beginPath();
+      ctx.roundRect(p.x - 32, p.y - 42, 64, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.font = "700 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`⚖ ${Math.round(po)}%`, p.x, p.y - 29);
+    }
+    ctx.restore();
+  } else if (currentMapLens === "ai") {
+    ctx.save();
+    const lordIntent = getLordIntent(game);
+    const calder = game.lord;
+    if (calder && calder.alive && lordIntent && inSight(game, calder.x, calder.y)) {
+      const cp = iso(calder.x, calder.y, cam);
+      const meta = AI_INTENT_LABELS_DE[lordIntent.intent];
+      ctx.beginPath();
+      ctx.ellipse(cp.x, cp.y + 4, 36, 20, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(239, 68, 68, 0.18)";
+      ctx.fill();
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.fillStyle = "rgba(18, 8, 12, 0.92)";
+      ctx.beginPath();
+      ctx.roundRect(cp.x - 56, cp.y - 52, 112, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#fca5a5";
+      ctx.font = "700 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${meta.badge} ${meta.name}`, cp.x, cp.y - 38);
+    }
+    if (game.worldBoss && game.worldBoss.alive && inSight(game, game.worldBoss.x, game.worldBoss.y)) {
+      const bp = iso(game.worldBoss.x, game.worldBoss.y, cam);
+      ctx.beginPath();
+      ctx.ellipse(bp.x, bp.y + 4, 42, 22, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(168, 85, 247, 0.22)";
+      ctx.fill();
+      ctx.strokeStyle = "#a855f7";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

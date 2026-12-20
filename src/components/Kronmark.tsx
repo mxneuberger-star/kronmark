@@ -185,7 +185,8 @@ import {
   type PathNode,
   type Stance,
 } from "@/game/engine";
-import { cameraOn, minimapAt, pickTile, renderWorld, setGfxQuality, setShowYields, setViewZoom, type GfxQuality } from "@/game/draw";
+import { cameraOn, minimapAt, pickTile, renderWorld, setGfxQuality, setMapLens, setShowYields, setViewZoom, type GfxQuality, type MapLens } from "@/game/draw";
+import { WorldMapHudOverlay, type PriorityAlert } from "@/components/WorldMapHudOverlay";
 
 type Action =
   | { type: "move"; x: number; y: number }
@@ -583,6 +584,9 @@ export function Kronmark() {
   const [introOpen, setIntroOpen] = useState(false);
   const [introIdx, setIntroIdx] = useState(0);
   const [fastAnim, setFastAnim] = useState(false);
+  const [mapLens, setMapLensState] = useState<MapLens>("normal");
+  const [perfAutoAdjusted, setPerfAutoAdjusted] = useState<string | null>(null);
+  const [finisherActive, setFinisherActive] = useState(false);
   const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() => {
     try {
       const saved = localStorage.getItem("kronmark-gfx");
@@ -685,7 +689,30 @@ export function Kronmark() {
         engine.spawnDebrisBurst(kx, ky, 10, "slag", dirX, 0.85);
       }
     }
+    const targetAfter = activeAnim.targetIdx != null ? stateRef.current.combat?.units[activeAnim.targetIdx] : null;
+    const isFinisher =
+      Boolean(targetAfter && targetAfter.count <= 0) ||
+      Boolean(activeAnim.knockback && (activeAnim.knockback.collision === "wall" || activeAnim.knockback.collision === "prop") && activeAnim.knockback.impactDmgTarget > 0);
+    if (isFinisher) {
+      engine.triggerFinisherSlowmo(260);
+      setFinisherActive(true);
+      window.setTimeout(() => setFinisherActive(false), 540);
+    }
   }, [activeAnim]);
+  useEffect(() => {
+    setMapLens(mapLens);
+  }, [mapLens]);
+  useEffect(() => {
+    const onLensKey = (e: KeyboardEvent) => {
+      if (stateRef.current.mode !== "map") return;
+      if (e.key === "F1") { e.preventDefault(); setMapLensState("normal"); sfx("click"); }
+      else if (e.key === "F2") { e.preventDefault(); setMapLensState("trade"); sfx("click"); }
+      else if (e.key === "F3") { e.preventDefault(); setMapLensState("order"); sfx("click"); }
+      else if (e.key === "F4") { e.preventDefault(); setMapLensState("ai"); sfx("click"); }
+    };
+    window.addEventListener("keydown", onLensKey);
+    return () => window.removeEventListener("keydown", onLensKey);
+  }, []);
   useEffect(() => {
     gfxQualityRef.current = gfxQuality;
     setGfxQuality(gfxQuality);
@@ -2015,6 +2042,64 @@ export function Kronmark() {
                 </button>
               </div>
             </div>
+          );
+        })()}
+        {state.mode === "map" && (() => {
+          const alerts: PriorityAlert[] = [];
+          const curPlayer = state.players[state.turn];
+          const activeHero = curPlayer?.hero;
+          if (activeHero && activeHero.mp > 0) {
+            alerts.push({
+              id: "idle-hero",
+              icon: "⚔",
+              label: `${activeHero.name}: ${activeHero.mp} BP`,
+              tone: "cyan",
+              onClick: () => {
+                sfx("click");
+                const cv = canvasRef.current;
+                if (cv) camRef.current = cameraOn(activeHero.x, activeHero.y, cv.clientWidth, cv.clientHeight);
+              },
+            });
+          }
+          const hasTech = Boolean(curPlayer?.research?.active);
+          if (!hasTech) {
+            alerts.push({
+              id: "no-tech",
+              icon: "⚗",
+              label: "Forschung frei",
+              tone: "gold",
+              onClick: () => { sfx("click"); setShowTechTree(true); },
+            });
+          }
+          const canEvolve = Boolean(
+            activeHero?.army.some((st) => st && (st.xp ?? 0) >= 60 && (st.rank ?? 1) < 4 && !st.evolution)
+          );
+          if (canEvolve) {
+            alerts.push({
+              id: "evolve-ready",
+              icon: "🔮",
+              label: "Evolution bereit",
+              tone: "gold",
+              onClick: () => { sfx("click"); setShowReliquary(true); },
+            });
+          }
+          const riskyRoute = (state.tradeRoutes ?? []).find((r) => evaluateRouteSafety(state, r.id)?.dangerWarning);
+          if (riskyRoute) {
+            alerts.push({
+              id: "risky-route",
+              icon: "⚠",
+              label: "Karawane gefährdet",
+              tone: "crimson",
+              onClick: () => { sfx("click"); setMapLensState("trade"); setShowWorldIntel(true); },
+            });
+          }
+          return (
+            <WorldMapHudOverlay
+              lens={mapLens}
+              onChangeLens={(l) => { sfx("click"); setMapLensState(l); }}
+              alerts={alerts}
+              perfAutoAdjusted={perfAutoAdjusted}
+            />
           );
         })()}
         {state.mode === "map" && (() => {
@@ -4836,6 +4921,84 @@ export function Kronmark() {
                                 pointerEvents="none"
                               />
                             )}
+                            {canTarget && hoverUnitIdx === i && !armedSpell && (() => {
+                              const prev = armedAbility ? abilityPreview(state, i) : preview(state, i);
+                              if (!prev) return null;
+                              const kb = prev.knockback;
+                              const kbDest = kb && hasGrid ? { cx: gx(kb.to.x) + 32, cy: gy(kb.to.y) + 6 } : null;
+                              const hasStep3 = Boolean(
+                                (kb && (kb.fireStepDmg || kb.exposedApplied)) ||
+                                ("overchargeBurn" in prev && (prev as { overchargeBurn?: number }).overchargeBurn)
+                              );
+                              return (
+                                <g pointerEvents="none">
+                                  {/* ① Primary Impact Preview Badge */}
+                                  <rect x={cx - 42} y={cy - 58} width="84" height="16" rx="3" fill="rgba(10, 12, 18, 0.92)" stroke="#f59e0b" strokeWidth="1.1" />
+                                  <text x={cx} y={cy - 47} textAnchor="middle" fontSize="9" fontWeight="800" fill="#fde68a">
+                                    ① {prev.hit} DMG
+                                  </text>
+                                  {/* ② Deterministic Knockback Vector & Ghost Silhouette */}
+                                  {kb && kbDest && (
+                                    <>
+                                      {kb.moved && (
+                                        <>
+                                          <line
+                                            x1={cx}
+                                            y1={cy + th / 2}
+                                            x2={kbDest.cx}
+                                            y2={kbDest.cy + th / 2}
+                                            stroke={kb.collision === "wall" || kb.collision === "unit" ? "#ef4444" : kb.collision === "prop" ? "#f97316" : "#38bdf8"}
+                                            strokeWidth="2.4"
+                                            strokeDasharray="5 3"
+                                          />
+                                          <ellipse
+                                            cx={kbDest.cx}
+                                            cy={kbDest.cy + th / 2}
+                                            rx={tw * 0.36}
+                                            ry={th * 0.34}
+                                            fill="rgba(56, 189, 248, 0.18)"
+                                            stroke={kb.collision === "wall" || kb.collision === "unit" ? "#ef4444" : kb.collision === "prop" ? "#f97316" : "#38bdf8"}
+                                            strokeWidth="1.6"
+                                            strokeDasharray="4 2"
+                                            className="km-knockback-ghost"
+                                          />
+                                        </>
+                                      )}
+                                      <rect
+                                        x={kbDest.cx - 48}
+                                        y={kbDest.cy - 22}
+                                        width="96"
+                                        height="16"
+                                        rx="3"
+                                        fill="rgba(15, 10, 14, 0.93)"
+                                        stroke={kb.collision === "wall" || kb.collision === "unit" ? "#ef4444" : kb.collision === "prop" ? "#f97316" : kb.immuneReason ? "#94a3b8" : "#38bdf8"}
+                                        strokeWidth="1.1"
+                                      />
+                                      <text x={kbDest.cx} y={kbDest.cy - 11} textAnchor="middle" fontSize="8.5" fontWeight="800" fill="#f8fafc">
+                                        {kb.immuneReason
+                                          ? "② 🛡 Standhaft"
+                                          : kb.collision === "wall"
+                                          ? `② 💥 Wand +${kb.impactDmgTarget}`
+                                          : kb.collision === "unit"
+                                          ? `② ⚔ Kollision +${kb.impactDmgTarget}`
+                                          : kb.collision === "prop"
+                                          ? `② 🔥 Fass-Kette`
+                                          : "② 💨 Rückstoß"}
+                                      </text>
+                                    </>
+                                  )}
+                                  {/* ③ Elemental Follow-up / Overcharge Self-Cost */}
+                                  {hasStep3 && (
+                                    <>
+                                      <rect x={cx - 48} y={cy - 76} width="96" height="15" rx="3" fill="rgba(40, 8, 12, 0.92)" stroke="#ef4444" strokeWidth="1" />
+                                      <text x={cx} y={cy - 65.5} textAnchor="middle" fontSize="8.5" fontWeight="800" fill="#fca5a5">
+                                        ③ {kb?.fireStepDmg ? `🔥 Brand +${kb.fireStepDmg}` : kb?.exposedApplied ? "⚠ Bloßgestellt" : "🩸 Überladung"}
+                                      </text>
+                                    </>
+                                  )}
+                                </g>
+                              );
+                            })()}
                             {isAttacker && activeAnim?.kind === "ability" && actorUnit?.unitId === "pike" && (
                               <g className="combat-shield-fx" pointerEvents="none">
                                 <polygon

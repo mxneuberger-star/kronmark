@@ -85,6 +85,11 @@ export class ArenaPhysics25D {
   private quality: PhysicsQuality = "ultra";
   private reducedMotion = false;
   private windPhase = 0;
+  private slowmoRemaining = 0;
+  private fpsSum = 0;
+  private fpsSamples = 0;
+  private lowFpsWindows = 0;
+  private onPerfDrop: ((avgFps: number) => void) | null = null;
 
   constructor(width = 640, height = 232) {
     this.width = width;
@@ -300,7 +305,43 @@ export class ArenaPhysics25D {
     }
   }
 
+  /** Pass 19: Expedition-33 Finisher particle slow-motion decay (visual only) */
+  triggerFinisherSlowmo(ms = 260) {
+    if (this.reducedMotion) return;
+    this.slowmoRemaining = Math.max(this.slowmoRemaining, Math.min(400, ms / 1000));
+  }
+
+  /** Pass 19 (@richter): 30-frame 60-FPS budget guard */
+  setPerfDropHandler(cb: ((avgFps: number) => void) | null) {
+    this.onPerfDrop = cb;
+    this.fpsSum = 0;
+    this.fpsSamples = 0;
+    this.lowFpsWindows = 0;
+  }
+
   stepAndRender(ctx: CanvasRenderingContext2D, dtRaw: number): void {
+    if (dtRaw > 0.004 && dtRaw < 0.25 && this.onPerfDrop && this.quality !== "perf") {
+      this.fpsSum += 1 / dtRaw;
+      this.fpsSamples += 1;
+      if (this.fpsSamples >= 30) {
+        const avg = this.fpsSum / this.fpsSamples;
+        this.fpsSum = 0;
+        this.fpsSamples = 0;
+        if (avg < 48) {
+          this.lowFpsWindows += 1;
+          if (this.lowFpsWindows >= 2) {
+            this.lowFpsWindows = 0;
+            this.onPerfDrop(avg);
+          }
+        } else {
+          this.lowFpsWindows = 0;
+        }
+      }
+    }
+    if (this.slowmoRemaining > 0) {
+      this.slowmoRemaining = Math.max(0, this.slowmoRemaining - Math.min(0.033, dtRaw));
+      dtRaw *= 0.38;
+    }
     if (typeof document !== "undefined" && document.hidden) return;
     const dt = Math.min(0.033, Math.max(0.001, dtRaw));
     ctx.clearRect(0, 0, this.width, this.height);
