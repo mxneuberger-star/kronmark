@@ -586,3 +586,38 @@
     animation: none !important;
   }
 }
+
+/* TownPanorama: atmospheric fortress animations (GPU-only, zero-GC) */
+@keyframes kmTownLamp {
+  0%, 100% { opacity: 0.78; }
+  50% { opacity: 1; }
+}
+@keyframes kmTownSteam {
+  0% { transform: translateY(4px); opacity: 0.65; }
+  50% { transform: translateY(-6px); opacity: 0.95; }
+  100% { transform: translateY(-14px); opacity: 0.15; }
+}
+@keyframes kmTownFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+.km-town-lamp,
+.km-town-beacon,
+.km-town-psy-aura {
+  animation: kmTownLamp 2.8s ease-in-out infinite;
+}
+.km-town-steam {
+  animation: kmTownSteam 4.2s ease-out infinite;
+}
+.km-town-float {
+  animation: kmTownFloat 3.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-town-lamp,
+  .km-town-beacon,
+  .km-town-psy-aura,
+  .km-town-steam,
+  .km-town-float {
+    animation: none !important;
+  }
+}

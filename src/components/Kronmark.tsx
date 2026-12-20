@@ -207,6 +207,7 @@ import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
 import { CampaignModal } from "@/components/CampaignModal";
 import { CombatSummaryModal } from "@/components/CombatSummaryModal";
+import { TownPanorama } from "@/components/TownPanorama";
 
 type Action =
   | { type: "move"; x: number; y: number }
@@ -3162,6 +3163,17 @@ export function Kronmark() {
                   })}
                 </div>
               </div>
+
+              <TownPanorama
+                town={town}
+                day={state.day}
+                seasonId={seasonOfWeek(state.day).id}
+                gfxQuality={gfxQuality}
+                onSelectTab={(tab) => {
+                  sfx("click");
+                  setTownTab(tab);
+                }}
+              />
 
               <div className="mt-3 flex flex-wrap gap-2 border-b border-gold-dim/40 pb-2">
                 <button className={`btn btn-tiny ${townTab === "build" ? "btn-primary" : ""}`} onClick={() => setTownTab("build")}>
