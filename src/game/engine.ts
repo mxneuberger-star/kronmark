@@ -3934,122 +3934,239 @@ export function aiChooseWait(g: Game): AiWaitChoice | null {
   return null;
 }
 
-export function aiStrike(state: Game): Game {
-  if (state.mode !== "combat" || !state.combat) return state;
-  const peek = activeUnit(state.combat);
-  if (!peek || peek.side !== 1) return state;
-  const g = cloneGame(state);
-  const c = g.combat!;
-  const att = activeUnit(c)!;
-  const waitChoice = aiChooseWait(g);
-  if (waitChoice) {
-    att.waited = true;
-    att.acted = true;
-    c.lastAction = {
-      seq: nextActionSeq(c),
+export const AI_PLAN_PRIORITY = [
+  "wait",
+  "ability",
+  "spell",
+  "prop",
+  "defend",
+  "advance",
+  "hold",
+  "strike",
+] as const;
+
+export type AiCombatPlanKind = (typeof AI_PLAN_PRIORITY)[number];
+
+export interface AiCombatPlanBase {
+  kind: AiCombatPlanKind;
+  actorIdx: number;
+  targetIdx: number | null;
+  score: number;
+  summaryDe: string;
+}
+
+export type AiCombatPlan =
+  | (AiCombatPlanBase & { kind: "wait"; wait: AiWaitChoice })
+  | (AiCombatPlanBase & { kind: "ability"; ability: AiAbilityChoice })
+  | (AiCombatPlanBase & { kind: "spell"; targetIdx: number; spell: AiSpellChoice })
+  | (AiCombatPlanBase & { kind: "prop"; prop: AiPropChoice })
+  | (AiCombatPlanBase & { kind: "defend"; defend: AiDefendChoice })
+  | (AiCombatPlanBase & { kind: "advance"; targetIdx: number; advance: AiAdvanceChoice })
+  | (AiCombatPlanBase & { kind: "hold"; targetIdx: number })
+  | (AiCombatPlanBase & {
+      kind: "strike";
+      targetIdx: number;
+      target: AiTargetChoice | null;
+      reposition: AiRepositionChoice | null;
+      ranged: boolean;
+    });
+
+/**
+ * Deterministische Kampf-KI-Vorschau (Single Source of Truth für aiStrike).
+ * Pur, kein RNG, 100 % Parität: aiPlanAction(state) === aiStrike(state).
+ */
+export function aiPlanAction(state: Game): AiCombatPlan | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const c = state.combat;
+  const att = activeUnit(c);
+  if (!att || att.side !== 1 || att.count <= 0) return null;
+  const actorIdx = c.units.indexOf(att);
+  const unitName = UNITS[att.unitId].name;
+
+  const wait = aiChooseWait(state);
+  if (wait) {
+    const reasonDe =
+      wait.reason === "faster-foe"
+        ? "schnellere Seite"
+        : wait.reason === "out-of-reach"
+          ? "Anmarsch abwarten"
+          : "Vorstoß abwarten";
+    return {
       kind: "wait",
-      actorIdx: c.units.indexOf(att),
-      targetIdx: null,
-      dmg: 0,
-      backDmg: 0,
-      killed: 0,
+      actorIdx,
+      targetIdx: wait.bestTargetIdx,
+      score: wait.score,
+      summaryDe: `${unitName} wartet (${reasonDe}).`,
+      wait,
     };
-    const waitLog =
-      waitChoice.reason === "faster-foe"
-        ? `${UNITS[att.unitId].name} wartet die schnellere Seite ab.`
-        : waitChoice.reason === "out-of-reach"
-          ? `${UNITS[att.unitId].name} wartet den gegnerischen Anmarsch ab.`
-          : `${UNITS[att.unitId].name} wartet auf den Vorstoß der Verbündeten.`;
-    pushCombatLog(c, waitLog);
-    advance(c, g.seed, g);
-    return g;
   }
-  const abChoice = aiChooseAbility(g);
-  if (abChoice) {
-    c.aiAbilityRound = c.round;
-    return applyUnitAbility(g, att, abChoice.targetIdx ?? undefined);
+
+  const ability = aiChooseAbility(state);
+  if (ability) {
+    const abName = UNIT_ABILITIES[att.unitId]?.name ?? ability.abilityId;
+    return {
+      kind: "ability",
+      actorIdx,
+      targetIdx: ability.targetIdx,
+      score: ability.score,
+      summaryDe: `${unitName} nutzt ${abName}.`,
+      ability,
+    };
   }
+
   const ranked: AiTargetScore[] = [];
   for (let i = 0; i < c.units.length; i++) {
     const u = c.units[i];
     if (u.side === 0 && u.count > 0) {
-      const ev = aiEvaluateTarget(g, i);
+      const ev = aiEvaluateTarget(state, i);
       if (ev) ranked.push(ev);
     }
   }
-  if (!ranked.length) return state;
+  if (!ranked.length) return null;
   ranked.sort((a, b) => b.score - a.score || a.targetIdx - b.targetIdx);
-  const propChoice = aiChooseProp(g);
+
+  const prop = aiChooseProp(state);
   const propQualifies = Boolean(
-    propChoice &&
-      propChoice.score >= Math.max(AI_PROP_SPEC.minScore, (ranked[0]?.score ?? 0) + AI_PROP_SPEC.overStrikeMargin),
+    prop &&
+      prop.score >= Math.max(AI_PROP_SPEC.minScore, (ranked[0]?.score ?? 0) + AI_PROP_SPEC.overStrikeMargin),
   );
-  const spellChoice = aiChooseSpell(g);
-  if (spellChoice && (!propQualifies || spellChoice.score > propChoice!.score)) {
-    return commitSpellAction(g, spellChoice.spellId, spellChoice.targetIdx, 1);
+  const spell = aiChooseSpell(state);
+  if (spell && (!propQualifies || spell.score > prop!.score)) {
+    const spName = SPELLS[spell.spellId]?.name ?? spell.spellId;
+    return {
+      kind: "spell",
+      actorIdx,
+      targetIdx: spell.targetIdx,
+      score: spell.score,
+      summaryDe: `Wirkt ${spName}.`,
+      spell,
+    };
   }
-  if (propQualifies) {
-    const afterProp = commitArenaPropAction(g, c, att, propChoice!.propId);
-    if (afterProp) return afterProp;
+  if (propQualifies && prop) {
+    const propName = COMBAT_PROPS[prop.propKind]?.name ?? prop.propKind;
+    return {
+      kind: "prop",
+      actorIdx,
+      targetIdx: prop.targetIdx,
+      score: prop.score,
+      summaryDe: `${unitName} zündet ${propName}.`,
+      prop,
+    };
   }
-  if (aiChooseDefend(g)) {
-    att.guard = true;
-    att.acted = true;
-    pushCombatLog(c, `${UNITS[att.unitId].name} meidet den Verlusttausch und geht in Schutzstellung.`);
-    advance(c, g.seed, g);
-    return g;
+
+  const defend = aiChooseDefend(state);
+  if (defend) {
+    const reasonDe = defend.reason === "suicide" ? "Suizid-Vermeidung" : "Verlusttausch";
+    return {
+      kind: "defend",
+      actorIdx,
+      targetIdx: defend.bestTargetIdx,
+      score: defend.score,
+      summaryDe: `${unitName} geht in Schutzstellung (${reasonDe}).`,
+      defend,
+    };
   }
-  const targetIdx = aiChooseTarget(g)?.targetIdx ?? ranked[0].targetIdx;
+
+  const targetChoice = aiChooseTarget(state);
+  const targetIdx = targetChoice?.targetIdx ?? ranked[0].targetIdx;
   const target = c.units[targetIdx];
-  if (!UNITS[att.unitId].ranged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
+  const targetScore = targetChoice?.score ?? ranked[0].score;
+  const isRanged = Boolean(UNITS[att.unitId].ranged);
+
+  if (!isRanged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
     const adjNow = manhattan(att, target) === 1;
-    const approach = adjNow ? null : pickApproachCell(c, att, target, heroForSide(g, target.side));
+    const approach = adjNow ? null : pickApproachCell(c, att, target, heroForSide(state, target.side));
     const anyFreeAdj = getOrthogonalNeighbors(target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
     if (!adjNow && !approach && !anyFreeAdj) {
-      const adv = aiChooseAdvance(g, targetIdx);
+      const adv = aiChooseAdvance(state, targetIdx);
       if (adv) {
-        const attIdx = c.units.indexOf(att);
-        const path = computeCombatPath(c, attIdx, adv.to.x, adv.to.y);
-        if (path && path.length > 0) {
-          let fireDmg = 0;
-          for (const step of path) {
-            att.x = step.x;
-            att.y = step.y;
-            if (step.hazard && att.count > 0) {
-              const fd = fireStepDamage(g, att);
-              applyDamage(att, fd);
-              att.burning = Math.max(att.burning ?? 0, 1);
-              fireDmg += fd;
-              if (att.count <= 0) break;
-            }
-          }
-          att.mp = Math.max(0, (att.mp ?? 0) - adv.cost);
-          const tag = adv.reasons.length ? ` (${adv.reasons.join(", ")})` : "";
-          pushCombatLog(
-            c,
-            `${UNITS[att.unitId].name} rückt vor nach (${att.x},${att.y})${tag}${fireDmg > 0 ? ` · Feuer −${fireDmg} LP` : ""} und geht in Schutzstellung.`,
-          );
-          if (att.count <= 0) {
-            att.acted = true;
-            if (!living(c, 1)) { finishCombat(g, "win"); return g; }
-            advance(c, g.seed, g);
-            return g;
-          }
-        }
-      } else {
-        pushCombatLog(c, `${UNITS[att.unitId].name} hält die Stellung und geht in Schutzstellung.`);
+        return {
+          kind: "advance",
+          actorIdx,
+          targetIdx,
+          score: adv.gain,
+          summaryDe: `${unitName} rückt vor nach (${adv.to.x},${adv.to.y}).`,
+          advance: adv,
+        };
       }
-      att.guard = true;
+      return {
+        kind: "hold",
+        actorIdx,
+        targetIdx,
+        score: 0,
+        summaryDe: `${unitName} hält die Stellung.`,
+      };
+    }
+  }
+
+  const reposition = isRanged && c.grid ? aiChooseReposition(state) : null;
+  const targetName = UNITS[target.unitId].name;
+  return {
+    kind: "strike",
+    actorIdx,
+    targetIdx,
+    score: targetScore,
+    summaryDe: reposition
+      ? `${unitName} bezieht Stellung bei (${reposition.to.x},${reposition.to.y}) und greift ${targetName} an.`
+      : `${unitName} greift ${targetName} an.`,
+    target: targetChoice,
+    reposition,
+    ranged: isRanged,
+  };
+}
+
+export function aiStrike(state: Game): Game {
+  const plan = aiPlanAction(state);
+  if (!plan) return state;
+  const g = cloneGame(state);
+  const c = g.combat!;
+  const att = c.units[plan.actorIdx];
+  if (!att || att.side !== 1 || att.count <= 0) return state;
+
+  switch (plan.kind) {
+    case "wait": {
+      att.waited = true;
       att.acted = true;
+      c.lastAction = {
+        seq: nextActionSeq(c),
+        kind: "wait",
+        actorIdx: plan.actorIdx,
+        targetIdx: null,
+        dmg: 0,
+        backDmg: 0,
+        killed: 0,
+      };
+      const waitLog =
+        plan.wait.reason === "faster-foe"
+          ? `${UNITS[att.unitId].name} wartet die schnellere Seite ab.`
+          : plan.wait.reason === "out-of-reach"
+            ? `${UNITS[att.unitId].name} wartet den gegnerischen Anmarsch ab.`
+            : `${UNITS[att.unitId].name} wartet auf den Vorstoß der Verbündeten.`;
+      pushCombatLog(c, waitLog);
       advance(c, g.seed, g);
       return g;
     }
-  }
-  if (UNITS[att.unitId].ranged && c.grid) {
-    const repo = aiChooseReposition(g);
-    if (repo) {
-      const attIdx = c.units.indexOf(att);
-      const path = computeCombatPath(c, attIdx, repo.to.x, repo.to.y);
+    case "ability": {
+      c.aiAbilityRound = c.round;
+      return applyUnitAbility(g, att, plan.ability.targetIdx ?? undefined);
+    }
+    case "spell": {
+      return commitSpellAction(g, plan.spell.spellId, plan.spell.targetIdx, 1);
+    }
+    case "prop": {
+      const afterProp = commitArenaPropAction(g, c, att, plan.prop.propId);
+      return afterProp ?? state;
+    }
+    case "defend": {
+      att.guard = true;
+      att.acted = true;
+      pushCombatLog(c, `${UNITS[att.unitId].name} meidet den Verlusttausch und geht in Schutzstellung.`);
+      advance(c, g.seed, g);
+      return g;
+    }
+    case "advance": {
+      const adv = plan.advance;
+      const path = computeCombatPath(c, plan.actorIdx, adv.to.x, adv.to.y);
       if (path && path.length > 0) {
         let fireDmg = 0;
         for (const step of path) {
@@ -4063,11 +4180,11 @@ export function aiStrike(state: Game): Game {
             if (att.count <= 0) break;
           }
         }
-        att.mp = Math.max(0, (att.mp ?? 0) - repo.cost);
-        const tag = repo.reasons.length ? ` (${repo.reasons.join(", ")})` : "";
+        att.mp = Math.max(0, (att.mp ?? 0) - adv.cost);
+        const tag = adv.reasons.length ? ` (${adv.reasons.join(", ")})` : "";
         pushCombatLog(
           c,
-          `${UNITS[att.unitId].name} bezieht Stellung bei (${att.x},${att.y})${tag}${fireDmg > 0 ? ` · Feuer −${fireDmg} LP` : ""}.`,
+          `${UNITS[att.unitId].name} rückt vor nach (${att.x},${att.y})${tag}${fireDmg > 0 ? ` · Feuer −${fireDmg} LP` : ""} und geht in Schutzstellung.`,
         );
         if (att.count <= 0) {
           att.acted = true;
@@ -4076,10 +4193,54 @@ export function aiStrike(state: Game): Game {
           return g;
         }
       }
+      att.guard = true;
+      att.acted = true;
+      advance(c, g.seed, g);
+      return g;
+    }
+    case "hold": {
+      pushCombatLog(c, `${UNITS[att.unitId].name} hält die Stellung und geht in Schutzstellung.`);
+      att.guard = true;
+      att.acted = true;
+      advance(c, g.seed, g);
+      return g;
+    }
+    case "strike": {
+      const target = c.units[plan.targetIdx];
+      if (plan.reposition && c.grid) {
+        const repo = plan.reposition;
+        const path = computeCombatPath(c, plan.actorIdx, repo.to.x, repo.to.y);
+        if (path && path.length > 0) {
+          let fireDmg = 0;
+          for (const step of path) {
+            att.x = step.x;
+            att.y = step.y;
+            if (step.hazard && att.count > 0) {
+              const fd = fireStepDamage(g, att);
+              applyDamage(att, fd);
+              att.burning = Math.max(att.burning ?? 0, 1);
+              fireDmg += fd;
+              if (att.count <= 0) break;
+            }
+          }
+          att.mp = Math.max(0, (att.mp ?? 0) - repo.cost);
+          const tag = repo.reasons.length ? ` (${repo.reasons.join(", ")})` : "";
+          pushCombatLog(
+            c,
+            `${UNITS[att.unitId].name} bezieht Stellung bei (${att.x},${att.y})${tag}${fireDmg > 0 ? ` · Feuer −${fireDmg} LP` : ""}.`,
+          );
+          if (att.count <= 0) {
+            att.acted = true;
+            if (!living(c, 1)) { finishCombat(g, "win"); return g; }
+            advance(c, g.seed, g);
+            return g;
+          }
+        }
+      }
+      strike(g, att, target);
+      return g;
     }
   }
-  strike(g, att, target);
-  return g;
 }
 
 export function fleeCombat(state: Game): Game {

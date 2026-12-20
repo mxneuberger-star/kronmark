@@ -32,6 +32,8 @@ import {
   aiChooseReposition,
   AI_ADVANCE_SPEC,
   aiChooseAdvance,
+  AI_PLAN_PRIORITY,
+  aiPlanAction,
   turnQueue,
   initiative,
   invokeRelic,
@@ -8875,6 +8877,241 @@ function totalHp(u: Combatant) {
       JSON.stringify(a1) === JSON.stringify(a2) &&
       JSON.stringify(a1) === JSON.stringify(a3),
     JSON.stringify({ a1, a3 })
+  );
+}
+
+// ── Kampf-KI-Vorschau & Single Source of Truth (AI_PLAN_PRIORITY, AiCombatPlan, aiPlanAction === aiStrike) ──
+{
+  const mkPlanCombat = (
+    diff: "relaxed" | "kronmark" | "iron",
+    setup: (g: Game) => void,
+  ): Game => {
+    const g = newGame(314, "foe", 60, diff);
+    g.mode = "combat";
+    const grid = Array.from({ length: 45 }, () => ({ surface: "none" as const }));
+    g.combat = {
+      kind: "monster",
+      monsterIndex: null,
+      destX: 5,
+      destY: 5,
+      standX: 5,
+      standY: 5,
+      round: 1,
+      cursor: 0,
+      order: [0, 1],
+      units: [
+        { unitId: "pike", side: 1, count: 10, topHp: 12, x: 5, y: 2, mp: 4, haste: 0, acted: false, waited: false, guard: false, retaliated: false },
+        { unitId: "pike", side: 0, count: 10, topHp: 12, x: 2, y: 2, mp: 4, haste: 0, acted: false, waited: false, guard: false, retaliated: false },
+      ],
+      grid,
+      props: [],
+      log: [],
+      castUsed: false,
+      waitPhase: false,
+      exposed: null,
+      surface: { 0: "none", 1: "none" },
+    };
+    setup(g);
+    return g;
+  };
+
+  // 314. Guards & AI_PLAN_PRIORITY-Konsistenz
+  const gNonCombat = newGame(314, "foe", 60, "kronmark");
+  const gPlayerTurn = mkPlanCombat("kronmark", (g) => {
+    g.combat!.order = [1, 0];
+  });
+  const gNoFoes = mkPlanCombat("kronmark", (g) => {
+    g.combat!.units[1].count = 0;
+  });
+  const prioOk =
+    AI_PLAN_PRIORITY.join(",") === "wait,ability,spell,prop,defend,advance,hold,strike";
+  check(
+    "KI-Plan Guards: Nicht-Kampf, Spielerzug, keine Gegner -> null & AI_PLAN_PRIORITY konsistent",
+    prioOk &&
+      aiPlanAction(gNonCombat) === null &&
+      aiPlanAction(gPlayerTurn) === null &&
+      aiPlanAction(gNoFoes) === null,
+    JSON.stringify({ prio: AI_PLAN_PRIORITY })
+  );
+
+  // 315. Wait-Priorität & 100 % Parität mit aiStrike()
+  const gWaitPlan = mkPlanCombat("kronmark", (g) => {
+    // Schnellerer ungezogener Spieler-Reiter außer Reichweite -> aiChooseWait greift
+    g.combat!.units[0] = { unitId: "pike", side: 1, count: 10, topHp: 12, x: 8, y: 2, mp: 3, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.units[1] = { unitId: "rider", side: 0, count: 10, topHp: 22, x: 0, y: 2, mp: 6, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+  });
+  const pWait = aiPlanAction(gWaitPlan);
+  const afterWait = aiStrike(gWaitPlan);
+  check(
+    "KI-Plan Parität (wait): aiPlanAction().kind === 'wait' === aiStrike()",
+    pWait !== null &&
+      pWait.kind === "wait" &&
+      pWait.actorIdx === 0 &&
+      pWait.summaryDe.includes("wartet") &&
+      afterWait.combat!.lastAction?.kind === "wait" &&
+      afterWait.combat!.units[0].waited === true,
+    JSON.stringify({ pWait, lastAction: afterWait.combat!.lastAction })
+  );
+
+  // 316. Ability-Priorität & 100 % Parität mit aiStrike()
+  const gAbPlan = mkPlanCombat("iron", (g) => {
+    g.combat!.waitPhase = true;
+    // Geschwächte Pikenwache unter Druck mit ungezogenem Gegner -> Schildwall-Fähigkeit
+    g.combat!.units[0] = { unitId: "pike", side: 1, count: 4, topHp: 6, x: 3, y: 2, mp: 4, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.units[1] = { unitId: "ogre", side: 0, count: 8, topHp: 45, x: 2, y: 2, mp: 3, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+  });
+  const pAb = aiPlanAction(gAbPlan);
+  const afterAb = aiStrike(gAbPlan);
+  check(
+    "KI-Plan Parität (ability): aiPlanAction().kind === 'ability' === aiStrike()",
+    pAb !== null &&
+      pAb.kind === "ability" &&
+      pAb.actorIdx === 0 &&
+      afterAb.combat!.aiAbilityRound === 1 &&
+      afterAb.combat!.lastAction?.kind === "ability",
+    JSON.stringify({ pAb, aiAbilityRound: afterAb.combat!.aiAbilityRound, lastAction: afterAb.combat!.lastAction?.kind })
+  );
+
+  // 317. Spell- & Prop-Priorität & 100 % Parität mit aiStrike()
+  const gSpellPlan = mkPlanCombat("iron", (g) => {
+    g.combat!.waitPhase = true;
+    g.combat!.aiAbilityRound = 1;
+    g.combat!.kind = "hero";
+    g.players[1].hero.maxMana = 20;
+    g.players[1].hero.mana = 20;
+    g.players[1].hero.sp = 6;
+    g.players[1].hero.spells = ["bolt", "shatter", "slow"];
+    g.combat!.units[0] = { unitId: "pike", side: 1, count: 4, topHp: 12, x: 7, y: 2, mp: 2, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.units[1] = { unitId: "bow", side: 0, count: 10, topHp: 10, x: 0, y: 2, mp: 3, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+  });
+  const pSpell = aiPlanAction(gSpellPlan);
+  const afterSpellP = aiStrike(gSpellPlan);
+  const gPropPlan = mkPlanCombat("iron", (g) => {
+    g.combat!.waitPhase = true;
+    g.combat!.aiAbilityRound = 1;
+    g.combat!.units[0] = { unitId: "pike", side: 1, count: 3, topHp: 12, x: 7, y: 2, mp: 2, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.units[1] = { unitId: "bow", side: 0, count: 8, topHp: 10, x: 1, y: 2, mp: 3, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.props = [{ id: "p-oil", kind: "oil_barrel", side: 0, intact: true, x: 2, y: 2 }];
+  });
+  const pProp = aiPlanAction(gPropPlan);
+  const afterPropP = aiStrike(gPropPlan);
+  check(
+    "KI-Plan Parität (spell & prop): aiPlanAction() === aiStrike() Zauber-ID & Prop-Auslösung",
+    pSpell !== null &&
+      pSpell.kind === "spell" &&
+      afterSpellP.combat!.lastAction?.kind === "spell" &&
+      afterSpellP.combat!.lastAction?.spellId === pSpell.spell.spellId &&
+      pProp !== null &&
+      pProp.kind === "prop" &&
+      afterPropP.combat!.lastAction?.kind === "prop" &&
+      afterPropP.combat!.props?.find((p) => p.id === pProp.prop.propId)?.intact === false,
+    JSON.stringify({ pSpell: pSpell?.kind, spellLast: afterSpellP.combat!.lastAction?.kind, pProp: pProp?.kind, propLast: afterPropP.combat!.lastAction?.kind })
+  );
+
+  // 318. Defend-Priorität & 100 % Parität mit aiStrike()
+  const gDefPlan = mkPlanCombat("iron", (g) => {
+    g.combat!.waitPhase = true;
+    g.combat!.aiAbilityRound = 1;
+    // Schwacher Stapel direkt neben starkem Gegenschlag-Stapel -> Suizid-Schutzstellung
+    g.combat!.units[0] = { unitId: "pike", side: 1, count: 1, topHp: 6, x: 3, y: 2, mp: 4, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.units[1] = { unitId: "ogre", side: 0, count: 12, topHp: 45, x: 2, y: 2, mp: 3, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+  });
+  const pDef = aiPlanAction(gDefPlan);
+  const afterDef = aiStrike(gDefPlan);
+  check(
+    "KI-Plan Parität (defend): aiPlanAction().kind === 'defend' === aiStrike()",
+    pDef !== null &&
+      pDef.kind === "defend" &&
+      pDef.defend.reason === "suicide" &&
+      afterDef.combat!.units[0].guard === true &&
+      afterDef.combat!.log.some((l) => l.includes("Schutzstellung")),
+    JSON.stringify({ pDef, guard: afterDef.combat!.units[0].guard })
+  );
+
+  // 319. Advance & Hold Parität bei blockiertem Nahkampfziel
+  const gAdvPlan = mkPlanCombat("kronmark", (g) => {
+    g.combat!.waitPhase = true;
+    g.combat!.aiAbilityRound = 1;
+    g.combat!.units[0] = { unitId: "pike", side: 1, count: 10, topHp: 12, x: 4, y: 2, mp: 2, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.units[1] = { unitId: "bow", side: 0, count: 6, topHp: 10, x: 0, y: 0, mp: 3, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.grid![0 * 9 + 1].propId = "b1";
+    g.combat!.grid![1 * 9 + 0].propId = "b2";
+    g.combat!.props = [
+      { id: "b1", kind: "barricade", x: 1, y: 0, hp: 30, maxHp: 30, intact: true },
+      { id: "b2", kind: "barricade", x: 0, y: 1, hp: 30, maxHp: 30, intact: true },
+    ];
+  });
+  const pAdv = aiPlanAction(gAdvPlan);
+  const afterAdv = aiStrike(gAdvPlan);
+  const gHoldPlan = mkPlanCombat("iron", (g) => {
+    g.combat!.waitPhase = true;
+    g.combat!.aiAbilityRound = 1;
+    g.combat!.units[0] = { unitId: "pike", side: 1, count: 1, topHp: 1, x: 2, y: 1, mp: 1, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.units[1] = { unitId: "bow", side: 0, count: 6, topHp: 10, x: 0, y: 0, mp: 3, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.grid![0 * 9 + 1].propId = "b1";
+    g.combat!.grid![1 * 9 + 0].propId = "b2";
+    g.combat!.props = [
+      { id: "b1", kind: "barricade", x: 1, y: 0, hp: 30, maxHp: 30, intact: true },
+      { id: "b2", kind: "barricade", x: 0, y: 1, hp: 30, maxHp: 30, intact: true },
+    ];
+    for (const [fx, fy] of [[1, 1], [3, 1], [2, 0], [2, 2]]) {
+      g.combat!.grid![fy * 9 + fx].surface = "fire";
+    }
+  });
+  const pHold = aiPlanAction(gHoldPlan);
+  const afterHoldP = aiStrike(gHoldPlan);
+  check(
+    "KI-Plan Parität (advance & hold): Zielzelle, Stellung-Halten & Schutzstellung identisch zu aiStrike()",
+    pAdv !== null &&
+      pAdv.kind === "advance" &&
+      afterAdv.combat!.units[0].x === pAdv.advance.to.x &&
+      afterAdv.combat!.units[0].y === pAdv.advance.to.y &&
+      afterAdv.combat!.units[0].guard === true &&
+      pHold !== null &&
+      pHold.kind === "hold" &&
+      afterHoldP.combat!.units[0].x === 2 &&
+      afterHoldP.combat!.units[0].y === 1 &&
+      afterHoldP.combat!.units[0].guard === true,
+    JSON.stringify({ pAdv: pAdv?.kind, pHold: pHold?.kind, advGuard: afterAdv.combat!.units[0].guard, holdGuard: afterHoldP.combat!.units[0].guard })
+  );
+
+  // 319. Ranged Strike + Reposition Parität mit aiStrike()
+  const gStrikePlan = mkPlanCombat("iron", (g) => {
+    g.combat!.waitPhase = true;
+    g.combat!.aiAbilityRound = 1;
+    // Fernkämpfer neben Spieler-Nahkämpfer -> weicht aus (reposition) und feuert auf Ziel 1
+    g.combat!.units[0] = { unitId: "bow", side: 1, count: 12, topHp: 10, x: 3, y: 2, mp: 3, haste: 0, acted: false, waited: false, guard: false, retaliated: false };
+    g.combat!.units[1] = { unitId: "pike", side: 0, count: 10, topHp: 12, x: 2, y: 2, mp: 3, haste: 0, acted: true, waited: false, guard: false, retaliated: false };
+  });
+  const pStrike = aiPlanAction(gStrikePlan);
+  const afterStrikeP = aiStrike(gStrikePlan);
+  check(
+    "KI-Plan Parität (strike + reposition): aiPlanAction() === aiStrike() Ziel, Position & Fernkampf-Aktion",
+    pStrike !== null &&
+      pStrike.kind === "strike" &&
+      pStrike.ranged === true &&
+      pStrike.targetIdx === 1 &&
+      pStrike.reposition !== null &&
+      afterStrikeP.combat!.units[0].x === pStrike.reposition.to.x &&
+      afterStrikeP.combat!.units[0].y === pStrike.reposition.to.y &&
+      afterStrikeP.combat!.lastAction?.kind === "ranged" &&
+      afterStrikeP.combat!.lastAction?.targetIdx === 1,
+    JSON.stringify({ pStrike, pos: { x: afterStrikeP.combat!.units[0].x, y: afterStrikeP.combat!.units[0].y }, last: afterStrikeP.combat!.lastAction })
+  );
+
+  // 320. 100 % Determinismus, Purity & kronmark-v2 Save/Load-Invarianz
+  const snapPlan = JSON.stringify(gStrikePlan.combat);
+  const pl1 = aiPlanAction(gStrikePlan);
+  const pl2 = aiPlanAction(gStrikePlan);
+  const loadedPlan = importSaveJson(exportSaveJson(gStrikePlan));
+  const pl3 = loadedPlan ? aiPlanAction(loadedPlan) : null;
+  check(
+    "KI-Plan: 100 % Determinismus, Purity & kronmark-v2 Save/Load-Invarianz",
+    pl1 !== null &&
+      snapPlan === JSON.stringify(gStrikePlan.combat) &&
+      JSON.stringify(pl1) === JSON.stringify(pl2) &&
+      JSON.stringify(pl1) === JSON.stringify(pl3),
+    JSON.stringify({ pl1, pl3 })
   );
 }
 
