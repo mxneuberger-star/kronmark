@@ -4842,40 +4842,238 @@ function refillMana(g: Game, player: 0 | 1) {
 }
 
 
-export function autoResolveCombat(state: Game): Game {
-  if (state.mode !== "combat" || !state.combat) return state;
+export const AUTO_RESOLVE_SPEC = {
+  maxSteps: 240,
+  killBonus: 10000,
+  retalPenaltyWeight: 0.5,
+  hazardPenaltyWeight: 1.0,
+  overchargePenaltyWeight: 2.5,
+  threatBonusWeight: 0.35,
+  rangedThreatBonus: 12,
+  abilityMinGain: 15,
+  abilityKillSwingBonus: 5000,
+} as const;
+
+export type AutoResolvePlayerAction =
+  | { kind: "strike"; actorIdx: number; targetIdx: number; score: number; kill: boolean }
+  | { kind: "ability"; actorIdx: number; targetIdx: number; abilityId: string; score: number; kill: boolean };
+
+export interface AutoResolveSurvivingStack {
+  unitId: UnitId;
+  name: string;
+  count: number;
+}
+
+export interface AutoResolvePreview {
+  victor: "player" | "enemy" | "retreat" | "unresolved";
+  resolved: boolean;
+  steps: number;
+  turnCount: number;
+  playerLosses: CombatSummaryLoss[];
+  enemyLosses: CombatSummaryLoss[];
+  playerSurviving: AutoResolveSurvivingStack[];
+  enemySurviving: AutoResolveSurvivingStack[];
+  xpGained: number;
+  leveledUp: boolean;
+  loot: CombatSummaryLoot;
+  gateBreached: boolean;
+  flankingBonus: boolean;
+  summaryDe: string;
+}
+
+/**
+ * Deterministische Aktionswahl der Spielerseite im Schnellkampf.
+ * Pur, kein RNG, 100 % Parität mit preview() / abilityPreview().
+ */
+export function autoChoosePlayerAction(state: Game): AutoResolvePlayerAction | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const c = state.combat;
+  const att = activeUnit(c);
+  if (!att || att.side !== 0 || att.count <= 0) return null;
+  const actorIdx = c.units.indexOf(att);
+  const foes: Array<{ u: Combatant; i: number }> = [];
+  for (let i = 0; i < c.units.length; i++) {
+    const u = c.units[i];
+    if (u.side === 1 && u.count > 0) foes.push({ u, i });
+  }
+  if (!foes.length) return null;
+
+  const sp = AUTO_RESOLVE_SPEC;
+  let bestStrike: { targetIdx: number; score: number; kill: boolean } | null = null;
+  for (const f of foes) {
+    const pv = preview(state, f.i);
+    const hit = pv?.hit ?? 0;
+    const back = pv?.back ?? 0;
+    const hazard = pv?.hazardDmg ?? 0;
+    const overcharge = pv?.overchargeBurn ?? 0;
+    const totalHp = stackTotalHp(f.u);
+    const kill = hit >= totalHp;
+    const threat =
+      (UNITS[f.u.unitId].ranged ? sp.rangedThreatBonus : 0) +
+      UNITS[f.u.unitId].attack * f.u.count * sp.threatBonusWeight;
+    const score = Math.round(
+      (kill ? sp.killBonus : 0) +
+        hit -
+        back * sp.retalPenaltyWeight -
+        hazard * sp.hazardPenaltyWeight -
+        overcharge * sp.overchargePenaltyWeight +
+        (kill ? 0 : Math.min(hit, threat)),
+    );
+    if (!bestStrike || score > bestStrike.score || (score === bestStrike.score && f.i < bestStrike.targetIdx)) {
+      bestStrike = { targetIdx: f.i, score, kill };
+    }
+  }
+  if (!bestStrike) return null;
+
+  const ab = UNIT_ABILITIES[att.unitId];
+  let bestAbility: { targetIdx: number; abilityId: string; score: number; kill: boolean } | null = null;
+  if ((att.abilityCd ?? 0) === 0 && ab && ab.kind !== "self") {
+    for (const f of foes) {
+      const apv = abilityPreview(state, f.i);
+      if (!apv) continue;
+      const abHit = apv.hit + (apv.knockback?.impactDmgTarget ?? 0) + (apv.knockback?.fireStepDmg ?? 0);
+      const abBack = apv.back ?? 0;
+      const abOvercharge = apv.overchargeBurn ?? 0;
+      const totalHp = stackTotalHp(f.u);
+      const kill = abHit >= totalHp;
+      const threat =
+        (UNITS[f.u.unitId].ranged ? sp.rangedThreatBonus : 0) +
+        UNITS[f.u.unitId].attack * f.u.count * sp.threatBonusWeight;
+      const score = Math.round(
+        (kill ? sp.killBonus : 0) +
+          (kill && !bestStrike.kill ? sp.abilityKillSwingBonus : 0) +
+          abHit -
+          abBack * sp.retalPenaltyWeight -
+          abOvercharge * sp.overchargePenaltyWeight +
+          (kill ? 0 : Math.min(abHit, threat)),
+      );
+      if (!bestAbility || score > bestAbility.score || (score === bestAbility.score && f.i < bestAbility.targetIdx)) {
+        bestAbility = { targetIdx: f.i, abilityId: ab.id, score, kill };
+      }
+    }
+  }
+
+  if (bestAbility && bestAbility.score >= bestStrike.score + sp.abilityMinGain) {
+    return { kind: "ability", actorIdx, ...bestAbility };
+  }
+  return { kind: "strike", actorIdx, ...bestStrike };
+}
+
+function runAutoResolve(state: Game): { game: Game; steps: number } {
   let g = cloneGame(state);
-  for (let step = 0; step < 240 && g.mode === "combat" && g.combat; step++) {
+  let steps = 0;
+  for (; steps < AUTO_RESOLVE_SPEC.maxSteps && g.mode === "combat" && g.combat; steps++) {
     const c = g.combat;
     const att = activeUnit(c);
     if (!att) break;
+    const prev = g;
     if (att.side === 1) {
       g = aiStrike(g);
-      continue;
+    } else {
+      const act = autoChoosePlayerAction(g);
+      if (!act) break;
+      g = act.kind === "ability" ? useUnitAbility(g, act.targetIdx) : attackTarget(g, act.targetIdx);
     }
-    const foes = c.units
-      .map((u, i) => ({ u, i }))
-      .filter((x) => x.u.side === 1 && x.u.count > 0);
-    if (!foes.length) break;
-    let best = foes[0].i;
-    let bestScore = -1e9;
-    for (const f of foes) {
-      const pv = preview(g, f.i);
-      const hit = pv?.hit ?? 0;
-      const totalHp = stackTotalHp(f.u);
-      const kills = hit >= totalHp ? 1 : 0;
-      const score = kills * 10000 + hit - (pv?.back ?? 0) * 0.5;
-      if (score > bestScore) {
-        bestScore = score;
-        best = f.i;
-      }
-    }
-    g = attackTarget(g, best);
+    if (g === prev) break;
   }
   if (!g.combat && g.lastCombatSummary && g.lastCombatSummary.battleId !== state.lastCombatSummary?.battleId) {
     g.lastCombatSummary = { ...g.lastCombatSummary, quickCombat: true };
   }
-  return g;
+  return { game: g, steps };
+}
+
+function toSurvivingStacks(army: readonly Stack[]): AutoResolveSurvivingStack[] {
+  const out: AutoResolveSurvivingStack[] = [];
+  for (const s of army) {
+    if (s.count <= 0) continue;
+    out.push({ unitId: s.unitId, name: UNITS[s.unitId].name, count: s.count });
+  }
+  return out;
+}
+
+/**
+ * Deterministische Schnellkampf-Vorschau (Single Source of Truth für autoResolveCombat).
+ * Pur, kein RNG, 100 % Parität: autoResolvePreview(state) === autoResolveCombat(state).
+ */
+export function autoResolvePreview(state: Game): AutoResolvePreview | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const c0 = state.combat;
+  const { game: end, steps } = runAutoResolve(state);
+  const summary =
+    !end.combat && end.lastCombatSummary && end.lastCombatSummary.battleId !== state.lastCombatSummary?.battleId
+      ? end.lastCombatSummary
+      : null;
+
+  if (summary) {
+    const playerSurviving =
+      summary.victor === "player" ? toSurvivingStacks(end.players[state.turn].hero.army) : [];
+    let enemyArmyAfter: readonly Stack[] = [];
+    if (summary.victor !== "player") {
+      if (c0.kind === "hero") enemyArmyAfter = end.players[otherIndex(state.turn)].hero.army;
+      else if (c0.kind === "lord") enemyArmyAfter = end.lord?.army ?? [];
+      else if (c0.kind === "monster" && c0.monsterIndex != null) enemyArmyAfter = end.monsters[c0.monsterIndex]?.army ?? [];
+      else if (c0.kind === "siege") enemyArmyAfter = townAt(end, c0.destX, c0.destY)?.garrison ?? [];
+    }
+    const enemySurviving = toSurvivingStacks(enemyArmyAfter);
+    const roundLabel = summary.turnCount + " " + (summary.turnCount === 1 ? "Runde" : "Runden");
+    let summaryDe: string;
+    if (summary.victor === "player") {
+      if (summary.playerLosses.length === 0) {
+        summaryDe = "Klarer Sieg ohne Verluste (" + roundLabel + ").";
+      } else {
+        const lossStr = summary.playerLosses.map((l) => l.lost + " " + l.name).join(", ");
+        summaryDe = "Sieg (" + roundLabel + ") · Verluste: " + lossStr + ".";
+      }
+    } else if (summary.victor === "enemy") {
+      summaryDe = "Niederlage nach " + roundLabel + ".";
+    } else {
+      summaryDe = "Rückzug nach " + roundLabel + ".";
+    }
+    return {
+      victor: summary.victor,
+      resolved: true,
+      steps,
+      turnCount: summary.turnCount,
+      playerLosses: summary.playerLosses.map((l) => ({ ...l })),
+      enemyLosses: summary.enemyLosses.map((l) => ({ ...l })),
+      playerSurviving,
+      enemySurviving,
+      xpGained: summary.xpGained,
+      leveledUp: summary.leveledUp,
+      loot: { ...summary.loot },
+      gateBreached: Boolean(summary.gateBreached),
+      flankingBonus: Boolean(summary.flankingBonus),
+      summaryDe,
+    };
+  }
+
+  const endCombat = end.combat;
+  const initialPlayerArmy = c0.initialPlayerArmy ?? armyOf(c0.units, 0);
+  const initialEnemyArmy = c0.initialEnemyArmy ?? armyOf(c0.units, 1);
+  const remPlayer = endCombat ? armyOf(endCombat.units, 0) : [];
+  const remEnemy = endCombat ? armyOf(endCombat.units, 1) : [];
+  const turnCount = Math.max(1, endCombat?.round ?? c0.round);
+  return {
+    victor: "unresolved",
+    resolved: false,
+    steps,
+    turnCount,
+    playerLosses: diffArmyLosses(initialPlayerArmy, remPlayer),
+    enemyLosses: diffArmyLosses(initialEnemyArmy, remEnemy),
+    playerSurviving: toSurvivingStacks(remPlayer),
+    enemySurviving: toSurvivingStacks(remEnemy),
+    xpGained: 0,
+    leveledUp: false,
+    loot: {},
+    gateBreached: Boolean(endCombat?.siegeState?.gateBreached ?? c0.siegeState?.gateBreached),
+    flankingBonus: Boolean(c0.coopFlankingBonus),
+    summaryDe: "Unentschieden nach " + steps + " Zügen.",
+  };
+}
+
+export function autoResolveCombat(state: Game): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  return runAutoResolve(state).game;
 }
 
 function beginCombat(

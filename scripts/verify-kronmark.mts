@@ -48,6 +48,9 @@ import {
   MAP_SIZES,
   currentWeekEvent,
   combatTerrainNote,
+  AUTO_RESOLVE_SPEC,
+  autoChoosePlayerAction,
+  autoResolvePreview,
   autoResolveCombat,
   forgeEmpower,
   FORGE_COST,
@@ -9112,6 +9115,178 @@ function totalHp(u: Combatant) {
       JSON.stringify(pl1) === JSON.stringify(pl2) &&
       JSON.stringify(pl1) === JSON.stringify(pl3),
     JSON.stringify({ pl1, pl3 })
+  );
+}
+
+// ── Schnellkampf-Vorschau & Taktik-Auto-Resolve (AUTO_RESOLVE_SPEC, autoChoosePlayerAction, autoResolvePreview === autoResolveCombat) ──
+{
+  const gMapAuto = startMapGame(31415, "off");
+  const mIdxAuto = gMapAuto.monsters.findIndex((m) => m.army.length > 0);
+  const mAuto = gMapAuto.monsters[mIdxAuto];
+
+  // Guards: Nicht-Kampf -> null
+  const nonCombatNull = autoChoosePlayerAction(gMapAuto) === null && autoResolvePreview(gMapAuto) === null;
+
+  // Kampf aufsetzen (Spielerzug aktiv)
+  const gBase = structuredClone(gMapAuto) as Game;
+  gBase.players[0].hero.army = [
+    { unitId: "pike", count: 14 },
+    { unitId: "bow", count: 10 },
+  ];
+  gBase.monsters[mIdxAuto].army = [
+    { unitId: "wolf", count: 6 },
+    { unitId: "bandit", count: 5 },
+  ];
+  gBase.players[0].hero.x = mAuto.x;
+  gBase.players[0].hero.y = Math.max(0, mAuto.y - 1);
+  gBase.players[0].hero.mp = 20;
+  let gWinScene = tryMove(gBase, mAuto.x, mAuto.y);
+  if (gWinScene.mode !== "combat") {
+    gWinScene = tryMove(gBase, mAuto.x, Math.min(gBase.h - 1, mAuto.y + 1));
+  }
+  const gEnemyTurn = structuredClone(gWinScene) as Game;
+  if (gEnemyTurn.combat) {
+    const foeIdx = gEnemyTurn.combat.units.findIndex((u) => u.side === 1 && u.count > 0);
+    gEnemyTurn.combat.order = [foeIdx, ...gEnemyTurn.combat.order.filter((i) => i !== foeIdx)];
+    gEnemyTurn.combat.cursor = 0;
+  }
+  check(
+    "Auto-Resolve Guards: Nicht-Kampf & Gegnerzug -> null; AUTO_RESOLVE_SPEC konsistent",
+    nonCombatNull &&
+      autoChoosePlayerAction(gEnemyTurn) === null &&
+      AUTO_RESOLVE_SPEC.maxSteps === 240 &&
+      AUTO_RESOLVE_SPEC.killBonus > AUTO_RESOLVE_SPEC.abilityKillSwingBonus &&
+      AUTO_RESOLVE_SPEC.abilityMinGain > 0,
+    JSON.stringify({ nonCombatNull, enemyTurn: autoChoosePlayerAction(gEnemyTurn) }),
+  );
+
+  // Taktik-Wahl: Kill-Vorrang
+  const gTactic = structuredClone(gWinScene) as Game;
+  if (gTactic.combat) {
+    const bowIdx = gTactic.combat.units.findIndex((u) => u.side === 0 && u.unitId === "bow");
+    const foe0 = gTactic.combat.units.findIndex((u) => u.side === 1);
+    const foe1 = gTactic.combat.units.findIndex((u, i) => u.side === 1 && i !== foe0);
+    if (bowIdx >= 0 && foe0 >= 0 && foe1 >= 0) {
+      gTactic.combat.units[bowIdx].abilityCd = 0;
+      gTactic.combat.units[foe0].count = 20;
+      gTactic.combat.units[foe0].hpLeft = 20;
+      gTactic.combat.units[foe1].count = 1;
+      gTactic.combat.units[foe1].hpLeft = 1;
+      gTactic.combat.order = [bowIdx, ...gTactic.combat.order.filter((i) => i !== bowIdx)];
+      gTactic.combat.cursor = 0;
+    }
+  }
+  const tacticChoice = autoChoosePlayerAction(gTactic);
+  check(
+    "Auto-Resolve Taktik: autoChoosePlayerAction bevorzugt sicheren Kill-Treffer deterministisch",
+    tacticChoice !== null &&
+      tacticChoice.kill === true &&
+      tacticChoice.targetIdx === gTactic.combat!.units.findIndex((u) => u.side === 1 && u.count === 1),
+    JSON.stringify(tacticChoice),
+  );
+
+  // Taktik-Wahl: Fähigkeits-Vorrang bei höherem Mehrwert (abilityMinGain / Kill-Swing)
+  const gAbAuto = structuredClone(gWinScene) as Game;
+  if (gAbAuto.combat) {
+    const bowIdx = gAbAuto.combat.units.findIndex((u) => u.side === 0 && u.unitId === "bow");
+    const foe0 = gAbAuto.combat.units.findIndex((u) => u.side === 1);
+    if (bowIdx >= 0 && foe0 >= 0) {
+      gAbAuto.combat.units[bowIdx].count = 20;
+      gAbAuto.combat.units[bowIdx].abilityCd = 0;
+      gAbAuto.combat.units[foe0].count = 40;
+      gAbAuto.combat.units[foe0].hpLeft = 30;
+      for (let i = 0; i < gAbAuto.combat.units.length; i++) {
+        if (gAbAuto.combat.units[i].side === 1 && i !== foe0) gAbAuto.combat.units[i].count = 0;
+      }
+      gAbAuto.combat.order = [bowIdx, ...gAbAuto.combat.order.filter((i) => i !== bowIdx)];
+      gAbAuto.combat.cursor = 0;
+    }
+  }
+  const abChoice = autoChoosePlayerAction(gAbAuto);
+  check(
+    "Auto-Resolve Taktik: autoChoosePlayerAction wählt aktive Einheiten-Fähigkeit bei klarem Mehrwert",
+    abChoice !== null && abChoice.kind === "ability" && abChoice.abilityId === "pierce",
+    JSON.stringify(abChoice),
+  );
+
+  // 100 % Parität (Sieg): autoResolvePreview === autoResolveCombat
+  const pvWin = autoResolvePreview(gWinScene);
+  const resWin = autoResolveCombat(gWinScene);
+  const sumWin = resWin.lastCombatSummary;
+  const survivingWin = resWin.players[gWinScene.turn].hero.army
+    .filter((s) => s.count > 0)
+    .map((s) => ({ unitId: s.unitId, count: s.count }));
+  check(
+    "Auto-Resolve Parität (Sieg): autoResolvePreview() === autoResolveCombat() exakt (Sieger, Verluste, Überlebende, XP, Loot, Runden)",
+    pvWin !== null &&
+      sumWin != null &&
+      pvWin.resolved === true &&
+      pvWin.victor === sumWin.victor &&
+      pvWin.victor === "player" &&
+      pvWin.turnCount === sumWin.turnCount &&
+      pvWin.xpGained === sumWin.xpGained &&
+      pvWin.leveledUp === sumWin.leveledUp &&
+      JSON.stringify(pvWin.playerLosses) === JSON.stringify(sumWin.playerLosses) &&
+      JSON.stringify(pvWin.enemyLosses) === JSON.stringify(sumWin.enemyLosses) &&
+      JSON.stringify(pvWin.loot) === JSON.stringify(sumWin.loot) &&
+      JSON.stringify(pvWin.playerSurviving.map((s) => ({ unitId: s.unitId, count: s.count }))) === JSON.stringify(survivingWin) &&
+      pvWin.enemySurviving.length === 0 &&
+      pvWin.summaryDe.length > 5 &&
+      sumWin.quickCombat === true,
+    JSON.stringify({ pvWin, sumWin }),
+  );
+
+  // 100 % Parität (Niederlage): autoResolvePreview === autoResolveCombat
+  const gLoseScene = structuredClone(gWinScene) as Game;
+  if (gLoseScene.combat) {
+    for (const u of gLoseScene.combat.units) {
+      if (u.side === 0) {
+        u.count = 1;
+        u.hpLeft = 1;
+      } else {
+        u.count = 25;
+        u.hpLeft = 30;
+      }
+    }
+    gLoseScene.combat.initialPlayerArmy = gLoseScene.combat.units
+      .filter((u) => u.side === 0)
+      .map((u) => ({ unitId: u.unitId, count: u.count }));
+    gLoseScene.combat.initialEnemyArmy = gLoseScene.combat.units
+      .filter((u) => u.side === 1)
+      .map((u) => ({ unitId: u.unitId, count: u.count }));
+  }
+  const pvLose = autoResolvePreview(gLoseScene);
+  const resLose = autoResolveCombat(gLoseScene);
+  const sumLose = resLose.lastCombatSummary;
+  check(
+    "Auto-Resolve Parität (Niederlage): autoResolvePreview() === autoResolveCombat() exakt (victor='enemy', Verluste & Überlebende)",
+    pvLose !== null &&
+      sumLose != null &&
+      pvLose.resolved === true &&
+      pvLose.victor === "enemy" &&
+      pvLose.victor === sumLose.victor &&
+      pvLose.turnCount === sumLose.turnCount &&
+      pvLose.playerSurviving.length === 0 &&
+      pvLose.enemySurviving.length > 0 &&
+      JSON.stringify(pvLose.playerLosses) === JSON.stringify(sumLose.playerLosses) &&
+      JSON.stringify(pvLose.enemyLosses) === JSON.stringify(sumLose.enemyLosses) &&
+      pvLose.summaryDe.includes("Niederlage"),
+    JSON.stringify({ pvLose, sumLose }),
+  );
+
+  // 100 % Determinismus, Purity & kronmark-v2 Save/Load-Invarianz
+  const snapAuto = JSON.stringify(gWinScene);
+  const pv1 = autoResolvePreview(gWinScene);
+  const pv2 = autoResolvePreview(gWinScene);
+  const loadedAutoScene = importSaveJson(exportSaveJson(gWinScene));
+  const pv3 = loadedAutoScene ? autoResolvePreview(loadedAutoScene) : null;
+  check(
+    "Auto-Resolve: 100 % Determinismus, Purity & kronmark-v2 Save/Load-Invarianz",
+    pv1 !== null &&
+      snapAuto === JSON.stringify(gWinScene) &&
+      JSON.stringify(pv1) === JSON.stringify(pv2) &&
+      JSON.stringify(pv1) === JSON.stringify(pv3),
+    JSON.stringify({ mutated: snapAuto !== JSON.stringify(gWinScene), same12: JSON.stringify(pv1) === JSON.stringify(pv2), same13: JSON.stringify(pv1) === JSON.stringify(pv3) }),
   );
 }
 
