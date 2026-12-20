@@ -382,3 +382,92 @@
   filter: drop-shadow(0 0 10px rgba(212, 162, 76, 0.45));
   animation: kmFxSheetPlay 340ms steps(4, end) forwards;
 }
+
+/* Expedition 33-inspired Grimdark 3D Combat Choreography (snappy zoom/tilt, anticipation beat, hitstop, recoil, heavy recovery) */
+@keyframes kmE33CamRight {
+  0%   { transform: scale(1) rotate(0deg) translate3d(0, 0, 0); }
+  20%  { transform: scale(1.052) rotate(0.95deg) translate3d(-6px, -1px, 0); }
+  34%  { transform: scale(1.056) rotate(1.05deg) translate3d(-7px, -1px, 0); }
+  46%  { transform: scale(1.068) rotate(-0.65deg) translate3d(6px, 2px, 0); }
+  58%  { transform: scale(1.062) rotate(-0.35deg) translate3d(4px, 1px, 0); }
+  100% { transform: scale(1) rotate(0deg) translate3d(0, 0, 0); }
+}
+@keyframes kmE33CamLeft {
+  0%   { transform: scale(1) rotate(0deg) translate3d(0, 0, 0); }
+  20%  { transform: scale(1.052) rotate(-0.95deg) translate3d(6px, -1px, 0); }
+  34%  { transform: scale(1.056) rotate(-1.05deg) translate3d(7px, -1px, 0); }
+  46%  { transform: scale(1.068) rotate(0.65deg) translate3d(-6px, 2px, 0); }
+  58%  { transform: scale(1.062) rotate(0.35deg) translate3d(-4px, 1px, 0); }
+  100% { transform: scale(1) rotate(0deg) translate3d(0, 0, 0); }
+}
+@keyframes kmE33CamHeavy {
+  0%   { transform: scale(1) rotate(0deg) translate3d(0, 0, 0); }
+  18%  { transform: scale(1.065) rotate(1.2deg) translate3d(-4px, -2px, 0); }
+  34%  { transform: scale(1.07) rotate(1.25deg) translate3d(-4px, -2px, 0); }
+  44%  { transform: scale(1.082) rotate(-1.1deg) translate3d(7px, -3px, 0); }
+  56%  { transform: scale(1.075) rotate(0.45deg) translate3d(-4px, 2px, 0); }
+  100% { transform: scale(1) rotate(0deg) translate3d(0, 0, 0); }
+}
+.km-e33-cam-right {
+  transform-origin: 58% 48%;
+  animation: kmE33CamRight calc(420ms * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.km-e33-cam-left {
+  transform-origin: 42% 48%;
+  animation: kmE33CamLeft calc(420ms * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.km-e33-cam-heavy {
+  transform-origin: 50% 48%;
+  animation: kmE33CamHeavy calc(470ms * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes kmE33Slash {
+  0%   { stroke-dasharray: 120; stroke-dashoffset: 120; opacity: 0; }
+  22%  { stroke-dasharray: 120; stroke-dashoffset: 120; opacity: 0; }
+  44%  { stroke-dasharray: 120; stroke-dashoffset: 0; opacity: 1; }
+  78%  { stroke-dasharray: 120; stroke-dashoffset: -40; opacity: 0.85; }
+  100% { stroke-dasharray: 120; stroke-dashoffset: -120; opacity: 0; }
+}
+.km-e33-slash {
+  animation: kmE33Slash calc(340ms * var(--km-spd, 1)) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes kmE33ImpactFlash {
+  0%, 34% { opacity: 0; }
+  42%     { opacity: 1; }
+  58%     { opacity: 0.7; }
+  100%    { opacity: 0; }
+}
+.km-e33-impact-flash {
+  animation: kmE33ImpactFlash calc(260ms * var(--km-spd, 1)) linear forwards;
+}
+@keyframes kmE33Shockwave {
+  0%, 32% { opacity: 0; transform: scale(0.25); }
+  44%     { opacity: 0.92; transform: scale(0.75); }
+  100%    { opacity: 0; transform: scale(1.65); }
+}
+.km-e33-shockwave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kmE33Shockwave calc(360ms * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes kmE33Afterimage {
+  0%   { opacity: 0; transform: scale(0.92); }
+  28%  { opacity: 0.34; transform: scale(1.04); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+.km-e33-afterimage-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kmE33Afterimage calc(260ms * var(--km-spd, 1)) ease-out forwards;
+}
+.km-e33-afterimage-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kmE33Afterimage calc(310ms * var(--km-spd, 1)) ease-out 45ms forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-e33-cam-right, .km-e33-cam-left, .km-e33-cam-heavy,
+  .km-e33-slash, .km-e33-impact-flash, .km-e33-shockwave,
+  .km-e33-afterimage-1, .km-e33-afterimage-2 {
+    animation: none !important;
+  }
+}

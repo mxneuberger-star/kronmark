@@ -2971,9 +2971,19 @@ export function Kronmark() {
                   </div>
                 );
               })()}
+              <div className="mt-3 overflow-hidden border border-gold-dim bg-[#140e0b]">
               <svg
                 viewBox="0 0 640 232"
-                className={`mt-3 h-60 w-full border border-gold-dim bg-[#140e0b] ${activeAnim && activeAnim.kind !== "wait" ? "combat-arena-shake" : ""}`}
+                style={{ ["--km-spd" as string]: fastAnim ? "0.58" : "1" }}
+                className={`block h-60 w-full ${
+                  activeAnim && activeAnim.kind !== "wait"
+                    ? activeAnim.kind === "prop" || activeAnim.kind === "spell" || activeAnim.kind === "ability" || activeAnim.flanking
+                      ? "km-e33-cam-heavy"
+                      : state.combat.units[activeAnim.actorIdx]?.side === 0
+                        ? "km-e33-cam-right"
+                        : "km-e33-cam-left"
+                    : ""
+                }`}
               >
                 <defs>
                   <pattern id="sod" patternUnits="userSpaceOnUse" width="96" height="96">
@@ -3487,6 +3497,55 @@ export function Kronmark() {
                                 </g>
                               );
                             })}
+                            {activeAnim && activeAnim.kind !== "wait" && activeAnim.targetIdx != null && coords.get(activeAnim.targetIdx) && (() => {
+                              const tc = coords.get(activeAnim.targetIdx)!;
+                              const ac = coords.get(activeAnim.actorIdx);
+                              const slashColor =
+                                activeAnim.kind === "spell" || activeAnim.kind === "ability"
+                                  ? "#38bdf8"
+                                  : activeAnim.flanking
+                                    ? "#f59e0b"
+                                    : activeAnim.kind === "prop"
+                                      ? "#f97316"
+                                      : "#f8fafc";
+                              const glowColor =
+                                activeAnim.kind === "spell" || activeAnim.kind === "ability"
+                                  ? "#a855f7"
+                                  : "#dc2626";
+                              return (
+                                <g pointerEvents="none">
+                                  {/* 2 Motion-Afterimages on Attacker */}
+                                  {ac && (
+                                    <>
+                                      <ellipse cx={ac.cx - (ac.cx < tc.cx ? 12 : -12)} cy={ac.cy - 14} rx="14" ry="20" fill={slashColor} opacity="0.22" className="km-e33-afterimage-1" />
+                                      <ellipse cx={ac.cx - (ac.cx < tc.cx ? 24 : -24)} cy={ac.cy - 14} rx="12" ry="18" fill={glowColor} opacity="0.13" className="km-e33-afterimage-2" />
+                                    </>
+                                  )}
+                                  {/* Impact Flash Frame (65ms crimson-white hitstop pulse) */}
+                                  <rect x="0" y="0" width="640" height="232" fill={activeAnim.flanking || activeAnim.kind === "prop" ? "rgba(220,38,38,0.22)" : "rgba(248,250,252,0.14)"} className="km-e33-impact-flash" />
+                                  {/* Expanding Impact Shockwave */}
+                                  <circle cx={tc.cx} cy={tc.cy - 12} r="36" fill="none" stroke={slashColor} strokeWidth="2.8" className="km-e33-shockwave" />
+                                  {/* Diagonal Steel / Plasma / Sigil Slash-Arc */}
+                                  <path
+                                    d={`M ${tc.cx - 34} ${tc.cy - 38} Q ${tc.cx + 4} ${tc.cy - 14} ${tc.cx + 34} ${tc.cy + 14}`}
+                                    fill="none"
+                                    stroke={glowColor}
+                                    strokeWidth="7"
+                                    strokeLinecap="round"
+                                    opacity="0.72"
+                                    className="km-e33-slash"
+                                  />
+                                  <path
+                                    d={`M ${tc.cx - 34} ${tc.cy - 38} Q ${tc.cx + 4} ${tc.cy - 14} ${tc.cx + 34} ${tc.cy + 14}`}
+                                    fill="none"
+                                    stroke={slashColor}
+                                    strokeWidth="2.8"
+                                    strokeLinecap="round"
+                                    className="km-e33-slash"
+                                  />
+                                </g>
+                              );
+                            })()}
                             {activeAnim && activeAnim.targetIdx != null && coords.get(activeAnim.targetIdx) && (() => {
                               const tc = coords.get(activeAnim.targetIdx)!;
                               const fxFile =
@@ -3555,6 +3614,7 @@ export function Kronmark() {
                   );
                 })()}
               </svg>
+              </div>
               {(state.combat.props?.length || (state.combat.surfaces && (state.combat.surfaces[0] !== "none" || state.combat.surfaces[1] !== "none"))) && (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-gold-dim/40 bg-black/45 px-2.5 py-1.5 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">
