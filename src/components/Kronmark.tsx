@@ -551,10 +551,23 @@ export function Kronmark() {
   }, [soundOn, ambientOn, volume, state.mode, state.day, state.seed]);
 
   useEffect(() => {
-    const zone = soundOn && state.mode === "combat" ? (state.combat?.arenaMod ?? null) : null;
+    const zone = !soundOn
+      ? null
+      : introOpen
+        ? "intro"
+        : state.mode === "combat"
+          ? (state.combat?.arenaMod ?? null)
+          : null;
     setBattleZone(zone, Math.min(0.38, volume * 0.38));
     return () => setBattleZone(null, 0);
-  }, [soundOn, volume, state.mode, state.combat?.arenaMod]);
+  }, [soundOn, volume, introOpen, state.mode, state.combat?.arenaMod]);
+
+  useEffect(() => {
+    if (!introOpen || !soundOn) return;
+    const stingers: SoundKind[] = ["relicawaken", "warhorn", "irongong", "warhorn", "titleimpact"];
+    const sk = stingers[introIdx];
+    if (sk) sfx(sk);
+  }, [introOpen, introIdx, soundOn, volume]);
 
   useEffect(() => {
     try {
@@ -3041,6 +3054,20 @@ export function Kronmark() {
                     </g>
                   );
                 })}
+                <defs>
+                  <radialGradient id="kmStageCone" cx="50%" cy="22%" r="68%">
+                    <stop offset="0%" stopColor="rgba(212, 162, 76, 0.14)" />
+                    <stop offset="48%" stopColor="rgba(56, 189, 248, 0.05)" />
+                    <stop offset="100%" stopColor="rgba(9, 6, 8, 0.48)" />
+                  </radialGradient>
+                </defs>
+                <rect x="0" y="0" width="640" height="232" fill="url(#kmStageCone)" pointerEvents="none" />
+                <g transform="translate(320, 128)" opacity="0.22" pointerEvents="none" className="archon-sigil-spin">
+                  <circle cx="0" cy="0" r="64" fill="none" stroke="#c49a45" strokeWidth="0.9" strokeDasharray="8 6" />
+                  <circle cx="0" cy="0" r="46" fill="none" stroke="#38bdf8" strokeWidth="0.7" strokeDasharray="3 5" />
+                  <polygon points="0,-54 47,27 -47,27" fill="none" stroke="#c49a45" strokeWidth="0.7" />
+                  <polygon points="0,54 47,-27 -47,-27" fill="none" stroke="#c49a45" strokeWidth="0.7" />
+                </g>
                 <line x1="320" y1="14" x2="320" y2="218" stroke="rgba(212,162,76,0.16)" strokeDasharray="4 6" />
                 {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
                   <g pointerEvents="none">
@@ -3460,6 +3487,29 @@ export function Kronmark() {
                                 </g>
                               );
                             })}
+                            {activeAnim && activeAnim.targetIdx != null && coords.get(activeAnim.targetIdx) && (() => {
+                              const tc = coords.get(activeAnim.targetIdx)!;
+                              const fxFile =
+                                activeAnim.kind === "prop"
+                                  ? activeAnim.propKind === "oil_barrel"
+                                    ? "fire_bomb_explosion.webp"
+                                    : activeAnim.propKind === "water_cask"
+                                      ? "water_splash_burst.webp"
+                                      : activeAnim.propKind === "rune_pylon"
+                                        ? "lightning_chain_arc.webp"
+                                        : "dust_pillar_debris.webp"
+                                  : activeAnim.kind === "spell" || activeAnim.kind === "ability"
+                                    ? "rune_arcane_vortex.webp"
+                                    : "blood_crit_impact.webp";
+                              return (
+                                <foreignObject x={tc.cx - 48} y={tc.cy - 54} width={96} height={96} pointerEvents="none">
+                                  <div
+                                    className="km-fx-sprite"
+                                    style={{ backgroundImage: `url(${import.meta.env.BASE_URL}game/fx/${fxFile})` }}
+                                  />
+                                </foreignObject>
+                              );
+                            })()}
                             {activeAnim?.kind === "prop" && activeAnim.propKind && (
                               <g pointerEvents="none">
                                 <circle

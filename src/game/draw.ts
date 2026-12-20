@@ -598,6 +598,7 @@ export function renderWorld(
 ) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
+  ctx.imageSmoothingQuality = "high";
   ctx.clearRect(0, 0, viewW, viewH);
   const sky = ctx.createLinearGradient(0, 0, 0, viewH);
   sky.addColorStop(0, "#08060a");

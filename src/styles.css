@@ -359,3 +359,26 @@
   transform-origin: center;
   animation: kmPropBlast 300ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
 }
+
+@keyframes kmArchonSpin {
+  from { transform: translate(320px, 128px) rotate(0deg); }
+  to { transform: translate(320px, 128px) rotate(360deg); }
+}
+.archon-sigil-spin {
+  animation: kmArchonSpin 58s linear infinite;
+}
+@keyframes kmFxSheetPlay {
+  0% { background-position: 0% 0%; opacity: 0.96; transform: scale(0.82); }
+  33% { background-position: 100% 33%; opacity: 1; transform: scale(1.06); }
+  66% { background-position: 100% 66%; opacity: 0.92; transform: scale(1.12); }
+  100% { background-position: 100% 100%; opacity: 0; transform: scale(1.18); }
+}
+.km-fx-sprite {
+  width: 96px;
+  height: 96px;
+  background-size: 400% 400%;
+  background-repeat: no-repeat;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 0 10px rgba(212, 162, 76, 0.45));
+  animation: kmFxSheetPlay 340ms steps(4, end) forwards;
+}

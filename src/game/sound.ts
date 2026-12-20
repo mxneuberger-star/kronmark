@@ -76,6 +76,12 @@ export type SoundKind =
   | "turnswitch"
   | "mapping"
   | "transfer"
+  | "relicawaken"
+  | "warhorn"
+  | "irongong"
+  | "titleimpact"
+  | "edhover"
+  | "edselect"
   | "error";
 
 export const SOUND_KINDS: readonly SoundKind[] = [
@@ -85,7 +91,7 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
   "season", "tribute", "provoke", "burn", "bleed",
   "branch", "altar", "crypt", "caravan", "mercenary",
-  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "error",
+  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "error",
 ] as const;
 
 let ctx: AudioContext | null = null;
@@ -167,6 +173,8 @@ const KIND_COOLDOWN: Partial<Record<SoundKind, number>> = {
   steam: 0.12,
   hover: 0.04,
   click: 0.04,
+  edhover: 0.06,
+  edselect: 0.12,
 };
 
 function chainFactor(audio: AudioContext, kind: SoundKind): number {
@@ -211,6 +219,48 @@ function noiseSweep(
   src.onended = () => { activeVoices = Math.max(0, activeVoices - 1); };
   src.start(now);
   src.stop(now + duration + 0.02);
+}
+
+function hornTone(
+  audio: AudioContext,
+  from: number,
+  to: number,
+  duration: number,
+  gainPeak: number,
+  cutoffHz: number,
+  delay = 0
+) {
+  if (activeVoices >= MAX_ACTIVE_VOICES && gainPeak < 0.085) return;
+  const now = audio.currentTime + delay;
+  const osc = audio.createOscillator();
+  const filter = audio.createBiquadFilter();
+  const gain = audio.createGain();
+  const vib = audio.createOscillator();
+  const vibGain = audio.createGain();
+  osc.type = "sawtooth";
+  osc.frequency.setValueAtTime(from, now);
+  osc.frequency.exponentialRampToValueAtTime(to, now + 0.3);
+  vib.frequency.value = 4.8;
+  vibGain.gain.setValueAtTime(0, now);
+  vibGain.gain.linearRampToValueAtTime(6, now + 0.8);
+  vib.connect(vibGain);
+  vibGain.connect(osc.detune);
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(cutoffHz, now);
+  filter.Q.setValueAtTime(1.35, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(Math.max(0.0001, gainPeak), now + 0.25);
+  gain.gain.setValueAtTime(Math.max(0.0001, gainPeak), now + Math.max(0.3, duration - 0.6));
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  osc.connect(filter);
+  filter.connect(gain);
+  gain.connect(getBus(audio, "sfx"));
+  activeVoices++;
+  osc.onended = () => { activeVoices = Math.max(0, activeVoices - 1); };
+  osc.start(now);
+  vib.start(now);
+  osc.stop(now + duration + 0.03);
+  vib.stop(now + duration + 0.03);
 }
 
 function tone(
@@ -684,6 +734,63 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 784, 0.28, v * 0.42, "sine", 0.14, 830, 2500, "ui");
       noiseBurst(audio, 0.04, v * 0.12, "highpass", 3200, 1.2, 0.14, "ui");
       break;
+    case "relicawaken": {
+      tone(audio, 110, 1.2, v * 0.45, "sawtooth", 0, 440, 900);
+      tone(audio, 293.7, 1.0, v * 0.25, "sine", 0.4, undefined, 2200);
+      tone(audio, 349.2, 1.0, v * 0.2, "sine", 0.5, undefined, 2200);
+      tone(audio, 440, 1.1, v * 0.2, "triangle", 0.6, undefined, 2400);
+      for (let k = 0; k < 6; k++) {
+        tone(audio, jit(2400, 0.3), 0.03, v * 0.08, "square", 0.3 + k * 0.12, undefined, 5000);
+      }
+      noiseSweep(audio, 1.2, v * 0.18, "bandpass", 400, 3200, 4);
+      duckAmbient(audio, 0.6, 1.6);
+      break;
+    }
+    case "warhorn":
+      hornTone(audio, 61.7, 73.4, 1.9, v * 0.75, 520);
+      tone(audio, 110, 1.8, v * 0.35, "sawtooth", 0.05, 110, 760);
+      tone(audio, 146.8, 1.6, v * 0.18, "square", 0.1, 146.8, 900);
+      noiseBurst(audio, 0.25, v * 0.12, "bandpass", 900, 1.2);
+      duckAmbient(audio, 0.5, 2.2);
+      break;
+    case "irongong": {
+      noiseBurst(audio, 0.04, v * 0.5, "bandpass", 1500, 1.5);
+      tone(audio, 98, 0.15, v * 0.4, "sine", 0, 70, 400);
+      const partials: [number, number, number][] = [
+        [1, 4.5, 0.35], [1.47, 3.8, 0.25], [2.09, 3.0, 0.2],
+        [2.56, 2.4, 0.14], [3.42, 1.6, 0.1], [4.95, 0.9, 0.07],
+      ];
+      for (const [r, d, g] of partials) {
+        tone(audio, 98 * r, d, v * g, "sine", 0, undefined, 4000);
+        tone(audio, 98 * r * 1.0017, d, v * g * 0.5, "sine", 0, undefined, 4000);
+      }
+      noiseSweep(audio, 3.5, v * 0.04, "bandpass", 2400, 1200, 12);
+      duckAmbient(audio, 0.55, 4.5);
+      break;
+    }
+    case "titleimpact": {
+      noiseSweep(audio, 0.4, v * 0.25, "lowpass", 300, 4000, 0.8, 0, 0.38);
+      tone(audio, 90, 1.6, v * 0.95, "sine", 0.4, 24, 220);
+      noiseBurst(audio, 0.06, v * 0.7, "highpass", 2200, 0.9, 0.4);
+      tone(audio, 220, 0.35, v * 0.4, "square", 0.4, 55, 1400);
+      tone(audio, 523, 0.6, v * 0.12, "triangle", 0.4, 466, 2600);
+      noiseBurst(audio, 0.3, v * 0.45, "lowpass", 400, 1.1, 0.4);
+      for (let k = 0; k < 4; k++) {
+        noiseBurst(audio, 0.25, v * 0.14 * Math.pow(0.6, k), "bandpass", 900 - k * 120, 1.4, 0.4 + 0.18 * (k + 1));
+      }
+      noiseSweep(audio, 1.6, v * 0.06, "lowpass", 1500, 200, 0.7, 0.6);
+      duckAmbient(audio, 0.3, 2.0);
+      break;
+    }
+    case "edhover":
+      tone(audio, jit(1760, 0.02), 0.03, v * 0.18, "sine", 0, 1660, 3200, "ui");
+      noiseBurst(audio, 0.012, v * 0.06, "highpass", 4200, 1.0, 0, "ui");
+      break;
+    case "edselect":
+      tone(audio, 392, 0.08, v * 0.3, "triangle", 0, undefined, 1600, "ui");
+      tone(audio, 587.3, 0.2, v * 0.28, "triangle", 0.05, undefined, 1800, "ui");
+      noiseBurst(audio, 0.02, v * 0.08, "bandpass", 2000, 2.0, 0, "ui");
+      break;
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);
       tone(audio, 220, 0.18, v * 0.8, "triangle", 0.14, 220, 1300);
@@ -738,7 +845,7 @@ export function setAmbient(enabled: boolean, volume = 0.25, mode: "normal" | "bl
 }
 
 // ── 5 Kampfgebiet-Ambient-Drones (Fade-in 3 s, Crossfade 4 s, Fade-out 2 s) ──
-export type BattleZone = "ruinen" | "blutboden" | "runenstein" | "anhoehe" | "aschenebel";
+export type BattleZone = "ruinen" | "blutboden" | "runenstein" | "anhoehe" | "aschenebel" | "intro";
 export type ArenaZoneInput = BattleZone | "ruins" | "bloodground" | "runestone" | "highground" | "ashfog";
 
 const ARENA_ALIAS: Record<ArenaZoneInput, BattleZone> = {
@@ -752,6 +859,7 @@ const ARENA_ALIAS: Record<ArenaZoneInput, BattleZone> = {
   highground: "anhoehe",
   aschenebel: "aschenebel",
   ashfog: "aschenebel",
+  intro: "intro",
 };
 
 interface DroneOsc {
@@ -828,6 +936,19 @@ export const DRONE_PRESETS: Record<BattleZone, DronePreset> = {
       { type: "lowpass", freq: 300, q: 0.7, gain: 0.08 },
     ],
   },
+  intro: {
+    factor: 1.0, cutoff: 190, q: 1.2, cutoffLfo: { rate: 0.043, depth: 35 },
+    oscs: [
+      { type: "sine", freq: 36.7, gain: 0.5 },
+      { type: "sawtooth", freq: 55.0, gain: 0.22, detune: -6, lfo: { rate: 0.037, depth: 8, target: "detune" } },
+      { type: "sawtooth", freq: 77.8, gain: 0.035, lfo: { rate: 0.023, depth: 0.035, target: "gain" } },
+    ],
+    noise: [
+      { type: "bandpass", freq: 587, q: 18, gain: 0.02, lfo: { rate: 0.051, depth: 12, target: "freq" } },
+      { type: "bandpass", freq: 831, q: 18, gain: 0.014, lfo: { rate: 0.051, depth: 17, target: "freq" } },
+      { type: "bandpass", freq: 1244, q: 18, gain: 0.008, lfo: { rate: 0.051, depth: 25, target: "freq" } },
+    ],
+  },
 };
 
 interface ActiveDrone {
@@ -874,7 +995,7 @@ export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void 
     const droneGain = audio.createGain();
     const targetGain = Math.max(0.01, Math.min(0.12, volume * 0.08)) * preset.factor;
     droneGain.gain.setValueAtTime(0.0001, now);
-    droneGain.gain.setTargetAtTime(targetGain, now, 1.0);
+    droneGain.gain.setTargetAtTime(targetGain, now, targetZone === "intro" ? 2.0 : 1.0);
     droneGain.connect(getBus(audio, "amb"));
 
     const masterFilter = audio.createBiquadFilter();
