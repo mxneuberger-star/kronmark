@@ -342,3 +342,20 @@
 .intro-text-in {
   animation: kmIntroTextIn 420ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
 }
+
+@keyframes kmSurfacePulse {
+  0%, 100% { opacity: 0.78; }
+  50% { opacity: 1; }
+}
+.combat-surface-pulse {
+  animation: kmSurfacePulse 1.8s ease-in-out infinite;
+}
+@keyframes kmPropBlast {
+  0% { opacity: 0.95; transform: scale(0.35); }
+  100% { opacity: 0; transform: scale(1.55); }
+}
+.combat-prop-blast {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kmPropBlast 300ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+}

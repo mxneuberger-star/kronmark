@@ -127,6 +127,12 @@ import {
   activeCoopPlayer,
   coopSummary,
   sendCoopResources,
+  COMBAT_PROPS,
+  SURFACE_INFO,
+  propPreview,
+  triggerArenaProp,
+  type SurfaceId,
+  type CombatPropKind,
   type Game,
   type PathNode,
   type Stance,
@@ -181,6 +187,7 @@ type Action =
   | { type: "upgradeGear"; artId: ArtId }
   | { type: "enchantGear"; artId: ArtId; runeId: GearRuneId }
   | { type: "coopTransfer"; transfer: Partial<Record<ResKey, number>> }
+  | { type: "prop"; propId: string }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "replace"; game: Game };
@@ -301,6 +308,8 @@ function reducer(state: Game, action: Action): Game {
       return enchantGear(state, action.artId, action.runeId);
     case "coopTransfer":
       return sendCoopResources(state, state.turn, action.transfer);
+    case "prop":
+      return triggerArenaProp(state, action.propId);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg);
       if (action.play) g.mode = "handoff";
@@ -377,29 +386,51 @@ function playBlip(ctxRef: { current: AudioContext | null }, freq: number, enable
 const INTRO_SCENES = [
   {
     bg: "/game/title-bg.jpg",
-    kicker: "CHRONIK DER KRONMARK · AKT I",
-    title: "EIN REICH AUS EISEN, ASCHE UND ALTEM LICHT",
-    body: "Die Reaktoren der alten Zitadellen glühen schwach unter dem Ruß. Zwischen zerborstenen Bastionen und verrosteten Relais kämpfen die letzten Häuser um jedes Feld.",
+    kicker: "GNOSIS DER KRONMARK · I / V",
+    title: "KÄFIG AUS RUSS",
+    body: "Unter toten Orbitalschalen und aufbrechenden Pleroma-Rissen verrottet die Kronmark im Stadium der Nigredo. Diese Welt wurde nicht erschaffen — sie wurde als fehlerhafte Maschine zurückgelassen.",
   },
   {
     bg: "/game/combat-bg-ashfog.jpg",
-    kicker: "CHRONIK DER KRONMARK · AKT II",
-    title: "FÜRST CALDER RÜCKT VOR",
-    body: "Aus den Aschewüsten marschiert die eiserne Legion. Keine Verhandlung, kein Rückzug — wer die Provinz-Minen verliert, verhungert vor dem Winter.",
+    kicker: "GNOSIS DER KRONMARK · II / V",
+    title: "DER STUMME DEMIURG",
+    body: "Tief unter der Schlacke pulsiert die zerbrochene Archonten-Maschine, deren Reaktoren noch immer das Schicksal der Mark takten. Jeder gestürzte Sendeturm ist ein Altar an einen blinden Gott aus Stahl.",
   },
   {
     bg: "/game/forge-bg.jpg",
-    kicker: "CHRONIK DER KRONMARK · AKT III",
-    title: "SCHMIEDE, RUNEN & KOOP-BÜNDNIS",
-    body: "Präge Runen in gehärteten Stahl, treibe Handel mit wandernden Karawanen oder schmiede im 2-Spieler-Koop ein unzerbrechliches Bündnis gegen die Belagerung.",
+    kicker: "GNOSIS DER KRONMARK · III / V",
+    title: "WIE IM KERN, SO IM FLEISCH",
+    body: "Aus geweihtem Erz und verbotenen Gnosis-Fragmenten brennen die Schmiede okkulte Blut-Sigillen in Chrom und Knochen. Jede Transmutation fordert ein Opfer — kein Licht ohne Asche.",
+  },
+  {
+    bg: "/game/combat-bg-bloodground.jpg",
+    kicker: "GNOSIS DER KRONMARK · IV / V",
+    title: "ARCHONT DES KESSELTHRONS",
+    body: "Fürst Calder hat die zerstreuten Siegel an sich gerissen und sich selbst zum Vollstrecker des Stummen Demiurgen gekrönt. Wer sich seiner eisernen Liturgie verweigert, wird im Ofen der Mark geläutert.",
   },
   {
     bg: "/game/combat-bg-runestone.jpg",
-    kicker: "CHRONIK DER KRONMARK · BEREIT ZUM MARSCH",
-    title: "ÜBERNIMM DAS KOMMANDO",
-    body: "Rundenbasierte Härte. Jede Flanke, jede Fähigkeit und jeder Marschpunkt entscheidet über das Überleben deiner Festung.",
+    kicker: "GNOSIS DER KRONMARK · V / V",
+    title: "BRUCH DES SIEGELS",
+    body: "Dein Banner erhebt sich gegen die Doktrin der Archonten — ohne Gnade, ohne Heilsversprechen. Reiß die Gnosis aus Calders Eisengriff oder versinke mit der Mark im Schwarz.",
   },
 ] as const;
+
+const SURFACE_STYLE: Record<SurfaceId, { fill: string; stroke: string; badge: string }> = {
+  none: { fill: "transparent", stroke: "transparent", badge: "" },
+  fire: { fill: "rgba(220, 38, 38, 0.24)", stroke: "rgba(249, 115, 22, 0.72)", badge: "border-orange-500/70 bg-orange-950/75 text-orange-200" },
+  water: { fill: "rgba(2, 132, 199, 0.24)", stroke: "rgba(56, 189, 248, 0.72)", badge: "border-sky-400/70 bg-sky-950/75 text-sky-200" },
+  oil: { fill: "rgba(41, 37, 36, 0.45)", stroke: "rgba(180, 120, 24, 0.68)", badge: "border-amber-600/70 bg-stone-950/85 text-amber-200" },
+  steam: { fill: "rgba(203, 213, 225, 0.20)", stroke: "rgba(226, 232, 240, 0.55)", badge: "border-slate-300/60 bg-slate-900/75 text-slate-200" },
+  electrified: { fill: "rgba(124, 58, 237, 0.26)", stroke: "rgba(56, 189, 248, 0.85)", badge: "border-violet-400/80 bg-violet-950/80 text-sky-200" },
+};
+
+function propSfxOf(kind: CombatPropKind): SoundKind {
+  if (kind === "oil_barrel") return "oilbarrel";
+  if (kind === "water_cask") return "waterbarrel";
+  if (kind === "rune_pylon") return "chainlightning";
+  return "pillar";
+}
 
 export function Kronmark() {
   const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3));
@@ -426,6 +457,7 @@ export function Kronmark() {
   const [seedMsg, setSeedMsg] = useState<string | null>(null);
   const [yieldLens, setYieldLens] = useState(true);
   const [hoverUnitIdx, setHoverUnitIdx] = useState<number | null>(null);
+  const [hoverPropId, setHoverPropId] = useState<string | null>(null);
   const [flashUnit, setFlashUnit] = useState<{ idx: number; kind: "hit" | "spell" } | null>(null);
   const [soundOn, setSoundOn] = useState(true);
   const [volume, setVolume] = useState(0.7);
@@ -2989,6 +3021,26 @@ export function Kronmark() {
                     <line x1="420" y1="24" x2="610" y2="8" />
                   </g>
                 )}
+                {state.combat.surfaces && ([0, 1] as const).map((side) => {
+                  const sid = state.combat!.surfaces![side];
+                  if (!sid || sid === "none") return null;
+                  const st = SURFACE_STYLE[sid];
+                  return (
+                    <g key={`surf-${side}`} className="combat-surface-pulse" pointerEvents="none">
+                      <rect
+                        x={side === 0 ? 18 : 326}
+                        y={36}
+                        width={296}
+                        height={180}
+                        rx={8}
+                        fill={st.fill}
+                        stroke={st.stroke}
+                        strokeWidth={1.3}
+                        strokeDasharray={sid === "electrified" ? "6 4" : sid === "steam" ? "10 6" : undefined}
+                      />
+                    </g>
+                  );
+                })}
                 <line x1="320" y1="14" x2="320" y2="218" stroke="rgba(212,162,76,0.16)" strokeDasharray="4 6" />
                 {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
                   <g pointerEvents="none">
@@ -3285,10 +3337,216 @@ export function Kronmark() {
                           );
                         })()
                       )}
+                      {(() => {
+                        const props = state.combat!.props ?? [];
+                        if (props.length === 0) return null;
+                        const propPos = new Map<string, { x: number; y: number }>();
+                        let leftN = 0;
+                        let rightN = 0;
+                        for (const p of props) {
+                          const idxS = p.side === 0 ? leftN++ : rightN++;
+                          propPos.set(p.id, { x: p.side === 0 ? 256 : 384, y: 66 + idxS * 54 });
+                        }
+                        const pv = hoverPropId ? propPreview(state, hoverPropId) : null;
+                        const canAct = curAct?.side === 0;
+                        return (
+                          <g>
+                            {pv && (() => {
+                              const origin = propPos.get(pv.propId);
+                              const tgt = pv.targetIdx != null ? coords.get(pv.targetIdx) : null;
+                              const accent =
+                                pv.propKind === "oil_barrel"
+                                  ? "#f97316"
+                                  : pv.propKind === "water_cask"
+                                    ? "#38bdf8"
+                                    : pv.propKind === "rune_pylon"
+                                      ? "#a855f7"
+                                      : "#d6d3d1";
+                              return (
+                                <g pointerEvents="none">
+                                  {origin && (
+                                    <circle
+                                      cx={origin.x}
+                                      cy={origin.y}
+                                      r="26"
+                                      fill="none"
+                                      stroke={accent}
+                                      strokeWidth="1.8"
+                                      strokeDasharray="4 3"
+                                      opacity="0.88"
+                                    />
+                                  )}
+                                  {origin && tgt && (
+                                    <line
+                                      x1={origin.x}
+                                      y1={origin.y}
+                                      x2={tgt.cx}
+                                      y2={tgt.cy - 10}
+                                      stroke={accent}
+                                      strokeWidth="2"
+                                      strokeDasharray="5 4"
+                                    />
+                                  )}
+                                  {origin && pv.chainIds.map((cid, ci) => {
+                                    const cp = propPos.get(cid);
+                                    if (!cp) return null;
+                                    return (
+                                      <g key={`chain-pv-${cid}`}>
+                                        <line
+                                          x1={origin.x}
+                                          y1={origin.y}
+                                          x2={cp.x}
+                                          y2={cp.y}
+                                          stroke="#38bdf8"
+                                          strokeWidth="2"
+                                          strokeDasharray="3 3"
+                                        />
+                                        <circle cx={cp.x} cy={cp.y} r="19" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
+                                        <text x={cp.x + 14} y={cp.y - 12} fontSize="9" fontWeight="800" fill="#7dd3fc">
+                                          {ci + 2}
+                                        </text>
+                                      </g>
+                                    );
+                                  })}
+                                  <rect x="165" y="7" width="310" height="22" rx="4" fill="rgba(9, 6, 12, 0.92)" stroke={accent} strokeWidth="1.2" />
+                                  <text x="320" y="21.5" textAnchor="middle" fontSize="10" fontWeight="700" fill="#f8fafc">
+                                    {COMBAT_PROPS[pv.propKind].icon} {pv.dmg > 0 ? `−${pv.dmg} TP` : "Effekt"}
+                                    {pv.killed > 0 ? ` (☠${pv.killed})` : ""}
+                                    {pv.chainIds.length > 0 ? ` · ⛓ Kette ×${pv.chainIds.length + 1}` : ""}
+                                    {pv.surface !== "none" ? ` → ${SURFACE_INFO[pv.surface].name}` : ""}
+                                  </text>
+                                </g>
+                              );
+                            })()}
+                            {props.map((p) => {
+                              const pos = propPos.get(p.id)!;
+                              const def = COMBAT_PROPS[p.kind];
+                              const active = p.intact && canAct;
+                              return (
+                                <g
+                                  key={p.id}
+                                  transform={`translate(${pos.x}, ${pos.y})`}
+                                  className={active ? "cursor-pointer" : ""}
+                                  opacity={p.intact ? 1 : 0.34}
+                                  onMouseEnter={() => { if (p.intact) setHoverPropId(p.id); }}
+                                  onMouseLeave={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
+                                  onClick={() => {
+                                    if (!active) return;
+                                    sfx(propSfxOf(p.kind));
+                                    setHoverPropId(null);
+                                    dispatch({ type: "prop", propId: p.id });
+                                  }}
+                                >
+                                  <ellipse cx="0" cy="14" rx="14" ry="5" fill="rgba(0,0,0,0.52)" />
+                                  <circle
+                                    cx="0"
+                                    cy="0"
+                                    r="15"
+                                    fill={p.intact ? "rgba(18, 12, 20, 0.90)" : "rgba(28, 22, 24, 0.65)"}
+                                    stroke={
+                                      !p.intact
+                                        ? "rgba(120,113,108,0.45)"
+                                        : hoverPropId === p.id
+                                          ? "#fbbf24"
+                                          : active
+                                            ? "rgba(212, 162, 76, 0.85)"
+                                            : "rgba(148, 163, 184, 0.45)"
+                                    }
+                                    strokeWidth={hoverPropId === p.id ? 2.2 : 1.4}
+                                  />
+                                  <text x="0" y="5" textAnchor="middle" fontSize="14">
+                                    {p.intact ? def.icon : "✕"}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                            {activeAnim?.kind === "prop" && activeAnim.propKind && (
+                              <g pointerEvents="none">
+                                <circle
+                                  cx={activeAnim.targetIdx != null && coords.get(activeAnim.targetIdx) ? coords.get(activeAnim.targetIdx)!.cx : 384}
+                                  cy={activeAnim.targetIdx != null && coords.get(activeAnim.targetIdx) ? coords.get(activeAnim.targetIdx)!.cy - 10 : 112}
+                                  r="38"
+                                  fill="none"
+                                  stroke={
+                                    activeAnim.propKind === "oil_barrel"
+                                      ? "#f97316"
+                                      : activeAnim.propKind === "water_cask"
+                                        ? "#38bdf8"
+                                        : activeAnim.propKind === "rune_pylon"
+                                          ? "#c084fc"
+                                          : "#e7e5e4"
+                                  }
+                                  strokeWidth="4"
+                                  className="combat-prop-blast"
+                                />
+                                {(activeAnim.chainIds ?? []).map((cid, ci) => {
+                                  const cp = propPos.get(cid);
+                                  if (!cp) return null;
+                                  return (
+                                    <circle
+                                      key={`blast-chain-${cid}`}
+                                      cx={cp.x}
+                                      cy={cp.y}
+                                      r="28"
+                                      fill="none"
+                                      stroke="#38bdf8"
+                                      strokeWidth="3"
+                                      className="combat-prop-blast"
+                                      style={{ animationDelay: `${(ci + 1) * 90}ms` }}
+                                    />
+                                  );
+                                })}
+                              </g>
+                            )}
+                          </g>
+                        );
+                      })()}
                     </>
                   );
                 })()}
               </svg>
+              {(state.combat.props?.length || (state.combat.surfaces && (state.combat.surfaces[0] !== "none" || state.combat.surfaces[1] !== "none"))) && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-gold-dim/40 bg-black/45 px-2.5 py-1.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([0, 1] as const).map((side) => {
+                      const sid = state.combat!.surfaces?.[side] ?? "none";
+                      if (sid === "none") return null;
+                      return (
+                        <span
+                          key={`surf-badge-${side}`}
+                          className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${SURFACE_STYLE[sid].badge}`}
+                          title={SURFACE_INFO[sid].desc}
+                        >
+                          {SURFACE_INFO[sid].icon} {side === 0 ? "Links" : "Rechts"}: {SURFACE_INFO[sid].name}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(state.combat.props ?? []).filter((p) => p.intact).map((p) => {
+                      const def = COMBAT_PROPS[p.kind];
+                      const canAct = activeUnit(state.combat!)?.side === 0;
+                      return (
+                        <button
+                          key={`prop-btn-${p.id}`}
+                          className="btn btn-tiny border-gold/55"
+                          disabled={!canAct}
+                          title={def.desc}
+                          onMouseEnter={() => setHoverPropId(p.id)}
+                          onMouseLeave={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
+                          onClick={() => {
+                            sfx(propSfxOf(p.kind));
+                            setHoverPropId(null);
+                            dispatch({ type: "prop", propId: p.id });
+                          }}
+                        >
+                          {def.icon} {def.name} ({p.side === 0 ? "L" : "R"})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {[0, 1].map((side) => (
                   <div key={side}>
