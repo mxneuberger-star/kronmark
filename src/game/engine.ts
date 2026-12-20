@@ -2868,12 +2868,57 @@ export function attackTarget(state: Game, target: number): Game {
   return g;
 }
 
-export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number | null; abilityId: string } | null {
+export const AI_ABILITY_SPEC = {
+  minScoreKronmark: 140,
+  minScoreIron: 110,
+  minScoreRelaxed: 160,
+  killSwingBonus: 520,
+  killConfirmBonus: 90,
+  redundantKillPenalty: 340,
+  dmgDeltaWeight: 4.5,
+  baseDmgWeight: 1.5,
+  retalSavedWeight: 3.0,
+  retalPenaltyWeight: 1.2,
+  overchargePenalty: 6.0,
+  kbWallBonus: 190,
+  kbUnitBonus: 170,
+  kbPropBonus: 260,
+  kbFireBonus: 130,
+  kbDmgWeight: 4.0,
+  comboBonusKronmark: 260,
+  comboBonusIron: 360,
+  flankBonusKronmark: 90,
+  flankBonusIron: 160,
+  exposeBonus: 140,
+  bleedBonus: 110,
+  burnBonus: 120,
+  stunBonus: 150,
+  dispelShieldBonus: 280,
+  pierceArmorBonus: 170,
+  alchVialBonus: 145,
+  rangedTargetBonus: 110,
+  selfWeakenedBonus: 180,
+  selfDangerBonus: 220,
+  selfArenaBonus: 120,
+  selfBulwarkHealBonus: 90,
+  selfSkipOnLethalStrikePenalty: 400,
+} as const;
+
+export interface AiAbilityChoice {
+  unitIdx: number;
+  targetIdx: number | null;
+  abilityId: string;
+  score: number;
+  kill: boolean;
+  reasons: string[];
+  preview: NonNullable<ReturnType<typeof abilityPreview>>;
+}
+
+export function aiChooseAbility(g: Game): AiAbilityChoice | null {
   if (g.mode !== "combat" || !g.combat) return null;
   const c = g.combat;
   const att = activeUnit(c);
-  if (!att || att.side !== 1 || att.count <= 0) return null;
-  if ((att.abilityCd ?? 0) > 0) return null;
+  if (!att || att.side !== 1 || att.count <= 0 || (att.abilityCd ?? 0) > 0) return null;
   // Fairness cap: max 1 AI ability per combat round globally
   if (c.aiAbilityRound === c.round) return null;
   const ab = UNIT_ABILITIES[att.unitId];
@@ -2891,64 +2936,150 @@ export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number |
     .filter((x) => x.u.side === 0 && x.u.count > 0);
   if (!foes.length) return null;
 
+  const S = AI_ABILITY_SPEC;
+  const minScore = diff === "iron" ? S.minScoreIron : diff === "relaxed" ? S.minScoreRelaxed : S.minScoreKronmark;
+  const attHp = stackTotalHp(att);
+
   if (ab.kind === "self") {
     if (att.guard || att.warded) return null;
+    const pv = abilityPreview(g, undefined, true);
+    if (!pv) return null;
+    const reasons: string[] = [];
+    let score = 0;
     const weakened = att.topHp < maxUnitHp * 0.55 || att.count <= 3;
     const arenaFav = c.arenaMod === "highground" || c.arenaMod === "bloodground";
-    const danger = foes.some((f) => {
-      const est = blow(g, f.u, att, sideBonus(g, 0, "attack"), sideBonus(g, 1, "defense"));
-      const curHp = (att.count - 1) * maxUnitHp + att.topHp;
-      return est >= curHp * 0.5;
-    });
-    if (weakened || arenaFav || danger) {
-      return { unitIdx, targetIdx: null, abilityId: ab.id };
+    const danger = foes.some((f) => blow(g, f.u, att, sideBonus(g, 0, "attack"), sideBonus(g, 1, "defense")) >= attHp * 0.5);
+    const canKillWithStrike = foes.some((f) => Boolean(aiEvaluateTarget(g, f.i)?.kill));
+    if (weakened) { score += S.selfWeakenedBonus; reasons.push("geschwächt"); }
+    if (danger) { score += S.selfDangerBonus; reasons.push("Bedrohung"); }
+    if (arenaFav) { score += S.selfArenaBonus; reasons.push("Arena-Vorteil"); }
+    if (att.unitId === "pike" && att.branch === "bulwark" && att.topHp < maxUnitHp) {
+      score += S.selfBulwarkHealBonus;
+      reasons.push("Bollwerk-Heilung");
     }
-    return null;
+    if (canKillWithStrike && (foes.length === 1 || !danger)) {
+      score -= S.selfSkipOnLethalStrikePenalty;
+    }
+    const finalScore = Math.round(score);
+    if (finalScore < minScore) return null;
+    return { unitIdx, targetIdx: null, abilityId: ab.id, score: finalScore, kill: false, reasons, preview: pv };
   }
 
-  let bestIdx: number | null = null;
-  let bestScore = -1e9;
+  const baseByIdx = new Map(foes.map((f) => [f.i, aiEvaluateTarget(g, f.i)]));
+  const anyBaseKill = foes.some((f) => Boolean(baseByIdx.get(f.i)?.kill));
+  let best: AiAbilityChoice | null = null;
+  const defHero = heroForSide(g, 0);
   for (const f of foes) {
     const u = f.u;
+    const pv = abilityPreview(g, f.i, true);
+    if (!pv) continue;
+    const kb = pv.knockback;
+    const kbExtraDmg = kb ? kb.impactDmgTarget + (kb.fireStepDmg ?? 0) : 0;
+    const totalTargetDmg = pv.hit + kbExtraDmg;
     const totalHp = stackTotalHp(u);
-    const isRanged = UNITS[u.unitId].ranged;
-    const flankBonus = diff === "iron" && isFlanking(c, att, u, heroForSide(g, 0)) ? 180 : 0;
-    const combo = evaluateCombatCombo(c, u, ab.id);
-    const comboBonus = diff !== "relaxed" && combo ? (diff === "iron" ? 360 : 260) : 0;
-    let score = -1e9;
-    if (att.unitId === "bow") {
-      // pierce: prioritize warded/guarded/high-def/heavy units or burning targets (slag_burst)
-      const hard = Boolean(u.warded || u.guard || c.siegeWall || UNITS[u.unitId].defense >= 6 || u.unitId === "rider" || u.unitId === "ogre" || u.unitId === "wyrm");
-      if (hard || diff === "iron" || comboBonus > 0) score = (hard ? 500 : 120) - totalHp + flankBonus;
-    } else if (att.unitId === "rider" || att.unitId === "bandit") {
-      // lance / ambush: prioritize backline / ranged or un-exposed targets
-      score = (isRanged ? 500 : 150) + (c.exposed !== f.i ? 120 : 0) - totalHp * 0.5 + flankBonus;
-    } else if (att.unitId === "wolf") {
-      // rend: prioritize healthy stacks not yet bleeding, or bleeding+exposed combo
-      if ((u.bleeding ?? 0) === 0 || comboBonus > 0) score = totalHp + (isRanged ? 100 : 0) + flankBonus;
-    } else if (att.unitId === "ogre") {
-      // smash: stun highest-initiative / ranged target
-      score = initiative(u) * 60 + (isRanged ? 180 : 0) + ((u.abilityCd ?? 0) === 0 ? 80 : 0) + flankBonus;
-    } else if (att.unitId === "wyrm") {
-      // breath: highest threat target
-      score = u.count * UNITS[u.unitId].max * 10 + (isRanged ? 220 : 0) + (u.unitId === "rider" ? 150 : 0) + flankBonus;
-    } else if (att.unitId === "alchemist") {
-      score = totalHp * 0.6 + (isRanged ? 140 : 100) + flankBonus;
-    } else if (att.unitId === "automaton") {
-      const hard = Boolean(u.guard || u.warded || UNITS[u.unitId].defense >= 6);
-      score = (hard ? 420 : 180) + totalHp * 0.3 + flankBonus;
-    } else if (att.unitId === "inquisitor") {
-      const shielded = Boolean(u.guard || u.warded);
-      score = (shielded ? 600 : 200) + (c.exposed !== f.i ? 150 : 0) + flankBonus;
+    const abKill = totalTargetDmg >= totalHp;
+    const winsCombat = abKill && foes.length === 1;
+    const abBack = pv.back ?? 0;
+    const burnSelf = pv.overchargeBurn ?? 0;
+    // Selbstschutz-Guard: keine selbstzerstörerische Fähigkeit, solange der Kampf nicht gewonnen wird
+    if (burnSelf + abBack >= attHp && !winsCombat) continue;
+
+    // Niemals einen garantierten Kill für reines Anchippen opfern
+    if (anyBaseKill && !abKill) continue;
+    const base = baseByIdx.get(f.i) ?? null;
+    const baseHit = base?.estimatedHit ?? 0;
+    const baseRetal = base?.estimatedRetaliation ?? 0;
+    const baseKill = Boolean(base?.kill);
+    const dmgDelta = totalTargetDmg - baseHit;
+    const retalSaved = Math.max(0, baseRetal - abBack);
+
+    const reasons: string[] = [];
+    let score = pv.hit * S.baseDmgWeight + Math.max(0, dmgDelta) * S.dmgDeltaWeight;
+
+    if (abKill && !baseKill) {
+      score += S.killSwingBonus;
+      reasons.push("Todesstoß");
+    } else if (abKill && baseKill) {
+      const extraUtility =
+        retalSaved >= 8 ||
+        Boolean(pv.combo) ||
+        Boolean(kb && kb.collision === "unit" && kb.impactDmgOther > 0);
+      if (extraUtility) {
+        score += S.killConfirmBonus;
+      } else {
+        score -= S.redundantKillPenalty;
+      }
     }
-    if (score > -1e8) score += comboBonus;
-    if (score > bestScore) {
-      bestScore = score;
-      bestIdx = f.i;
+
+    if (retalSaved > 0) {
+      score += retalSaved * S.retalSavedWeight;
+      reasons.push("Gegenschlag vermieden");
+    }
+    if (abBack > 0) score -= abBack * S.retalPenaltyWeight;
+
+    if (kb && diff !== "relaxed") {
+      if (kb.collision === "wall") {
+        score += S.kbWallBonus + kb.impactDmgTarget * S.kbDmgWeight;
+        reasons.push("Wand-Rückstoß");
+      } else if (kb.collision === "unit") {
+        score += S.kbUnitBonus + (kb.impactDmgTarget + kb.impactDmgOther) * S.kbDmgWeight;
+        reasons.push("Kollision");
+      } else if (kb.collision === "prop") {
+        score += S.kbPropBonus + kbExtraDmg * S.kbDmgWeight;
+        reasons.push("Objekt-Rückstoß");
+      } else if (kb.moved && (kb.fireStepDmg ?? 0) > 0) {
+        score += S.kbFireBonus + (kb.fireStepDmg ?? 0) * S.kbDmgWeight;
+        reasons.push("Feuer-Rückstoß");
+      }
+    }
+
+    if (pv.combo && diff !== "relaxed") {
+      score += diff === "iron" ? S.comboBonusIron : S.comboBonusKronmark;
+      reasons.push(pv.combo.label);
+    }
+
+    if (isFlanking(c, att, u, defHero)) {
+      score += diff === "iron" ? S.flankBonusIron : S.flankBonusKronmark;
+      reasons.push("Flanke");
+    }
+
+    if (ab.id === "archon_seal" && (u.guard || u.warded)) {
+      score += S.dispelShieldBonus;
+      reasons.push("Schildbruch");
+    }
+    if (ab.ignoreDefense && (u.guard || u.warded || c.siegeWall || UNITS[u.unitId].defense >= 6)) {
+      score += S.pierceArmorBonus;
+      reasons.push("Rüstungsbruch");
+    }
+    if (!abKill) {
+      if (ab.expose && c.exposed !== f.i) { score += S.exposeBonus; reasons.push("Bloßlegen"); }
+      if ((ab.bleed ?? 0) > 0 && (u.bleeding ?? 0) === 0 && u.unitId !== "automaton") {
+        score += S.bleedBonus;
+        reasons.push("Blutung");
+      }
+      if ((ab.burn ?? 0) > 0 && (u.burning ?? 0) === 0 && u.unitId !== "automaton") {
+        score += S.burnBonus;
+        reasons.push("Brand");
+      }
+      if ((ab.stun ?? 0) > 0 && !u.acted) {
+        score += S.stunBonus + initiative(u) * 12;
+        reasons.push("Betäubung");
+      }
+    }
+    if (ab.id === "alch_vial" && c.grid && u.x != null && u.y != null) {
+      score += S.alchVialBonus;
+      reasons.push("Alchemie-Fläche");
+    }
+    if (UNITS[u.unitId].ranged) score += S.rangedTargetBonus;
+    if (burnSelf > 0) score -= burnSelf * S.overchargePenalty;
+
+    const s = Math.round(score);
+    if (s < minScore) continue;
+    if (!best || s > best.score || (s === best.score && f.i < (best.targetIdx ?? 1e9))) {
+      best = { unitIdx, targetIdx: f.i, abilityId: ab.id, score: s, kill: abKill, reasons, preview: pv };
     }
   }
-  if (bestIdx == null || bestScore <= -1e8) return null;
-  return { unitIdx, targetIdx: bestIdx, abilityId: ab.id };
+  return best;
 }
 
 const AI_SCORE_KILL = 1_000_000;

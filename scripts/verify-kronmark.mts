@@ -124,6 +124,7 @@ import {
   activeCoopPlayer,
   coopSummary,
   sendCoopResources,
+  AI_ABILITY_SPEC,
   aiChooseAbility,
   explored,
   inSight,
@@ -8239,6 +8240,202 @@ function totalHp(u: Combatant) {
       JSON.stringify(detA) === JSON.stringify(detLoaded) &&
       JSON.stringify(scDetA) === JSON.stringify(scDetLoaded),
     JSON.stringify({ detA, detB, detLoaded, scDetA, scDetLoaded })
+  );
+}
+
+// 286-291. Deterministische Vorschau-basierte KI-Fähigkeitswahl (AI_ABILITY_SPEC, AiAbilityChoice, aiChooseAbility)
+{
+  const makeAbGrid = (): CombatGridTile[] =>
+    Array.from({ length: COMBAT_GRID_COLS * COMBAT_GRID_ROWS }, () => ({ surface: "none" as const, obstacle: false, ttl: 0 }));
+
+  const makeAbCombat = (units: Combatant[], grid?: CombatGridTile[], diff: "relaxed" | "kronmark" | "iron" = "kronmark"): Game => {
+    const g = newGame(286, "off", 60, diff);
+    g.mode = "combat";
+    g.combat = {
+      units,
+      order: units.map((_, i) => i),
+      cursor: 0,
+      round: 1,
+      log: [],
+      kind: "monster",
+      monsterIndex: null,
+      destX: 5,
+      destY: 5,
+      standX: 4,
+      standY: 5,
+      waitPhase: false,
+      prize: 10,
+      relicUsed: false,
+      guardUsed: false,
+      volley: false,
+      bannerStrike: false,
+      sureLuck: false,
+      exposed: null,
+      terrain: "grass",
+      ...(grid ? { grid } : {}),
+    };
+    return g;
+  };
+
+  // 286. Kill-Swing (Fähigkeit tötet, normaler Schlag nicht) & Overkill-Sparsamkeit (redundanter Kill -> null)
+  const gSwing = makeAbCombat([
+    makeUnit(1, "bow", 10, { haste: 5, x: 7, y: 2, mp: 4 }),
+    makeUnit(0, "pike", 4, { x: 2, y: 2, mp: 4, guard: true }),
+    makeUnit(0, "pike", 12, { x: 2, y: 4, mp: 4 }),
+  ], makeAbGrid(), "kronmark");
+  // Stelle sicher, dass normaler Schlag Ziel 1 knapp am Leben lässt, pierce (ignoreDefense + 1.25x) aber tötet
+  const baseEv1 = aiEvaluateTarget(gSwing, 1)!;
+  const pvPierce1 = abilityPreview(gSwing, 1, true)!;
+  const swingHp = Math.max(baseEv1.estimatedHit + 1, Math.min(pvPierce1.hit, baseEv1.estimatedHit + 12));
+  const pikeMaxHp = UNITS.pike.health;
+  gSwing.combat!.units[1].count = Math.max(1, Math.ceil(swingHp / pikeMaxHp));
+  gSwing.combat!.units[1].topHp = swingHp - (gSwing.combat!.units[1].count - 1) * pikeMaxHp;
+  const swingChoice = aiChooseAbility(gSwing);
+  const gSwingAfter = aiStrike(gSwing);
+  const swingAct = gSwingAfter.combat!.lastAction!;
+
+  // Redundanter Kill: 12 Wölfe vs. 1 Bogenschütze mit 1 LP (+ weiterer Spieler-Stack) -> normaler Schlag tötet ohne Cooldown
+  const gRedundant = makeAbCombat([
+    makeUnit(1, "wolf", 12, { haste: 5, x: 3, y: 2, mp: 5 }),
+    makeUnit(0, "bow", 1, { topHp: 1, x: 2, y: 2, mp: 4 }),
+    makeUnit(0, "pike", 20, { x: 0, y: 4, mp: 4 }),
+  ], makeAbGrid(), "kronmark");
+  const redundantChoice = aiChooseAbility(gRedundant);
+  const gRedundantAfter = aiStrike(gRedundant);
+
+  check(
+    "KI-Fähigkeitswahl: Kill-Swing (Todesstoß) mit 100 % Parität & Overkill-Sparsamkeit (redundanter Kill -> null)",
+    AI_ABILITY_SPEC.killSwingBonus > AI_ABILITY_SPEC.redundantKillPenalty &&
+      swingChoice !== null &&
+      swingChoice.targetIdx === 1 &&
+      swingChoice.abilityId === "pierce" &&
+      swingChoice.kill === true &&
+      swingChoice.reasons.includes("Todesstoß") &&
+      swingAct.kind === "ability" &&
+      swingAct.dmg === swingChoice.preview.hit &&
+      swingAct.killedAll === true &&
+      redundantChoice === null &&
+      gRedundantAfter.combat!.lastAction!.kind === "melee",
+    JSON.stringify({
+      swingChoice: swingChoice ? { targetIdx: swingChoice.targetIdx, score: swingChoice.score, kill: swingChoice.kill, reasons: swingChoice.reasons } : null,
+      swingAct: { kind: swingAct.kind, dmg: swingAct.dmg, killedAll: swingAct.killedAll },
+      redundantChoice,
+      redundantKind: gRedundantAfter.combat!.lastAction!.kind,
+    })
+  );
+
+  // 287. Schildbruch & Gegenschlag-Vermeidung (Inquisitor Archon-Siegel bevorzugt geschütztes Ziel)
+  const gDispel = makeAbCombat([
+    makeUnit(1, "inquisitor", 6, { haste: 6, x: 3, y: 2, mp: 5 }),
+    makeUnit(0, "pike", 12, { x: 2, y: 1, mp: 4 }),
+    makeUnit(0, "pike", 12, { x: 2, y: 2, mp: 4, guard: true, warded: true }),
+  ], makeAbGrid(), "kronmark");
+  const dispelChoice = aiChooseAbility(gDispel);
+  const gDispelAfter = aiStrike(gDispel);
+  const dispelAct = gDispelAfter.combat!.lastAction!;
+  const targetAfterDispel = gDispelAfter.combat!.units[2];
+  check(
+    "KI-Fähigkeitswahl: Archon-Siegel priorisiert Schildbruch & Gegenschlag-Vermeidung mit 100 % Parität",
+    dispelChoice !== null &&
+      dispelChoice.targetIdx === 2 &&
+      dispelChoice.abilityId === "archon_seal" &&
+      dispelChoice.reasons.includes("Schildbruch") &&
+      dispelChoice.reasons.includes("Gegenschlag vermieden") &&
+      dispelAct.kind === "ability" &&
+      dispelAct.dmg === dispelChoice.preview.hit &&
+      dispelAct.backDmg === 0 &&
+      targetAfterDispel.guard === false &&
+      targetAfterDispel.warded === false,
+    JSON.stringify({
+      dispelChoice: dispelChoice ? { targetIdx: dispelChoice.targetIdx, score: dispelChoice.score, reasons: dispelChoice.reasons } : null,
+      dispelAct: { kind: dispelAct.kind, dmg: dispelAct.dmg, backDmg: dispelAct.backDmg },
+      afterShields: { guard: targetAfterDispel.guard, warded: targetAfterDispel.warded },
+    })
+  );
+
+  // 288. Rückstoß-Payoff (Oger Erdbeben-Hieb wählt Wand-Rückstoß-Ziel mit 100 % Knockback-Parität)
+  const gKbAb = makeAbCombat([
+    makeUnit(1, "ogre", 5, { haste: 6, x: 1, y: 2, mp: 4 }),
+    makeUnit(0, "pike", 14, { x: 2, y: 2, mp: 4 }), // freier Raum Richtung x=3
+    makeUnit(0, "pike", 14, { x: 0, y: 2, mp: 4 }), // direkt an der West-Wand (x=0) -> Wand-Aufprall!
+  ], makeAbGrid(), "kronmark");
+  const kbChoice = aiChooseAbility(gKbAb);
+  const gKbAfter = aiStrike(gKbAb);
+  const kbAct = gKbAfter.combat!.lastAction!;
+  check(
+    "KI-Fähigkeitswahl: Oger Erdbeben-Hieb bevorzugt Wand-Rückstoß mit 100 % Parität",
+    kbChoice !== null &&
+      kbChoice.targetIdx === 2 &&
+      kbChoice.abilityId === "smash" &&
+      kbChoice.reasons.includes("Wand-Rückstoß") &&
+      kbChoice.preview.knockback?.collision === "wall" &&
+      kbAct.kind === "ability" &&
+      kbAct.dmg === kbChoice.preview.hit &&
+      kbAct.knockback?.collision === "wall" &&
+      kbAct.knockback?.impactDmgTarget === kbChoice.preview.knockback.impactDmgTarget,
+    JSON.stringify({
+      kbChoice: kbChoice ? { targetIdx: kbChoice.targetIdx, score: kbChoice.score, reasons: kbChoice.reasons, kb: kbChoice.preview.knockback } : null,
+      kbAct: { kind: kbAct.kind, dmg: kbAct.dmg, kb: kbAct.knockback },
+    })
+  );
+
+  // 289. Selbst-Fähigkeit Schildwall: aktiv bei Schwächung/Bedrohung, aber NICHT statt sicherem Sieges-Kill
+  const gSelfDanger = makeAbCombat([
+    makeUnit(1, "pike", 3, { haste: 6, topHp: 4, x: 4, y: 2, mp: 4 }),
+    makeUnit(0, "rider", 12, { x: 3, y: 2, mp: 5 }),
+  ], makeAbGrid(), "kronmark");
+  const selfDangerChoice = aiChooseAbility(gSelfDanger);
+
+  const gSelfLethal = makeAbCombat([
+    makeUnit(1, "pike", 3, { haste: 6, topHp: 4, x: 4, y: 2, mp: 4 }),
+    makeUnit(0, "bow", 1, { topHp: 1, x: 3, y: 2, mp: 4 }),
+  ], makeAbGrid(), "kronmark");
+  const selfLethalChoice = aiChooseAbility(gSelfLethal);
+  const gSelfLethalAfter = aiStrike(gSelfLethal);
+  check(
+    "KI-Fähigkeitswahl: Schildwall bei Bedrohung/Schwächung, aber Verzicht bei sofortigem Normal-Kill",
+    selfDangerChoice !== null &&
+      selfDangerChoice.abilityId === "shieldwall" &&
+      selfDangerChoice.targetIdx === null &&
+      selfDangerChoice.reasons.includes("geschwächt") &&
+      selfLethalChoice === null &&
+      gSelfLethalAfter.mode === "map" &&
+      gSelfLethalAfter.combat === null,
+    JSON.stringify({
+      selfDangerChoice: selfDangerChoice ? { abilityId: selfDangerChoice.abilityId, score: selfDangerChoice.score, reasons: selfDangerChoice.reasons } : null,
+      selfLethalChoice,
+      selfLethalMode: gSelfLethalAfter.mode,
+    })
+  );
+
+  // 290. Selbstschutz-Guard: keine selbstzerstörerische Fähigkeit durch tödlichen Gegenschlag (außer Kampfsieg)
+  const gSuicide = makeAbCombat([
+    makeUnit(1, "wolf", 1, { haste: 8, topHp: 2, x: 3, y: 2, mp: 5 }),
+    makeUnit(0, "ogre", 10, { x: 2, y: 2, mp: 4 }), // Gegenschlag tötet den 2-LP-Wolf sicher
+    makeUnit(0, "pike", 10, { x: 2, y: 3, mp: 4 }), // 2 Gegner -> kein Kampfsieg
+  ], makeAbGrid(), "kronmark");
+  const suicideChoice = aiChooseAbility(gSuicide);
+  check(
+    "KI-Fähigkeitswahl: Selbstschutz-Guard blockiert selbstzerstörerische Fähigkeit bei tödlichem Gegenschlag",
+    suicideChoice === null,
+    JSON.stringify({ suicideChoice })
+  );
+
+  // 291. 100 % Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität
+  const snapBefore = JSON.stringify(gDispel.combat);
+  const detAb1 = aiChooseAbility(gDispel);
+  const detAb2 = aiChooseAbility(gDispel);
+  const snapAfter = JSON.stringify(gDispel.combat);
+  const rawAbSave = exportSaveJson(gDispel);
+  const loadedAbSave = importSaveJson(rawAbSave);
+  const detAbLoaded = loadedAbSave ? aiChooseAbility(loadedAbSave) : null;
+  check(
+    "KI-Fähigkeitswahl: 100 % Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität",
+    detAb1 !== null &&
+      snapBefore === snapAfter &&
+      JSON.stringify(detAb1) === JSON.stringify(detAb2) &&
+      JSON.stringify(detAb1) === JSON.stringify(detAbLoaded),
+    JSON.stringify({ pure: snapBefore === snapAfter, same: JSON.stringify(detAb1) === JSON.stringify(detAb2), loadedSame: JSON.stringify(detAb1) === JSON.stringify(detAbLoaded) })
   );
 }
 
