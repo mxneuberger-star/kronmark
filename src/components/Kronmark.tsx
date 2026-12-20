@@ -638,9 +638,12 @@ export function Kronmark() {
       engine.spawnDebrisBurst(tPos.x, tPos.y, 24, "wood", dirX, 1.15);
       engine.spawnDebrisBurst(tPos.x, tPos.y, 14, "ember", dirX, 1.0);
       engine.spawnShockwave(tPos.x, tPos.y, "#f97316", 128, 300);
+      sfx("debrisWood");
+      sfx("shockwave");
     } else if (activeAnim.kind === "spell") {
       engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "bolt", "#38bdf8");
       engine.spawnShockwave(tPos.x, tPos.y, "#a855f7", 118, 260);
+      sfx("shockwave");
     } else if (activeAnim.kind === "ability") {
       engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "flask", "#f97316");
       engine.spawnDebrisBurst(tPos.x, tPos.y, 18, "spark", dirX, 1.1);
@@ -651,7 +654,11 @@ export function Kronmark() {
       const heavy = Boolean(activeAnim.flanking || (activeAnim.dmg ?? 0) >= 35);
       engine.spawnDebrisBurst(tPos.x, tPos.y, heavy ? 20 : 12, "metal", dirX, heavy ? 1.15 : 0.85);
       engine.spawnDebrisBurst(tPos.x, tPos.y, heavy ? 12 : 6, "slag", dirX, 0.9);
-      if (heavy) engine.spawnShockwave(tPos.x, tPos.y, "#f6c96a", 95, 220);
+      if (heavy) {
+        engine.spawnShockwave(tPos.x, tPos.y, "#f6c96a", 95, 220);
+        sfx("debrisMetal");
+        sfx("shockwave");
+      }
     }
   }, [activeAnim]);
   useEffect(() => {
@@ -2045,7 +2052,7 @@ export function Kronmark() {
                                         className="btn btn-tiny btn-primary flex flex-col items-start text-left"
                                         style={{ padding: "5px 7px", height: "auto" }}
                                         onClick={() => {
-                                          sfx("build");
+                                          sfx("evolve");
                                           dispatch({ type: "replace", game: evolveUnitStack(state, s.unitId, eid as EvolutionId) });
                                         }}
                                       >
@@ -2125,7 +2132,7 @@ export function Kronmark() {
                                     className={`btn btn-tiny ${overcharged ? "btn-primary" : ""}`}
                                     title={OVERCHARGE_SPEC.blurb}
                                     onClick={() => {
-                                      sfx("click");
+                                      sfx("transmute");
                                       dispatch({ type: "replace", game: toggleArtifactOvercharge(state, artId) });
                                     }}
                                   >
@@ -2147,7 +2154,7 @@ export function Kronmark() {
                                         className={`btn btn-tiny text-left ${active ? "btn-primary" : ""}`}
                                         title={cd.blurb}
                                         onClick={() => {
-                                          sfx("build");
+                                          sfx("transmute");
                                           dispatch({ type: "replace", game: socketGnosisCore(state, artId, cid as GnosisCoreId) });
                                         }}
                                       >
@@ -2199,7 +2206,7 @@ export function Kronmark() {
                             disabled={!transTarget || !transSac}
                             onClick={() => {
                               if (!transTarget || !transSac) return;
-                              sfx("build");
+                              sfx("transmute");
                               dispatch({ type: "replace", game: transmuteArtifacts(state, transTarget, transSac) });
                               setTransTarget("");
                               setTransSac("");

@@ -85,6 +85,12 @@ export type SoundKind =
   | "e33Windup"
   | "e33Impact"
   | "e33HeavyImpact"
+  | "debrisWood"
+  | "debrisMetal"
+  | "wallSlam"
+  | "shockwave"
+  | "evolve"
+  | "transmute"
   | "error";
 
 export const SOUND_KINDS: readonly SoundKind[] = [
@@ -94,7 +100,7 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
   "season", "tribute", "provoke", "burn", "bleed",
   "branch", "altar", "crypt", "caravan", "mercenary",
-  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "e33Windup", "e33Impact", "e33HeavyImpact", "error",
+  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave", "evolve", "transmute", "error",
 ] as const;
 
 let ctx: AudioContext | null = null;
@@ -178,6 +184,10 @@ const KIND_COOLDOWN: Partial<Record<SoundKind, number>> = {
   click: 0.04,
   edhover: 0.06,
   edselect: 0.12,
+  debrisWood: 0.08,
+  debrisMetal: 0.08,
+  wallSlam: 0.1,
+  shockwave: 0.12,
 };
 
 function chainFactor(audio: AudioContext, kind: SoundKind): number {
@@ -333,7 +343,7 @@ function noiseBurst(
   src.stop(now + duration + 0.02);
 }
 
-const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "e33Windup", "e33Impact", "e33HeavyImpact"]);
+const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave"]);
 
 /**
  * Grimdark / Diablo- & Warhammer-40k-inspiriertes Layer-Klangprofil:
@@ -815,6 +825,66 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       noiseSweep(audio, 0.46, v * 0.55, "lowpass", 2200, 160, 0.95, 0.02);
       tone(audio, 523, 0.22, v * 0.18, "triangle", 0.02, 294, 2600);
       duckAmbient(audio, 0.42, 0.85);
+      break;
+    case "debrisWood": {
+      const c = chainFactor(audio, kind);
+      const w = v * c;
+      // Splittern + 2 schwere, gedämpfte Boden-Abpraller (kein Gummi-Bounce)
+      noiseBurst(audio, 0.055, w * 0.62, "bandpass", jit(1150, 0.15), 1.6, 0);
+      tone(audio, jit(210, 0.12), 0.06, w * 0.45, "triangle", 0, 95, 1100);
+      noiseBurst(audio, 0.038, w * 0.34, "bandpass", jit(920, 0.18), 2.0, 0.13);
+      tone(audio, jit(175, 0.12), 0.04, w * 0.25, "triangle", 0.13, 88, 900);
+      noiseBurst(audio, 0.028, w * 0.18, "bandpass", jit(780, 0.18), 2.2, 0.23);
+      break;
+    }
+    case "debrisMetal": {
+      const c = chainFactor(audio, kind);
+      const w = v * c;
+      // Klirrende Metall-/Schlacke-Splitter + Abprall
+      noiseBurst(audio, 0.045, w * 0.52, "highpass", 2800, 1.1, 0);
+      tone(audio, jit(1380, 0.08), 0.16, w * 0.28, "triangle", 0, 1120, 4200);
+      tone(audio, jit(2090, 0.08), 0.12, w * 0.2, "sine", 0.015, 1890, 4800);
+      tone(audio, jit(1640, 0.1), 0.09, w * 0.16, "triangle", 0.12, 1480, 4000);
+      tone(audio, jit(1240, 0.1), 0.07, w * 0.1, "sine", 0.21, 1160, 3600);
+      break;
+    }
+    case "wallSlam": {
+      const c = chainFactor(audio, kind);
+      const w = v * c;
+      // Schwerer Wand-/Säulen-Aufprall beim Knockback
+      tone(audio, jit(78, 0.06), 0.38, w * 0.95, "sine", 0, 24, 240);
+      tone(audio, jit(148, 0.08), 0.22, w * 0.58, "sawtooth", 0.004, 38, 620);
+      noiseBurst(audio, 0.08, w * 0.72, "lowpass", 880, 1.1, 0);
+      noiseSweep(audio, 0.32, w * 0.34, "bandpass", 1100, 260, 1.2, 0.04);
+      duckAmbient(audio, 0.48, 0.6);
+      break;
+    }
+    case "shockwave": {
+      const c = chainFactor(audio, kind);
+      const w = v * c;
+      // Radiale Druckwelle (drückt Nebel & Splitter weg)
+      tone(audio, 64, 0.52, w * 0.88, "sine", 0, 24, 210);
+      noiseSweep(audio, 0.56, w * 0.62, "lowpass", 950, 110, 0.9, 0.01, 0.025);
+      noiseBurst(audio, 0.045, w * 0.48, "bandpass", 1800, 1.2, 0);
+      duckAmbient(audio, 0.45, 0.75);
+      break;
+    }
+    case "evolve":
+      // Permanente Einheiten-Weihe (T1 -> T4)
+      tone(audio, 146.8, 0.34, v * 0.58, "sawtooth", 0, 146.8, 980, "ui");
+      tone(audio, 220, 0.38, v * 0.48, "triangle", 0.08, 220, 1500, "ui");
+      tone(audio, 293.7, 0.52, v * 0.52, "triangle", 0.16, 293.7, 2100, "ui");
+      tone(audio, 440, 0.64, v * 0.28, "sine", 0.24, 440, 2800, "ui");
+      noiseBurst(audio, 0.06, v * 0.22, "bandpass", 2400, 1.8, 0.16, "ui");
+      duckAmbient(audio, 0.65, 0.85);
+      break;
+    case "transmute":
+      // Reliquiar-Schmiede: Gnosis-Kern-Fassung, Transmutation & Okkulte Überladung
+      tone(audio, 165, 0.42, v * 0.45, "sawtooth", 0, 330, 1200, "ui");
+      noiseSweep(audio, 0.38, v * 0.24, "bandpass", 520, 2800, 3.2, 0.02, 0.04, "ui");
+      tone(audio, 587.3, 0.28, v * 0.42, "triangle", 0.24, 659.3, 2600, "ui");
+      tone(audio, 880, 0.36, v * 0.28, "sine", 0.3, 880, 3400, "ui");
+      duckAmbient(audio, 0.68, 0.7);
       break;
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);
