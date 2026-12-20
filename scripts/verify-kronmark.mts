@@ -151,6 +151,7 @@ import {
   getReachableCells,
   getCombatPath,
   moveCombatUnit,
+  combatMovePreview,
   APPROACH_SCORE_SPEC,
   scoreApproachCell,
   pickApproachCell,
@@ -9287,6 +9288,98 @@ function totalHp(u: Combatant) {
       JSON.stringify(pv1) === JSON.stringify(pv2) &&
       JSON.stringify(pv1) === JSON.stringify(pv3),
     JSON.stringify({ mutated: snapAuto !== JSON.stringify(gWinScene), same12: JSON.stringify(pv1) === JSON.stringify(pv2), same13: JSON.stringify(pv1) === JSON.stringify(pv3) }),
+  );
+}
+
+// 196. Deterministische Bewegungs-Vorschau: combatMovePreview() === moveCombatUnit()
+{
+  const mkMoveScene = (fireCols: number[], pikeCount: number, pikeTopHp: number, pikeMp: number, unitId = "pike") => {
+    const g = newGame(196, "foe", 60, "kronmark");
+    g.mode = "combat";
+    const grid = Array.from({ length: COMBAT_GRID_COLS * COMBAT_GRID_ROWS }, (_, i) => {
+      const x = i % COMBAT_GRID_COLS;
+      return { x, y: Math.floor(i / COMBAT_GRID_COLS), surface: (fireCols.includes(x) ? "fire" : "none") as "fire" | "none", ttl: fireCols.includes(x) ? 2 : 0, propId: null };
+    });
+    g.combat = {
+      units: [
+        { side: 0, unitId, count: pikeCount, topHp: pikeTopHp, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 1, y: 2, mp: pikeMp, maxMp: pikeMp },
+        { side: 1, unitId: "wolf", count: 6, topHp: 10, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 7, y: 2, mp: 5, maxMp: 5 },
+      ],
+      order: [0, 1], cursor: 0, round: 1, log: [], kind: "monster", monsterIndex: null,
+      destX: 5, destY: 5, standX: 4, standY: 5, waitPhase: false, prize: 50, relicUsed: false, guardUsed: false,
+      volley: false, bannerStrike: false, sureLuck: false, exposed: null, props: [], surfaces: { 0: "none", 1: "none" }, grid,
+    } as unknown as NonNullable<typeof g.combat>;
+    return g;
+  };
+  const parity = (pv: NonNullable<ReturnType<typeof combatMovePreview>>, mv: ReturnType<typeof moveCombatUnit>) => {
+    const mu = mv.combat ? mv.combat.units[pv.actorIdx] : null;
+    const endsOk = pv.endsCombat === "lose" ? mv.mode !== "combat" && !mv.combat : mv.mode === "combat";
+    return endsOk && (pv.endsCombat === "lose" || (mu !== null && mu.x === pv.to.x && mu.y === pv.to.y && (mu.mp ?? 0) === pv.mpAfter && mu.count === pv.survivingCount && ((mu.burning ?? 0) > 0) === pv.appliesBurning));
+  };
+
+  // Normaler Zug
+  const gN = mkMoveScene([], 10, 12, 3);
+  const snapN = JSON.stringify(gN);
+  const pvN = combatMovePreview(gN, 3, 2);
+  const mvN = moveCombatUnit(gN, 3, 2);
+  check(
+    "Bewegungs-Vorschau: normaler Zug 100 % Parität mit moveCombatUnit & Input unverändert",
+    pvN !== null && pvN.to.x === 3 && pvN.to.y === 2 && pvN.mpAfter === 1 && pvN.cost === 2 && pvN.survivingCount === 10 &&
+      pvN.hazardDmg === 0 && pvN.hazardSteps === 0 && !pvN.fatal && pvN.endsCombat === null && parity(pvN, mvN) && snapN === JSON.stringify(gN),
+    JSON.stringify(pvN),
+  );
+
+  // Feuer-Hazard-Pfad (mehrschrittig, Verluste)
+  const gF = mkMoveScene([2, 3], 5, 1, 6);
+  const pvF = combatMovePreview(gF, 4, 2);
+  const mvF = moveCombatUnit(gF, 4, 2);
+  const mvFu = mvF.combat!.units[0];
+  check(
+    "Bewegungs-Vorschau: Feuer-Hazard mehrschrittig (hazardSteps, hazardDmg, Verluste, Brand) === moveCombatUnit",
+    pvF !== null && pvF.hazardSteps === 2 && pvF.hazardDmg > 0 && pvF.unitLosses > 0 && pvF.appliesBurning &&
+      pvF.survivingCount === mvFu.count && pvF.unitLosses === 5 - mvFu.count && pvF.path.length === 3 &&
+      mvF.combat!.log.some((l) => l.includes(`Feuer −${pvF.hazardDmg} LP`)) && parity(pvF, mvF),
+    JSON.stringify({ pvF, mvFu }),
+  );
+
+  // Tödlicher Feuer-Hazard-Pfad (letzter eigener Stapel)
+  const gD = mkMoveScene([2, 3], 1, 1, 6);
+  const snapD = JSON.stringify(gD);
+  const pvD = combatMovePreview(gD, 4, 2);
+  const mvD = moveCombatUnit(gD, 4, 2);
+  check(
+    "Bewegungs-Vorschau: tödlicher Feuerpfad stoppt am Todesfeld, Niederlage === moveCombatUnit",
+    pvD !== null && pvD.fatal && pvD.survivingCount === 0 && pvD.to.x === 2 && pvD.to.y === 2 && pvD.path.length === 1 &&
+      pvD.hazardSteps === 1 && pvD.unitLosses === 1 && pvD.endsCombat === "lose" && parity(pvD, mvD) &&
+      pvD.summaryDe.includes("Niederlage") && snapD === JSON.stringify(gD),
+    JSON.stringify({ pvD, mode: mvD.mode }),
+  );
+
+  // Taktische Zielfeld-Analyse (Fernkämpfer neben Gegner)
+  const rangedId = Object.keys(UNITS).find((k) => UNITS[k as keyof typeof UNITS].ranged) as string;
+  const gT = mkMoveScene([6], 4, 10, 8, rangedId);
+  const pvT = combatMovePreview(gT, 6, 2);
+  const pvT2 = combatMovePreview(gT, 4, 2);
+  check(
+    "Bewegungs-Vorschau: Zielfeld-Analyse (Oberfläche, Deckung, angrenzende Gegner, Fernkampf gebunden, Belagerungsdeckung)",
+    pvT !== null && pvT2 !== null && pvT.destinationSurface === "fire" && pvT.destinationCover === null &&
+      pvT.adjacentEnemies === 1 && pvT.rangedEngaged && pvT.siegeCoverReduction === 0 &&
+      pvT2.destinationSurface === "none" && pvT2.adjacentEnemies === 0 && !pvT2.rangedEngaged,
+    JSON.stringify({ pvT, pvT2 }),
+  );
+
+  // Randfälle & Determinismus
+  const gE = mkMoveScene([], 10, 12, 3);
+  gE.combat!.order = [1, 0];
+  const gMap = mkMoveScene([], 10, 12, 3);
+  gMap.mode = "map";
+  const r1 = combatMovePreview(gF, 4, 2);
+  const r2 = combatMovePreview(gF, 4, 2);
+  check(
+    "Bewegungs-Vorschau: unerreichbar/Nicht-Kampf/Gegnerzug -> null & bit-identische Wiederholung",
+    combatMovePreview(gN, 8, 4) === null && combatMovePreview(gN, 7, 2) === null && combatMovePreview(gMap, 3, 2) === null &&
+      combatMovePreview(gE, 3, 2) === null && combatMovePreview(gE, 6, 2, 1) !== null && JSON.stringify(r1) === JSON.stringify(r2),
+    JSON.stringify(r1),
   );
 }
 

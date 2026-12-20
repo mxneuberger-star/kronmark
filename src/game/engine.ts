@@ -10758,6 +10758,151 @@ export function getCombatPath(state: Game, tx: number, ty: number, unitIdx?: num
   return computeCombatPath(c, idx, tx, ty);
 }
 
+interface CombatPathWalkResult {
+  fireDmg: number;
+  hazardSteps: number;
+  steps: CombatReachCell[];
+}
+
+// Single Source of Truth für den Pfadlauf (Feuerschaden, Brand, Verluste, MP-Abzug); mutiert nur die übergebene Kopie
+function walkCombatPath(g: Game, att: Combatant, path: CombatReachCell[]): CombatPathWalkResult {
+  const lastStep = path[path.length - 1];
+  const steps: CombatReachCell[] = [];
+  let fireDmg = 0;
+  let hazardSteps = 0;
+  for (const step of path) {
+    att.x = step.x;
+    att.y = step.y;
+    steps.push({ ...step });
+    if (step.hazard && att.count > 0) {
+      const fd = fireStepDamage(g, att);
+      applyDamage(att, fd);
+      att.burning = Math.max(att.burning ?? 0, 1);
+      fireDmg += fd;
+      hazardSteps += 1;
+      if (att.count <= 0) break;
+    }
+  }
+  att.mp = Math.max(0, (att.mp ?? 0) - lastStep.cost);
+  return { fireDmg, hazardSteps, steps };
+}
+
+// Kampfende bei Totalverlust nach dem Pfadlauf (identisch für Zug und Vorschau)
+function settleCombatWalkLoss(g: Game, c: Combat, att: Combatant): "lose" | null {
+  if (att.count > 0) return null;
+  att.acted = true;
+  if (!living(c, 0)) {
+    finishCombat(g, "lose");
+    return "lose";
+  }
+  advance(c, g.seed, g);
+  return null;
+}
+
+export interface CombatMovePreview {
+  actorIdx: number;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  path: CombatReachCell[];
+  cost: number;
+  mpBefore: number;
+  mpAfter: number;
+  hazardSteps: number;
+  hazardDmg: number;
+  unitLosses: number;
+  survivingCount: number;
+  fatal: boolean;
+  appliesBurning: boolean;
+  destinationSurface: CombatGridTile["surface"];
+  /** Deckung am Zielfeld: ID einer intakten Requisite auf dem Feld, sonst null (CombatGridTile kennt kein eigenes cover-Feld). */
+  destinationCover: CombatGridTile["propId"];
+  siegeCoverReduction: number;
+  adjacentEnemies: number;
+  rangedEngaged: boolean;
+  endsCombat: "lose" | null;
+  summaryDe: string;
+}
+
+export function combatMovePreview(state: Game, tx: number, ty: number, unitIdx?: number): CombatMovePreview | null {
+  if (state.mode !== "combat" || !state.combat?.grid) return null;
+  const c0 = state.combat;
+  let actorIdx: number;
+  if (unitIdx === undefined) {
+    const a0 = activeUnit(c0);
+    if (!a0 || a0.side !== 0) return null;
+    actorIdx = c0.units.indexOf(a0);
+  } else {
+    actorIdx = unitIdx;
+  }
+  const u0 = c0.units[actorIdx];
+  if (!u0 || u0.count <= 0 || u0.x == null || u0.y == null) return null;
+  const path = computeCombatPath(c0, actorIdx, tx, ty);
+  if (!path || path.length === 0) return null;
+
+  const g = cloneGame(state);
+  const c = g.combat!;
+  const att = c.units[actorIdx];
+  const countBefore = att.count;
+  const mpBefore = att.mp ?? 0;
+  const burningBefore = att.burning ?? 0;
+  const walk = walkCombatPath(g, att, path);
+  const to = { x: att.x!, y: att.y! };
+  const survivingCount = att.count;
+  const mpAfter = att.mp ?? 0;
+  const fatal = survivingCount <= 0;
+  const appliesBurning = (att.burning ?? 0) > burningBefore;
+  const unitLosses = countBefore - survivingCount;
+  const endsCombat = att.side === 0 ? settleCombatWalkLoss(g, c, att) : null;
+
+  const tile = c.grid?.[gridCellIdx(to.x, to.y)];
+  const coverProp = tile?.propId ? c.props?.find((p) => p.id === tile.propId && p.intact) : undefined;
+  const destinationCover: CombatGridTile["propId"] = coverProp ? coverProp.id : null;
+  const destinationSurface: CombatGridTile["surface"] = tile?.surface ?? "none";
+  const isRanged = Boolean(UNITS[att.unitId].ranged);
+  const probe: Combatant = { ...att, x: to.x, y: to.y };
+  const siegeCoverReduction = getSiegeCoverReduction(c, probe, isRanged);
+  let adjacentEnemies = 0;
+  if (!fatal) {
+    for (const n of getOrthogonalNeighbors(to.x, to.y)) {
+      if (c.units.some((o) => o.side !== att.side && o.count > 0 && o.x === n.x && o.y === n.y)) adjacentEnemies += 1;
+    }
+  }
+  const rangedEngaged = isRanged && adjacentEnemies > 0;
+
+  const name = UNITS[att.unitId].name;
+  const parts: string[] = [`${name}: (${u0.x},${u0.y}) nach (${to.x},${to.y}), Kosten ${walk.steps[walk.steps.length - 1].cost} BP, Rest ${mpAfter} BP`];
+  if (walk.hazardSteps > 0) parts.push(`Feuer ${walk.hazardSteps}× −${walk.fireDmg} LP, ${unitLosses} Verluste`);
+  if (fatal) parts.push(endsCombat === "lose" ? "Stapel vernichtet, Niederlage" : "Stapel vernichtet");
+  else {
+    if (adjacentEnemies > 0) parts.push(`${adjacentEnemies} Gegner angrenzend`);
+    if (rangedEngaged) parts.push("Fernkampf gebunden");
+    if (destinationCover) parts.push("Deckung");
+  }
+
+  return {
+    actorIdx,
+    from: { x: u0.x, y: u0.y },
+    to,
+    path: walk.steps,
+    cost: path[path.length - 1].cost,
+    mpBefore,
+    mpAfter,
+    hazardSteps: walk.hazardSteps,
+    hazardDmg: walk.fireDmg,
+    unitLosses,
+    survivingCount,
+    fatal,
+    appliesBurning,
+    destinationSurface,
+    destinationCover,
+    siegeCoverReduction,
+    adjacentEnemies,
+    rangedEngaged,
+    endsCombat,
+    summaryDe: parts.join("; ") + ".",
+  };
+}
+
 export function moveCombatUnit(state: Game, tx: number, ty: number): Game {
   if (state.mode !== "combat" || !state.combat?.grid) return state;
   const att0 = activeUnit(state.combat);
@@ -10769,26 +10914,9 @@ export function moveCombatUnit(state: Game, tx: number, ty: number): Game {
   const g = cloneGame(state);
   const c = g.combat!;
   const att = c.units[attIdx];
-  const lastStep = path[path.length - 1];
-  let fireDmg = 0;
-  for (const step of path) {
-    att.x = step.x;
-    att.y = step.y;
-    if (step.hazard && att.count > 0) {
-      const fd = fireStepDamage(g, att);
-      applyDamage(att, fd);
-      att.burning = Math.max(att.burning ?? 0, 1);
-      fireDmg += fd;
-      if (att.count <= 0) break;
-    }
-  }
-  att.mp = Math.max(0, (att.mp ?? 0) - lastStep.cost);
+  const { fireDmg } = walkCombatPath(g, att, path);
   pushCombatLog(c, `${UNITS[att.unitId].name} zieht nach (${att.x},${att.y})${fireDmg > 0 ? ` (Feuer −${fireDmg} LP)` : ""}.`);
-  if (att.count <= 0) {
-    att.acted = true;
-    if (!living(c, 0)) { finishCombat(g, "lose"); return g; }
-    advance(c, g.seed, g);
-  }
+  settleCombatWalkLoss(g, c, att);
   return g;
 }
 
