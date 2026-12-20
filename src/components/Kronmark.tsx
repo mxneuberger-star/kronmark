@@ -4165,8 +4165,8 @@ export function Kronmark() {
                     <stop offset="100%" stopColor="rgba(6, 10, 16, 0.22)" />
                   </radialGradient>
                   <radialGradient id="kmCastShadow" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="rgba(0, 0, 0, 0.60)" />
-                    <stop offset="52%" stopColor="rgba(0, 0, 0, 0.24)" />
+                    <stop offset="0%" stopColor="rgba(0, 0, 0, 0.72)" />
+                    <stop offset="55%" stopColor="rgba(0, 0, 0, 0.40)" />
                     <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
                   </radialGradient>
                   <radialGradient id="kmPtFire" cx="50%" cy="50%" r="50%">
@@ -4481,14 +4481,14 @@ export function Kronmark() {
                                 />
                               </>
                             )}
-                            {/* Soft radial biome-aligned ground shadow (no hard dark disc) */}
+                            {/* Soft radial biome-aligned ground shadow (multiply for crisp visibility on bright grass) */}
                             {gfxQuality !== "perf" && (
-                              <g transform={`skewX(${biome.shadowSkew})`} pointerEvents="none">
-                                <ellipse cx={7 + biome.shadowLen * 12} cy={2} rx={22 + biome.shadowLen * 16} ry={6.8} fill="url(#kmCastShadow)" opacity="0.70" />
+                              <g transform={`skewX(${biome.shadowSkew})`} style={{ mixBlendMode: "multiply" }} pointerEvents="none">
+                                <ellipse cx={8 + biome.shadowLen * 13} cy={2.5} rx={25 + biome.shadowLen * 18} ry={8.0} fill="url(#kmCastShadow)" opacity="0.86" />
                               </g>
                             )}
-                            <ellipse cx={0} cy={0.5} rx={22 * depthScale} ry={6.2 * depthScale} fill="url(#kmCastShadow)" pointerEvents="none" />
-                            <ellipse cx={0} cy={0} rx={14 * depthScale} ry={3.6 * depthScale} fill={biome.bounceColor} opacity="0.16" pointerEvents="none" />
+                            <ellipse cx={0} cy={1} rx={26 * depthScale} ry={7.8 * depthScale} fill="url(#kmCastShadow)" style={{ mixBlendMode: "multiply" }} pointerEvents="none" />
+                            <ellipse cx={0} cy={0.5} rx={16 * depthScale} ry={4.4 * depthScale} fill={biome.bounceColor} opacity="0.22" pointerEvents="none" />
                             <g transform={`scale(${depthScale}) translate(${-cx},${-(cy + 20)})`} style={depthAtmo ? { filter: depthAtmo } : undefined}>
                             <g
                               className={groupAnim}
@@ -5058,11 +5058,11 @@ export function Kronmark() {
                                   {p.intact ? (
                                     <>
                                       {gfxQuality !== "perf" && (
-                                        <g transform={`skewX(${biome.shadowSkew})`} pointerEvents="none">
-                                          <ellipse cx={5 + biome.shadowLen * 10} cy={1.5} rx={(16 + biome.shadowLen * 12) * pos.scale} ry={5.2 * pos.scale} fill="url(#kmCastShadow)" opacity="0.65" />
+                                        <g transform={`skewX(${biome.shadowSkew})`} style={{ mixBlendMode: "multiply" }} pointerEvents="none">
+                                          <ellipse cx={6 + biome.shadowLen * 11} cy={2} rx={(19 + biome.shadowLen * 14) * pos.scale} ry={6.4 * pos.scale} fill="url(#kmCastShadow)" opacity="0.84" />
                                         </g>
                                       )}
-                                      <ellipse cx="0" cy="0.5" rx={18 * pos.scale} ry={5.2 * pos.scale} fill="url(#kmCastShadow)" pointerEvents="none" />
+                                      <ellipse cx="0" cy="1" rx={21 * pos.scale} ry={6.4 * pos.scale} fill="url(#kmCastShadow)" style={{ mixBlendMode: "multiply" }} pointerEvents="none" />
                                       {isHovered && (
                                         <ellipse cx="0" cy="0" rx={19 * pos.scale} ry={5.8 * pos.scale} fill="rgba(251, 191, 36, 0.16)" stroke="#fbbf24" strokeWidth="1.4" pointerEvents="none" />
                                       )}
@@ -5526,10 +5526,10 @@ export function Kronmark() {
                     <button className="btn btn-tiny" disabled={!isPlayerTurn || state.combat.relicUsed} onClick={() => dispatch({ type: "relic" })}>
                       Reliquie
                     </button>
-                    <button className="btn btn-tiny btn-primary" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
+                    <button className="btn btn-tiny" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
                       Schnellkampf
                     </button>
-                    <button className="btn btn-tiny btn-danger" onClick={() => dispatch({ type: "flee" })}>
+                    <button className="btn btn-tiny border-red-900/50 text-red-200/80 hover:border-red-500/70" onClick={() => dispatch({ type: "flee" })}>
                       Rückzug
                     </button>
                   </div>
