@@ -31,7 +31,9 @@ import {
   RingGeometry,
   Scene,
   SpotLight,
+  SphereGeometry,
   SRGBColorSpace,
+  Texture,
   TextureLoader,
   TorusGeometry,
   Vector2,
@@ -40,7 +42,12 @@ import {
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { HeroOriginId, PlayableFactionId } from "../content";
 import type { GfxQuality } from "../draw";
-import { applyNightSkyEnvironment } from "./arenaBuilder";
+import {
+  loadCc0PbrSet,
+  loadEnvGlb,
+  loadTwilightEnvironment,
+  type Cc0PbrTextures,
+} from "./pbrEnvLoader";
 import {
   createKronmarkRenderer,
   disposeObject3D,
@@ -177,7 +184,14 @@ export class TitleStage3DEngine {
   private rimLight: SpotLight;
   private accentPoint: PointLight;
   private brazierLights: PointLight[] = [];
+  private lanternLights: PointLight[] = [];
   private flameSprites: Sprite[] = [];
+  private groundMat: MeshStandardMaterial | null = null;
+  private pedestalMat: MeshStandardMaterial | null = null;
+  private rockMat: MeshStandardMaterial | null = null;
+  private readonly cc0GlbGroup = new Group();
+  private readonly cc0LanternFxGroup = new Group();
+  private readonly cc0Textures: Texture[] = [];
   private runeMat: MeshBasicMaterial;
   private targetRimColor = new Color(0xf4be52);
   private targetRuneColor = new Color(0xd4a64a);
@@ -223,7 +237,12 @@ export class TitleStage3DEngine {
     this.scene.background = new Color(0x06070c);
     this.scene.fog = new FogExp2(0x070910, 0.052);
     this.scene.environment = getGrimdarkEnvMap(renderer);
-    applyNightSkyEnvironment(this.scene, renderer);
+    this.scene.environmentIntensity = 1.04;
+    void loadTwilightEnvironment(renderer).then((envTex) => {
+      if (this.disposed || !envTex) return;
+      this.scene.environment = envTex;
+      this.scene.environmentIntensity = 1.08;
+    });
 
     this.camera = new PerspectiveCamera(38, 16 / 9, 0.1, 90);
     this.camera.position.copy(this.baseCamPos);
@@ -271,6 +290,8 @@ export class TitleStage3DEngine {
       depthWrite: false,
     });
     this.buildEnvironment();
+    this.scene.add(this.cc0GlbGroup, this.cc0LanternFxGroup);
+    void this.upgradeCc0PbrAndProps();
 
     // 3. Drifting Ember Particles (~140 golden/crimson sparks)
     const emberCount = 140;
@@ -339,11 +360,12 @@ export class TitleStage3DEngine {
       roughness: 0.92,
       metalness: 0.1,
     });
+    this.groundMat = groundMat;
     const ground = new Mesh(groundGeo, groundMat);
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // Photogrammetry Basalt Rock Material
+    // Photogrammetry Basalt Rock Material (upgraded async with CC0 basalt_cliff PBR)
     const rockMat = new MeshStandardMaterial({
       map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true),
       normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false),
@@ -353,6 +375,19 @@ export class TitleStage3DEngine {
       roughness: 0.86,
       metalness: 0.15,
     });
+    this.rockMat = rockMat;
+
+    // Dedicated carved pedestal & flagstone material (upgraded async with CC0 sandstone PBR)
+    const pedestalMat = new MeshStandardMaterial({
+      map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 1.5, true),
+      normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 1.5, false),
+      normalScale: new Vector2(1.45, 1.45),
+      roughnessMap: loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 1.5, false),
+      color: 0x827f7a,
+      roughness: 0.82,
+      metalness: 0.14,
+    });
+    this.pedestalMat = pedestalMat;
 
     const brassMat = new MeshStandardMaterial({
       color: 0x9c7b3c,
@@ -398,13 +433,13 @@ export class TitleStage3DEngine {
     const pedestal = new Group();
     pedestal.position.set(HERO_X, 0, HERO_Z);
 
-    const step1 = new Mesh(new CylinderGeometry(1.52, 1.78, 0.22, 8), rockMat);
+    const step1 = new Mesh(new CylinderGeometry(1.52, 1.78, 0.22, 8), pedestalMat);
     step1.position.y = 0.08; // bottom -0.03 sunk into terrain, top 0.19
     step1.castShadow = true;
     step1.receiveShadow = true;
     pedestal.add(step1);
 
-    const step2 = new Mesh(new CylinderGeometry(1.16, 1.36, 0.24, 8), rockMat);
+    const step2 = new Mesh(new CylinderGeometry(1.16, 1.36, 0.24, 8), pedestalMat);
     step2.position.y = 0.30; // bottom 0.18, top exact 0.42
     step2.castShadow = true;
     step2.receiveShadow = true;
@@ -421,6 +456,23 @@ export class TitleStage3DEngine {
     pedestal.add(runeRing);
 
     this.scene.add(pedestal);
+
+    // Carved ruined flagstones fanning around the hero pedestal
+    const slabGeo = new BoxGeometry(0.92, 0.11, 0.68);
+    const slabAngles = [-2.6, -2.05, -1.45, -0.78, -0.22, 0.42, 1.05, 1.72, 2.38];
+    for (let i = 0; i < slabAngles.length; i++) {
+      const ang = slabAngles[i];
+      const rad = 1.98 + (i % 2) * 0.46;
+      const sx = HERO_X + Math.cos(ang) * rad;
+      const sz = HERO_Z + Math.sin(ang) * rad * 0.85;
+      const slab = new Mesh(slabGeo, pedestalMat);
+      slab.position.set(sx, stageTerrainY(sx, sz) + 0.015, sz);
+      slab.rotation.set((i % 3 - 1) * 0.03, -ang + 0.25, ((i + 1) % 3 - 1) * 0.025);
+      slab.scale.set(0.88 + (i % 3) * 0.14, 1, 0.85 + ((i + 1) % 2) * 0.22);
+      slab.castShadow = true;
+      slab.receiveShadow = true;
+      this.scene.add(slab);
+    }
 
     // Flanking Iron Fire Braziers (grounded mathematically via stageTerrainY)
     const brazierCoords: [number, number][] = [
@@ -813,12 +865,18 @@ export class TitleStage3DEngine {
     this.accentPoint.intensity = 5.2 + this.switchPulse * 4.5;
     this.runeMat.opacity = Math.min(1, 0.62 + Math.sin(this.elapsed * 2.2) * 0.14 + this.switchPulse * 0.35);
 
-    // Flickering warm brazier firelights
+    // Flickering warm brazier & sculpted lantern firelights
     for (let i = 0; i < this.brazierLights.length; i++) {
       const phase = this.elapsed * (6.2 + i * 1.4) + i * 2.1;
       const flicker =
         10.2 + Math.sin(phase) * 1.45 + Math.sin(phase * 2.3) * 0.65;
       this.brazierLights[i].intensity = this.reducedMotion ? 10.2 : flicker;
+    }
+    for (let i = 0; i < this.lanternLights.length; i++) {
+      const phase = this.elapsed * (5.8 + i * 1.3) + i * 2.7;
+      this.lanternLights[i].intensity = this.reducedMotion
+        ? 5.4
+        : 5.4 + Math.sin(phase) * 0.78 + Math.cos(phase * 2.2) * 0.34;
     }
     if (!this.reducedMotion) {
       for (let i = 0; i < this.flameSprites.length; i++) {
@@ -869,9 +927,110 @@ export class TitleStage3DEngine {
     }
     this.heroMixer?.stopAllAction();
     this.wolfMixer?.stopAllAction();
+    this.scene.remove(this.cc0GlbGroup);
     if (this.heroGroup) disposeObject3D(this.heroGroup);
     if (this.wolfGroup) disposeObject3D(this.wolfGroup);
     disposeObject3D(this.scene);
+    for (const tex of this.cc0Textures) tex.dispose();
+    this.cc0Textures.length = 0;
     this.handle.dispose();
+  }
+
+  private applyCc0Pbr(
+    mat: MeshStandardMaterial | null,
+    tex: Cc0PbrTextures | null,
+    normalScale: number,
+    roughness: number,
+    colorHex: number
+  ) {
+    if (!mat || !tex) return;
+    const oldMaps = [mat.map, mat.normalMap, mat.roughnessMap];
+    mat.map = tex.map;
+    mat.normalMap = tex.normalMap;
+    mat.roughnessMap = tex.roughnessMap;
+    mat.normalScale.set(normalScale, normalScale);
+    mat.roughness = roughness;
+    mat.color.setHex(colorHex);
+    mat.needsUpdate = true;
+    for (const old of oldMaps) {
+      if (old && !this.cc0Textures.includes(old)) old.dispose();
+    }
+    for (const t of [tex.map, tex.normalMap, tex.roughnessMap]) {
+      if (!this.cc0Textures.includes(t)) this.cc0Textures.push(t);
+    }
+  }
+
+  private async upgradeCc0PbrAndProps() {
+    const [cobbleTex, sandstoneTex, basaltTex] = await Promise.all([
+      loadCc0PbrSet("cobblestone", { repeatX: 10, repeatY: 9, anisotropy: 8 }),
+      loadCc0PbrSet("sandstone", { repeatX: 3, repeatY: 1.5, anisotropy: 8 }),
+      loadCc0PbrSet("basalt_cliff", { repeatX: 2, repeatY: 2, anisotropy: 8 }),
+    ]);
+
+    if (this.disposed) {
+      for (const s of [cobbleTex, sandstoneTex, basaltTex]) {
+        if (!s) continue;
+        s.map.dispose();
+        s.normalMap.dispose();
+        s.roughnessMap.dispose();
+      }
+      return;
+    }
+
+    this.applyCc0Pbr(this.groundMat, cobbleTex, 1.55, 0.86, 0x828894);
+    this.applyCc0Pbr(this.pedestalMat, sandstoneTex, 1.6, 0.8, 0x908b84);
+    this.applyCc0Pbr(this.rockMat, basaltTex, 1.55, 0.84, 0x7a808c);
+
+    const boulderSpecs: Array<[number, number, number, number]> = [
+      [HERO_X - 2.35, -2.05, 1.24, 0.55],
+      [HERO_X + 2.55, -1.85, 1.52, -0.85],
+      [HERO_X + 0.15, -3.35, 1.38, 1.4],
+    ];
+    const lanternSpecs: Array<[number, number, number, number]> = [
+      [HERO_X - 1.88, 0.88, 1.18, 0.35],
+      [HERO_X + 2.15, 0.42, 1.28, -0.45],
+    ];
+
+    const [boulders, lanterns] = await Promise.all([
+      Promise.all(boulderSpecs.map(([, , h]) => loadEnvGlb("boulder_rock", { targetHeight: h }))),
+      Promise.all(lanternSpecs.map(([, , h]) => loadEnvGlb("iron_lantern", { targetHeight: h }))),
+    ]);
+
+    if (this.disposed) return;
+
+    for (let i = 0; i < boulders.length; i++) {
+      const g = boulders[i];
+      if (!g) continue;
+      const [x, z, , rotY] = boulderSpecs[i];
+      g.position.set(x, stageTerrainY(x, z) - 0.08, z);
+      g.rotation.y = rotY;
+      this.cc0GlbGroup.add(g);
+    }
+
+    const coreGeo = new SphereGeometry(0.052, 10, 8);
+    const coreMat = new MeshStandardMaterial({
+      color: 0xffd796,
+      emissive: 0xff8028,
+      emissiveIntensity: 3.5,
+      roughness: 0.25,
+    });
+    for (let i = 0; i < lanterns.length; i++) {
+      const g = lanterns[i];
+      if (!g) continue;
+      const [x, z, h, rotY] = lanternSpecs[i];
+      const y = stageTerrainY(x, z);
+      g.position.set(x, y - 0.02, z);
+      g.rotation.y = rotY;
+      this.cc0GlbGroup.add(g);
+
+      const core = new Mesh(coreGeo, coreMat);
+      core.position.set(x, y + h * 0.38, z);
+      this.cc0LanternFxGroup.add(core);
+
+      const pLight = new PointLight(0xff8a36, 5.4, 9.5, 1.5);
+      pLight.position.set(x, y + h * 0.44, z);
+      this.cc0LanternFxGroup.add(pLight);
+      this.lanternLights.push(pLight);
+    }
   }
 }

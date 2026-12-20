@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   BufferGeometry,
   Color,
   DirectionalLight,
@@ -11,24 +12,29 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
   PerspectiveCamera,
   Plane,
   PointLight,
   Raycaster,
   RingGeometry,
   Scene,
+  SphereGeometry,
+  Texture,
   Vector2,
   Vector3,
 } from "three";
 import type { GfxQuality } from "../draw";
 import type { Terrain } from "../engine";
 import {
-  applyNightSkyEnvironment,
   ARENA_COLS,
   ARENA_ROWS,
   buildArenaEnvironment3D,
   CELL_SIZE,
   gridToWorld,
+  HALF_H,
+  HALF_W,
   terrainHeight,
   worldToGrid,
 } from "./arenaBuilder";
@@ -41,6 +47,13 @@ import {
   FramePerfGuard,
   type KronmarkRendererHandle,
 } from "./core";
+import {
+  loadCc0PbrSet,
+  loadEnvGlb,
+  loadTwilightEnvironment,
+  type Cc0PbrSetName,
+  type Cc0PbrTextures,
+} from "./pbrEnvLoader";
 import { getGrimdarkEnvMap } from "./pbrTextures";
 import {
   createArenaProp3D,
@@ -129,6 +142,10 @@ export class CombatArena3D {
   });
 
   private brazierLights: PointLight[] = [];
+  private readonly lanternLights: PointLight[] = [];
+  private readonly cc0GlbGroup = new Group();
+  private readonly cc0LanternFxGroup = new Group();
+  private readonly cc0Textures: Texture[] = [];
   private embers: Points | null = null;
   private emberBaseY: Float32Array | null = null;
   private reliefAmp = 0.1;
@@ -183,7 +200,12 @@ export class CombatArena3D {
     try {
       this.scene.environment = getGrimdarkEnvMap(this.handle.renderer);
     } catch {}
-    applyNightSkyEnvironment(this.scene, this.handle.renderer);
+    this.scene.environmentIntensity = 0.96;
+    void loadTwilightEnvironment(this.handle.renderer).then((envTex) => {
+      if (this.disposed || !envTex) return;
+      this.scene.environment = envTex;
+      this.scene.environmentIntensity = 1.02;
+    });
 
     const sun = new DirectionalLight(theme.sunHex, theme.sunIntensity * 1.15);
     sun.position.set(theme.sunPos[0], theme.sunPos[1], theme.sunPos[2]);
@@ -238,7 +260,15 @@ export class CombatArena3D {
     this.hoverDecal.visible = false;
     this.scene.add(this.hoverDecal);
 
-    this.scene.add(this.reachGroup, this.propGroup, this.unitGroup, this.vfx.root);
+    this.scene.add(
+      this.cc0GlbGroup,
+      this.cc0LanternFxGroup,
+      this.reachGroup,
+      this.propGroup,
+      this.unitGroup,
+      this.vfx.root
+    );
+    void this.upgradeCc0PbrAndProps(env.root, opts.terrain, Boolean(opts.isSiege));
     if (opts.host) this.bindControls(opts.host);
     this.stepCamera(0);
     this.startLoop();
@@ -688,6 +718,12 @@ export class CombatArena3D {
         this.brazierLights[i].intensity =
           4.8 + Math.sin(this.elapsed * 7.3 + i * 2.1) * 0.65 + Math.cos(this.elapsed * 13.1 + i) * 0.3;
       }
+      for (let i = 0; i < this.lanternLights.length; i++) {
+        const phase = this.elapsed * (6.4 + i * 1.1) + i * 1.7;
+        this.lanternLights[i].intensity = this.reducedMotion
+          ? 5.0
+          : 5.0 + Math.sin(phase) * 0.72 + Math.cos(phase * 2.15) * 0.32;
+      }
 
       if (this.activeRing.visible) this.activeRing.rotation.z = this.elapsed * 0.85;
       for (const p of this.props.values()) {
@@ -739,7 +775,196 @@ export class CombatArena3D {
     this.vfx.dispose();
     this.reachGeo.dispose();
     this.reachMat.dispose();
+    this.scene.remove(this.cc0GlbGroup);
     disposeObject3D(this.scene);
+    for (const tex of this.cc0Textures) tex.dispose();
+    this.cc0Textures.length = 0;
     this.handle.dispose();
+  }
+
+  private trackCc0Textures(tex: Cc0PbrTextures) {
+    for (const t of [tex.map, tex.normalMap, tex.roughnessMap]) {
+      if (!this.cc0Textures.includes(t)) this.cc0Textures.push(t);
+    }
+  }
+
+  private applyCc0Pbr(
+    mat: MeshStandardMaterial,
+    tex: Cc0PbrTextures,
+    normalScale: number,
+    roughness: number
+  ) {
+    const oldMaps = [mat.map, mat.normalMap, mat.roughnessMap];
+    mat.map = tex.map;
+    mat.normalMap = tex.normalMap;
+    mat.roughnessMap = tex.roughnessMap;
+    mat.normalScale.set(normalScale, normalScale);
+    mat.roughness = roughness;
+    mat.needsUpdate = true;
+    for (const old of oldMaps) {
+      if (old && !this.cc0Textures.includes(old)) old.dispose();
+    }
+    this.trackCc0Textures(tex);
+  }
+
+  private disableRaycast(root: Object3D) {
+    root.traverse((obj) => {
+      if (obj instanceof Mesh) {
+        obj.raycast = () => {};
+      }
+    });
+  }
+
+  private async upgradeCc0PbrAndProps(envRoot: Group, terrain: Terrain, isSiege: boolean) {
+    const groundSet: Cc0PbrSetName = isSiege
+      ? "cobblestone"
+      : terrain === "sand"
+        ? "sandstone"
+        : terrain === "mountain"
+          ? "basalt_cliff"
+          : "forest_grass";
+    const daisSet: Cc0PbrSetName = terrain === "sand" ? "sandstone" : "cobblestone";
+
+    const [groundTex, cliffTex, daisTex] = await Promise.all([
+      loadCc0PbrSet(groundSet, { repeatX: 14, repeatY: 11, anisotropy: 8 }),
+      loadCc0PbrSet("basalt_cliff", { repeatX: 2, repeatY: 2, anisotropy: 8 }),
+      loadCc0PbrSet(daisSet, { repeatX: 8, repeatY: 1.5, anisotropy: 8 }),
+    ]);
+
+    if (this.disposed) {
+      for (const s of [groundTex, cliffTex, daisTex]) {
+        if (!s) continue;
+        s.map.dispose();
+        s.normalMap.dispose();
+        s.roughnessMap.dispose();
+      }
+      return;
+    }
+
+    const groundMesh = envRoot.children[0] instanceof Mesh ? envRoot.children[0] : null;
+    if (groundTex && groundMesh && groundMesh.material instanceof MeshStandardMaterial) {
+      this.applyCc0Pbr(groundMesh.material, groundTex, isSiege ? 1.55 : 1.48, 0.88);
+    }
+
+    if (cliffTex) {
+      const rockMats = new Set<MeshStandardMaterial>();
+      envRoot.traverse((obj) => {
+        if (obj === groundMesh || !(obj instanceof Mesh)) return;
+        if (obj.material instanceof MeshStandardMaterial && obj.material.metalness < 0.3 && !obj.material.emissiveIntensity) {
+          rockMats.add(obj.material);
+        }
+      });
+      for (const rm of rockMats) {
+        this.applyCc0Pbr(rm, cliffTex, 1.55, 0.86);
+      }
+    }
+
+    // Carved CC0 PBR stone border dais framing the 9x5 tactical arena perimeter (non-interactive)
+    if (daisTex) {
+      this.trackCc0Textures(daisTex);
+      const curbMat = new MeshStandardMaterial({
+        map: daisTex.map,
+        normalMap: daisTex.normalMap,
+        normalScale: new Vector2(1.5, 1.5),
+        roughnessMap: daisTex.roughnessMap,
+        color: terrain === "sand" ? 0xa9967e : 0x7b808a,
+        roughness: 0.84,
+        metalness: 0.12,
+      });
+      const curbH = 0.24;
+      const curbThick = 0.42;
+      const horizGeo = new BoxGeometry(HALF_W * 2 + curbThick * 2, curbH, curbThick);
+      const vertGeo = new BoxGeometry(curbThick, curbH, HALF_H * 2);
+      const curbSpecs: Array<[BoxGeometry, number, number]> = [
+        [horizGeo, 0, -HALF_H - curbThick * 0.65],
+        [horizGeo, 0, HALF_H + curbThick * 0.65],
+        [vertGeo, -HALF_W - curbThick * 0.65, 0],
+        [vertGeo, HALF_W + curbThick * 0.65, 0],
+      ];
+      for (const [geo, cx, cz] of curbSpecs) {
+        const curb = new Mesh(geo, curbMat);
+        curb.position.set(cx, terrainHeight(cx, cz, this.reliefAmp) + curbH * 0.22, cz);
+        curb.castShadow = true;
+        curb.receiveShadow = true;
+        curb.raycast = () => {};
+        this.cc0LanternFxGroup.add(curb);
+      }
+    }
+
+    // Sculpted CC0 GLB perimeter props (strictly outside interactive 9x5 grid, raycast disabled)
+    const boulderSpecs: Array<[number, number, number, number]> = [
+      [-12.6, -7.2, 2.3, 0.4],
+      [12.8, -6.9, 2.15, -0.7],
+      [-13.6, 1.9, 1.85, 1.5],
+      [13.7, 2.1, 1.9, -1.3],
+      [0.4, -10.8, 2.65, 0.9],
+    ];
+    const trunkSpecs: Array<[number, number, number, number, number]> = [
+      [-11.8, -8.8, 3.4, 0.5, 0.06],
+      [11.9, -8.4, 3.15, -0.9, -0.05],
+      [-14.3, -1.7, 2.95, 1.8, 0.07],
+    ];
+    const lanternSpecs: Array<[number, number, number]> = [
+      [-HALF_W - 1.55, -HALF_H - 1.35, 0.4],
+      [HALF_W + 1.55, -HALF_H - 1.35, -0.4],
+      [-HALF_W - 1.75, HALF_H + 1.1, 0.8],
+      [HALF_W + 1.75, HALF_H + 1.1, -0.8],
+    ];
+
+    const [boulders, trunks, lanterns] = await Promise.all([
+      Promise.all(boulderSpecs.map(([, , h]) => loadEnvGlb("boulder_rock", { targetHeight: h }))),
+      Promise.all(trunkSpecs.map(([, , h]) => loadEnvGlb("dead_tree_trunk", { targetHeight: h }))),
+      Promise.all(lanternSpecs.map(() => loadEnvGlb("iron_lantern", { targetHeight: 1.85 }))),
+    ]);
+
+    if (this.disposed) return;
+
+    for (let i = 0; i < boulders.length; i++) {
+      const g = boulders[i];
+      if (!g) continue;
+      const [x, z, , rotY] = boulderSpecs[i];
+      g.position.set(x, terrainHeight(x, z, this.reliefAmp) - 0.16, z);
+      g.rotation.y = rotY;
+      this.disableRaycast(g);
+      this.cc0GlbGroup.add(g);
+    }
+
+    for (let i = 0; i < trunks.length; i++) {
+      const g = trunks[i];
+      if (!g) continue;
+      const [x, z, , rotY, tilt] = trunkSpecs[i];
+      g.position.set(x, terrainHeight(x, z, this.reliefAmp) - 0.12, z);
+      g.rotation.set(tilt, rotY, tilt * 0.6);
+      this.disableRaycast(g);
+      this.cc0GlbGroup.add(g);
+    }
+
+    const coreGeo = new SphereGeometry(0.085, 10, 8);
+    const coreMat = new MeshStandardMaterial({
+      color: 0xffd38a,
+      emissive: 0xff7b24,
+      emissiveIntensity: 3.4,
+      roughness: 0.25,
+    });
+    for (let i = 0; i < lanterns.length; i++) {
+      const g = lanterns[i];
+      if (!g) continue;
+      const [x, z, rotY] = lanternSpecs[i];
+      const y = terrainHeight(x, z, this.reliefAmp);
+      g.position.set(x, y - 0.04, z);
+      g.rotation.y = rotY;
+      this.disableRaycast(g);
+      this.cc0GlbGroup.add(g);
+
+      const core = new Mesh(coreGeo, coreMat);
+      core.position.set(x, y + 0.70, z);
+      core.raycast = () => {};
+      this.cc0LanternFxGroup.add(core);
+
+      const pLight = new PointLight(0xff8c38, 5.0, 11.5, 1.5);
+      pLight.position.set(x, y + 0.85, z);
+      this.cc0LanternFxGroup.add(pLight);
+      this.lanternLights.push(pLight);
+    }
   }
 }
