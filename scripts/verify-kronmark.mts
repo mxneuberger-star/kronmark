@@ -132,6 +132,36 @@ import {
   type Game,
   type Combat,
   type Combatant,
+  FORTRESS_SLOT_COUNT,
+  FORTRESS_SLOTS,
+  CHAIN_IDS,
+  BUILDING_CHAINS,
+  EDICT_IDS,
+  EDICT_COOLDOWN_DAYS,
+  PROVINCE_EDICTS,
+  TAX_LEVEL_IDS,
+  TAX_TIERS,
+  MARKET_MIN_INDEX,
+  MARKET_MAX_INDEX,
+  MARKET_DAILY_UNIT_CAP,
+  COOP_TRADE_MAX_GOLD_PER_DAY,
+  REBEL_ORDER_THRESHOLD,
+  REBEL_ORDER_RESET,
+  REBEL_COOLDOWN_DAYS,
+  getTownEconomy,
+  getTownEconomySummary,
+  startSlotBuild,
+  cancelSlotBuild,
+  demolishSlotBuilding,
+  setProvinceEdict,
+  setTownTax,
+  getTradeRoutes,
+  establishTradeRoute,
+  setTradeRouteEscort,
+  cancelTradeRoute,
+  setTradeDiplomacy,
+  getMarketQuotes,
+  tradeMarketGood,
 } from "../src/game/engine.ts";
 import { UNITS, SPELLS, unitLabel } from "../src/game/content.ts";
 import { SOUND_KINDS } from "../src/game/sound.ts";
@@ -3313,6 +3343,301 @@ function totalHp(u: Combatant) {
       (gOcc.resolvedMapEvents?.length ?? 0) >= 3 &&
       gOcc.players[0].hero.attack >= 5,
     "resolved=" + (gOcc.resolvedMapEvents?.join(",") ?? "") + ", atk=" + gOcc.players[0].hero.attack
+  );
+}
+
+
+/* ── Pass 15: Total-War Basisbau, Edikte, Steuern, Öffentliche Ordnung, Handelsrouten & Dynamischer Markt ── */
+{
+  const advanceFullDay = (state: ReturnType<typeof newGame>) => {
+    let cur = state;
+    if (cur.mode === "handoff") cur = takeSeat(cur);
+    cur = endTurn(cur);
+    cur = takeSeat(cur);
+    cur = endTurn(cur);
+    cur = takeSeat(cur);
+    return cur;
+  };
+
+  // 182. 6-Slot-Basisbau (T1->T3), Max-1-Projekt/Stadt, <=50% Abbruch-Refund, T2-Upkeep & Abriss
+  let gB = newGame(182, "foe", 60, "kronmark");
+  gB.mode = "map";
+  const town0 = gB.towns.find((t) => t.owner === 0)!;
+  gB.players[0].resources = { gold: 4000, wood: 30, ore: 30, crystal: 20, gems: 10 };
+  const goldBeforeT1 = gB.players[0].resources.gold;
+  const woodBeforeT1 = gB.players[0].resources.wood;
+
+  gB = startSlotBuild(gB, town0.id, 0, "forge");
+  const activeAfterStart = getTownEconomySummary(gB, town0.id).activeBuildSlot;
+  const gBlocked2nd = startSlotBuild(gB, town0.id, 1, "tithe");
+  const blocked2ndOk = getTownEconomy(gBlocked2nd, town0.id).slots[1] === null;
+  const gCanceled = cancelSlotBuild(gB, town0.id, 0);
+  const refundGold = gCanceled.players[0].resources.gold - (goldBeforeT1 - 350);
+  const refundWood = gCanceled.players[0].resources.wood - (woodBeforeT1 - 4);
+  const refundOk = refundGold === 175 && refundWood === 2 && getTownEconomy(gCanceled, town0.id).slots[0] === null;
+
+  gB = startSlotBuild(gCanceled, town0.id, 0, "forge");
+  gB = advanceFullDay(gB);
+  const t1Done = getTownEconomy(gB, town0.id).slots[0]?.tier === 1;
+  const gDupBlocked = startSlotBuild(gB, town0.id, 2, "forge");
+  const dupBlockedOk = getTownEconomy(gDupBlocked, town0.id).slots[2] === null;
+  const incT1 = incomeOf(gB, 0);
+  gB = startSlotBuild(gB, town0.id, 0, "forge");
+  gB = advanceFullDay(gB);
+  const t2Mid = getTownEconomy(gB, town0.id).slots[0]?.building?.daysLeft === 1;
+  gB = advanceFullDay(gB);
+  const t2Done = getTownEconomy(gB, town0.id).slots[0]?.tier === 2;
+  const sumT2 = getTownEconomySummary(gB, town0.id);
+  const incT2 = incomeOf(gB, 0);
+  const goldBeforeDemolish = gB.players[0].resources.gold;
+  const gDem = demolishSlotBuilding(gB, town0.id, 0);
+  const demolishOk = getTownEconomy(gDem, town0.id).slots[0] === null && gDem.players[0].resources.gold === goldBeforeDemolish;
+
+  check(
+    "Pass 15 6-Slot-Basisbau: T1->T2-Kette, Max-1-Projekt, <=50% Abbruch-Refund, T2-Upkeep & Abriss",
+    FORTRESS_SLOT_COUNT === 6 &&
+      FORTRESS_SLOTS.length === 6 &&
+      CHAIN_IDS.length === 6 &&
+      activeAfterStart === 0 &&
+      blocked2ndOk &&
+      refundOk &&
+      t1Done &&
+      dupBlockedOk &&
+      t2Mid &&
+      t2Done &&
+      sumT2.upkeepGoldPerDay === 60 &&
+      incT2.ore === incT1.ore + 1 &&
+      incT2.gold === incT1.gold - (60 - 25) &&
+      demolishOk,
+    `t1=${t1Done}, t2=${t2Done}, upkeep=${sumT2.upkeepGoldPerDay}, refundG=${refundGold}, blocked2=${blocked2ndOk}`
+  );
+
+  // 183. 5 Provinz-Edikte & 3-Tage-Wechselsperre
+  let gEd = newGame(183, "foe", 60, "kronmark");
+  gEd.mode = "map";
+  const edTown = gEd.towns.find((t) => t.owner === 0)!;
+  gEd = setProvinceEdict(gEd, edTown.id, "foundry_quota");
+  const cdDay1 = getTownEconomySummary(gEd, edTown.id).edictCooldownDaysLeft;
+  const blockedImmediately = getTownEconomySummary(setProvinceEdict(gEd, edTown.id, "archon_tithe"), edTown.id).edict === "foundry_quota";
+  gEd = advanceFullDay(gEd);
+  gEd = advanceFullDay(gEd);
+  const stillBlockedDay3 = getTownEconomySummary(setProvinceEdict(gEd, edTown.id, "nigredo_harvest"), edTown.id).edict === "foundry_quota";
+  gEd = advanceFullDay(gEd);
+  gEd = setProvinceEdict(gEd, edTown.id, "nigredo_harvest");
+  const switchedDay4 = getTownEconomySummary(gEd, edTown.id).edict === "nigredo_harvest";
+  const sumNig = getTownEconomySummary(gEd, edTown.id);
+  check(
+    "Pass 15 Provinz-Edikte: 5 Edikte + 3-Tage-Wechselsperre (Richter W2)",
+    EDICT_IDS.length === 6 &&
+      EDICT_COOLDOWN_DAYS === 3 &&
+      cdDay1 === 3 &&
+      blockedImmediately &&
+      stillBlockedDay3 &&
+      switchedDay4 &&
+      sumNig.slotCrystalPerDay === 1 &&
+      sumNig.upkeepGoldPerDay === 35,
+    `cd=${cdDay1}, blocked1=${blockedImmediately}, blocked3=${stillBlockedDay3}, switched4=${switchedDay4}`
+  );
+
+  // 184. 4 Steuerstufen, Öffentliche Ordnung & Bankrott-Clamp auf 0 Gold + Bau-Stopp (Richter W2)
+  let gTax = newGame(184, "foe", 60, "kronmark");
+  gTax.mode = "map";
+  const tTax = gTax.towns.find((t) => t.owner === 0)!;
+  const muls: number[] = [];
+  for (const lvl of TAX_LEVEL_IDS) {
+    gTax = setTownTax(gTax, tTax.id, lvl);
+    muls.push(getTownEconomySummary(gTax, tTax.id).taxGoldMul);
+  }
+  gTax = setTownTax(gTax, tTax.id, "low");
+  gTax.players[0].resources = { gold: 0, wood: 20, ore: 20, crystal: 20, gems: 20 };
+  const tEco = gTax.towns.find((t) => t.id === tTax.id)!;
+  tEco.economy = {
+    slots: [
+      { chain: "forge", tier: 3, building: null },
+      { chain: "cathedral", tier: 3, building: null },
+      { chain: "bastion", tier: 3, building: null },
+      { chain: "refinery", tier: 3, building: null },
+      { chain: "depot", tier: 2, building: { targetTier: 3, daysLeft: 3, paidCost: { gold: 1200 } } },
+      null,
+    ],
+    tax: "low",
+    order: 20,
+    edict: "nigredo_harvest",
+    edictCooldownUntilDay: 0,
+    rebelCooldown: 0,
+    bankruptPaused: false,
+  };
+  const orderBeforeBankrupt = tEco.economy.order;
+  const dailyDeltaBefore = getTownEconomySummary(gTax, tTax.id).dailyOrderDelta;
+  gTax = advanceFullDay(gTax);
+  const tEcoAfter = getTownEconomy(gTax, tTax.id);
+  check(
+    "Pass 15 Steuern & Bankrott-Schutz: 4 Stufen, Gold hart auf 0 geklemmt, −10 Ordnung & Bau-Stopp (Richter W2)",
+    TAX_LEVEL_IDS.length === 4 &&
+      muls[0] === 0.75 &&
+      muls[1] === 1 &&
+      muls[2] === 1.25 &&
+      muls[3] === 1.5 &&
+      gTax.players[0].resources.gold === 0 &&
+      tEcoAfter.bankruptPaused === true &&
+      tEcoAfter.slots[4]?.building?.daysLeft === 3 &&
+      tEcoAfter.order === Math.max(-100, Math.min(100, orderBeforeBankrupt - 10 + dailyDeltaBefore)),
+    `gold=${gTax.players[0].resources.gold}, paused=${tEcoAfter.bankruptPaused}, buildDays=${tEcoAfter.slots[4]?.building?.daysLeft}, order=${tEcoAfter.order}`
+  );
+
+  // 185. Rebellen-Softlock-Schutz: Max 1 aktiver Rebellen-Haufen/Stadt + Ordnung springt sofort auf -30 (Richter W3)
+  let gReb = newGame(185, "foe", 60, "kronmark");
+  gReb.mode = "map";
+  const tReb = gReb.towns.find((t) => t.owner === 0)!;
+  gReb = setTownTax(gReb, tReb.id, "extortion");
+  gReb.towns.find((t) => t.id === tReb.id)!.economy!.order = REBEL_ORDER_THRESHOLD;
+  gReb = advanceFullDay(gReb);
+  const rebels1 = gReb.monsters.filter((m) => m.rebelTownId === tReb.id);
+  const orderAfterSpawn = getTownEconomy(gReb, tReb.id).order;
+  const cdAfterSpawn = getTownEconomy(gReb, tReb.id).rebelCooldown;
+  gReb.towns.find((t) => t.id === tReb.id)!.economy!.order = -95;
+  gReb.towns.find((t) => t.id === tReb.id)!.economy!.rebelCooldown = 0;
+  gReb = advanceFullDay(gReb);
+  const rebels2 = gReb.monsters.filter((m) => m.rebelTownId === tReb.id);
+  const rebelSpot = rebels1[0];
+  const rebelTerrain = rebelSpot ? gReb.terrain[rebelSpot.y * gReb.w + rebelSpot.x] : "water";
+  check(
+    "Pass 15 Rebellen-Softlock-Schutz: Max 1 aktiver Haufen/Stadt auf freiem Feld & Ordnungs-Reset auf −30 (Richter W3)",
+    rebels1.length === 1 &&
+      rebels2.length === 1 &&
+      orderAfterSpawn === REBEL_ORDER_RESET &&
+      cdAfterSpawn === REBEL_COOLDOWN_DAYS &&
+      rebelTerrain !== "water" &&
+      rebelTerrain !== "mountain",
+    `rebels1=${rebels1.length}, rebels2=${rebels2.length}, orderReset=${orderAfterSpawn}, cd=${cdAfterSpawn}, terrain=${rebelTerrain}`
+  );
+
+  // 186. Dynamischer Regionalmarkt: >=35% Spread, 70-130% Preiskorridor, Tageslimit & 0 Arbitrage (Richter W1)
+  let gMk = newGame(186, "foe", 60, "kronmark");
+  gMk.mode = "map";
+  const tMk = gMk.towns.find((t) => t.owner === 0)!;
+  tMk.economy = {
+    slots: [{ chain: "depot", tier: 3, building: null }, null, null, null, null, null],
+    tax: "normal",
+    order: 25,
+    edict: "none",
+    edictCooldownUntilDay: 0,
+    rebelCooldown: 0,
+  };
+  gMk.players[0].resources = { gold: 5000, wood: 20, ore: 20, crystal: 20, gems: 20 };
+  const qInitial = getMarketQuotes(gMk, 0, tMk.id);
+  const allSpreadOk = (["wood", "ore", "crystal", "gems"] as const).every(
+    (k) => qInitial[k].sellPrice <= Math.floor(qInitial[k].buyPrice * 0.65) && qInitial[k].spreadPct >= 35
+  );
+  const goldBeforeFlip = gMk.players[0].resources.gold;
+  gMk = tradeMarketGood(gMk, "wood", "buy", 5, tMk.id);
+  const piAfterBuy = getMarketQuotes(gMk, 0, tMk.id).wood.priceIndex;
+  gMk = tradeMarketGood(gMk, "wood", "sell", 5, tMk.id);
+  const goldAfterFlip = gMk.players[0].resources.gold;
+  const gCapBlock = tradeMarketGood(gMk, "wood", "buy", 1, tMk.id);
+  const capBlockedOk = gCapBlock.players[0].resources.wood === gMk.players[0].resources.wood;
+  gMk.marketState!.priceIndex.ore = 1.28;
+  gMk = tradeMarketGood(gMk, "ore", "buy", 5, tMk.id);
+  const piClampedHigh = getMarketQuotes(gMk, 0, tMk.id).ore.priceIndex;
+  gMk = advanceFullDay(gMk);
+  const qNextDay = getMarketQuotes(gMk, 0, tMk.id);
+  check(
+    "Pass 15 Dynamischer Markt: >=35% Spread selbst mit T3-Depot, 70-130% Korridor, Tageslimit & 0 Arbitrage (Richter W1)",
+    allSpreadOk &&
+      goldAfterFlip < goldBeforeFlip &&
+      piAfterBuy > 1 &&
+      capBlockedOk &&
+      piClampedHigh === MARKET_MAX_INDEX &&
+      qNextDay.wood.dailyUsed === 0 &&
+      qNextDay.ore.priceIndex < MARKET_MAX_INDEX &&
+      qNextDay.ore.priceIndex >= MARKET_MIN_INDEX,
+    `spreadOk=${allSpreadOk}, flipDelta=${goldAfterFlip - goldBeforeFlip}, capBlocked=${capBlockedOk}, maxClamp=${piClampedHigh}, nextOreIdx=${qNextDay.ore.priceIndex}`
+  );
+
+  // 187. Handelsrouten, Koop-Handelspakt-Deckel (<=+20% / <=180G/T), Embargo & Überfall-Determinismus (Richter W4)
+  let gTr = newGame(187, "foe", 60, "kronmark");
+  gTr.mode = "map";
+  const p0Town = gTr.towns.find((t) => t.owner === 0)!;
+  const p1Town = gTr.towns.find((t) => t.owner === 1)!;
+  const noPactBlocked = getTradeRoutes(establishTradeRoute(gTr, p0Town.id, p1Town.id, 0)).length === 0;
+  gTr = setTradeDiplomacy(gTr, "pact");
+  gTr = establishTradeRoute(gTr, p0Town.id, p1Town.id, 0);
+  const oneRouteOk = getTradeRoutes(gTr).length === 1;
+  const dupRouteBlocked = getTradeRoutes(establishTradeRoute(gTr, p0Town.id, p1Town.id, 0)).length === 1;
+  const embargoPruned = getTradeRoutes(setTradeDiplomacy(gTr, "embargo")).length === 0;
+
+  let gCoopTr = newGame(187, "foe", 60, "kronmark", undefined, true);
+  gCoopTr.mode = "map";
+  const c0Town = gCoopTr.towns.find((t) => t.owner === 0)!;
+  const c1Town = gCoopTr.towns.find((t) => t.owner === 1)!;
+  c0Town.economy = {
+    slots: [{ chain: "depot", tier: 3, building: null }, null, null, null, null, null],
+    tax: "normal",
+    order: 60,
+    edict: "free_charter",
+    edictCooldownUntilDay: 0,
+    rebelCooldown: 0,
+  };
+  const incBeforeP0 = incomeOf(gCoopTr, 0).gold;
+  const incBeforeP1 = incomeOf(gCoopTr, 1).gold;
+  gCoopTr = establishTradeRoute(gCoopTr, c0Town.id, c1Town.id, 0);
+  const coopDeltaP0 = incomeOf(gCoopTr, 0).gold - incBeforeP0;
+  const coopDeltaP1 = incomeOf(gCoopTr, 1).gold - incBeforeP1;
+  const routeId = getTradeRoutes(gCoopTr, 0)[0]?.id ?? "";
+  gCoopTr = setTradeRouteEscort(gCoopTr, routeId, 2);
+  const escortSet = getTradeRoutes(gCoopTr, 0)[0]?.escortLevel === 2;
+  gCoopTr = cancelTradeRoute(gCoopTr, routeId);
+  const canceledRoute = getTradeRoutes(gCoopTr).length === 0;
+
+  check(
+    "Pass 15 Handelsrouten: Pakt/Embargo, Max-1/Paar, Koop-Deckel <=180G/Tag & Geleit (Richter W4)",
+    noPactBlocked &&
+      oneRouteOk &&
+      dupRouteBlocked &&
+      embargoPruned &&
+      coopDeltaP0 > 0 &&
+      coopDeltaP0 <= COOP_TRADE_MAX_GOLD_PER_DAY &&
+      coopDeltaP1 === coopDeltaP0 &&
+      escortSet &&
+      canceledRoute,
+    `noPact=${noPactBlocked}, emb=${embargoPruned}, coopP0=${coopDeltaP0}, coopP1=${coopDeltaP1}`
+  );
+
+  // 188. Save/Load-Invarianz & Legacy-Save-Migration (kronmark-v2 ohne Pass-15-Felder, Richter W5)
+  let gSv = newGame(188, "foe", 60, "kronmark");
+  gSv.mode = "map";
+  const svTown = gSv.towns.find((t) => t.owner === 0)!;
+  gSv.players[0].resources = { gold: 3000, wood: 20, ore: 20, crystal: 10, gems: 10 };
+  gSv = setTownTax(gSv, svTown.id, "high");
+  gSv = setProvinceEdict(gSv, svTown.id, "iron_vigil");
+  gSv = startSlotBuild(gSv, svTown.id, 1, "tithe");
+  gSv = tradeMarketGood(gSv, "ore", "buy", 3, svTown.id);
+  saveGame(gSv);
+  const loadedP15 = loadGame();
+  const roundtripOk =
+    loadedP15 != null &&
+    getTownEconomy(loadedP15, svTown.id).tax === "high" &&
+    getTownEconomy(loadedP15, svTown.id).edict === "iron_vigil" &&
+    getTownEconomy(loadedP15, svTown.id).slots[1]?.chain === "tithe" &&
+    getMarketQuotes(loadedP15, 0, svTown.id).ore.priceIndex > 1;
+
+  const rawLegacy = JSON.parse(localStorage.getItem(SAVE_KEY)!);
+  for (const t of rawLegacy.towns) delete t.economy;
+  delete rawLegacy.tradeRoutes;
+  delete rawLegacy.marketState;
+  delete rawLegacy.tradeDiplomacy;
+  localStorage.setItem(SAVE_KEY, JSON.stringify(rawLegacy));
+  const legacyLoaded = loadGame();
+  const legacyEndTurnOk = legacyLoaded != null && advanceFullDay(legacyLoaded).day === legacyLoaded.day + 1;
+  check(
+    "Pass 15 Save/Load-Invarianz & Legacy-Migration alter kronmark-v2-Saves (Richter W5)",
+    roundtripOk &&
+      legacyLoaded != null &&
+      getTownEconomy(legacyLoaded, svTown.id).tax === "normal" &&
+      getTownEconomy(legacyLoaded, svTown.id).order === 25 &&
+      getMarketQuotes(legacyLoaded, 0, svTown.id).wood.priceIndex === 1 &&
+      legacyEndTurnOk,
+    `roundtrip=${roundtripOk}, legacyOk=${legacyEndTurnOk}`
   );
 }
 

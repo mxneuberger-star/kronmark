@@ -1035,3 +1035,468 @@ export const OCCULT_RELIC_EVENT_IDS: readonly OccultRelicEventId[] = [
   "archon_reliquary",
   "nigredo_crucible",
 ] as const;
+
+/* ── Pass 15: Total-War Basisbau, Edikte, Steuern, Öffentliche Ordnung & Dynamischer Markt ── */
+
+export const FORTRESS_SLOT_COUNT = 6 as const;
+
+export interface FortressSlotMeta {
+  index: number;
+  name: string;
+  hint: string;
+}
+
+export const FORTRESS_SLOTS: readonly FortressSlotMeta[] = [
+  { index: 0, name: "Zitadellen-Kern", hint: "Zentraler Bauplatz der Festung." },
+  { index: 1, name: "Industrie-Trakt", hint: "Schmieden, Öfen und Werkhallen." },
+  { index: 2, name: "Sakral-Bezirk", hint: "Kathedralen, Sankten und Siegelkammern." },
+  { index: 3, name: "Wehr-Ring", hint: "Bastionen, Kasematten und Wachposten." },
+  { index: 4, name: "Alchemie-Gewölbe", hint: "Nigredo-Retorten und Kristall-Destillen." },
+  { index: 5, name: "Karawanen-Tor", hint: "Kontore, Depots und Handelsumschlag." },
+] as const;
+
+export const CHAIN_IDS = ["forge", "tithe", "cathedral", "bastion", "refinery", "depot"] as const;
+export type ChainId = (typeof CHAIN_IDS)[number];
+export type BuildingTier = 1 | 2 | 3;
+
+export interface BuildingTierEffects {
+  goldPerDay?: number;
+  orePerDay?: number;
+  crystalPerDay?: number;
+  gemsEvery3Days?: number;
+  orderPerDay?: number;
+  forgeDiscountPct?: number;
+  extraTradeRoutes?: number;
+  manaRegenPerDay?: number;
+  garrisonStrengthPct?: number;
+  raidReductionPct?: number;
+  tradeYieldPct?: number;
+  marketSpreadReductionPct?: number;
+}
+
+export interface BuildingTierDef {
+  tier: BuildingTier;
+  name: string;
+  blurb: string;
+  buildDays: number;
+  cost: Partial<Record<ResKey, number>>;
+  upkeepGold: number;
+  effects: BuildingTierEffects;
+}
+
+export interface BuildingChainDef {
+  id: ChainId;
+  name: string;
+  blurb: string;
+  tiers: Record<BuildingTier, BuildingTierDef>;
+}
+
+export const BUILDING_CHAINS: Record<ChainId, BuildingChainDef> = {
+  forge: {
+    id: "forge",
+    name: "Schlacke-Schmiede",
+    blurb: "Erz-Produktion und Schmiede-Rabatt auf Kosten der Ordnung.",
+    tiers: {
+      1: {
+        tier: 1,
+        name: "Erz-Schmelze",
+        blurb: "+1 Erz/Tag, −5 % Schmiedekosten, −2 Ordnung/Tag.",
+        buildDays: 1,
+        cost: { gold: 350, wood: 4 },
+        upkeepGold: 25,
+        effects: { orePerDay: 1, forgeDiscountPct: 5, orderPerDay: -2 },
+      },
+      2: {
+        tier: 2,
+        name: "Dampf-Hochofen",
+        blurb: "+2 Erz/Tag, −10 % Schmiedekosten, −4 Ordnung/Tag.",
+        buildDays: 2,
+        cost: { gold: 700, wood: 4, ore: 4 },
+        upkeepGold: 60,
+        effects: { orePerDay: 2, forgeDiscountPct: 10, orderPerDay: -4 },
+      },
+      3: {
+        tier: 3,
+        name: "Demiurg-Manufaktur",
+        blurb: "+3 Erz/Tag, −15 % Schmiedekosten, −6 Ordnung/Tag.",
+        buildDays: 3,
+        cost: { gold: 1250, ore: 6, crystal: 2 },
+        upkeepGold: 110,
+        effects: { orePerDay: 3, forgeDiscountPct: 15, orderPerDay: -6 },
+      },
+    },
+  },
+  tithe: {
+    id: "tithe",
+    name: "Zehnt-Kontor",
+    blurb: "Tagesgold und zusätzliche Handelsrouten ab dieser Festung.",
+    tiers: {
+      1: {
+        tier: 1,
+        name: "Abgaben-Kammer",
+        blurb: "+160 Gold/Tag, +1 aktive Handelsroute.",
+        buildDays: 1,
+        cost: { gold: 400, wood: 3 },
+        upkeepGold: 20,
+        effects: { goldPerDay: 160, extraTradeRoutes: 1 },
+      },
+      2: {
+        tier: 2,
+        name: "Archonten-Kontor",
+        blurb: "+320 Gold/Tag, +2 aktive Handelsrouten.",
+        buildDays: 2,
+        cost: { gold: 800, wood: 5, ore: 3 },
+        upkeepGold: 55,
+        effects: { goldPerDay: 320, extraTradeRoutes: 2 },
+      },
+      3: {
+        tier: 3,
+        name: "Schwarzeisen-Börse",
+        blurb: "+520 Gold/Tag, +3 aktive Handelsrouten.",
+        buildDays: 3,
+        cost: { gold: 1400, ore: 5, gems: 2 },
+        upkeepGold: 100,
+        effects: { goldPerDay: 520, extraTradeRoutes: 3 },
+      },
+    },
+  },
+  cathedral: {
+    id: "cathedral",
+    name: "Archonten-Kathedrale",
+    blurb: "Starke öffentliche Ordnung und Mana-Regeneration im Einzugsgebiet.",
+    tiers: {
+      1: {
+        tier: 1,
+        name: "Siegel-Kapelle",
+        blurb: "+5 Ordnung/Tag, +1 Mana-Regen/Tag für nahe Helden.",
+        buildDays: 1,
+        cost: { gold: 380, wood: 3, crystal: 1 },
+        upkeepGold: 30,
+        effects: { orderPerDay: 5, manaRegenPerDay: 1 },
+      },
+      2: {
+        tier: 2,
+        name: "Gnosis-Sanktum",
+        blurb: "+10 Ordnung/Tag, +2 Mana-Regen/Tag für nahe Helden.",
+        buildDays: 2,
+        cost: { gold: 760, ore: 4, crystal: 3 },
+        upkeepGold: 70,
+        effects: { orderPerDay: 10, manaRegenPerDay: 2 },
+      },
+      3: {
+        tier: 3,
+        name: "Kathedrale des Pleroma",
+        blurb: "+16 Ordnung/Tag, +3 Mana-Regen/Tag für nahe Helden.",
+        buildDays: 3,
+        cost: { gold: 1350, crystal: 5, gems: 2 },
+        upkeepGold: 125,
+        effects: { orderPerDay: 16, manaRegenPerDay: 3 },
+      },
+    },
+  },
+  bastion: {
+    id: "bastion",
+    name: "Garnisons-Bastion",
+    blurb: "Ordnung, Garnisons-Stärke und Schutz vor Karawanen-Überfällen.",
+    tiers: {
+      1: {
+        tier: 1,
+        name: "Wach-Bollwerk",
+        blurb: "+3 Ordnung/Tag, +15 % Garnisons-Stärke, −15 % Überfallrisiko.",
+        buildDays: 1,
+        cost: { gold: 420, wood: 4, ore: 2 },
+        upkeepGold: 35,
+        effects: { orderPerDay: 3, garrisonStrengthPct: 15, raidReductionPct: 15 },
+      },
+      2: {
+        tier: 2,
+        name: "Eisen-Kasematte",
+        blurb: "+6 Ordnung/Tag, +30 % Garnisons-Stärke, −30 % Überfallrisiko.",
+        buildDays: 2,
+        cost: { gold: 850, ore: 6, wood: 4 },
+        upkeepGold: 75,
+        effects: { orderPerDay: 6, garrisonStrengthPct: 30, raidReductionPct: 30 },
+      },
+      3: {
+        tier: 3,
+        name: "Zitadelle der Vorhut",
+        blurb: "+9 Ordnung/Tag, +45 % Garnisons-Stärke, −45 % Überfallrisiko.",
+        buildDays: 3,
+        cost: { gold: 1450, ore: 8, gems: 2 },
+        upkeepGold: 130,
+        effects: { orderPerDay: 9, garrisonStrengthPct: 45, raidReductionPct: 45 },
+      },
+    },
+  },
+  refinery: {
+    id: "refinery",
+    name: "Nigredo-Raffinerie",
+    blurb: "Kristall- und Edelstein-Destillation bei spürbarer Ordnungs-Last.",
+    tiers: {
+      1: {
+        tier: 1,
+        name: "Asche-Retorte",
+        blurb: "+1 Kristall/Tag, −3 Ordnung/Tag.",
+        buildDays: 1,
+        cost: { gold: 450, ore: 2, crystal: 2 },
+        upkeepGold: 35,
+        effects: { crystalPerDay: 1, orderPerDay: -3 },
+      },
+      2: {
+        tier: 2,
+        name: "Hermetik-Destille",
+        blurb: "+2 Kristall/Tag, −5 Ordnung/Tag.",
+        buildDays: 2,
+        cost: { gold: 900, ore: 4, crystal: 4 },
+        upkeepGold: 80,
+        effects: { crystalPerDay: 2, orderPerDay: -5 },
+      },
+      3: {
+        tier: 3,
+        name: "Opus-Nigredo-Reaktor",
+        blurb: "+3 Kristall/Tag, +1 Edelstein alle 3 Tage, −8 Ordnung/Tag.",
+        buildDays: 3,
+        cost: { gold: 1500, crystal: 6, gems: 3 },
+        upkeepGold: 140,
+        effects: { crystalPerDay: 3, gemsEvery3Days: 1, orderPerDay: -8 },
+      },
+    },
+  },
+  depot: {
+    id: "depot",
+    name: "Karawanen-Depot",
+    blurb: "Steigert Handelsrouten-Ertrag und mildert den lokalen Markt-Spread.",
+    tiers: {
+      1: {
+        tier: 1,
+        name: "Geleit-Station",
+        blurb: "+12 % Handelsrouten-Ertrag, −2 % Markt-Spread (min. 35 %).",
+        buildDays: 1,
+        cost: { gold: 320, wood: 4 },
+        upkeepGold: 20,
+        effects: { tradeYieldPct: 12, marketSpreadReductionPct: 2 },
+      },
+      2: {
+        tier: 2,
+        name: "Gepanzerter Umschlag",
+        blurb: "+24 % Handelsrouten-Ertrag, −4 % Markt-Spread (min. 35 %).",
+        buildDays: 2,
+        cost: { gold: 680, wood: 4, ore: 3 },
+        upkeepGold: 50,
+        effects: { tradeYieldPct: 24, marketSpreadReductionPct: 4 },
+      },
+      3: {
+        tier: 3,
+        name: "Reliquien-Terminal",
+        blurb: "+36 % Handelsrouten-Ertrag, −6 % Markt-Spread (min. 35 %).",
+        buildDays: 3,
+        cost: { gold: 1200, ore: 5, crystal: 2 },
+        upkeepGold: 95,
+        effects: { tradeYieldPct: 36, marketSpreadReductionPct: 6 },
+      },
+    },
+  },
+};
+
+export const EDICT_IDS = [
+  "none",
+  "foundry_quota",
+  "archon_tithe",
+  "iron_vigil",
+  "nigredo_harvest",
+  "free_charter",
+] as const;
+export type EdictId = (typeof EDICT_IDS)[number];
+
+export const EDICT_COOLDOWN_DAYS = 3 as const;
+
+export interface ProvinceEdictDef {
+  id: EdictId;
+  name: string;
+  blurb: string;
+  orderPerDay: number;
+  taxGoldMulDelta: number;
+  resourceProdPct: number;
+  recruitDiscountPct: number;
+  growthPct: number;
+  garrisonDefBonus: number;
+  crystalPerDay: number;
+  upkeepGold: number;
+  tradeYieldPct: number;
+  researchBonusEvery4Days: boolean;
+}
+
+export const PROVINCE_EDICTS: Record<EdictId, ProvinceEdictDef> = {
+  none: {
+    id: "none",
+    name: "Kein Edikt",
+    blurb: "Ausgeglichene Provinzverwaltung ohne Sondereingriff.",
+    orderPerDay: 0,
+    taxGoldMulDelta: 0,
+    resourceProdPct: 0,
+    recruitDiscountPct: 0,
+    growthPct: 0,
+    garrisonDefBonus: 0,
+    crystalPerDay: 0,
+    upkeepGold: 0,
+    tradeYieldPct: 0,
+    researchBonusEvery4Days: false,
+  },
+  foundry_quota: {
+    id: "foundry_quota",
+    name: "Industrie-Schmiede",
+    blurb: "+25 % Erz- & Holz-Ertrag, −10 % Rekrutierungskosten, −4 Ordnung/Tag.",
+    orderPerDay: -4,
+    taxGoldMulDelta: 0,
+    resourceProdPct: 25,
+    recruitDiscountPct: 10,
+    growthPct: 0,
+    garrisonDefBonus: 0,
+    crystalPerDay: 0,
+    upkeepGold: 0,
+    tradeYieldPct: 0,
+    researchBonusEvery4Days: false,
+  },
+  archon_tithe: {
+    id: "archon_tithe",
+    name: "Zehnt-Edikt",
+    blurb: "+20 % Gold-Steuerertrag, −5 Ordnung/Tag, −10 % Wochenwachstum.",
+    orderPerDay: -5,
+    taxGoldMulDelta: 0.2,
+    resourceProdPct: 0,
+    recruitDiscountPct: 0,
+    growthPct: -10,
+    garrisonDefBonus: 0,
+    crystalPerDay: 0,
+    upkeepGold: 0,
+    tradeYieldPct: 0,
+    researchBonusEvery4Days: false,
+  },
+  iron_vigil: {
+    id: "iron_vigil",
+    name: "Eiserne Wacht",
+    blurb: "+8 Ordnung/Tag, +1 Garnisons-Verteidigung, −15 % Steuer-Gold.",
+    orderPerDay: 8,
+    taxGoldMulDelta: -0.15,
+    resourceProdPct: 0,
+    recruitDiscountPct: 0,
+    growthPct: 0,
+    garrisonDefBonus: 1,
+    crystalPerDay: 0,
+    upkeepGold: 0,
+    tradeYieldPct: 0,
+    researchBonusEvery4Days: false,
+  },
+  nigredo_harvest: {
+    id: "nigredo_harvest",
+    name: "Nigredo-Raffination",
+    blurb: "+1 Kristall/Tag, +1 Forschung alle 4 Tage, −4 Ordnung/Tag, 35 G Unterhalt.",
+    orderPerDay: -4,
+    taxGoldMulDelta: 0,
+    resourceProdPct: 0,
+    recruitDiscountPct: 0,
+    growthPct: 0,
+    garrisonDefBonus: 0,
+    crystalPerDay: 1,
+    upkeepGold: 35,
+    tradeYieldPct: 0,
+    researchBonusEvery4Days: true,
+  },
+  free_charter: {
+    id: "free_charter",
+    name: "Handels-Freibrief",
+    blurb: "+20 % Handelsrouten-Ertrag, +10 % Wochenwachstum, −15 % Steuer-Gold.",
+    orderPerDay: 0,
+    taxGoldMulDelta: -0.15,
+    resourceProdPct: 0,
+    recruitDiscountPct: 0,
+    growthPct: 10,
+    garrisonDefBonus: 0,
+    crystalPerDay: 0,
+    upkeepGold: 0,
+    tradeYieldPct: 20,
+    researchBonusEvery4Days: false,
+  },
+};
+
+export const TAX_LEVEL_IDS = ["low", "normal", "high", "extortion"] as const;
+export type TaxLevel = (typeof TAX_LEVEL_IDS)[number];
+
+export interface TaxTierDef {
+  id: TaxLevel;
+  name: string;
+  blurb: string;
+  goldMul: number;
+  orderPerDay: number;
+  growthPct: number;
+}
+
+export const TAX_TIERS: Record<TaxLevel, TaxTierDef> = {
+  low: {
+    id: "low",
+    name: "Gering",
+    blurb: "0,75× Steuer-Gold, +6 Ordnung/Tag, +15 % Wachstum.",
+    goldMul: 0.75,
+    orderPerDay: 6,
+    growthPct: 15,
+  },
+  normal: {
+    id: "normal",
+    name: "Normal",
+    blurb: "1,00× Steuer-Gold, +1 Ordnung/Tag, normales Wachstum.",
+    goldMul: 1.0,
+    orderPerDay: 1,
+    growthPct: 0,
+  },
+  high: {
+    id: "high",
+    name: "Hoch",
+    blurb: "1,25× Steuer-Gold, −5 Ordnung/Tag, −10 % Wachstum.",
+    goldMul: 1.25,
+    orderPerDay: -5,
+    growthPct: -10,
+  },
+  extortion: {
+    id: "extortion",
+    name: "Erpressung",
+    blurb: "1,50× Steuer-Gold, −12 Ordnung/Tag, −25 % Wachstum.",
+    goldMul: 1.5,
+    orderPerDay: -12,
+    growthPct: -25,
+  },
+};
+
+export const MARKET_BASE_PRICE: Record<MarketGood, number> = {
+  wood: 70,
+  ore: 90,
+  crystal: 180,
+  gems: 320,
+};
+
+export const MARKET_MIN_INDEX = 0.7 as const;
+export const MARKET_MAX_INDEX = 1.3 as const;
+export const MARKET_DRIFT_PER_UNIT = 0.04 as const;
+export const MARKET_DAILY_MEAN_REVERT = 0.05 as const;
+export const MARKET_DAILY_UNIT_CAP = 10 as const;
+export const MARKET_MIN_SPREAD_RATIO = 0.35 as const;
+
+export const MARKET_ESCORT_COSTS: Record<0 | 1 | 2, number> = {
+  0: 0,
+  1: 30,
+  2: 75,
+};
+
+export const MARKET_ESCORT_THREAT_REDUCTION: Record<0 | 1 | 2, number> = {
+  0: 0,
+  1: 30,
+  2: 60,
+};
+
+export const MAX_ROUTES_PER_TOWN = 4 as const;
+export const MAX_ROUTES_PER_PLAYER = 6 as const;
+export const COOP_TRADE_MAX_BONUS_PCT = 20 as const;
+export const COOP_TRADE_MAX_GOLD_PER_DAY = 180 as const;
+
+export const REBEL_ORDER_THRESHOLD = -80 as const;
+export const REBEL_ORDER_RESET = -30 as const;
+export const REBEL_COOLDOWN_DAYS = 5 as const;

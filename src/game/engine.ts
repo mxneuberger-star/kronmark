@@ -35,6 +35,42 @@ import {
   ORIGIN_DOCTRINE_IDS,
   HERO_EPITHETS,
   OCCULT_RELIC_EVENT_IDS,
+  MARKET_GOODS,
+  FORTRESS_SLOT_COUNT,
+  FORTRESS_SLOTS,
+  CHAIN_IDS,
+  BUILDING_CHAINS,
+  EDICT_IDS,
+  EDICT_COOLDOWN_DAYS,
+  PROVINCE_EDICTS,
+  TAX_LEVEL_IDS,
+  TAX_TIERS,
+  MARKET_BASE_PRICE,
+  MARKET_MIN_INDEX,
+  MARKET_MAX_INDEX,
+  MARKET_DRIFT_PER_UNIT,
+  MARKET_DAILY_MEAN_REVERT,
+  MARKET_DAILY_UNIT_CAP,
+  MARKET_MIN_SPREAD_RATIO,
+  MARKET_ESCORT_COSTS,
+  MARKET_ESCORT_THREAT_REDUCTION,
+  MAX_ROUTES_PER_TOWN,
+  MAX_ROUTES_PER_PLAYER,
+  COOP_TRADE_MAX_BONUS_PCT,
+  COOP_TRADE_MAX_GOLD_PER_DAY,
+  REBEL_ORDER_THRESHOLD,
+  REBEL_ORDER_RESET,
+  REBEL_COOLDOWN_DAYS,
+  type ChainId,
+  type BuildingTier,
+  type BuildingTierEffects,
+  type BuildingTierDef,
+  type BuildingChainDef,
+  type FortressSlotMeta,
+  type EdictId,
+  type ProvinceEdictDef,
+  type TaxLevel,
+  type TaxTierDef,
   type SurfaceId,
   type CombatPropKind,
   type ArenaModId,
@@ -191,6 +227,7 @@ export interface Monster {
   y: number;
   name: string;
   army: Stack[];
+  rebelTownId?: number;
 }
 
 export interface Chest {
@@ -198,6 +235,96 @@ export interface Chest {
   y: number;
   gold: number;
   art?: ArtId;
+}
+
+export interface SlotBuildProgress {
+  targetTier: BuildingTier;
+  daysLeft: number;
+  paidCost: Partial<Record<ResKey, number>>;
+}
+
+export interface SlotBuilding {
+  chain: ChainId;
+  tier: 0 | BuildingTier;
+  building?: SlotBuildProgress | null;
+}
+
+export interface TownEconomy {
+  slots: (SlotBuilding | null)[];
+  tax: TaxLevel;
+  order: number;
+  edict: EdictId;
+  edictCooldownUntilDay: number;
+  rebelCooldown: number;
+  bankruptPaused?: boolean;
+}
+
+export interface TownEconomySummary {
+  townId: number;
+  tax: TaxLevel;
+  order: number;
+  orderBand: "stable" | "neutral" | "unrest" | "revolt";
+  dailyOrderDelta: number;
+  edict: EdictId;
+  edictCooldownDaysLeft: number;
+  rebelCooldown: number;
+  bankruptPaused: boolean;
+  taxGoldMul: number;
+  growthPct: number;
+  slotGoldPerDay: number;
+  slotOrePerDay: number;
+  slotCrystalPerDay: number;
+  slotGemsEvery3Days: number;
+  upkeepGoldPerDay: number;
+  forgeDiscountPct: number;
+  recruitDiscountPct: number;
+  extraTradeRoutes: number;
+  maxTradeRoutes: number;
+  manaRegenPerDay: number;
+  garrisonStrengthPct: number;
+  garrisonDefBonus: number;
+  raidReductionPct: number;
+  tradeYieldPct: number;
+  marketSpreadReductionPct: number;
+  activeBuildSlot: number | null;
+}
+
+export interface TradeRoute {
+  id: string;
+  owner: 0 | 1;
+  fromTownId: number;
+  toTownId: number;
+  partnerSide: "self" | "coop" | "faction";
+  baseGoldPerDay: number;
+  escortLevel: 0 | 1 | 2;
+  threatScore: number;
+  highThreatDays: number;
+  raidedDaysLeft: number;
+}
+
+export interface DynamicMarketState {
+  priceIndex: Record<MarketGood, number>;
+  prevPriceIndex: Record<MarketGood, number>;
+  dailyUsed: [Record<MarketGood, number>, Record<MarketGood, number>];
+}
+
+export interface TradeDiplomacyState {
+  tradePact: boolean;
+  embargoedBy: [boolean, boolean];
+  breachPenaltyUntilDay: [number, number];
+}
+
+export interface MarketQuote {
+  good: MarketGood;
+  basePrice: number;
+  priceIndex: number;
+  trend: "up" | "flat" | "down";
+  buyPrice: number;
+  sellPrice: number;
+  spreadPct: number;
+  dailyUsed: number;
+  dailyRemaining: number;
+  dailyCap: number;
 }
 
 export interface Town {
@@ -211,6 +338,7 @@ export interface Town {
   pool: Partial<Record<UnitId, number>>;
   garrison?: Stack[];
   soldGear?: ArtId[];
+  economy?: TownEconomy;
 }
 
 export interface Hero {
@@ -400,6 +528,9 @@ export interface Game {
   coop?: boolean;
   coopOutcome?: "victory" | "defeat";
   lastMove?: HeroMoveTelemetry;
+  tradeRoutes?: TradeRoute[];
+  marketState?: DynamicMarketState;
+  tradeDiplomacy?: TradeDiplomacyState;
 }
 
 function cloneGame(state: Game): Game {
@@ -1436,6 +1567,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
         town.garrison = [];
         town.owner = me;
         town.builtToday = false;
+        pruneInvalidTradeRoutes(g);
         pushLog(g, `${town.name} ist erstürmt.`);
       }
     } else {
@@ -1443,6 +1575,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       if (town && town.owner !== me) {
         town.owner = me;
         town.builtToday = false;
+        pruneInvalidTradeRoutes(g);
         pushLog(g, `${town.name} wechselt das Banner.`);
       }
       wipeHero(g, foe);
@@ -2344,6 +2477,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     }
     town.owner = g.turn;
     town.builtToday = false;
+    pruneInvalidTradeRoutes(g);
     pushLog(g, `${town.name} ist genommen.`);
     checkWinner(g);
     reveal(g, g.turn);
@@ -2867,17 +3001,28 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   const isHarvest = seasonOfWeek(g.day).id === "harvest";
   for (const town of g.towns) {
     if (town.owner !== player) continue;
+    const sum = getTownEconomySummary(g, town.id);
     const baseGold = 500 + (town.buildings.includes("market") ? 250 : 0);
-    out.gold += isHarvest ? Math.round(baseGold * 1.15) : baseGold;
-    if (isHarvest) out.wood += 1;
-    if (town.buildings.includes("sawmill")) out.wood += 2;
-    if (town.buildings.includes("foundry")) out.ore += 2;
+    const harvestGold = isHarvest ? Math.round(baseGold * 1.15) : baseGold;
+    const taxedGold = Math.round(harvestGold * sum.taxGoldMul);
+    out.gold += taxedGold + sum.slotGoldPerDay - sum.upkeepGoldPerDay;
+    let woodTown = (isHarvest ? 1 : 0) + (town.buildings.includes("sawmill") ? 2 : 0);
+    let oreTown = (town.buildings.includes("foundry") ? 2 : 0) + sum.slotOrePerDay;
+    if (sum.edict === "foundry_quota") {
+      if (woodTown > 0) woodTown += Math.max(1, Math.round(woodTown * 0.25));
+      if (oreTown > 0) oreTown += Math.max(1, Math.round(oreTown * 0.25));
+    }
+    out.wood += woodTown;
+    out.ore += oreTown;
+    out.crystal += sum.slotCrystalPerDay;
+    if (sum.slotGemsEvery3Days > 0 && g.day % 3 === 0) out.gems += sum.slotGemsEvery3Days;
     if (town.buildings.includes("silo")) {
       out.gold += 300;
       out.crystal += 1;
       out.gems += 1;
     }
   }
+  out.gold += tradeRouteDailyNetGold(g, player);
   const hero = g.players[player].hero;
   out.gold += rank(hero, "estates") * 200;
   if (hero.worn?.relic === "ledger") out.gold += 300;
@@ -3349,23 +3494,44 @@ export function endTurn(state: Game): Game {
     const bag = g.players[side].resources;
     let goldMul = weekEv.id === "harvest" ? 1.25 : 1;
     if (g.players[side].decree === "tax") goldMul += 0.2;
-    bag.gold += Math.round(inc.gold * goldMul);
-    bag.wood += inc.wood;
-    bag.ore += inc.ore;
-    bag.crystal += inc.crystal;
-    bag.gems += inc.gems;
+    const deltaGold = inc.gold >= 0 ? Math.round(inc.gold * goldMul) : inc.gold;
+    bag.gold += deltaGold;
+    bag.wood = Math.max(0, bag.wood + inc.wood);
+    bag.ore = Math.max(0, bag.ore + inc.ore);
+    bag.crystal = Math.max(0, bag.crystal + inc.crystal);
+    bag.gems = Math.max(0, bag.gems + inc.gems);
+    if (bag.gold < 0) {
+      bag.gold = 0;
+      for (const town of g.towns) {
+        if (town.owner !== side) continue;
+        const eco = ensureTownEconomy(town);
+        eco.bankruptPaused = true;
+        eco.order = Math.max(-100, Math.min(100, eco.order - 10));
+      }
+      pushLog(g, `Schatzkammer von ${g.players[side].name} erschöpft: Unterhalt unbezahlt (−10 Ordnung, Bau-Stopp).`);
+    } else {
+      for (const town of g.towns) {
+        if (town.owner === side && town.economy) town.economy.bankruptPaused = false;
+      }
+    }
   }
   for (const town of g.towns) town.builtToday = false;
+  tickTownEconomies(g);
+  tickTradeRoutesAndMarket(g);
   if (g.day > 1 && (g.day - 1) % 7 === 0) {
     for (const town of g.towns) {
+      const ecoSum = getTownEconomySummary(g, town.id);
+      const ecoGrowthDelta = ecoSum.growthPct / 100;
       for (const b of town.buildings) {
         const def = buildingById(b);
         if (!def.recruits) continue;
         const baseG = growthOf(town, def.recruits);
         const decreeMuster = town.owner != null && g.players[town.owner]?.decree === "muster";
         const guildBonus = town.owner != null && getResearchState(g, town.owner).completed.includes("eco_guild") ? 0.15 : 0;
-        const mul = (weekEv.id === "muster" ? 1.2 : 1) + (decreeMuster ? 0.2 : 0) + guildBonus;
-        const addG = mul > 1 ? Math.max(baseG + (guildBonus > 0 ? 1 : 0), Math.floor(baseG * mul)) : baseG;
+        const mul = Math.max(0.25, (weekEv.id === "muster" ? 1.2 : 1) + (decreeMuster ? 0.2 : 0) + guildBonus + ecoGrowthDelta);
+        const addG = mul !== 1
+          ? Math.max(1, mul > 1 ? Math.max(baseG + (guildBonus > 0 ? 1 : 0), Math.floor(baseG * mul)) : Math.floor(baseG * mul))
+          : baseG;
         town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + addG;
       }
     }
@@ -3379,9 +3545,28 @@ export function endTurn(state: Game): Game {
     const roadTech = getTechBonuses(g, side).worldMp;
     p.hero.mp = moveOf(p.hero) + (weekEv.id === "march" ? 2 : 0) + roadDecree + roadTech;
     tickPlayerResearch(g, side);
+    if (g.day % 4 === 0 && g.towns.some((t) => t.owner === side && t.economy?.edict === "nigredo_harvest")) {
+      const rs = p.research;
+      if (rs?.active) {
+        rs.active.daysLeft -= 1;
+        const def = TECH_TREE[rs.active.id];
+        if (rs.active.daysLeft <= 0) {
+          if (!rs.completed.includes(rs.active.id)) rs.completed.push(rs.active.id);
+          rs.active = null;
+          pushLog(g, `Nigredo-Raffination vollendet Forschung: ${def.name}.`);
+        }
+      }
+    }
     p.hero.spent = [];
     p.hero.trail = false;
-    const manaRegen = (p.hero.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0);
+    let cathedralMana = 0;
+    for (const t of g.towns) {
+      if (t.owner !== side) continue;
+      if (Math.abs(t.x - p.hero.x) + Math.abs(t.y - p.hero.y) <= 6) {
+        cathedralMana += getTownEconomySummary(g, t.id).manaRegenPerDay;
+      }
+    }
+    const manaRegen = (p.hero.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0) + cathedralMana;
     if (manaRegen > 0) {
       const cap = maxManaOf(p.hero);
       if (cap > 0) p.hero.mana = Math.min(cap, (p.hero.mana ?? 0) + manaRegen);
@@ -4337,6 +4522,36 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     if (p.research) {
       if (!Array.isArray(p.research.completed)) p.research.completed = [];
       if (p.research.active === undefined) p.research.active = null;
+    }
+  }
+  for (const t of g.towns ?? []) {
+    if (t.economy) {
+      if (!Array.isArray(t.economy.slots) || t.economy.slots.length !== FORTRESS_SLOT_COUNT) {
+        const prev = Array.isArray(t.economy.slots) ? t.economy.slots : [];
+        t.economy.slots = Array.from({ length: FORTRESS_SLOT_COUNT }, (_, i) => prev[i] ?? null);
+      }
+      if (!TAX_LEVEL_IDS.includes(t.economy.tax)) t.economy.tax = "normal";
+      if (typeof t.economy.order !== "number" || Number.isNaN(t.economy.order)) t.economy.order = 25;
+      t.economy.order = Math.max(-100, Math.min(100, Math.round(t.economy.order)));
+      if (!EDICT_IDS.includes(t.economy.edict)) t.economy.edict = "none";
+      if (typeof t.economy.edictCooldownUntilDay !== "number") t.economy.edictCooldownUntilDay = 0;
+      if (typeof t.economy.rebelCooldown !== "number") t.economy.rebelCooldown = 0;
+    }
+  }
+  if (g.tradeRoutes && !Array.isArray(g.tradeRoutes)) g.tradeRoutes = [];
+  if (g.marketState) {
+    for (const good of MARKET_GOODS) {
+      const pi = g.marketState.priceIndex?.[good];
+      if (typeof pi !== "number" || Number.isNaN(pi)) {
+        if (!g.marketState.priceIndex) g.marketState.priceIndex = { wood: 1, ore: 1, crystal: 1, gems: 1 };
+        g.marketState.priceIndex[good] = 1;
+      } else {
+        g.marketState.priceIndex[good] = clampMarketIndex(pi);
+      }
+    }
+    if (!g.marketState.prevPriceIndex) g.marketState.prevPriceIndex = { ...g.marketState.priceIndex };
+    if (!Array.isArray(g.marketState.dailyUsed) || g.marketState.dailyUsed.length !== 2) {
+      g.marketState.dailyUsed = [blankMarketUsage(), blankMarketUsage()];
     }
   }
   if (g.coop) {
@@ -6502,6 +6717,700 @@ function tickCombatGridRound(c: Combat) {
   }
 }
 
+
+/* ── Pass 15: Total-War Basisbau, Edikte, Steuern, Öffentliche Ordnung, Handelsrouten & Dynamischer Markt ── */
+
+function blankMarketUsage(): Record<MarketGood, number> {
+  return { wood: 0, ore: 0, crystal: 0, gems: 0 };
+}
+
+function clampMarketIndex(v: number): number {
+  const clamped = Math.max(MARKET_MIN_INDEX, Math.min(MARKET_MAX_INDEX, v));
+  return Math.round(clamped * 100) / 100;
+}
+
+function defaultTownEconomy(): TownEconomy {
+  return {
+    slots: Array.from({ length: FORTRESS_SLOT_COUNT }, () => null),
+    tax: "normal",
+    order: 25,
+    edict: "none",
+    edictCooldownUntilDay: 0,
+    rebelCooldown: 0,
+    bankruptPaused: false,
+  };
+}
+
+function ensureTownEconomy(town: Town): TownEconomy {
+  if (!town.economy) {
+    town.economy = defaultTownEconomy();
+  }
+  if (!Array.isArray(town.economy.slots) || town.economy.slots.length !== FORTRESS_SLOT_COUNT) {
+    const prev = Array.isArray(town.economy.slots) ? town.economy.slots : [];
+    town.economy.slots = Array.from({ length: FORTRESS_SLOT_COUNT }, (_, i) => prev[i] ?? null);
+  }
+  return town.economy;
+}
+
+function ensureMarketState(g: Game): DynamicMarketState {
+  if (!g.marketState) {
+    g.marketState = {
+      priceIndex: { wood: 1, ore: 1, crystal: 1, gems: 1 },
+      prevPriceIndex: { wood: 1, ore: 1, crystal: 1, gems: 1 },
+      dailyUsed: [blankMarketUsage(), blankMarketUsage()],
+    };
+  }
+  return g.marketState;
+}
+
+function ensureTradeDiplomacy(g: Game): TradeDiplomacyState {
+  if (!g.tradeDiplomacy) {
+    g.tradeDiplomacy = {
+      tradePact: Boolean(g.coop),
+      embargoedBy: [false, false],
+      breachPenaltyUntilDay: [0, 0],
+    };
+  }
+  return g.tradeDiplomacy;
+}
+
+export function getTownEconomy(g: Game, townId: number): TownEconomy {
+  const town = g.towns.find((t) => t.id === townId);
+  if (!town || !town.economy) return defaultTownEconomy();
+  return {
+    ...town.economy,
+    slots: town.economy.slots.map((s) =>
+      s ? { ...s, building: s.building ? { ...s.building, paidCost: { ...s.building.paidCost } } : null } : null
+    ),
+  };
+}
+
+export function getTownEconomySummary(g: Game, townId: number): TownEconomySummary {
+  const town = g.towns.find((t) => t.id === townId);
+  const eco = town?.economy ?? defaultTownEconomy();
+  const taxDef = TAX_TIERS[eco.tax] ?? TAX_TIERS.normal;
+  const edictDef = PROVINCE_EDICTS[eco.edict] ?? PROVINCE_EDICTS.none;
+
+  let slotGoldPerDay = 0;
+  let slotOrePerDay = 0;
+  let slotCrystalPerDay = edictDef.crystalPerDay;
+  let slotGemsEvery3Days = 0;
+  let upkeepGoldPerDay = edictDef.upkeepGold;
+  let slotOrderPerDay = 0;
+  let forgeDiscountPct = 0;
+  let extraTradeRoutes = 0;
+  let manaRegenPerDay = 0;
+  let garrisonStrengthPct = 0;
+  let raidReductionPct = 0;
+  let tradeYieldPct = edictDef.tradeYieldPct;
+  let marketSpreadReductionPct = 0;
+  let activeBuildSlot: number | null = null;
+
+  for (let i = 0; i < FORTRESS_SLOT_COUNT; i++) {
+    const slot = eco.slots[i];
+    if (!slot) continue;
+    if (slot.building) activeBuildSlot = i;
+    if (slot.tier >= 1) {
+      const tDef = BUILDING_CHAINS[slot.chain].tiers[slot.tier as BuildingTier];
+      upkeepGoldPerDay += tDef.upkeepGold;
+      const ef = tDef.effects;
+      slotGoldPerDay += ef.goldPerDay ?? 0;
+      slotOrePerDay += ef.orePerDay ?? 0;
+      slotCrystalPerDay += ef.crystalPerDay ?? 0;
+      slotGemsEvery3Days += ef.gemsEvery3Days ?? 0;
+      slotOrderPerDay += ef.orderPerDay ?? 0;
+      forgeDiscountPct += ef.forgeDiscountPct ?? 0;
+      extraTradeRoutes += ef.extraTradeRoutes ?? 0;
+      manaRegenPerDay += ef.manaRegenPerDay ?? 0;
+      garrisonStrengthPct += ef.garrisonStrengthPct ?? 0;
+      raidReductionPct += ef.raidReductionPct ?? 0;
+      tradeYieldPct += ef.tradeYieldPct ?? 0;
+      marketSpreadReductionPct += ef.marketSpreadReductionPct ?? 0;
+    }
+  }
+
+  const order = Math.max(-100, Math.min(100, eco.order));
+  const orderBand: TownEconomySummary["orderBand"] =
+    order >= 50 ? "stable" : order >= -24 ? "neutral" : order >= -74 ? "unrest" : "revolt";
+
+  const orderTaxDelta = orderBand === "revolt" ? -0.4 : orderBand === "unrest" ? -0.2 : 0;
+  const orderGrowthPct = orderBand === "stable" ? 10 : orderBand === "unrest" ? -15 : orderBand === "revolt" ? -20 : 0;
+  const orderTradePct = orderBand === "stable" ? 5 : 0;
+
+  const taxGoldMul = Math.max(0.2, Math.round((taxDef.goldMul + orderTaxDelta + edictDef.taxGoldMulDelta) * 100) / 100);
+  const dailyOrderDelta = taxDef.orderPerDay + edictDef.orderPerDay + slotOrderPerDay;
+  const growthPct = taxDef.growthPct + edictDef.growthPct + orderGrowthPct;
+  const maxTradeRoutes = Math.min(MAX_ROUTES_PER_TOWN, 1 + extraTradeRoutes);
+
+  return {
+    townId,
+    tax: eco.tax,
+    order,
+    orderBand,
+    dailyOrderDelta,
+    edict: eco.edict,
+    edictCooldownDaysLeft: Math.max(0, eco.edictCooldownUntilDay - g.day),
+    rebelCooldown: eco.rebelCooldown,
+    bankruptPaused: Boolean(eco.bankruptPaused),
+    taxGoldMul,
+    growthPct,
+    slotGoldPerDay,
+    slotOrePerDay,
+    slotCrystalPerDay,
+    slotGemsEvery3Days,
+    upkeepGoldPerDay,
+    forgeDiscountPct,
+    recruitDiscountPct: edictDef.recruitDiscountPct,
+    extraTradeRoutes,
+    maxTradeRoutes,
+    manaRegenPerDay,
+    garrisonStrengthPct,
+    garrisonDefBonus: edictDef.garrisonDefBonus,
+    raidReductionPct,
+    tradeYieldPct: tradeYieldPct + orderTradePct,
+    marketSpreadReductionPct,
+    activeBuildSlot,
+  };
+}
+
+export function startSlotBuild(state: Game, townId: number, slotIndex: number, chain: ChainId): Game {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= FORTRESS_SLOT_COUNT) return state;
+  if (!CHAIN_IDS.includes(chain)) return state;
+  const g = cloneGame(state);
+  const town = g.towns.find((t) => t.id === townId);
+  if (!town || town.owner !== g.turn) return state;
+  const eco = ensureTownEconomy(town);
+  if (eco.bankruptPaused) {
+    g.note = "Bau-Stopp wegen erschöpfter Schatzkammer.";
+    return g;
+  }
+  if (eco.slots.some((s) => s?.building != null)) {
+    g.note = "In dieser Festung läuft bereits ein Bauprojekt (max. 1 gleichzeitig).";
+    return g;
+  }
+  const existing = eco.slots[slotIndex];
+  let targetTier: BuildingTier = 1;
+  let prevTier: 0 | BuildingTier = 0;
+  if (!existing) {
+    if (eco.slots.some((s, i) => i !== slotIndex && s?.chain === chain)) {
+      g.note = `${BUILDING_CHAINS[chain].name} steht bereits in dieser Festung.`;
+      return g;
+    }
+    targetTier = 1;
+    prevTier = 0;
+  } else {
+    if (existing.chain !== chain) {
+      g.note = "Dieser Slot ist mit einer anderen Gebäudekette belegt.";
+      return g;
+    }
+    if (existing.tier >= 3) {
+      g.note = "Maximale Ausbaustufe (T3) bereits erreicht.";
+      return g;
+    }
+    prevTier = existing.tier;
+    targetTier = (existing.tier + 1) as BuildingTier;
+  }
+  const tierDef = BUILDING_CHAINS[chain].tiers[targetTier];
+  const res = g.players[g.turn].resources;
+  if (!canPay(res, tierDef.cost)) {
+    g.note = "Ressourcen reichen für diesen Ausbau nicht.";
+    return g;
+  }
+  pay(res, tierDef.cost);
+  eco.slots[slotIndex] = {
+    chain,
+    tier: prevTier,
+    building: {
+      targetTier,
+      daysLeft: tierDef.buildDays,
+      paidCost: { ...tierDef.cost },
+    },
+  };
+  pushLog(g, `${town.name}: Bau von ${tierDef.name} (T${targetTier}, ${tierDef.buildDays} T) begonnen.`);
+  return g;
+}
+
+export function cancelSlotBuild(state: Game, townId: number, slotIndex: number): Game {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= FORTRESS_SLOT_COUNT) return state;
+  const g = cloneGame(state);
+  const town = g.towns.find((t) => t.id === townId);
+  if (!town || town.owner !== g.turn) return state;
+  const eco = ensureTownEconomy(town);
+  const slot = eco.slots[slotIndex];
+  if (!slot || !slot.building) return state;
+  const res = g.players[g.turn].resources;
+  const paid = slot.building.paidCost;
+  for (const k of Object.keys(paid) as ResKey[]) {
+    const refund = Math.floor((paid[k] ?? 0) * 0.5);
+    if (refund > 0) res[k] += refund;
+  }
+  const targetName = BUILDING_CHAINS[slot.chain].tiers[slot.building.targetTier].name;
+  if (slot.tier === 0) {
+    eco.slots[slotIndex] = null;
+  } else {
+    slot.building = null;
+  }
+  pushLog(g, `${town.name}: Bau von ${targetName} abgebrochen (50 % Erstattung).`);
+  return g;
+}
+
+export function demolishSlotBuilding(state: Game, townId: number, slotIndex: number): Game {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= FORTRESS_SLOT_COUNT) return state;
+  const g = cloneGame(state);
+  const town = g.towns.find((t) => t.id === townId);
+  if (!town || town.owner !== g.turn) return state;
+  const eco = ensureTownEconomy(town);
+  const slot = eco.slots[slotIndex];
+  if (!slot) return state;
+  const name = BUILDING_CHAINS[slot.chain].name;
+  eco.slots[slotIndex] = null;
+  pushLog(g, `${town.name}: ${name} abgerissen (Slot frei, 0 % Erstattung).`);
+  return g;
+}
+
+export function setProvinceEdict(state: Game, townId: number, edict: EdictId): Game {
+  if (!EDICT_IDS.includes(edict)) return state;
+  const g = cloneGame(state);
+  const town = g.towns.find((t) => t.id === townId);
+  if (!town || town.owner !== g.turn) return state;
+  const eco = ensureTownEconomy(town);
+  if (eco.edict === edict) return state;
+  if (g.day < eco.edictCooldownUntilDay) {
+    g.note = `Edikt-Wechselsperre aktiv bis Tag ${eco.edictCooldownUntilDay}.`;
+    return g;
+  }
+  eco.edict = edict;
+  eco.edictCooldownUntilDay = g.day + EDICT_COOLDOWN_DAYS;
+  pushLog(g, `${town.name}: Provinz-Edikt „${PROVINCE_EDICTS[edict].name}“ erlassen (3 Tage Sperre).`);
+  return g;
+}
+
+export function setTownTax(state: Game, townId: number, tax: TaxLevel): Game {
+  if (!TAX_LEVEL_IDS.includes(tax)) return state;
+  const g = cloneGame(state);
+  const town = g.towns.find((t) => t.id === townId);
+  if (!town || town.owner !== g.turn) return state;
+  const eco = ensureTownEconomy(town);
+  if (eco.tax === tax) return state;
+  eco.tax = tax;
+  pushLog(g, `${town.name}: Steuersatz auf „${TAX_TIERS[tax].name}“ gesetzt.`);
+  return g;
+}
+
+function findRebelSpawnTile(g: Game, town: Town): { x: number; y: number } | null {
+  const isOccupied = (x: number, y: number) =>
+    g.towns.some((t) => t.x === x && t.y === y) ||
+    g.monsters.some((m) => m.x === x && m.y === y) ||
+    g.mines.some((m) => m.x === x && m.y === y) ||
+    g.chests.some((c) => c.x === x && c.y === y) ||
+    g.sites.some((s) => s.x === x && s.y === y) ||
+    g.players.some((p) => p.hero.x === x && p.hero.y === y) ||
+    (g.lord?.alive && g.lord.x === x && g.lord.y === y);
+
+  const isWalkableFree = (x: number, y: number) => {
+    if (x < 1 || y < 1 || x >= g.w - 1 || y >= g.h - 1) return false;
+    const ter = g.terrain[idx(x, y, g.w)];
+    if (ter === "water" || ter === "mountain") return false;
+    return !isOccupied(x, y);
+  };
+
+  const orthoAdj: Array<{ x: number; y: number }> = [];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    if (isWalkableFree(town.x + dx, town.y + dy)) orthoAdj.push({ x: town.x + dx, y: town.y + dy });
+  }
+  const ring2: Array<{ x: number; y: number }> = [];
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (Math.abs(dx) + Math.abs(dy) !== 2) continue;
+      if (isWalkableFree(town.x + dx, town.y + dy)) ring2.push({ x: town.x + dx, y: town.y + dy });
+    }
+  }
+  if (ring2.length > 0) return ring2[0];
+  if (orthoAdj.length >= 2) return orthoAdj[0];
+  return null;
+}
+
+function tickTownEconomies(g: Game) {
+  for (const town of g.towns) {
+    const eco = ensureTownEconomy(town);
+    if (!eco.bankruptPaused) {
+      for (const slot of eco.slots) {
+        if (!slot || !slot.building) continue;
+        slot.building.daysLeft -= 1;
+        if (slot.building.daysLeft <= 0) {
+          const doneTier = slot.building.targetTier;
+          slot.tier = doneTier;
+          slot.building = null;
+          const def = BUILDING_CHAINS[slot.chain].tiers[doneTier];
+          pushLog(g, `${town.name}: ${def.name} (T${doneTier}) vollendet.`);
+        }
+      }
+    }
+
+    const sum = getTownEconomySummary(g, town.id);
+    eco.order = Math.max(-100, Math.min(100, eco.order + sum.dailyOrderDelta));
+    if (eco.rebelCooldown > 0) eco.rebelCooldown = Math.max(0, eco.rebelCooldown - 1);
+
+    if (eco.order <= REBEL_ORDER_THRESHOLD) {
+      const hasActiveRebel = g.monsters.some((m) => m.rebelTownId === town.id);
+      if (!hasActiveRebel && eco.rebelCooldown === 0) {
+        const spot = findRebelSpawnTile(g, town);
+        if (spot) {
+          const builtTiers = eco.slots.reduce((acc, s) => acc + (s ? s.tier : 0), 0);
+          const scale = Math.min(14, 5 + Math.floor(builtTiers / 2));
+          g.monsters.push({
+            x: spot.x,
+            y: spot.y,
+            name: `Aufständische von ${town.name}`,
+            army: [
+              { unitId: "bandit", count: scale },
+              { unitId: "pike", count: Math.max(3, Math.floor(scale * 0.6)) },
+            ],
+            rebelTownId: town.id,
+          });
+          eco.order = REBEL_ORDER_RESET;
+          eco.rebelCooldown = REBEL_COOLDOWN_DAYS;
+          pushLog(g, `Aufstand bei ${town.name}: Rebellen-Haufen formiert — Ordnung entlädt sich auf ${REBEL_ORDER_RESET}.`);
+        }
+      }
+    }
+  }
+}
+
+function townPairKey(a: number, b: number): string {
+  return a < b ? `${a}::${b}` : `${b}::${a}`;
+}
+
+function computeRouteThreat(g: Game, fromTown: Town, toTown: Town, escortLevel: 0 | 1 | 2): number {
+  const midX = Math.round((fromTown.x + toTown.x) / 2);
+  const midY = Math.round((fromTown.y + toTown.y) / 2);
+  let threat = 0;
+  for (const m of g.monsters) {
+    const dFrom = Math.abs(m.x - fromTown.x) + Math.abs(m.y - fromTown.y);
+    const dTo = Math.abs(m.x - toTown.x) + Math.abs(m.y - toTown.y);
+    const dMid = Math.abs(m.x - midX) + Math.abs(m.y - midY);
+    if (Math.min(dFrom, dTo, dMid) <= 6) threat += 25;
+  }
+  if (g.lord?.alive) {
+    const dLord = Math.min(
+      Math.abs(g.lord.x - fromTown.x) + Math.abs(g.lord.y - fromTown.y),
+      Math.abs(g.lord.x - toTown.x) + Math.abs(g.lord.y - toTown.y),
+      Math.abs(g.lord.x - midX) + Math.abs(g.lord.y - midY),
+    );
+    if (dLord <= 6) threat += 35;
+  }
+  const bastionRed =
+    getTownEconomySummary(g, fromTown.id).raidReductionPct +
+    getTownEconomySummary(g, toTown.id).raidReductionPct;
+  const escortRed = MARKET_ESCORT_THREAT_REDUCTION[escortLevel];
+  return Math.max(0, Math.min(100, threat - Math.round(bastionRed * 0.5) - escortRed));
+}
+
+function computeRouteDailyYield(g: Game, route: TradeRoute): number {
+  const fromTown = g.towns.find((t) => t.id === route.fromTownId);
+  if (!fromTown) return 0;
+  const sum = getTownEconomySummary(g, fromTown.id);
+  let yieldPct = sum.tradeYieldPct;
+  if (route.partnerSide === "coop") {
+    yieldPct += Math.min(COOP_TRADE_MAX_BONUS_PCT, 15);
+  }
+  let gross = Math.round(route.baseGoldPerDay * (1 + yieldPct / 100));
+  if (route.raidedDaysLeft > 0) gross = Math.floor(gross * 0.5);
+  const dip = g.tradeDiplomacy;
+  if (dip && g.day <= dip.breachPenaltyUntilDay[route.owner]) {
+    gross = Math.floor(gross * 0.9);
+  }
+  if (route.partnerSide === "coop") {
+    gross = Math.min(COOP_TRADE_MAX_GOLD_PER_DAY, gross);
+  }
+  return Math.max(0, gross - MARKET_ESCORT_COSTS[route.escortLevel]);
+}
+
+function tradeRouteDailyNetGold(g: Game, player: 0 | 1): number {
+  const routes = g.tradeRoutes ?? [];
+  let total = 0;
+  for (const r of routes) {
+    if (r.owner === player) {
+      total += computeRouteDailyYield(g, r);
+    } else if (r.partnerSide === "coop" && g.coop) {
+      const target = g.towns.find((t) => t.id === r.toTownId);
+      if (target && target.owner === player) {
+        total += computeRouteDailyYield(g, r);
+      }
+    }
+  }
+  return total;
+}
+
+function pruneInvalidTradeRoutes(g: Game) {
+  if (!g.tradeRoutes?.length) return;
+  const dip = g.tradeDiplomacy;
+  const embargoed = Boolean(dip?.embargoedBy[0] || dip?.embargoedBy[1]);
+  g.tradeRoutes = g.tradeRoutes.filter((r) => {
+    const from = g.towns.find((t) => t.id === r.fromTownId);
+    const to = g.towns.find((t) => t.id === r.toTownId);
+    if (!from || !to || from.owner !== r.owner) return false;
+    if (r.partnerSide === "self" && to.owner !== r.owner) return false;
+    if (r.partnerSide === "coop" && (!g.coop || to.owner === r.owner)) return false;
+    if (r.partnerSide === "faction" && (to.owner === r.owner || embargoed || !dip?.tradePact)) return false;
+    return true;
+  });
+}
+
+function tickTradeRoutesAndMarket(g: Game) {
+  pruneInvalidTradeRoutes(g);
+  for (const r of g.tradeRoutes ?? []) {
+    const from = g.towns.find((t) => t.id === r.fromTownId);
+    const to = g.towns.find((t) => t.id === r.toTownId);
+    if (!from || !to) continue;
+    r.threatScore = computeRouteThreat(g, from, to, r.escortLevel);
+    if (r.raidedDaysLeft > 0) {
+      r.raidedDaysLeft -= 1;
+    } else if (r.threatScore > 65) {
+      r.highThreatDays += 1;
+      if (r.highThreatDays >= 2) {
+        r.raidedDaysLeft = 2;
+        r.highThreatDays = 0;
+        pushLog(g, `Karawane ${from.name}–${to.name} überfallen: 50 % Ertrag für 2 Tage.`);
+      }
+    } else {
+      r.highThreatDays = 0;
+    }
+  }
+
+  const ms = ensureMarketState(g);
+  ms.prevPriceIndex = { ...ms.priceIndex };
+  for (const good of MARKET_GOODS) {
+    const cur = ms.priceIndex[good];
+    if (cur > 1) {
+      ms.priceIndex[good] = clampMarketIndex(Math.max(1, cur - MARKET_DAILY_MEAN_REVERT));
+    } else if (cur < 1) {
+      ms.priceIndex[good] = clampMarketIndex(Math.min(1, cur + MARKET_DAILY_MEAN_REVERT));
+    }
+  }
+  ms.dailyUsed = [blankMarketUsage(), blankMarketUsage()];
+}
+
+export function getTradeRoutes(g: Game, player?: 0 | 1): TradeRoute[] {
+  const routes = g.tradeRoutes ?? [];
+  if (player === undefined) return routes.map((r) => ({ ...r }));
+  return routes
+    .filter((r) => r.owner === player || (r.partnerSide === "coop" && g.coop && g.towns.some((t) => t.id === r.toTownId && t.owner === player)))
+    .map((r) => ({ ...r }));
+}
+
+export function establishTradeRoute(
+  state: Game,
+  fromTownId: number,
+  toTownId: number,
+  escortLevel: 0 | 1 | 2 = 0,
+): Game {
+  if (fromTownId === toTownId) return state;
+  const g = cloneGame(state);
+  const from = g.towns.find((t) => t.id === fromTownId);
+  const to = g.towns.find((t) => t.id === toTownId);
+  if (!from || !to || from.owner !== g.turn) return state;
+  if (!g.tradeRoutes) g.tradeRoutes = [];
+
+  const pair = townPairKey(fromTownId, toTownId);
+  if (g.tradeRoutes.some((r) => townPairKey(r.fromTownId, r.toTownId) === pair)) {
+    g.note = "Zwischen diesen Festungen besteht bereits eine Handelsroute.";
+    return g;
+  }
+
+  let partnerSide: TradeRoute["partnerSide"];
+  if (to.owner === g.turn) {
+    partnerSide = "self";
+  } else if (g.coop) {
+    partnerSide = "coop";
+  } else {
+    const dip = ensureTradeDiplomacy(g);
+    if (dip.embargoedBy[0] || dip.embargoedBy[1]) {
+      g.note = "Embargo aktiv — Handelsroute gesperrt.";
+      return g;
+    }
+    if (!dip.tradePact) {
+      g.note = "Für Fremd-Handelsrouten ist ein aktives Handelsabkommen nötig.";
+      return g;
+    }
+    partnerSide = "faction";
+  }
+
+  const fromSum = getTownEconomySummary(g, from.id);
+  const fromCount = g.tradeRoutes.filter((r) => r.fromTownId === from.id || r.toTownId === from.id).length;
+  if (fromCount >= fromSum.maxTradeRoutes) {
+    g.note = `Maximale Routenzahl (${fromSum.maxTradeRoutes}) für ${from.name} erreicht.`;
+    return g;
+  }
+  const ownerCount = g.tradeRoutes.filter((r) => r.owner === g.turn).length;
+  if (ownerCount >= MAX_ROUTES_PER_PLAYER) {
+    g.note = `Maximale Routenzahl (${MAX_ROUTES_PER_PLAYER}) pro Spieler erreicht.`;
+    return g;
+  }
+
+  const dist = Math.min(28, Math.abs(from.x - to.x) + Math.abs(from.y - to.y));
+  const compBonus =
+    (from.buildings.includes("sawmill") !== to.buildings.includes("sawmill") ? 15 : 0) +
+    (from.buildings.includes("foundry") !== to.buildings.includes("foundry") ? 15 : 0);
+  const baseGoldPerDay = Math.min(150, 60 + Math.round(dist * 3) + compBonus);
+  const threatScore = computeRouteThreat(g, from, to, escortLevel);
+
+  const routeObj: TradeRoute = {
+    id: `route-${pair}`,
+    owner: g.turn,
+    fromTownId,
+    toTownId,
+    partnerSide,
+    baseGoldPerDay,
+    escortLevel,
+    threatScore,
+    highThreatDays: 0,
+    raidedDaysLeft: 0,
+  };
+  g.tradeRoutes.push(routeObj);
+  pushLog(g, `Handelsroute ${from.name} ↔ ${to.name} eröffnet (~${computeRouteDailyYield(g, routeObj)} Gold/Tag).`);
+  return g;
+}
+
+export function setTradeRouteEscort(state: Game, routeId: string, escortLevel: 0 | 1 | 2): Game {
+  const g = cloneGame(state);
+  const routeObj = g.tradeRoutes?.find((r) => r.id === routeId && r.owner === g.turn);
+  if (!routeObj) return state;
+  routeObj.escortLevel = escortLevel;
+  const from = g.towns.find((t) => t.id === routeObj.fromTownId);
+  const to = g.towns.find((t) => t.id === routeObj.toTownId);
+  if (from && to) routeObj.threatScore = computeRouteThreat(g, from, to, escortLevel);
+  pushLog(g, `Karawanen-Geleit auf Stufe ${escortLevel} angepasst.`);
+  return g;
+}
+
+export function cancelTradeRoute(state: Game, routeId: string): Game {
+  const g = cloneGame(state);
+  if (!g.tradeRoutes) return state;
+  const idxR = g.tradeRoutes.findIndex((r) => r.id === routeId && r.owner === g.turn);
+  if (idxR === -1) return state;
+  g.tradeRoutes.splice(idxR, 1);
+  pushLog(g, "Handelsroute aufgelöst.");
+  return g;
+}
+
+export function setTradeDiplomacy(state: Game, action: "pact" | "embargo" | "lift_embargo"): Game {
+  const g = cloneGame(state);
+  const dip = ensureTradeDiplomacy(g);
+  const side = g.turn;
+  if (action === "pact") {
+    if (dip.embargoedBy[0] || dip.embargoedBy[1]) {
+      g.note = "Embargo muss zuerst aufgehoben werden.";
+      return g;
+    }
+    dip.tradePact = true;
+    pushLog(g, "Handelsabkommen zwischen den Fraktionen unterzeichnet.");
+  } else if (action === "embargo") {
+    const hadPact = dip.tradePact;
+    dip.embargoedBy[side] = true;
+    dip.tradePact = false;
+    if (hadPact) dip.breachPenaltyUntilDay[side] = g.day + 2;
+    pruneInvalidTradeRoutes(g);
+    pushLog(g, `${g.players[side].name} verhängt ein Handels-Embargo.`);
+  } else {
+    dip.embargoedBy[side] = false;
+    pushLog(g, `${g.players[side].name} hebt das Embargo auf.`);
+  }
+  return g;
+}
+
+export function getMarketQuotes(
+  g: Game,
+  player: 0 | 1 = g.turn,
+  townId?: number,
+): Record<MarketGood, MarketQuote> {
+  const ms = g.marketState ?? {
+    priceIndex: { wood: 1, ore: 1, crystal: 1, gems: 1 },
+    prevPriceIndex: { wood: 1, ore: 1, crystal: 1, gems: 1 },
+    dailyUsed: [blankMarketUsage(), blankMarketUsage()] as [Record<MarketGood, number>, Record<MarketGood, number>],
+  };
+  let depotReduction = 0;
+  if (townId != null) {
+    const t = g.towns.find((tw) => tw.id === townId && tw.owner === player);
+    if (t) depotReduction = getTownEconomySummary(g, t.id).marketSpreadReductionPct;
+  } else {
+    for (const t of g.towns) {
+      if (t.owner === player) {
+        depotReduction = Math.max(depotReduction, getTownEconomySummary(g, t.id).marketSpreadReductionPct);
+      }
+    }
+  }
+
+  const out = {} as Record<MarketGood, MarketQuote>;
+  for (const good of MARKET_GOODS) {
+    const base = MARKET_BASE_PRICE[good];
+    const pi = clampMarketIndex(ms.priceIndex[good] ?? 1);
+    const prev = clampMarketIndex(ms.prevPriceIndex[good] ?? pi);
+    const buyPrice = Math.max(2, Math.ceil(base * pi * (1.22 - depotReduction / 200)));
+    const rawSell = Math.max(1, Math.floor(base * pi * (0.72 + depotReduction / 200)));
+    const sellPrice = Math.max(1, Math.min(rawSell, Math.floor(buyPrice * (1 - MARKET_MIN_SPREAD_RATIO))));
+    const spreadPct = Math.round(((buyPrice - sellPrice) / buyPrice) * 100);
+    const used = ms.dailyUsed[player]?.[good] ?? 0;
+    out[good] = {
+      good,
+      basePrice: base,
+      priceIndex: pi,
+      trend: pi > prev + 0.005 ? "up" : pi < prev - 0.005 ? "down" : "flat",
+      buyPrice,
+      sellPrice,
+      spreadPct,
+      dailyUsed: used,
+      dailyRemaining: Math.max(0, MARKET_DAILY_UNIT_CAP - used),
+      dailyCap: MARKET_DAILY_UNIT_CAP,
+    };
+  }
+  return out;
+}
+
+export function tradeMarketGood(
+  state: Game,
+  good: MarketGood,
+  dir: "buy" | "sell",
+  qty = 1,
+  townId?: number,
+): Game {
+  if (!MARKET_GOODS.includes(good) || !Number.isInteger(qty) || qty <= 0) return state;
+  const g = cloneGame(state);
+  const side = g.turn;
+  const ms = ensureMarketState(g);
+  const quotes = getMarketQuotes(g, side, townId);
+  const q = quotes[good];
+  if (qty > q.dailyRemaining) {
+    g.note = `Tageslimit für ${RES_LABEL[good]} erreicht (noch ${q.dailyRemaining}/${MARKET_DAILY_UNIT_CAP}).`;
+    return g;
+  }
+  const res = g.players[side].resources;
+  if (dir === "buy") {
+    const totalGold = q.buyPrice * qty;
+    if (res.gold < totalGold) {
+      g.note = "Nicht genug Gold für den Markt-Ankauf.";
+      return g;
+    }
+    res.gold -= totalGold;
+    res[good] += qty;
+    ms.dailyUsed[side][good] = q.dailyUsed + qty;
+    ms.priceIndex[good] = clampMarketIndex(q.priceIndex + MARKET_DRIFT_PER_UNIT * qty);
+    pushLog(g, `Regionalmarkt: ${qty} ${RES_LABEL[good]} für ${totalGold} Gold gekauft.`);
+  } else {
+    if (res[good] < qty) {
+      g.note = `Zu wenig ${RES_LABEL[good]} im Lager.`;
+      return g;
+    }
+    const totalGold = q.sellPrice * qty;
+    res[good] -= qty;
+    res.gold += totalGold;
+    ms.dailyUsed[side][good] = q.dailyUsed + qty;
+    ms.priceIndex[good] = clampMarketIndex(q.priceIndex - MARKET_DRIFT_PER_UNIT * qty);
+    pushLog(g, `Regionalmarkt: ${qty} ${RES_LABEL[good]} für ${totalGold} Gold verkauft.`);
+  }
+  return g;
+}
+
 export {
   TECH_TREE,
   TECH_IDS,
@@ -6523,4 +7432,39 @@ export {
   type OriginDoctrineDef,
   type HeroEpithetDef,
   type OccultRelicEventId,
+  FORTRESS_SLOT_COUNT,
+  FORTRESS_SLOTS,
+  CHAIN_IDS,
+  BUILDING_CHAINS,
+  EDICT_IDS,
+  EDICT_COOLDOWN_DAYS,
+  PROVINCE_EDICTS,
+  TAX_LEVEL_IDS,
+  TAX_TIERS,
+  MARKET_BASE_PRICE,
+  MARKET_MIN_INDEX,
+  MARKET_MAX_INDEX,
+  MARKET_DRIFT_PER_UNIT,
+  MARKET_DAILY_MEAN_REVERT,
+  MARKET_DAILY_UNIT_CAP,
+  MARKET_MIN_SPREAD_RATIO,
+  MARKET_ESCORT_COSTS,
+  MARKET_ESCORT_THREAT_REDUCTION,
+  MAX_ROUTES_PER_TOWN,
+  MAX_ROUTES_PER_PLAYER,
+  COOP_TRADE_MAX_BONUS_PCT,
+  COOP_TRADE_MAX_GOLD_PER_DAY,
+  REBEL_ORDER_THRESHOLD,
+  REBEL_ORDER_RESET,
+  REBEL_COOLDOWN_DAYS,
+  type ChainId,
+  type BuildingTier,
+  type BuildingTierEffects,
+  type BuildingTierDef,
+  type BuildingChainDef,
+  type FortressSlotMeta,
+  type EdictId,
+  type ProvinceEdictDef,
+  type TaxLevel,
+  type TaxTierDef,
 } from "./content";
