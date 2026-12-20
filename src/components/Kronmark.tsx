@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
+// Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
+const COMBAT_3D_READY = false;
+const LazyCombatScene3D = lazy(() => import("./CombatScene3D"));
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
@@ -4216,6 +4219,64 @@ export function Kronmark() {
               {/* Main Stage: Arena fills maximum space, optional collapsible right/bottom drawer */}
               <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row">
               <div className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded border border-gold-dim/65 bg-[#0c080c] shadow-2xl">
+              {(COMBAT_3D_READY || (typeof window !== "undefined" && window.location.search.includes("3d=1"))) ? (
+                <Suspense
+                  fallback={
+                    <div className="flex h-full w-full items-center justify-center bg-[#080a10] text-xs tracking-wider text-gold">
+                      Lade 3D-Kampfarena…
+                    </div>
+                  }
+                >
+                  <LazyCombatScene3D
+                    combat={state.combat}
+                    activeUnitIdx={au ? state.combat.units.indexOf(au) : -1}
+                    isPlayerTurn={isPlayerTurn}
+                    reachableCells={
+                      isPlayerTurn && au
+                        ? new Map(getReachableCells(state).map((c) => [`${c.x},${c.y}`, c.cost]))
+                        : new Map()
+                    }
+                    hoverGridCell={hoverGridCell}
+                    hoverUnitIdx={hoverUnitIdx}
+                    hoverPropId={hoverPropId}
+                    armedSpell={armedSpell}
+                    armedAbility={armedAbility}
+                    activeAnim={activeAnim}
+                    fastAnim={fastAnim}
+                    onCellClick={(x, y) => {
+                      if (!isPlayerTurn || !au || armedSpell || armedAbility) return;
+                      sfx("step");
+                      setHoverGridCell(null);
+                      dispatch({ type: "combatMove", x, y });
+                    }}
+                    onCellHover={(cell) => setHoverGridCell(cell)}
+                    onUnitClick={(i) => {
+                      if (!isPlayerTurn) return;
+                      if (armedSpell) {
+                        sfx(PSY_SPELL_SOUND[armedSpell] ?? "spell");
+                        dispatch({ type: "spell", spell: armedSpell, target: i });
+                        setArmedSpell(null);
+                      } else if (armedAbility) {
+                        sfx("ability");
+                        dispatch({ type: "ability", target: i });
+                        setArmedAbility(false);
+                      } else {
+                        sfx("hit");
+                        dispatch({ type: "attack", index: i });
+                      }
+                    }}
+                    onUnitHover={(i) => setHoverUnitIdx(i)}
+                    onPropClick={(propId) => {
+                      if (!isPlayerTurn || armedSpell || armedAbility) return;
+                      const prop = state.combat?.props?.find((pr) => pr.id === propId);
+                      if (prop) sfx(propSfxOf(prop.kind));
+                      setHoverPropId(null);
+                      dispatch({ type: "prop", propId });
+                    }}
+                    onPropHover={(propId) => setHoverPropId(propId)}
+                  />
+                </Suspense>
+              ) : (
               <svg
                 viewBox="0 0 640 360"
                 preserveAspectRatio="xMidYMid slice"
@@ -5433,6 +5494,7 @@ export function Kronmark() {
                   );
                 })()}
               </svg>
+              )}
               <canvas
                 ref={physCanvasRef}
                 width={640}
