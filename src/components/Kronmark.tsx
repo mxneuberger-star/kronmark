@@ -505,27 +505,55 @@ function unitSpriteSrc(id: string): string {
   return WEBP_UNITS.has(id) ? `/game/${id}.webp` : `/game/${id}.png`;
 }
 
+const ARENA_W = 640;
+const ARENA_H = 360;
+const ARENA_Y_TOP = 112;
+const ARENA_Y_BOT = 344;
+
+function arenaPt(col: number, row: number): { x: number; y: number } {
+  const t = Math.pow(Math.max(0, Math.min(1, row / COMBAT_GRID_ROWS)), 1.18);
+  const y = ARENA_Y_TOP + t * (ARENA_Y_BOT - ARENA_Y_TOP);
+  const halfW = 224 + t * (308 - 224);
+  const x = ARENA_W / 2 - halfW + (col / COMBAT_GRID_COLS) * (halfW * 2);
+  return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+}
+
+function arenaQuadPts(col: number, row: number): string {
+  const tl = arenaPt(col, row);
+  const tr = arenaPt(col + 1, row);
+  const br = arenaPt(col + 1, row + 1);
+  const bl = arenaPt(col, row + 1);
+  return `${tl.x},${tl.y} ${tr.x},${tr.y} ${br.x},${br.y} ${bl.x},${bl.y}`;
+}
+
+function arenaCellFoot(col: number, row: number): { x: number; y: number; scale: number } {
+  const p = arenaPt(col + 0.5, row + 0.72);
+  const t = Math.max(0, Math.min(1, (row + 0.5) / COMBAT_GRID_ROWS));
+  const scale = Number((0.82 + t * 0.30).toFixed(3));
+  return { x: p.x, y: p.y, scale };
+}
+
 function arenaBiomeTheme(c: NonNullable<Game["combat"]>) {
   if (c.arenaMod === "runestone") {
-    return { bg: "/game/combat-bg-runestone.jpg", tex: "/game/pbr/basalt_stone.webp", tint: "rgba(44, 24, 68, 0.42)" };
+    return { bg: "/game/combat-bg-runestone.jpg", fallbackBg: "/game/combat-bg.jpg", rim: "rgba(167, 139, 250, 0.32)" };
   }
   if (c.kind === "siege" || c.siegeState || c.terrain === "road" || c.arenaMod === "ruins") {
-    return { bg: "/game/combat-bg-ruins.jpg", tex: "/game/pbr/ruined_cobble.webp", tint: "rgba(42, 34, 30, 0.44)" };
+    return { bg: "/game/arena-ruins.webp", fallbackBg: "/game/combat-bg-ruins.jpg", rim: "rgba(251, 191, 36, 0.28)" };
   }
   if (c.terrain === "mountain" || c.arenaMod === "highground") {
-    return { bg: "/game/combat-bg-highground.jpg", tex: "/game/pbr/basalt_stone.webp", tint: "rgba(38, 36, 42, 0.46)" };
+    return { bg: "/game/arena-mountain.webp", fallbackBg: "/game/combat-bg-highground.jpg", rim: "rgba(186, 230, 253, 0.30)" };
   }
   if (c.terrain === "forest") {
-    return { bg: "/game/combat-bg-highground.jpg", tex: "/game/forest.png", tint: "rgba(22, 42, 26, 0.46)" };
+    return { bg: "/game/arena-forest.webp", fallbackBg: "/game/combat-bg-highground.jpg", rim: "rgba(134, 239, 172, 0.26)" };
   }
   if (c.terrain === "sand" || c.arenaMod === "ashfog" || c.arenaMod === "bloodground") {
     return {
-      bg: c.arenaMod === "bloodground" ? "/game/combat-bg-bloodground.jpg" : "/game/combat-bg-ashfog.jpg",
-      tex: "/game/sand.png",
-      tint: c.arenaMod === "bloodground" ? "rgba(62, 20, 22, 0.44)" : "rgba(60, 44, 28, 0.42)",
+      bg: "/game/arena-sand.webp",
+      fallbackBg: c.arenaMod === "bloodground" ? "/game/combat-bg-bloodground.jpg" : "/game/combat-bg-ashfog.jpg",
+      rim: c.arenaMod === "bloodground" ? "rgba(248, 113, 113, 0.30)" : "rgba(253, 224, 71, 0.26)",
     };
   }
-  return { bg: "/game/combat-bg.jpg", tex: null as string | null, tint: "rgba(30, 48, 26, 0.42)" };
+  return { bg: "/game/arena-grass.webp", fallbackBg: "/game/combat-bg.jpg", rim: "rgba(217, 249, 157, 0.26)" };
 }
 
 const SURFACE_STYLE: Record<SurfaceId, { fill: string; stroke: string; badge: string }> = {
@@ -691,7 +719,7 @@ export function Kronmark() {
       physEngineRef.current?.clear();
       return;
     }
-    if (!physEngineRef.current) physEngineRef.current = new ArenaPhysics25D(640, 232);
+    if (!physEngineRef.current) physEngineRef.current = new ArenaPhysics25D(ARENA_W, ARENA_H);
     const engine = physEngineRef.current;
     const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     engine.setConfig(gfxQuality, Boolean(reduced));
@@ -715,16 +743,17 @@ export function Kronmark() {
   // Trigger ballistic arcs, rigid-body debris bursts & radial shockwaves on every combat action
   useEffect(() => {
     if (!activeAnim || activeAnim.kind === "wait" || !state.combat) return;
-    if (!physEngineRef.current) physEngineRef.current = new ArenaPhysics25D(640, 232);
+    if (!physEngineRef.current) physEngineRef.current = new ArenaPhysics25D(ARENA_W, ARENA_H);
     const engine = physEngineRef.current;
     const c = state.combat;
     const posOf = (idx?: number | null) => {
-      if (idx == null || !c.units[idx]) return { x: 320, y: 126 };
+      if (idx == null || !c.units[idx]) return { x: 320, y: 228 };
       const u = c.units[idx];
       if (typeof u.x === "number" && typeof u.y === "number") {
-        return { x: 32 + u.x * 64 + 32, y: 34 + u.y * 38 + 20 };
+        const fp = arenaCellFoot(u.x, u.y);
+        return { x: fp.x, y: fp.y - 16 };
       }
-      return { x: u.side === 0 ? 150 : 490, y: 126 };
+      return { x: u.side === 0 ? 150 : 490, y: 228 };
     };
     const aPos = posOf(activeAnim.actorIdx);
     const tPos = posOf(activeAnim.targetIdx);
@@ -782,8 +811,9 @@ export function Kronmark() {
     }
     if (activeAnim.knockback) {
       const kb = activeAnim.knockback;
-      const kx = 32 + kb.to.x * 64 + 32;
-      const ky = 34 + kb.to.y * 38 + 20;
+      const kfp = arenaCellFoot(kb.to.x, kb.to.y);
+      const kx = kfp.x;
+      const ky = kfp.y - 12;
       if (kb.collision === "wall" || kb.collision === "unit") {
         engine.spawnDebrisBurst(kx, ky, 22, "metal", dirX, 1.25);
         engine.spawnDebrisBurst(kx, ky, 12, "slag", -dirX, 1.0);
@@ -802,8 +832,9 @@ export function Kronmark() {
       }
     }
     if (activeAnim.gateBreachedNow && c.siegeState) {
-      const gx = 32 + c.siegeState.wallCol * 64 + 32;
-      const gy = 38 + c.siegeState.gateRow * 36 + 18;
+      const gfp = arenaCellFoot(c.siegeState.wallCol, c.siegeState.gateRow);
+      const gx = gfp.x;
+      const gy = gfp.y - 12;
       engine.spawnDebrisBurst(gx, gy, 28, "metal", 1, 1.35);
       engine.spawnDebrisBurst(gx, gy, 24, "wood", -1, 1.25);
       engine.spawnDebrisBurst(gx, gy, 18, "slag", 0, 1.15);
@@ -910,8 +941,9 @@ export function Kronmark() {
       if (prev && (prev.x !== u.x || prev.y !== u.y)) {
         moved.push(i);
         const dir = u.x >= prev.x ? 1 : -1;
-        const fx = 32 + u.x * 64 + 32;
-        const fy = 36 + u.y * 36 + 26;
+        const fp = arenaCellFoot(u.x, u.y);
+        const fx = fp.x;
+        const fy = fp.y;
         physEngineRef.current?.spawnDebrisBurst(fx, fy, 4, "wood", dir, 0.35);
       }
     });
@@ -1474,7 +1506,7 @@ export function Kronmark() {
           <span>☰</span>
           <span>Hauptmenü</span>
         </button>
-        {state.mode !== "title" && (
+        {state.mode !== "title" && !state.combat && (
         <div className="absolute top-24 right-3 z-40 flex flex-col gap-2">
           <button
             className={`btn btn-tiny ${player.hero.mp > 0 && state.mode === "map" ? "border-sky-400/75 text-sky-200" : ""}`}
@@ -3928,12 +3960,9 @@ export function Kronmark() {
               : null;
           return (
           <div
-            className="absolute inset-0 z-20 flex flex-col bg-ink/88 bg-cover bg-center p-2 sm:p-3"
-            style={{
-              backgroundImage: `linear-gradient(180deg, rgba(8,5,10,0.74) 0%, rgba(16,8,12,0.88) 100%), url("${biome.bg}")`,
-            }}
+            className="fixed inset-0 z-[95] flex flex-col bg-[#07090d] p-1.5 sm:p-2"
           >
-            <div className="mx-auto flex h-full w-full max-w-[1160px] min-h-0 flex-col gap-2">
+            <div className="mx-auto flex h-full w-full max-w-[1600px] min-h-0 flex-col gap-1.5">
               {/* Ultra-slim Top Strip: Battlefield stays the star */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gold-dim/45 bg-ink/85 px-3 py-1.5 text-xs backdrop-blur">
                 <div className="flex flex-wrap items-center gap-2">
@@ -3990,10 +4019,10 @@ export function Kronmark() {
               <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row">
               <div className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded border border-gold-dim/65 bg-[#0c080c] shadow-2xl">
               <svg
-                viewBox="0 0 640 232"
-                preserveAspectRatio="xMidYMid meet"
+                viewBox="0 0 640 360"
+                preserveAspectRatio="xMidYMid slice"
                 style={{ ["--km-spd" as string]: fastAnim ? "0.58" : "1" }}
-                className={`block h-full max-h-[66vh] w-full ${
+                className={`block h-full w-full ${
                   activeAnim && activeAnim.kind !== "wait"
                     ? activeAnim.kind === "prop" || activeAnim.kind === "spell" || activeAnim.kind === "ability" || activeAnim.flanking
                       ? "km-e33-cam-heavy"
@@ -4004,23 +4033,10 @@ export function Kronmark() {
                 }`}
               >
                 <defs>
-                  {biome.tex && (
-                    <pattern id="arenaBiomeTex" patternUnits="userSpaceOnUse" width="128" height="128">
-                      <image href={biome.tex} width="128" height="128" opacity="0.24" />
-                    </pattern>
-                  )}
-                  <linearGradient id="arenaPadPlayer" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="rgba(48, 36, 26, 0.56)" />
-                    <stop offset="100%" stopColor="rgba(16, 12, 16, 0.72)" />
-                  </linearGradient>
-                  <linearGradient id="arenaPadEnemy" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="rgba(54, 22, 26, 0.56)" />
-                    <stop offset="100%" stopColor="rgba(18, 10, 14, 0.74)" />
-                  </linearGradient>
-                  <radialGradient id="arenaVignette" cx="50%" cy="48%" r="72%">
+                  <radialGradient id="arenaVignette" cx="50%" cy="56%" r="78%">
                     <stop offset="0%" stopColor="rgba(0, 0, 0, 0)" />
-                    <stop offset="68%" stopColor="rgba(6, 12, 22, 0.14)" />
-                    <stop offset="100%" stopColor="rgba(3, 8, 16, 0.56)" />
+                    <stop offset="78%" stopColor="rgba(6, 12, 22, 0.06)" />
+                    <stop offset="100%" stopColor="rgba(3, 8, 16, 0.36)" />
                   </radialGradient>
                   <linearGradient id="arenaKeyBeam" x1="0" y1="0" x2="0.85" y2="1">
                     <stop offset="0%" stopColor="rgba(251, 191, 36, 0.15)" />
@@ -4045,19 +4061,26 @@ export function Kronmark() {
                 </defs>
                 <g className={activeAnim && activeAnim.kind !== "wait" ? "combat-bg-parallax" : ""}>
                   <image
+                    href={biome.fallbackBg}
+                    x="-4"
+                    y="-4"
+                    width="648"
+                    height="368"
+                    preserveAspectRatio="xMidYMid slice"
+                  />
+                  <image
                     href={biome.bg}
                     x="-4"
                     y="-4"
                     width="648"
-                    height="240"
+                    height="368"
                     preserveAspectRatio="xMidYMid slice"
-                    opacity="0.96"
                   />
                   {gfxQuality !== "perf" && (
-                    <polygon points="0,0 248,0 486,232 142,232" fill="url(#arenaKeyBeam)" pointerEvents="none" />
+                    <polygon points="0,0 248,0 486,360 142,360" fill="url(#arenaKeyBeam)" opacity="0.38" pointerEvents="none" />
                   )}
                 </g>
-                <rect x="0" y="0" width="640" height="232" fill="url(#arenaVignette)" />
+                <rect x="0" y="0" width="640" height="360" fill="url(#arenaVignette)" pointerEvents="none" />
                 {state.combat.arenaMod === "ashfog" && (
                   <g pointerEvents="none">
                     <ellipse cx="220" cy="185" rx="210" ry="34" fill="rgba(180,175,185,0.18)" className="arena-fog-band" />
@@ -4098,15 +4121,19 @@ export function Kronmark() {
                   const st = SURFACE_STYLE[sid];
                   return (
                     <g key={`surf-${side}`} className="combat-surface-pulse" pointerEvents="none">
-                      <rect
-                        x={side === 0 ? 18 : 326}
-                        y={36}
-                        width={296}
-                        height={180}
-                        rx={8}
+                      <polygon
+                        points={(() => {
+                          const c0 = side === 0 ? 0 : 4.5;
+                          const c1 = side === 0 ? 4.5 : 9;
+                          const tl = arenaPt(c0, 0);
+                          const tr = arenaPt(c1, 0);
+                          const br = arenaPt(c1, 5);
+                          const bl = arenaPt(c0, 5);
+                          return `${tl.x},${tl.y} ${tr.x},${tr.y} ${br.x},${br.y} ${bl.x},${bl.y}`;
+                        })()}
                         fill={st.fill}
                         stroke={st.stroke}
-                        strokeWidth={1.3}
+                        strokeWidth={1.1}
                         strokeDasharray={sid === "electrified" ? "6 4" : sid === "steam" ? "10 6" : undefined}
                       />
                     </g>
@@ -4144,20 +4171,7 @@ export function Kronmark() {
                     <stop offset="100%" stopColor="rgba(148, 163, 184, 0)" />
                   </linearGradient>
                 </defs>
-                <rect x="0" y="0" width="640" height="232" fill="url(#kmStageCone)" pointerEvents="none" />
-                {gfxQuality !== "perf" && (
-                  <g pointerEvents="none" opacity={gfxQuality === "ultra" ? 0.16 : 0.09}>
-                    <polygon points="95,0 185,0 305,232 195,232" fill="url(#kmStageCone)" />
-                    <polygon points="440,0 530,0 420,232 330,232" fill="url(#kmStageCone)" />
-                  </g>
-                )}
-                <g transform="translate(320, 128)" opacity="0.22" pointerEvents="none" className="archon-sigil-spin">
-                  <circle cx="0" cy="0" r="64" fill="none" stroke="#c49a45" strokeWidth="0.9" strokeDasharray="8 6" />
-                  <circle cx="0" cy="0" r="46" fill="none" stroke="#38bdf8" strokeWidth="0.7" strokeDasharray="3 5" />
-                  <polygon points="0,-54 47,27 -47,27" fill="none" stroke="#c49a45" strokeWidth="0.7" />
-                  <polygon points="0,54 47,-27 -47,-27" fill="none" stroke="#c49a45" strokeWidth="0.7" />
-                </g>
-                <line x1="320" y1="14" x2="320" y2="218" stroke="rgba(212,162,76,0.16)" strokeDasharray="4 6" />
+                <line x1="320" y1={ARENA_Y_TOP} x2="320" y2={ARENA_Y_BOT} stroke="rgba(255,255,255,0.08)" strokeDasharray="4 6" pointerEvents="none" />
 
                 {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
                   <g className="arena-intro-banner" pointerEvents="none">
@@ -4173,19 +4187,18 @@ export function Kronmark() {
                 )}
                 {(() => {
                   const hasGrid = Boolean(state.combat!.grid && state.combat!.grid.length === COMBAT_GRID_COLS * COMBAT_GRID_ROWS);
-                  const gx = (x: number) => 32 + x * 64;
-                  const gy = (y: number) => 38 + y * 36;
-                  const coords = new Map<number, { cx: number; cy: number }>();
+                  const coords = new Map<number, { cx: number; cy: number; scale: number; row: number }>();
                   state.combat!.units.forEach((u, i) => {
                     if (u.count <= 0) return;
                     if (hasGrid && u.x != null && u.y != null) {
-                      coords.set(i, { cx: gx(u.x) + 32, cy: gy(u.y) + 6 });
+                      const fp = arenaCellFoot(u.x, u.y);
+                      coords.set(i, { cx: fp.x, cy: fp.y - 20, scale: fp.scale, row: u.y });
                     } else {
                       const slot = state.combat!.units.slice(0, i).filter((o) => o.side === u.side && o.count > 0).length;
-                      const left = u.side === 0;
-                      const cx = left ? 130 + slot * 34 : 510 - slot * 34;
-                      const cy = 54 + slot * 20;
-                      coords.set(i, { cx, cy });
+                      const col = u.side === 0 ? 1 + (slot % 2) : 7 - (slot % 2);
+                      const row = Math.min(4, Math.floor(slot / 2) + 1);
+                      const fp = arenaCellFoot(col, row);
+                      coords.set(i, { cx: fp.x, cy: fp.y - 20, scale: fp.scale, row });
                     }
                   });
                   const curAct = activeUnit(state.combat!);
@@ -4209,8 +4222,9 @@ export function Kronmark() {
                             const isWallBlocked = Boolean(sg && isSiegeWallBlocked(state.combat!, tile.x, tile.y));
                             const isGateTile = Boolean(sg && tile.x === sg.wallCol && tile.y === sg.gateRow);
                             const isCoverZone = Boolean(sg && tile.x > sg.wallCol);
-                            const x0 = gx(tile.x);
-                            const y0 = gy(tile.y);
+                            const quadPts = arenaQuadPts(tile.x, tile.y);
+                            const center = arenaPt(tile.x + 0.5, tile.y + 0.55);
+                            const isHoverCell = hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y;
                             return (
                               <g
                                 key={`gt-${key}`}
@@ -4224,29 +4238,25 @@ export function Kronmark() {
                                   dispatch({ type: "combatMove", x: tile.x, y: tile.y });
                                 }}
                               >
-                                <rect
-                                  x={x0 + 1}
-                                  y={y0 + 1}
-                                  width={62}
-                                  height={34}
-                                  rx={3}
+                                <polygon
+                                  points={quadPts}
                                   fill={
                                     isWallBlocked && !isGateTile
-                                      ? "rgba(28, 25, 23, 0.92)"
+                                      ? "rgba(28, 25, 23, 0.88)"
                                       : isGateTile && sg && !sg.gateBreached
-                                        ? "rgba(69, 26, 3, 0.86)"
+                                        ? "rgba(69, 26, 3, 0.84)"
                                         : isGateTile && sg && sg.gateBreached
-                                          ? "rgba(124, 45, 18, 0.30)"
-                                          : hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y
+                                          ? "rgba(124, 45, 18, 0.28)"
+                                          : isHoverCell
                                             ? "rgba(251, 191, 36, 0.16)"
                                             : rc
-                                              ? (hazard ? "rgba(249, 115, 22, 0.14)" : "rgba(56, 189, 248, 0.08)")
+                                              ? (hazard ? "rgba(249, 115, 22, 0.14)" : "rgba(56, 189, 248, 0.11)")
                                               : tile.surface === "none"
-                                                ? "none"
+                                                ? "transparent"
                                                 : st.fill
                                   }
                                   stroke={
-                                    hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y
+                                    isHoverCell
                                       ? "#fbbf24"
                                       : isWallBlocked && !isGateTile
                                         ? "rgba(168, 162, 158, 0.72)"
@@ -4254,43 +4264,37 @@ export function Kronmark() {
                                           ? (sg.gateBreached ? "#f97316" : "#f59e0b")
                                           : rc
                                             ? hazard
-                                              ? "rgba(249, 115, 22, 0.72)"
-                                              : "rgba(56, 189, 248, 0.52)"
+                                              ? "rgba(249, 115, 22, 0.52)"
+                                              : "rgba(125, 211, 252, 0.34)"
                                             : tile.surface === "none"
-                                              ? "rgba(255, 255, 255, 0.09)"
+                                              ? "rgba(255, 255, 255, 0.10)"
                                               : st.stroke
                                   }
-                                  strokeWidth={isWallBlocked || isGateTile ? 1.5 : hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y ? 1.6 : rc ? 1.15 : 0.65}
+                                  strokeWidth={isWallBlocked || isGateTile ? 1.5 : isHoverCell ? 1.5 : rc ? 0.95 : 0.65}
                                 />
                                 {isWallBlocked && !isGateTile && (
-                                  <g pointerEvents="none">
-                                    <rect x={x0 + 5} y={y0 + 5} width={14} height={6} rx={1} fill="rgba(120, 113, 108, 0.65)" />
-                                    <rect x={x0 + 25} y={y0 + 5} width={14} height={6} rx={1} fill="rgba(120, 113, 108, 0.65)" />
-                                    <rect x={x0 + 45} y={y0 + 5} width={14} height={6} rx={1} fill="rgba(120, 113, 108, 0.65)" />
-                                    <line x1={x0 + 4} y1={y0 + 20} x2={x0 + 60} y2={y0 + 20} stroke="rgba(168, 162, 158, 0.35)" strokeWidth="1" />
-                                    <text x={x0 + 32} y={y0 + 30} textAnchor="middle" fontSize="7.5" fontWeight="700" fill="rgba(214, 211, 209, 0.72)">
-                                      MAUER
-                                    </text>
-                                  </g>
+                                  <text x={center.x} y={center.y + 3} textAnchor="middle" fontSize="7.5" fontWeight="700" fill="rgba(214, 211, 209, 0.82)" pointerEvents="none">
+                                    MAUER
+                                  </text>
                                 )}
                                 {isGateTile && sg && (
                                   <g pointerEvents="none">
                                     {sg.gateBreached ? (
-                                      <text x={x0 + 32} y={y0 + 31} textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#fb923c">
+                                      <text x={center.x} y={center.y + 3} textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#fb923c">
                                         🔥 BRESCHE
                                       </text>
                                     ) : (
                                       <>
-                                        <rect x={x0 + 6} y={y0 + 4} width={52} height={4} rx={2} fill="rgba(0,0,0,0.75)" />
+                                        <rect x={center.x - 22} y={center.y - 10} width={44} height={4} rx={2} fill="rgba(0,0,0,0.75)" />
                                         <rect
-                                          x={x0 + 6}
-                                          y={y0 + 4}
-                                          width={Math.max(0, Math.round(52 * (sg.gateHp / Math.max(1, sg.gateMaxHp))))}
+                                          x={center.x - 22}
+                                          y={center.y - 10}
+                                          width={Math.max(0, Math.round(44 * (sg.gateHp / Math.max(1, sg.gateMaxHp))))}
                                           height={4}
                                           rx={2}
                                           fill={sg.gateHp / Math.max(1, sg.gateMaxHp) > 0.4 ? "#f59e0b" : "#ef4444"}
                                         />
-                                        <text x={x0 + 32} y={y0 + 32} textAnchor="middle" fontSize="7" fontWeight="800" fill="#fde68a">
+                                        <text x={center.x} y={center.y + 5} textAnchor="middle" fontSize="7" fontWeight="800" fill="#fde68a">
                                           TOR {sg.gateHp}/{sg.gateMaxHp}
                                         </text>
                                       </>
@@ -4299,10 +4303,10 @@ export function Kronmark() {
                                 )}
                                 {gfxQuality !== "perf" && (tile.surface === "fire" || tile.surface === "electrified" || tile.surface === "oil") && (
                                   <ellipse
-                                    cx={x0 + 32}
-                                    cy={y0 + 18}
-                                    rx={gfxQuality === "ultra" ? 56 : 42}
-                                    ry={gfxQuality === "ultra" ? 32 : 24}
+                                    cx={center.x}
+                                    cy={center.y}
+                                    rx={gfxQuality === "ultra" ? 44 : 32}
+                                    ry={gfxQuality === "ultra" ? 18 : 13}
                                     fill={tile.surface === "fire" ? "url(#kmPtFire)" : tile.surface === "electrified" ? "url(#kmPtBolt)" : "url(#kmPtPleroma)"}
                                     className="km-point-light"
                                     style={{ mixBlendMode: "screen" }}
@@ -4310,7 +4314,7 @@ export function Kronmark() {
                                   />
                                 )}
                                 {tile.surface !== "none" && (
-                                  <text x={x0 + 9} y={y0 + 13} fontSize="9" opacity="0.88" pointerEvents="none">
+                                  <text x={center.x} y={center.y + 3} textAnchor="middle" fontSize="9" opacity="0.88" pointerEvents="none">
                                     {GRID_SURFACE_INFO[tile.surface].icon}
                                   </text>
                                 )}
@@ -4325,16 +4329,17 @@ export function Kronmark() {
                                 strokeWidth="2.2"
                                 strokeDasharray="5 3"
                                 points={[
-                                  `${gx(curAct.x) + 32},${gy(curAct.y) + 18}`,
-                                  ...hoverPath.map((c) => `${gx(c.x) + 32},${gy(c.y) + 18}`),
+                                  (() => { const p = arenaCellFoot(curAct.x, curAct.y); return `${p.x},${p.y}`; })(),
+                                  ...hoverPath.map((c) => { const p = arenaCellFoot(c.x, c.y); return `${p.x},${p.y}`; }),
                                 ].join(" ")}
                               />
                               {(() => {
                                 const last = hoverPath[hoverPath.length - 1];
+                                const lastPt = arenaCellFoot(last.x, last.y);
                                 const mpNow = curAct.mp ?? 0;
                                 const mpLeft = Math.max(0, mpNow - last.cost);
                                 return (
-                                  <g transform={`translate(${gx(last.x) + 32}, ${gy(last.y) + 18})`}>
+                                  <g transform={`translate(${lastPt.x}, ${lastPt.y - 4})`}>
                                     <rect x="-24" y="-10" width="48" height="16" rx="3" fill="rgba(9,6,12,0.92)" stroke="#38bdf8" strokeWidth="1" />
                                     <text x="0" y="1" textAnchor="middle" fontSize="9" fontWeight="700" fill="#e0f2fe">
                                       MP {mpNow}→{mpLeft}
@@ -4359,7 +4364,7 @@ export function Kronmark() {
                             </g>
                           );
                         }
-                        const { cx, cy } = coords.get(i)!;
+                        const { cx, cy, scale: depthScale, row: posRow } = coords.get(i)!;
                         const tw = 80;
                         const th = 38;
                         const def = UNITS[u.unitId];
@@ -4398,8 +4403,7 @@ export function Kronmark() {
                             : isWalking
                               ? "km-stride-walk"
                               : "combat-idle";
-                        const rowIdx = hasGrid && u.y != null ? u.y : 2;
-                        const depthScale = Number((0.94 + rowIdx * 0.025).toFixed(3));
+                        const depthAtmo = posRow <= 1 ? "brightness(0.91) saturate(0.86)" : undefined;
                         return (
                           <g
                             key={i}
@@ -4458,10 +4462,10 @@ export function Kronmark() {
                                 />
                               </>
                             )}
-                            {/* Grounded two-stage contact shadow anchored directly at footY (0, 0) */}
-                            <ellipse cx={0} cy={1} rx={25} ry={7.5} fill="rgba(4, 3, 8, 0.30)" pointerEvents="none" />
-                            <ellipse cx={0} cy={0} rx={17} ry={4.6} fill="rgba(4, 3, 8, 0.76)" pointerEvents="none" />
-                            <g transform={`scale(${depthScale}) translate(${-cx},${-(cy + 20)})`}>
+                            {/* Soft natural grounded contact shadow anchored directly under boots/paws */}
+                            <ellipse cx={4} cy={1} rx={26} ry={7.5} fill="url(#kmCastShadow)" opacity="0.85" pointerEvents="none" />
+                            <ellipse cx={0} cy={0} rx={16} ry={4.2} fill="rgba(4, 6, 10, 0.56)" pointerEvents="none" />
+                            <g transform={`scale(${depthScale}) translate(${-cx},${-(cy + 20)})`} style={depthAtmo ? { filter: depthAtmo } : undefined}>
                             <g
                               className={groupAnim}
                               style={
@@ -4488,19 +4492,20 @@ export function Kronmark() {
                               const reflective = underTile === "water" || underTile === "oil" || underTile === "electrified";
                               return (
                                 <>
-                                  {/* Directional soft cast shadow aligned to stage key light */}
+                                  {/* Unified directional cast shadow aligned to stage key light */}
                                   {gfxQuality !== "perf" && (
                                     <ellipse
-                                      cx={cx + (u.side === 0 ? 13 : -13)}
-                                      cy={cy + 22}
-                                      rx="29"
-                                      ry="8.5"
+                                      cx={cx + 10}
+                                      cy={cy + 21}
+                                      rx="24"
+                                      ry="6.6"
                                       fill="url(#kmCastShadow)"
+                                      opacity="0.72"
                                       pointerEvents="none"
                                     />
                                   )}
-                                  {/* Foot sole anchor shadow (moves with lunge/stride for grounded contact) */}
-                                  <ellipse cx={cx} cy={cy + 20} rx="14" ry="3.8" fill="rgba(0,0,0,0.52)" pointerEvents="none" />
+                                  {/* Foot sole contact shadow */}
+                                  <ellipse cx={cx} cy={cy + 19.5} rx="13" ry="3.4" fill="rgba(4, 6, 10, 0.44)" pointerEvents="none" />
                                   {gfxQuality !== "perf" && reflective && (
                                     <ellipse cx={cx} cy={cy + 22} rx="15" ry="4.5" fill={rimColor} opacity="0.34" pointerEvents="none" />
                                   )}
@@ -4534,7 +4539,7 @@ export function Kronmark() {
                                   <image
                                     href={unitSpriteSrc(u.unitId)}
                                     x={cx - 28}
-                                    y={cy - 54}
+                                    y={cy - 44}
                                     width="56"
                                     height="78"
                                     style={
@@ -4602,7 +4607,7 @@ export function Kronmark() {
                               const prev = armedAbility ? abilityPreview(state, i) : preview(state, i);
                               if (!prev) return null;
                               const kb = prev.knockback;
-                              const kbDest = kb && hasGrid ? { cx: gx(kb.to.x) + 32, cy: gy(kb.to.y) + 6 } : null;
+                              const kbDest = kb && hasGrid ? (() => { const p = arenaCellFoot(kb.to.x, kb.to.y); return { cx: p.x, cy: p.y - 20 }; })() : null;
                               const hasStep3 = Boolean(
                                 (kb && (kb.fireStepDmg || kb.exposedApplied)) ||
                                 ("overchargeBurn" in prev && (prev as { overchargeBurn?: number }).overchargeBurn)
@@ -4681,7 +4686,7 @@ export function Kronmark() {
                               if (!spPrev) return null;
                               const psy = isPsySpell(armedSpell);
                               const kb = spPrev.knockback;
-                              const kbDest = kb && hasGrid ? { cx: gx(kb.to.x) + 32, cy: gy(kb.to.y) + 6 } : null;
+                              const kbDest = kb && hasGrid ? (() => { const p = arenaCellFoot(kb.to.x, kb.to.y); return { cx: p.x, cy: p.y - 20 }; })() : null;
                               const badgeLabel =
                                 spPrev.dmg != null && spPrev.dmg > 0
                                   ? `${psy ? "✦" : "⚡"} -${spPrev.dmg} DMG${spPrev.resonanceTriggered ? " · RES" : ""}`
@@ -4937,10 +4942,12 @@ export function Kronmark() {
                         let rightN = 0;
                         for (const p of props) {
                           if (hasGrid && p.x != null && p.y != null) {
-                            propPos.set(p.id, { x: gx(p.x) + 32, y: gy(p.y) + 18 });
+                            const fp = arenaCellFoot(p.x, p.y);
+                            propPos.set(p.id, { x: fp.x, y: fp.y - 8 });
                           } else {
                             const idxS = p.side === 0 ? leftN++ : rightN++;
-                            propPos.set(p.id, { x: p.side === 0 ? 256 : 384, y: 66 + idxS * 54 });
+                            const fp = arenaCellFoot(p.side === 0 ? 3 : 5, Math.min(4, idxS + 1));
+                            propPos.set(p.id, { x: fp.x, y: fp.y - 8 });
                           }
                         }
                         const pv = hoverPropId ? propPreview(state, hoverPropId) : null;
@@ -5243,13 +5250,10 @@ export function Kronmark() {
                   );
                 })()}
               </svg>
-              <div className="km-arena-fog-a pointer-events-none absolute inset-0" aria-hidden="true" />
-              <div className="km-arena-fog-b pointer-events-none absolute inset-0" aria-hidden="true" />
-              <div className="km-arena-vignette pointer-events-none absolute inset-0" aria-hidden="true" />
               <canvas
                 ref={physCanvasRef}
                 width={640}
-                height={232}
+                height={360}
                 className="pointer-events-none absolute inset-0 h-full w-full"
               />
               </div>
@@ -5561,8 +5565,8 @@ export function Kronmark() {
         </div>
       )}
       <aside
-        className={`frame flex max-h-[48vh] min-h-0 w-full flex-col overflow-hidden transition-[opacity] duration-200 lg:h-screen lg:max-h-none lg:shrink-0 ${menu ? "" : "hidden"}`}
-        style={{ opacity: panelAlpha, zoom: uiScale, flexBasis: menu ? `${sidebarWidth}px` : undefined }}
+        className={`frame flex max-h-[48vh] min-h-0 w-full flex-col overflow-hidden transition-[opacity] duration-200 lg:h-screen lg:max-h-none lg:shrink-0 ${menu && !state.combat ? "" : "hidden"}`}
+        style={{ opacity: panelAlpha, zoom: uiScale, flexBasis: menu && !state.combat ? `${sidebarWidth}px` : undefined }}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         {state.coopCapitalCountdown && (
