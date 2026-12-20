@@ -459,6 +459,11 @@
   transform-origin: center;
   animation: kmE33Afterimage calc(260ms * var(--km-spd, 1)) ease-out forwards;
 }
+.km-e33-afterimage-3 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kmE33Afterimage calc(350ms * var(--km-spd, 1)) ease-out 85ms forwards;
+}
 .km-e33-afterimage-2 {
   transform-box: fill-box;
   transform-origin: center;
@@ -467,7 +472,7 @@
 @media (prefers-reduced-motion: reduce) {
   .km-e33-cam-right, .km-e33-cam-left, .km-e33-cam-heavy,
   .km-e33-slash, .km-e33-impact-flash, .km-e33-shockwave,
-  .km-e33-afterimage-1, .km-e33-afterimage-2 {
+  .km-e33-afterimage-1, .km-e33-afterimage-2, .km-e33-afterimage-3 {
     animation: none !important;
   }
 }

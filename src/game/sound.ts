@@ -82,6 +82,9 @@ export type SoundKind =
   | "titleimpact"
   | "edhover"
   | "edselect"
+  | "e33Windup"
+  | "e33Impact"
+  | "e33HeavyImpact"
   | "error";
 
 export const SOUND_KINDS: readonly SoundKind[] = [
@@ -91,7 +94,7 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
   "season", "tribute", "provoke", "burn", "bleed",
   "branch", "altar", "crypt", "caravan", "mercenary",
-  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "error",
+  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "e33Windup", "e33Impact", "e33HeavyImpact", "error",
 ] as const;
 
 let ctx: AudioContext | null = null;
@@ -330,7 +333,7 @@ function noiseBurst(
   src.stop(now + duration + 0.02);
 }
 
-const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar"]);
+const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "e33Windup", "e33Impact", "e33HeavyImpact"]);
 
 /**
  * Grimdark / Diablo- & Warhammer-40k-inspiriertes Layer-Klangprofil:
@@ -790,6 +793,28 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 392, 0.08, v * 0.3, "triangle", 0, undefined, 1600, "ui");
       tone(audio, 587.3, 0.2, v * 0.28, "triangle", 0.05, undefined, 1800, "ui");
       noiseBurst(audio, 0.02, v * 0.08, "bandpass", 2000, 2.0, 0, "ui");
+      break;
+    case "e33Windup":
+      // Gespannter Kamera-Snap-Zoom + Anticipation-Swell vor dem Durchzug (65 ms Beat)
+      noiseSweep(audio, 0.14, v * 0.34, "bandpass", 320, 2600, 1.4, 0, 0.11);
+      tone(audio, 98, 0.13, v * 0.38, "sawtooth", 0, 294, 1200);
+      break;
+    case "e33Impact":
+      // Explosiver Stahl-/Plasma-Durchzug + harter Hitstop-Sub-Drop
+      noiseBurst(audio, 0.045, v * 0.78, "highpass", 2400, 0.9, 0);
+      tone(audio, 82, 0.28, v * 0.92, "sine", 0, 26, 260);
+      tone(audio, 310, 0.14, v * 0.48, "sawtooth", 0.008, 68, 1650);
+      noiseSweep(audio, 0.24, v * 0.42, "lowpass", 1800, 240, 1.0, 0.015);
+      duckAmbient(audio, 0.55, 0.45);
+      break;
+    case "e33HeavyImpact":
+      // Schwere Flanken-/Krit-/Fähigkeits-Wucht: Pre-Transient + Sub-Drop + radiale Schockwelle
+      noiseBurst(audio, 0.055, v * 0.85, "highpass", 2100, 0.85, 0);
+      tone(audio, 96, 0.48, v * 1.0, "sine", 0, 24, 240);
+      tone(audio, 196, 0.26, v * 0.58, "sawtooth", 0.006, 42, 1200);
+      noiseSweep(audio, 0.46, v * 0.55, "lowpass", 2200, 160, 0.95, 0.02);
+      tone(audio, 523, 0.22, v * 0.18, "triangle", 0.02, 294, 2600);
+      duckAmbient(audio, 0.42, 0.85);
       break;
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);

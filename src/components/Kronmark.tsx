@@ -516,6 +516,12 @@ export function Kronmark() {
     if (!la || la.seq === lastSeqRef.current) return;
     lastSeqRef.current = la.seq;
     setActiveAnim(la);
+    if (la.kind !== "wait" && soundOn) {
+      sfx("e33Windup");
+      const heavy = la.kind === "prop" || la.kind === "spell" || la.kind === "ability" || Boolean(la.flanking) || la.killedAll;
+      const delayMs = fastAnim ? 75 : 120;
+      window.setTimeout(() => sfx(heavy ? "e33HeavyImpact" : "e33Impact"), delayMs);
+    }
     if (la.targetIdx != null) {
       const tone: "hit" | "spell" = la.kind === "spell" || la.kind === "ability" ? "spell" : "hit";
       setFlashUnit({ idx: la.targetIdx, kind: tone });
@@ -3517,8 +3523,9 @@ export function Kronmark() {
                                   {/* 2 Motion-Afterimages on Attacker */}
                                   {ac && (
                                     <>
-                                      <ellipse cx={ac.cx - (ac.cx < tc.cx ? 12 : -12)} cy={ac.cy - 14} rx="14" ry="20" fill={slashColor} opacity="0.22" className="km-e33-afterimage-1" />
-                                      <ellipse cx={ac.cx - (ac.cx < tc.cx ? 24 : -24)} cy={ac.cy - 14} rx="12" ry="18" fill={glowColor} opacity="0.13" className="km-e33-afterimage-2" />
+                                      <ellipse cx={ac.cx - (ac.cx < tc.cx ? 10 : -10)} cy={ac.cy - 14} rx="14" ry="20" fill={slashColor} opacity="0.26" className="km-e33-afterimage-1" />
+                                      <ellipse cx={ac.cx - (ac.cx < tc.cx ? 21 : -21)} cy={ac.cy - 14} rx="12.5" ry="18.5" fill={glowColor} opacity="0.17" className="km-e33-afterimage-2" />
+                                      <ellipse cx={ac.cx - (ac.cx < tc.cx ? 32 : -32)} cy={ac.cy - 14} rx="11" ry="16.5" fill="#38bdf8" opacity="0.11" className="km-e33-afterimage-3" />
                                     </>
                                   )}
                                   {/* Impact Flash Frame (65ms crimson-white hitstop pulse) */}
