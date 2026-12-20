@@ -4,7 +4,7 @@
   "license": "CC0",
   "format": "webp",
   "totalSheets": 19,
-  "totalBytes": 385110,
+  "totalBytes": 471496,
   "categories": [
     "blood",
     "dust_debris",
@@ -46,7 +46,7 @@
       "fps": 18,
       "loop": false,
       "blendMode": "source-over",
-      "sizeBytes": 2330,
+      "sizeBytes": 26406,
       "description": "Crisp dark-fantasy firebomb detonation with expanding flame ring and dissipation."
     },
     {
@@ -182,7 +182,7 @@
       "fps": 18,
       "loop": false,
       "blendMode": "lighter",
-      "sizeBytes": 2542,
+      "sizeBytes": 30012,
       "description": "Vertical sky-to-ground lightning bolt strike with ground crackle impact."
     },
     {
@@ -199,7 +199,7 @@
       "fps": 18,
       "loop": false,
       "blendMode": "lighter",
-      "sizeBytes": 788,
+      "sizeBytes": 14656,
       "description": "Electric cyan overload spark burst for cyberpunk shock hits and stun procs."
     },
     {
@@ -267,7 +267,7 @@
       "fps": 16,
       "loop": false,
       "blendMode": "lighter",
-      "sizeBytes": 2090,
+      "sizeBytes": 23062,
       "description": "Violet-black dark-fantasy arcane bolt strike for curse and shadow rune spells."
     },
     {

@@ -1,9 +1,39 @@
 # CREDITS & Lizenzen — Projekt Kronmark
 
-*(Gerüst angelegt gem. Befehl C, Punkt 6 — einmaliger Voll-Audit von `public/game/` inkl. 19 FX & 88 SFX folgt in Schritt 6.)*
+**Regel:** Nur Assets mit klarer, kommerziell nutzbarer Lizenz (CC0 1.0 / Eigenproduktion Projekt Kronmark) übernehmen. Jedes neue Asset sofort hier eintragen; unklare Herkunft nicht verwenden und in `HUMAN-TODO.md` notieren.
 
-**Regel:** Nur Assets mit klarer, kommerziell nutzbarer Lizenz (CC0 / eigene Erzeugung) übernehmen. Jedes neue Asset sofort hier eintragen; unklare Herkunft nicht verwenden und in `HUMAN-TODO.md` notieren.
+## Grafik-Offensive Welle 3A (2026-12-20) — Neue & reparierte Assets
+
+| Pfad / Asset | Typ & Maße | Quelle | Lizenz | Autor | Datum | Status |
+|---|---|---|---|---|---|---|
+| `public/game/fx/fire_bomb_explosion.webp` | FX-Spritesheet (320×192, 26406 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/fx/lightning_bolt_strike.webp` | FX-Spritesheet (320×256, 30012 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/fx/lightning_spark_impact.webp` | FX-Spritesheet (256×128, 14656 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/fx/rune_dark_bolt.webp` | FX-Spritesheet (256×264, 23062 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/alchemist.webp` | Einheiten-Sprite (512×512, 36612 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/alchemist.png` | Einheiten-Sprite (256×256, 63619 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/automaton.webp` | Einheiten-Sprite (512×512, 46670 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/automaton.png` | Einheiten-Sprite (256×256, 82003 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/inquisitor.webp` | Einheiten-Sprite (512×512, 53516 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/inquisitor.png` | Einheiten-Sprite (256×256, 84427 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/hall.webp` | Gebäude-HD-Sprite (512×384, 39954 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/watch.webp` | Gebäude-HD-Sprite (512×384, 26790 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/barracks.webp` | Gebäude-HD-Sprite (512×384, 36470 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/range.webp` | Gebäude-HD-Sprite (512×384, 30900 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/stable.webp` | Gebäude-HD-Sprite (512×384, 28154 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/market.webp` | Gebäude-HD-Sprite (512×384, 35274 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/citadel.webp` | Gebäude-HD-Sprite (512×384, 41996 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/sawmill.webp` | Gebäude-HD-Sprite (512×384, 29606 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/foundry.webp` | Gebäude-HD-Sprite (512×384, 33732 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/silo.webp` | Gebäude-HD-Sprite (512×384, 39440 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/spire.webp` | Gebäude-HD-Sprite (512×384, 24988 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/pbr/basalt_stone.webp` | PBR-Textur (1024×1024, 42554 B) | [Poly Haven — Dark Rock (1K Diffuse → WebP)](https://polyhaven.com/a/dark_rock) | CC0 1.0 | Poly Haven | 2026-12-20 | aktiv |
+| `public/game/pbr/weathered_metal.webp` | PBR-Textur (1024×1024, 148826 B) | [Poly Haven — Rusty Metal 02 (1K Diffuse → WebP)](https://polyhaven.com/a/rusty_metal_02) | CC0 1.0 | Poly Haven | 2026-12-20 | aktiv |
+| `public/game/pbr/ruined_cobble.webp` | PBR-Textur (1024×1024, 141874 B) | [Poly Haven — Cobblestone 02 (1K Diffuse → WebP)](https://polyhaven.com/a/cobblestone_02) | CC0 1.0 | Poly Haven | 2026-12-20 | aktiv |
+
+## Bestands-Assets (vor Welle 3A)
 
 | Pfad / Asset | Typ | Quelle | Lizenz | Autor | Datum | Status |
 |---|---|---|---|---|---|---|
-| *(Audit folgt in Schritt 6)* | — | — | — | — | — | offen |
+| `public/game/fx/*.webp` (15 Bestands-Sheets + `fx-manifest.json`) | FX-Spritesheets | Projekt Kronmark / CC0-Pipeline | CC0 1.0 | Projekt Kronmark | 2026-12-19 | aktiv |
+| `public/game/*.png`, `*.jpg` (Bestands-Sprites, Hintergründe & Icons) | Sprites / BG / Icons | Projekt Kronmark (Voll-Audit gem. Befehl C Punkt 6 offen) | Projekt Kronmark | Projekt Kronmark | 2026-12-19 | Audit offen |

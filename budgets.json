@@ -32,13 +32,15 @@
       }
     },
     "publicGameAssetsTotalBytes": {
-      "measured": 4740924,
-      "limit": 5215016,
+      "measured": 5894721,
+      "limit": 12582912,
       "unit": "bytes",
       "headroomPct": 10,
-      "fileCount": 76,
+      "fileCount": 96,
       "status": "measured",
-      "command": "du -sb public/game"
+      "command": "du -sb public/game",
+      "perFileSoftCapBytes": 256000,
+      "note": "Max-Entscheidung 2026-12-20 (Option 1): Asset-Budget auf 12 MiB (12.582.912 B) angehoben, Soft-Cap 250 KB/Datei, WebP-Standard für HD-Sprites & CC0-PBR."
     },
     "saveSize256FreshBytes": {
       "measured": 121105,

@@ -3,7 +3,7 @@ Verantwortlich: Chef Grok Bot · Stand: 2026-12-20 · wird nach jedem Auftrag/je
 
 ## Aktueller Stand
 - Live: https://mxneuberger-star.github.io/kronmark/ (gh-pages `f2473b6` = Pass 20 `049df56`)
-- main: Pass 21–22 (Engine/Psy/UI/TownPanorama) · Befehl D P1/2/4/5 · Grafik-Offensive W1–2 (`1e69925`, `0ee4d2f`) · Max-Entscheidungen 2/3/5/6 (`23c3323`) · Max-Entscheidung 1 Tages-KI 256×256 Optimierung (dieser Commit)
+- main: Pass 21–22 (Engine/Psy/UI/TownPanorama) · Befehl D P1/2/4/5 · Grafik-Offensive W1–2 (`1e69925`, `0ee4d2f`) · Max-Entscheidungen 2/3/5/6 (`23c3323`) · Max-Entscheidung 1 Tages-KI 256×256 Optimierung (dieser Commit) · Grafik-Offensive W3A (12-MiB-Budget, 4 FX-Fixes, 3 Einheiten, 11 Gebäude, 3 Poly-Haven-CC0-PBR)
 - Teststand main: tsc 0 Fehler · verify-kronmark.mts 237/237 PASS · vite build grün · check-budgets.mjs PASS
 
 ## Laufend / offen

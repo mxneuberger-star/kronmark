@@ -51,3 +51,7 @@ Folgende Werte sind im Headless-Lauf ohne Browser-Rendering und GPU-Context nich
 ## 3. Verifikation auf `480f92f`
 - Build: `npm run build` -> Exit 0, Client-Bundle in `.vercel/output/static/assets/` (`1.004.542 B` raw / `299.526 B` gzip).
 - QA-Gate: `./node_modules/.bin/jiti scripts/verify-kronmark.mts` -> **`224 passed, 0 failed`**.
+
+
+## Grafik-Offensive Welle 3A (2026-12-20)
+- **`publicGameAssetsTotalBytes`** gem. Max-Freigabe (Option 1) von 5 MiB auf **12 MiB (12.582.912 B)** angehoben; Soft-Cap **250 KB pro Datei** (WebP-Standard). Gemessener Stand nach Welle 3A: **5.894.721 B** (96 Dateien, 46.8 %).
