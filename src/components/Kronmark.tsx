@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } f
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, setBattleZone, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, MEMORY_REASON_SPEC, type ArtId, type ResKey } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -170,7 +170,13 @@ import {
   getWorldTicker,
   getFactionMemory,
   getFactionTradeBonusPct,
+  buildExpeditionChronicleEntry,
+  decodeShareSeed,
   evaluateRouteSafety,
+  getReliquaryDiscount,
+  getSevenSealsSummary,
+  recordExpeditionChronicle,
+  sealPleromaRift,
   inSight,
   terrainAt,
   ORIGIN_DOCTRINES,
@@ -204,6 +210,7 @@ type Action =
   | { type: "unequip"; slot: SlotId }
   | { type: "drop"; bag: number | null; slot: SlotId | null }
   | { type: "wait" }
+  | { type: "seal_rift"; riftId: string }
   | { type: "relic" }
   | { type: "brace" }
   | { type: "attack"; index: number }
@@ -582,6 +589,9 @@ export function Kronmark() {
   };
   const [stance, setStance] = useState<Stance>("foe");
   const [coopMode, setCoopMode] = useState(false);
+  const [startOaths, setStartOaths] = useState<ExpeditionOathId[]>([]);
+  const [shareSeedInput, setShareSeedInput] = useState("");
+  const [seedApplyMsg, setSeedApplyMsg] = useState<string | null>(null);
   const [coopFlash, setCoopFlash] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
   const [introIdx, setIntroIdx] = useState(0);
@@ -701,6 +711,20 @@ export function Kronmark() {
       window.setTimeout(() => setFinisherActive(false), 540);
     }
   }, [activeAnim]);
+  const chronicleSavedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (state.mode !== "victory") return;
+    const key = `${state.seed}-${state.day}-${state.winner ?? "none"}`;
+    if (chronicleSavedRef.current === key) return;
+    chronicleSavedRef.current = key;
+    const seals = getSevenSealsSummary(state);
+    const outcome = seals.sealedCount >= 7 ? "sealed" : state.winner === 0 || state.coop ? "victory" : "defeat";
+    try {
+      recordExpeditionChronicle(state, outcome);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [state]);
   useEffect(() => {
     setMapLens(mapLens);
   }, [mapLens]);
@@ -1962,6 +1986,64 @@ export function Kronmark() {
                       </p>
                     </div>
                   </div>
+                  {/* Pass 18: Expeditions-Schwüre & Teilbarer Karten-Seed */}
+                  <div className="mt-2 rounded border border-gold-dim/30 bg-black/35 p-2.5">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-gold">🕯️ Expeditions-Schwüre (optional)</span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={shareSeedInput}
+                          onChange={(e) => setShareSeedInput(e.target.value)}
+                          placeholder="Seed-Code (KM-…)"
+                          className="w-36 rounded border border-gold-dim/40 bg-black/60 px-2 py-0.5 text-[11px] text-parchment"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-tiny"
+                          onClick={() => {
+                            const dec = decodeShareSeed(shareSeedInput.trim());
+                            if (!dec) {
+                              setSeedApplyMsg("Ungültiger Code");
+                              return;
+                            }
+                            setMapSize(dec.size);
+                            setDifficulty(dec.difficulty);
+                            setCoopMode(dec.coop);
+                            setStartOaths(dec.oaths);
+                            setSeedApplyMsg(`Seed #${dec.seed} geladen`);
+                            sfx("click");
+                          }}
+                        >
+                          Laden
+                        </button>
+                      </div>
+                    </div>
+                    {seedApplyMsg && <div className="mb-1 text-[10px] text-emerald-300">{seedApplyMsg}</div>}
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {EXPEDITION_OATH_IDS.map((oid) => {
+                        const od = EXPEDITION_OATHS[oid];
+                        const active = startOaths.includes(oid);
+                        return (
+                          <button
+                            key={oid}
+                            type="button"
+                            onClick={() => {
+                              sfx("click");
+                              setStartOaths((prev) => (prev.includes(oid) ? prev.filter((x) => x !== oid) : [...prev, oid]));
+                            }}
+                            className={`rounded border px-2 py-1.5 text-left text-[11px] transition-colors ${
+                              active ? "border-amber-400 bg-amber-950/50 text-amber-100" : "border-gold-dim/25 bg-black/30 text-parchment/80 hover:border-gold/50"
+                            }`}
+                          >
+                            <div className="font-semibold">{od.icon} {od.name}</div>
+                            <div className="text-[10px] opacity-80">{od.blurb}</div>
+                            <div className="text-[10px] text-amber-300">{od.rewardLabel}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <div className="mt-2 flex flex-wrap gap-2 border-t border-gold-dim/30 pt-3">
                     <button
                       className="btn btn-primary"
@@ -1982,6 +2064,7 @@ export function Kronmark() {
                             crest: heroSigil,
                             epithet: HERO_EPITHETS.find((e) => e.id === startEpithet)?.title,
                             coop: coopMode,
+                            oaths: startOaths,
                           },
                           heroCfgP2: coopMode
                             ? {
@@ -2085,6 +2168,21 @@ export function Kronmark() {
               onClick: () => { sfx("click"); setShowReliquary(true); },
             });
           }
+          const openRift = getSevenSealsSummary(state).activeRifts.find((r) => !r.sealed);
+          if (openRift) {
+            alerts.push({
+              id: "open-rift",
+              icon: "🌀",
+              label: `Siegel #${openRift.sealIndex} offen`,
+              tone: "crimson",
+              onClick: () => {
+                sfx("click");
+                const cv = canvasRef.current;
+                if (cv) camRef.current = cameraOn(openRift.x, openRift.y, cv.clientWidth, cv.clientHeight);
+                setShowWorldIntel(true);
+              },
+            });
+          }
           const riskyRoute = (state.tradeRoutes ?? []).find((r) => evaluateRouteSafety(state, r.id)?.dangerWarning);
           if (riskyRoute) {
             alerts.push({
@@ -2132,7 +2230,19 @@ export function Kronmark() {
           );
         })()}
         {showWorldIntel && (state.mode === "map" || state.mode === "town") && (
-          <WorldIntelModal state={state} onClose={() => setShowWorldIntel(false)} />
+          <WorldIntelModal
+            state={state}
+            onClose={() => setShowWorldIntel(false)}
+            onSealRift={(riftId) => {
+              sfx("spec");
+              dispatch({ type: "seal_rift", riftId });
+            }}
+            onFocusTile={(x, y) => {
+              sfx("click");
+              const cv = canvasRef.current;
+              if (cv) camRef.current = cameraOn(x, y, cv.clientWidth, cv.clientHeight);
+            }}
+          />
         )}
         {showReliquary && (state.mode === "map" || state.mode === "town") && (() => {
           const hero = state.players[state.turn].hero;
@@ -2171,6 +2281,14 @@ export function Kronmark() {
                       onClick={() => { sfx("click"); setRelTab("forge"); }}
                     >
                       🔮 Reliquiar-Schmiede ({allOwnedArts.length})
+                      {(() => {
+                        const disc = getReliquaryDiscount(state, state.turn);
+                        return disc.discountPct > 0 ? (
+                          <span className="ml-2 rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                            −{disc.discountPct}% Rabatt ({disc.edictActive && disc.oathActive ? "Edikt + Schwur" : disc.edictActive ? "Raffinations-Edikt" : "Eiserner Zehnt"})
+                          </span>
+                        ) : null;
+                      })()}
                     </button>
                     <button className="btn btn-tiny" onClick={() => setShowReliquary(false)}>
                       Schließen [E]
@@ -5270,6 +5388,14 @@ export function Kronmark() {
                 className="pointer-events-none absolute inset-0 h-full w-full"
               />
               </div>
+              {state.combat.fortressContext && state.combat.fortressContext.summaryLabels.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded border border-amber-500/35 bg-amber-950/25 px-2.5 py-1 text-[11px] text-amber-200">
+                  <span className="font-semibold">🏰 Festungs-Synergie:</span>
+                  {state.combat.fortressContext.summaryLabels.map((lbl, idx) => (
+                    <span key={idx} className="rounded bg-black/40 px-1.5 py-0.5">{lbl}</span>
+                  ))}
+                </div>
+              )}
               {(state.combat.props?.length || (state.combat.surfaces && (state.combat.surfaces[0] !== "none" || state.combat.surfaces[1] !== "none"))) && (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-gold-dim/40 bg-black/45 px-2.5 py-1.5 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">

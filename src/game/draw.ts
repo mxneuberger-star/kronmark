@@ -1411,6 +1411,33 @@ export function renderWorld(
     ctx.restore();
   }
 
+  // Pass 18: Illuminated Pleroma Rifts on the world map (always visible once explored)
+  if (game.sevenSeals && game.sevenSeals.activeRifts.length > 0) {
+    ctx.save();
+    for (const r of game.sevenSeals.activeRifts) {
+      if (r.sealed || !explored(game, r.x, r.y)) continue;
+      const rp = iso(r.x, r.y, cam);
+      const pulse = 0.72 + 0.28 * Math.sin(time / 240 + r.sealIndex);
+      ctx.beginPath();
+      ctx.ellipse(rp.x, rp.y + 4, 28 + pulse * 6, 15 + pulse * 3, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(168, 85, 247, ${(0.22 * pulse).toFixed(2)})`;
+      ctx.fill();
+      ctx.strokeStyle = "#c084fc";
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.fillStyle = "rgba(16, 8, 28, 0.9)";
+      ctx.beginPath();
+      ctx.roundRect(rp.x - 36, rp.y - 34, 72, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#e9d5ff";
+      ctx.font = "700 9.5px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`🌀 Siegel #${r.sealIndex}`, rp.x, rp.y - 23);
+    }
+    ctx.restore();
+  }
+
     // Multi-layer 3D atmosphere: volumetric light shafts + Zero-GC ember pool + depth vignette (Ultra / High)
   if (currentGfxQuality !== "perf") {
     ctx.save();
