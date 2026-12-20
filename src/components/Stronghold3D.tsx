@@ -1,0 +1,851 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ARTS,
+  BUILDINGS,
+  MARKET,
+  MARKET_GOODS,
+  RES_KEYS,
+  RES_LABEL,
+  SLOT_LABEL,
+  UNIT_BRANCHES,
+  UNITS,
+  unitLabel,
+  type ArtId,
+  type BuildingId,
+  type ResKey,
+  type UnitBranch,
+  type UnitId,
+} from "@/game/content";
+import type { GfxQuality } from "@/game/draw";
+import {
+  BRANCH_COST,
+  canPay,
+  FORGE_COST,
+  GEAR_PRICES,
+  GEAR_RUNE_IDS,
+  GEAR_RUNES,
+  GEAR_UPGRADE_COSTS,
+  MAX_GEAR_TIER,
+  townMerchantOffer,
+  upgradeCost,
+  type Game,
+  type GearRuneId,
+  type Player,
+  type Town,
+} from "@/game/engine";
+import {
+  computeBuildingVisualTier,
+  computeStrongholdTier,
+  Stronghold3DController,
+  type Stronghold3DStats,
+} from "@/game/three/stronghold3d";
+
+export type StrongholdAction =
+  | { type: "leave" }
+  | { type: "build"; id: BuildingId }
+  | { type: "hire"; id: UnitId; count: number }
+  | { type: "trade"; resource: (typeof MARKET_GOODS)[number]; dir: "buy" | "sell" }
+  | { type: "forge"; stat: "attack" | "defense" }
+  | { type: "drill"; unitId: UnitId }
+  | { type: "upgrade"; unitId: UnitId }
+  | { type: "branch"; unitId: UnitId; branch: UnitBranch }
+  | { type: "garrison"; unitId: UnitId; toGarrison: boolean }
+  | { type: "buyTownGear"; townId: number; artId: ArtId }
+  | { type: "upgradeGear"; artId: ArtId }
+  | { type: "sellGear"; artId: ArtId }
+  | { type: "enchantGear"; artId: ArtId; runeId: GearRuneId };
+
+export interface Stronghold3DProps {
+  state: Game;
+  town: Town;
+  player: Player;
+  income: Record<ResKey, number>;
+  gfxQuality: GfxQuality;
+  reducedMotion: boolean;
+  unitSpriteSrc: (id: UnitId) => string;
+  onDispatch: (action: StrongholdAction) => void;
+  onSfx: (name: string) => void;
+  onQualityAutoDrop: (next: GfxQuality) => void;
+}
+
+type DockTab = "build" | "army" | "gear" | "garrison";
+
+function IconHammer() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.1-3.1a1 1 0 0 0 0-1.4l-1.6-1.6a1 1 0 0 0-1.4 0Z" />
+      <path d="m14 7-9.5 9.5a2.1 2.1 0 0 0 3 3L17 10" />
+    </svg>
+  );
+}
+function IconSword() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14.5 17.5 3 6V3h3l11.5 11.5" />
+      <path d="m13 19 6-6" />
+      <path d="m16 16 4 4" />
+      <path d="m19 21 2-2" />
+    </svg>
+  );
+}
+function IconAnvil() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M7 10H3a4 4 0 0 0 4 4h10l3-4H7Z" />
+      <path d="M9 14v4" />
+      <path d="M15 14v4" />
+      <path d="M6 18h12" />
+    </svg>
+  );
+}
+function IconShield() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+    </svg>
+  );
+}
+function IconBack() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
+export default function Stronghold3D({
+  state,
+  town,
+  player,
+  income,
+  gfxQuality,
+  reducedMotion,
+  unitSpriteSrc,
+  onDispatch,
+  onSfx,
+  onQualityAutoDrop,
+}: Stronghold3DProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ctrlRef = useRef<Stronghold3DController | null>(null);
+
+  const [tab, setTab] = useState<DockTab>("build");
+  const [selectedId, setSelectedId] = useState<BuildingId>("hall");
+  const [hoveredId, setHoveredId] = useState<BuildingId | null>(null);
+  const [previewTier, setPreviewTier] = useState<1 | 2 | 3 | null>(null);
+  const [hire, setHire] = useState<Record<string, number>>({ pike: 1, bow: 1, rider: 1 });
+  const [dockOpen, setDockOpen] = useState(true);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctrl = new Stronghold3DController({
+      canvas,
+      town,
+      quality: gfxQuality,
+      reducedMotion,
+      onSelectBuilding: (id) => {
+        setSelectedId(id);
+        setTab("build");
+        setDockOpen(true);
+        onSfx("click");
+      },
+      onHoverBuilding: (id) => setHoveredId(id),
+      onQualityAutoDrop,
+    });
+    ctrlRef.current = ctrl;
+    (window as unknown as { __kmStrongholdStats?: () => Stronghold3DStats }).__kmStrongholdStats = () =>
+      ctrl.getStats();
+    return () => {
+      delete (window as unknown as { __kmStrongholdStats?: () => Stronghold3DStats }).__kmStrongholdStats;
+      ctrl.dispose();
+      ctrlRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    ctrlRef.current?.syncTown(town, previewTier);
+  }, [town, previewTier]);
+
+  useEffect(() => {
+    ctrlRef.current?.setQuality(gfxQuality);
+  }, [gfxQuality]);
+
+  const liveTier = computeStrongholdTier(town);
+  const shownTier = previewTier ?? liveTier;
+  const activeInspectId = hoveredId ?? selectedId;
+  const activeBuilding = BUILDINGS.find((b) => b.id === activeInspectId) ?? BUILDINGS[0];
+  const activeVisualTier = computeBuildingVisualTier(town, activeBuilding.id, previewTier);
+  const activeOwned = town.buildings.includes(activeBuilding.id);
+  const activeReady = activeBuilding.requires.every((r) => town.buildings.includes(r));
+  const activeCanBuild =
+    !activeOwned &&
+    activeReady &&
+    !town.builtToday &&
+    canPay(player.resources, activeBuilding.cost);
+
+  const garrisonCount = (town.garrison ?? []).reduce((a, s) => a + s.count, 0);
+
+  return (
+    <div
+      className="fixed inset-0 z-30 overflow-hidden bg-[#090e18] select-none"
+      data-testid="stronghold-3d-root"
+    >
+      <canvas ref={canvasRef} className="block size-full" />
+
+      <div
+        className="pointer-events-none fixed inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse at 44% 52%, rgba(0,0,0,0) 56%, rgba(4,7,13,0.48) 100%)",
+        }}
+      />
+
+      {/* 1. THIN TOP BAR (~44px) — Zero Emojis */}
+      <header className="fixed inset-x-0 top-0 z-40 flex h-11 items-center justify-between border-b border-amber-300/20 bg-[#090c14]/86 px-3.5 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          <button
+            className="flex items-center gap-1.5 border border-amber-400/35 bg-[#121724]/90 px-2.5 py-1 text-xs font-medium text-amber-100 transition hover:border-amber-300 hover:bg-amber-500/15"
+            onClick={() => {
+              onSfx("click");
+              onDispatch({ type: "leave" });
+            }}
+          >
+            <IconBack />
+            <span>Zur Weltkarte</span>
+          </button>
+          <div className="flex items-baseline gap-2">
+            <h1 className="font-display text-sm tracking-wide text-amber-50">{town.name}</h1>
+            <span className="border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-amber-300">
+              Stufe {shownTier}/3
+            </span>
+            <span className="text-[11px] text-slate-400">
+              Tag {state.day} · {town.builtToday ? "Heute gebaut" : "Bauplatz frei"}
+            </span>
+          </div>
+        </div>
+
+        <div className="hidden items-center gap-2 lg:flex">
+          {RES_KEYS.map((k) => (
+            <div
+              key={k}
+              className="flex items-baseline gap-1.5 border border-slate-700/60 bg-[#0e131e]/85 px-2 py-0.5 text-xs"
+            >
+              <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                {RES_LABEL[k]}
+              </span>
+              <strong className="font-mono text-amber-50">{player.resources[k]}</strong>
+              {income[k] > 0 && (
+                <span className="font-mono text-[10px] text-amber-400">+{income[k]}</span>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center border border-slate-700/70 bg-[#0d111b]/90 p-0.5 text-[10px]">
+            <span className="px-1.5 uppercase tracking-wider text-slate-400">Ausbau:</span>
+            {([null, 1, 2, 3] as const).map((t) => {
+              const active = previewTier === t;
+              return (
+                <button
+                  key={String(t)}
+                  className={
+                    "px-2 py-0.5 font-medium transition " +
+                    (active
+                      ? "bg-amber-500/25 text-amber-200"
+                      : "text-slate-400 hover:text-slate-200")
+                  }
+                  onClick={() => {
+                    onSfx("click");
+                    setPreviewTier(t);
+                  }}
+                >
+                  {t === null ? "Live" : "St." + t}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            className="border border-slate-700/70 bg-[#101521]/90 px-2 py-1 text-[11px] text-slate-200 hover:border-amber-400/40"
+            onClick={() => setDockOpen((v) => !v)}
+          >
+            {dockOpen ? "Menü ausblenden" : "Menü öffnen"}
+          </button>
+        </div>
+      </header>
+
+      {/* 2. BOTTOM-LEFT PLOT INSPECTOR PILL */}
+      <div className="fixed bottom-4 left-4 z-40 w-80 border border-amber-400/25 bg-[#090d16]/84 p-3 backdrop-blur-md">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.18em] text-amber-300/80">
+              {hoveredId ? "3D-Bauplatz" : "Ausgewählt"} ·{" "}
+              {activeVisualTier === 0 ? "Unbebaut" : "Stufe " + activeVisualTier + "/3"}
+            </p>
+            <h2 className="font-display text-base text-amber-50">{activeBuilding.name}</h2>
+          </div>
+          <div className="flex gap-1">
+            {([1, 2, 3] as const).map((lvl) => (
+              <span
+                key={lvl}
+                className={
+                  "h-1.5 w-4 " + (activeVisualTier >= lvl ? "bg-amber-400" : "bg-slate-700")
+                }
+              />
+            ))}
+          </div>
+        </div>
+        <p className="mt-1 text-xs leading-relaxed text-slate-300">{activeBuilding.blurb}</p>
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-amber-300/90">
+            {RES_KEYS.filter((k) => activeBuilding.cost[k])
+              .map((k) => activeBuilding.cost[k] + " " + RES_LABEL[k])
+              .join(" · ") || "Grundbau"}
+          </span>
+          {activeCanBuild && (
+            <button
+              className="border border-amber-400/70 bg-amber-500/25 px-2.5 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/40"
+              onClick={() => {
+                onSfx("build");
+                onDispatch({ type: "build", id: activeBuilding.id });
+              }}
+            >
+              Errichten
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 3. COMPACT RIGHT-SIDE FLOATING COMMAND DOCK (332px) */}
+      {dockOpen && (
+        <aside className="fixed top-14 right-4 bottom-4 z-40 flex w-[332px] flex-col border border-amber-400/25 bg-[#090d16]/84 backdrop-blur-md">
+          <nav className="grid grid-cols-4 border-b border-slate-700/60 bg-[#0d121d]/90">
+            {(
+              [
+                { id: "build", label: "Bauen", Icon: IconHammer },
+                { id: "army", label: "Truppen", Icon: IconSword },
+                { id: "gear", label: "Schmiede", Icon: IconAnvil },
+                { id: "garrison", label: "Wache (" + garrisonCount + ")", Icon: IconShield },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  className={
+                    "flex flex-col items-center gap-0.5 border-b-2 py-2 text-[10px] font-medium tracking-wide transition " +
+                    (active
+                      ? "border-amber-400 bg-amber-500/12 text-amber-200"
+                      : "border-transparent text-slate-400 hover:text-slate-200")
+                  }
+                  onClick={() => {
+                    onSfx("click");
+                    setTab(id);
+                  }}
+                >
+                  <Icon />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="km-scroll flex-1 overflow-y-auto p-3">
+            {tab === "build" && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Gebäude ({town.buildings.length}/{BUILDINGS.length})</span>
+                  <span>Klick fokussiert in 3D</span>
+                </div>
+                {BUILDINGS.map((b) => {
+                  const owned = town.buildings.includes(b.id);
+                  const ready = b.requires.every((r) => town.buildings.includes(r));
+                  const affordable = canPay(player.resources, b.cost);
+                  const canBuild = !owned && ready && !town.builtToday && affordable;
+                  const vTier = computeBuildingVisualTier(town, b.id, previewTier);
+                  const isSel = selectedId === b.id;
+
+                  return (
+                    <div
+                      key={b.id}
+                      onClick={() => {
+                        setSelectedId(b.id);
+                        ctrlRef.current?.setSelectedBuilding(b.id);
+                      }}
+                      className={
+                        "cursor-pointer border p-2 transition " +
+                        (isSel
+                          ? "border-sky-400/70 bg-sky-500/10"
+                          : owned
+                            ? "border-amber-400/35 bg-amber-500/8 hover:border-amber-400/55"
+                            : "border-slate-700/60 bg-[#0d121d]/70 hover:border-slate-500")
+                      }
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-xs text-amber-50">{b.name}</span>
+                        <span
+                          className={
+                            "px-1.5 py-0.5 text-[10px] font-semibold " +
+                            (owned
+                              ? "bg-amber-500/20 text-amber-300"
+                              : "bg-slate-800 text-slate-400")
+                          }
+                        >
+                          {owned ? "St. " + vTier : "St. 0"}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{b.blurb}</p>
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-amber-300/85">
+                          {RES_KEYS.filter((k) => b.cost[k])
+                            .map((k) => b.cost[k] + " " + RES_LABEL[k])
+                            .join(" · ") || "Grundbau"}
+                        </span>
+                        {b.id !== "hall" && (
+                          <button
+                            className={
+                              "px-2 py-0.5 text-[10px] font-semibold transition " +
+                              (canBuild
+                                ? "border border-amber-400/80 bg-amber-500/25 text-amber-100 hover:bg-amber-500/40"
+                                : "border border-slate-700 bg-slate-800/70 text-slate-500")
+                            }
+                            disabled={!canBuild}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSfx("build");
+                              onDispatch({ type: "build", id: b.id });
+                            }}
+                          >
+                            {owned
+                              ? "Errichtet"
+                              : !ready
+                                ? "Fehlt Vorbau"
+                                : town.builtToday
+                                  ? "Morgen"
+                                  : affordable
+                                    ? "Bauen"
+                                    : "Zu teuer"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {town.buildings.includes("market") && (
+                  <div className="border-t border-slate-700/60 pt-2.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                      Marktplatz
+                    </p>
+                    <div className="mt-1.5 space-y-1.5">
+                      {MARKET_GOODS.map((key) => {
+                        const rate = MARKET[key];
+                        return (
+                          <div
+                            key={key}
+                            className="flex items-center justify-between border border-slate-700/50 bg-[#0d121d]/80 px-2 py-1 text-[11px]"
+                          >
+                            <span className="text-slate-200">{RES_LABEL[key]}</span>
+                            <div className="flex gap-1">
+                              <button
+                                className="border border-slate-600 px-1.5 py-0.5 text-[10px] text-amber-100 hover:border-amber-400 disabled:opacity-40"
+                                disabled={player.resources.gold < rate.buyGold}
+                                onClick={() => {
+                                  onSfx("gold");
+                                  onDispatch({ type: "trade", resource: key, dir: "buy" });
+                                }}
+                              >
+                                +{rate.buyQty} ({rate.buyGold}G)
+                              </button>
+                              <button
+                                className="border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
+                                disabled={player.resources[key] < rate.sellQty}
+                                onClick={() => {
+                                  onSfx("gold");
+                                  onDispatch({ type: "trade", resource: key, dir: "sell" });
+                                }}
+                              >
+                                -{rate.sellQty} (+{rate.sellGold}G)
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="border-t border-slate-700/60 pt-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                    Runenschmiede ({FORGE_COST.gold ?? 400}G · {FORGE_COST.gems ?? 2} Ed.)
+                  </p>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                    <button
+                      className="border border-slate-600 bg-[#0e1320] py-1 text-[11px] text-amber-100 hover:border-amber-400 disabled:opacity-40"
+                      disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
+                      onClick={() => {
+                        onSfx("forge");
+                        onDispatch({ type: "forge", stat: "attack" });
+                      }}
+                    >
+                      +1 Angriff
+                    </button>
+                    <button
+                      className="border border-slate-600 bg-[#0e1320] py-1 text-[11px] text-amber-100 hover:border-amber-400 disabled:opacity-40"
+                      disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
+                      onClick={() => {
+                        onSfx("forge");
+                        onDispatch({ type: "forge", stat: "defense" });
+                      }}
+                    >
+                      +1 Rüstung
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === "army" && (
+              <div className="space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                  Aushebung
+                </p>
+                {(["pike", "bow", "rider"] as const).map((id) => {
+                  const u = UNITS[id];
+                  const pool = town.pool[id] ?? 0;
+                  const house = BUILDINGS.find((b) => b.recruits === id);
+                  const open = !!house && town.buildings.includes(house.id);
+                  const qty = hire[id] ?? 1;
+                  return (
+                    <div
+                      key={id}
+                      className="border border-slate-700/60 bg-[#0d121d]/80 p-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <img src={unitSpriteSrc(id)} alt="" className="h-10 w-8 object-contain" />
+                        <div className="flex-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-display text-xs text-amber-50">{u.name}</span>
+                            <span className="text-[10px] text-amber-300">{pool} bereit</span>
+                          </div>
+                          <p className="text-[10px] text-slate-400">
+                            {u.attack}/{u.defense} A/R · {u.min}–{u.max} Sch · {u.health} LP
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1">
+                          <button
+                            className="border border-slate-600 px-1.5 py-0.5 text-xs text-slate-200"
+                            onClick={() => setHire((h) => ({ ...h, [id]: Math.max(1, (h[id] ?? 1) - 1) }))}
+                          >
+                            −
+                          </button>
+                          <span className="w-6 text-center font-mono text-xs text-amber-100">{qty}</span>
+                          <button
+                            className="border border-slate-600 px-1.5 py-0.5 text-xs text-slate-200"
+                            onClick={() =>
+                              setHire((h) => ({ ...h, [id]: Math.min(Math.max(1, pool), (h[id] ?? 1) + 1) }))
+                            }
+                          >
+                            +
+                          </button>
+                          {pool > 1 && (
+                            <button
+                              className="border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-300"
+                              onClick={() => setHire((h) => ({ ...h, [id]: pool }))}
+                            >
+                              Max
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          className="border border-amber-400/70 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
+                          disabled={!open || pool <= 0}
+                          onClick={() => {
+                            onSfx("click");
+                            onDispatch({ type: "hire", id, count: qty });
+                          }}
+                        >
+                          Heuern ({(u.cost.gold ?? 0) * qty}G)
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {player.hero.army.length > 0 && (
+                  <div className="space-y-2 border-t border-slate-700/60 pt-2.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                      Drill &amp; Elite-Aufwertung
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {player.hero.army.map((st) => {
+                        const v = st.vet ?? 0;
+                        return (
+                          <button
+                            key={"dr-" + st.unitId}
+                            className="border border-slate-600 bg-[#0e1320] px-2 py-1 text-[10px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
+                            disabled={v >= 3 || !canPay(player.resources, { gold: 300, ore: 1 })}
+                            onClick={() => {
+                              onSfx("forge");
+                              onDispatch({ type: "drill", unitId: st.unitId });
+                            }}
+                          >
+                            {unitLabel(st.unitId, st.upgraded)} {v < 3 ? "Rang " + (v + 1) : "Max"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {player.hero.army.map((st) => {
+                        const cost = upgradeCost(st.unitId, st.count);
+                        return (
+                          <button
+                            key={"up-" + st.unitId}
+                            className="border border-slate-600 bg-[#0e1320] px-2 py-1 text-[10px] text-amber-200 hover:border-amber-400 disabled:opacity-40"
+                            disabled={Boolean(st.upgraded) || !canPay(player.resources, cost)}
+                            onClick={() => {
+                              onSfx("upgrade");
+                              onDispatch({ type: "upgrade", unitId: st.unitId });
+                            }}
+                          >
+                            {st.upgraded
+                              ? unitLabel(st.unitId, true) + " (Elite)"
+                              : UNITS[st.unitId].name + " -> Elite (" + (cost.gold ?? 0) + "G)"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {player.hero.army
+                      .filter((st) => st.upgraded && !st.branch)
+                      .map((st) => {
+                        const branches = UNIT_BRANCHES[st.unitId];
+                        const canPayBr = canPay(player.resources, BRANCH_COST);
+                        return (
+                          <div key={"br-" + st.unitId} className="border border-amber-400/25 p-1.5">
+                            <p className="text-[10px] text-amber-300">
+                              Überbaum: {UNITS[st.unitId].upgradedName}
+                            </p>
+                            <div className="mt-1 grid grid-cols-2 gap-1">
+                              {(["bulwark", "reaper"] as const).map((br) => (
+                                <button
+                                  key={br}
+                                  className="border border-slate-600 px-1.5 py-1 text-[10px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
+                                  disabled={!canPayBr}
+                                  onClick={() => {
+                                    onSfx("upgrade");
+                                    onDispatch({ type: "branch", unitId: st.unitId, branch: br });
+                                  }}
+                                >
+                                  {branches[br].name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === "gear" && (
+              <div className="space-y-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                    Wochen-Händler
+                  </p>
+                  <div className="mt-1.5 space-y-1.5">
+                    {townMerchantOffer(state, town.id).length === 0 ? (
+                      <p className="text-xs text-slate-400">Diese Woche ausverkauft.</p>
+                    ) : (
+                      townMerchantOffer(state, town.id).map((offer) => {
+                        const art = ARTS[offer.artId];
+                        return (
+                          <div
+                            key={offer.artId}
+                            className="flex items-center justify-between gap-2 border border-slate-700/60 bg-[#0d121d]/80 p-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-display text-xs text-amber-50">{art.name}</p>
+                              <p className="truncate text-[10px] text-slate-400">
+                                {SLOT_LABEL[art.slot]} · {art.blurb}
+                              </p>
+                            </div>
+                            <button
+                              className="shrink-0 border border-amber-400/70 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100 disabled:opacity-40"
+                              disabled={player.resources.gold < offer.price}
+                              onClick={() => {
+                                onSfx("merchant");
+                                onDispatch({ type: "buyTownGear", townId: town.id, artId: offer.artId });
+                              }}
+                            >
+                              {offer.price}G
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-700/60 pt-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                    Schmiede (+1 bis +{MAX_GEAR_TIER}) &amp; Runen
+                  </p>
+                  <div className="mt-1.5 space-y-2">
+                    {(() => {
+                      const owned = Array.from(
+                        new Set([
+                          ...(Object.values(player.hero.worn).filter(Boolean) as ArtId[]),
+                          ...player.hero.bag,
+                        ]),
+                      );
+                      if (owned.length === 0) {
+                        return <p className="text-xs text-slate-400">Keine Ausrüstung im Besitz.</p>;
+                      }
+                      return owned.map((artId) => {
+                        const art = ARTS[artId];
+                        const tier = player.hero.gearUpgrades?.[artId] ?? 0;
+                        const runeId = player.hero.gearRunes?.[artId];
+                        const nextCost = tier < MAX_GEAR_TIER ? GEAR_UPGRADE_COSTS[tier] : null;
+                        const goldCost = nextCost
+                          ? player.hero.faction === "ironpact"
+                            ? Math.round(nextCost.gold * 0.8)
+                            : nextCost.gold
+                          : 0;
+                        const canUp =
+                          nextCost != null &&
+                          player.resources.gold >= goldCost &&
+                          player.resources.ore >= nextCost.ore &&
+                          player.resources.crystal >= nextCost.crystal;
+                        const inBag = player.hero.bag.includes(artId);
+                        const sellVal = Math.round(GEAR_PRICES[artId] * 0.5) + tier * 200;
+                        return (
+                          <div key={artId} className="border border-slate-700/60 bg-[#0d121d]/80 p-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-display text-xs text-amber-50">
+                                {art.name} {tier > 0 ? "+" + tier : ""}
+                              </span>
+                              <div className="flex gap-1">
+                                {nextCost && (
+                                  <button
+                                    className="border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-100 disabled:opacity-40"
+                                    disabled={!canUp}
+                                    onClick={() => {
+                                      onSfx("forge");
+                                      onDispatch({ type: "upgradeGear", artId });
+                                    }}
+                                  >
+                                    +{tier + 1} ({goldCost}G)
+                                  </button>
+                                )}
+                                {inBag && (
+                                  <button
+                                    className="border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-300"
+                                    onClick={() => {
+                                      onSfx("gold");
+                                      onDispatch({ type: "sellGear", artId });
+                                    }}
+                                  >
+                                    +{sellVal}G
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {GEAR_RUNE_IDS.map((rid) => {
+                                const r = GEAR_RUNES[rid];
+                                const activeR = runeId === rid;
+                                const canR =
+                                  !activeR &&
+                                  player.resources.gold >= r.cost.gold &&
+                                  player.resources.crystal >= r.cost.crystal &&
+                                  player.resources.gems >= r.cost.gems;
+                                return (
+                                  <button
+                                    key={rid}
+                                    className={
+                                      "border px-1.5 py-0.5 text-[10px] " +
+                                      (activeR
+                                        ? "border-sky-400 bg-sky-500/25 text-sky-200"
+                                        : "border-slate-700 text-slate-300 disabled:opacity-40")
+                                    }
+                                    disabled={!canR}
+                                    onClick={() => {
+                                      onSfx("forge");
+                                      onDispatch({ type: "enchantGear", artId, runeId: rid });
+                                    }}
+                                  >
+                                    {r.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === "garrison" && (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-300">
+                  Stationiere Truppen zur Verteidigung (+2 Rüstung bei Belagerung) oder hole sie ins Heer.
+                </p>
+                <div className="border border-slate-700/60 bg-[#0d121d]/80 p-2">
+                  <p className="text-[10px] uppercase tracking-wider text-amber-300">
+                    Heer -&gt; Garnison
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {player.hero.army.map((st) => (
+                      <button
+                        key={"to-" + st.unitId}
+                        className="border border-slate-600 px-2 py-1 text-[11px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
+                        disabled={player.hero.army.length <= 1 && st.count <= 1}
+                        onClick={() => {
+                          onSfx("garrison");
+                          onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: true });
+                        }}
+                      >
+                        {st.count} {unitLabel(st.unitId, st.upgraded)} -&gt;
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="border border-slate-700/60 bg-[#0d121d]/80 p-2">
+                  <p className="text-[10px] uppercase tracking-wider text-amber-300">
+                    Garnison -&gt; Heer
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {(town.garrison ?? []).length === 0 ? (
+                      <span className="text-xs text-slate-400">Keine Truppen stationiert.</span>
+                    ) : (
+                      (town.garrison ?? []).map((st) => (
+                        <button
+                          key={"from-" + st.unitId}
+                          className="border border-amber-400/50 px-2 py-1 text-[11px] text-amber-100 hover:bg-amber-500/20"
+                          onClick={() => {
+                            onSfx("garrison");
+                            onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: false });
+                          }}
+                        >
+                          &lt;- {st.count} {unitLabel(st.unitId, st.upgraded)}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}
