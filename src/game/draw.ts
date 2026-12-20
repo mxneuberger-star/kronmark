@@ -376,7 +376,7 @@ function drawTop(
   scroll: number,
 ) {
   const ground = sheet(groundSrc(t, x, y));
-  if (ground) paintGround(ctx, ground, x, y, px, py, t === "water" ? scroll : 0, groundTint(t));
+  if (ground) paintGround(ctx, ground, x, y, px, py, 0, groundTint(t));
   else {
     diamond(ctx, px, py);
     ctx.fillStyle = t === "water" ? "#1b4e68" : t === "mountain" ? "#6a675f" : "#3d6a34";

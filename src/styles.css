@@ -305,3 +305,15 @@
 .combat-bg-parallax { animation: kmArenaBgParallax 0.28s ease-out; }
 .arena-fog-band { animation: kmFogDrift 14s ease-in-out infinite; }
 .arena-ember { animation: kmEmberRise 3.2s ease-in-out infinite; }
+
+@keyframes kmArenaIntro {
+  0% { opacity: 0; transform: translateY(-10px) scale(0.94); }
+  16% { opacity: 1; transform: translateY(0) scale(1); }
+  82% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translate(-180px, -68px) scale(0.45); }
+}
+.arena-intro-banner {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kmArenaIntro 1.55s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+}

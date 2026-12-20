@@ -543,11 +543,18 @@ export function Kronmark() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(
-      "kronmark-ui",
-      JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth }),
-    );
     setShowYields(yieldLens);
+    const id = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          "kronmark-ui",
+          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth }),
+        );
+      } catch {
+        /* ignore quota errors */
+      }
+    }, 220);
+    return () => window.clearTimeout(id);
   }, [menu, zoom, uiScale, panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth]);
 
   useEffect(() => {
@@ -2682,6 +2689,18 @@ export function Kronmark() {
                     <rect x="8" y="8" width="142" height="20" rx="3" fill="rgba(12, 8, 18, 0.82)" stroke="rgba(168, 85, 247, 0.55)" strokeWidth="1" />
                     <text x="16" y="21.5" fontSize="10" fontWeight="700" fill="#e9d5ff">
                       🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}
+                    </text>
+                  </g>
+                )}
+                {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
+                  <g className="arena-intro-banner" pointerEvents="none">
+                    <rect x="170" y="76" width="300" height="48" rx="6" fill="rgba(9, 6, 12, 0.90)" stroke="rgba(212, 162, 76, 0.78)" strokeWidth="1.4" />
+                    <rect x="173" y="79" width="294" height="42" rx="4" fill="none" stroke="rgba(56, 189, 248, 0.28)" strokeWidth="0.8" />
+                    <text x="320" y="96" textAnchor="middle" fontSize="13" fontWeight="800" fill="#f5d996" letterSpacing="0.8">
+                      🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name.toUpperCase()}
+                    </text>
+                    <text x="320" y="113" textAnchor="middle" fontSize="9.5" fill="#cbd5e1">
+                      {ARENA_MODIFIERS[state.combat.arenaMod].blurb}
                     </text>
                   </g>
                 )}
