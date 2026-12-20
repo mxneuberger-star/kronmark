@@ -16,6 +16,8 @@ import {
   getSupplyNetworkSummary,
   preview,
   attackTarget,
+  evaluateCombatCombo,
+  COMBAT_COMBO_SPEC,
   waitTurn,
   aiStrike,
   aiEvaluateTarget,
@@ -6765,6 +6767,238 @@ function totalHp(u: Combatant) {
     Boolean(intentPerf) && intentMs <= 5 && dayMs < 25,
     `intentMs=${intentMs.toFixed(2)}ms, day256Ms=${dayMs.toFixed(2)}ms`
   );
+}
+
+
+// ── Deterministische Kampf-Status-Kombos (Aufgerissen, Schlacke-Explosion, Hinrichtung) ──
+{
+  const makeComboCombat = (
+    pUnit: "pike" | "bow" | "rider" | "bandit" | "wolf" | "automaton",
+    eUnit: "pike" | "bow" | "rider" | "ogre",
+    diff: "relaxed" | "kronmark" | "iron" = "kronmark",
+  ) => {
+    const g = newGame(77, "foe", 64, diff, { gameMode: "solo" });
+    g.mode = "combat";
+    g.combat = {
+      kind: "monster",
+      destX: 10,
+      destY: 10,
+      terrain: "grass",
+      round: 1,
+      log: [],
+      units: [
+        { side: 0, unitId: pUnit, count: 12, topHp: UNITS[pUnit].health, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 3, y: 2, mp: 4, maxMp: 4 },
+        { side: 1, unitId: eUnit, count: 20, topHp: UNITS[eUnit].health, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 4, y: 2, mp: 4, maxMp: 4 },
+      ],
+      order: [0, 1],
+      cursor: 0,
+      exposed: null,
+    };
+    return g;
+  };
+
+  // 251. Aufgerissen (torn_open): bleeding + exposed -> +20 % Schaden, 100 % preview===strike Parität & verbraucht exposed
+  {
+    const gBase = makeComboCombat("pike", "ogre");
+    gBase.combat!.exposed = 1;
+    const prevBase = preview(gBase, 1)!;
+
+    const gCombo = makeComboCombat("pike", "ogre");
+    gCombo.combat!.exposed = 1;
+    gCombo.combat!.units[1].bleeding = 2;
+    const prevCombo = preview(gCombo, 1)!;
+    const after = attackTarget(gCombo, 1);
+    const ratio = prevCombo.hit / prevBase.hit;
+
+    check(
+      "Status-Kombo Aufgerissen (torn_open): +20 % Schaden, 100 % preview===strike Parität & verbraucht exposed",
+      prevCombo.combo?.id === "torn_open" &&
+        prevCombo.note?.includes("Aufgerissen") === true &&
+        ratio >= 1.17 &&
+        ratio <= 1.23 &&
+        after.combat?.lastAction?.dmg === prevCombo.hit &&
+        after.combat?.lastAction?.backDmg === (prevCombo.back ?? 0) &&
+        after.combat?.lastAction?.comboId === "torn_open" &&
+        after.combat?.exposed === null,
+      JSON.stringify({ base: prevBase.hit, combo: prevCombo.hit, actual: after.combat?.lastAction?.dmg, exposedAfter: after.combat?.exposed, comboId: after.combat?.lastAction?.comboId })
+    );
+  }
+
+  // 252. Schlacke-Explosion (slag_burst): burning + pierce/demiurge_slam/archon_seal -> +25 % Schaden, ignoriert Schutz, 100 % abilityPreview===useUnitAbility
+  {
+    const gBase = makeComboCombat("bow", "ogre");
+    gBase.combat!.units[0].x = 1;
+    gBase.combat!.units[1].x = 6;
+    gBase.combat!.units[1].guard = true;
+    const abBase = abilityPreview(gBase, 1)!;
+
+    const gBurn = makeComboCombat("bow", "ogre");
+    gBurn.combat!.units[0].x = 1;
+    gBurn.combat!.units[1].x = 6;
+    gBurn.combat!.units[1].guard = true;
+    gBurn.combat!.units[1].burning = 2;
+    const basicPrev = preview(gBurn, 1)!;
+    const abBurn = abilityPreview(gBurn, 1)!;
+    const afterAb = useUnitAbility(gBurn, 1);
+    const ratio = abBurn.hit / abBase.hit;
+
+    check(
+      "Status-Kombo Schlacke-Explosion (slag_burst): +25 % Schaden auf burning+pierce, 100 % abilityPreview===useUnitAbility & kein Trigger bei Basisangriff",
+      basicPrev.combo === undefined &&
+        abBurn.combo?.id === "slag_burst" &&
+        abBurn.combo?.ignoreDefense === true &&
+        abBurn.note.includes("Schlacke-Explosion") &&
+        ratio >= 1.22 &&
+        ratio <= 1.28 &&
+        afterAb.combat?.lastAction?.dmg === abBurn.hit &&
+        afterAb.combat?.lastAction?.comboId === "slag_burst",
+      JSON.stringify({ base: abBase.hit, burnHit: abBurn.hit, actual: afterAb.combat?.lastAction?.dmg, ratio: Number(ratio.toFixed(3)) })
+    );
+  }
+
+  // 253. Hinrichtung (execution): haste<0 oder psyWillBroken>0 + lance/ambush -> +20 % Schaden, kein Gegenschlag, 100 % Parität
+  {
+    const gBase = makeComboCombat("bandit", "ogre");
+    const abBase = abilityPreview(gBase, 1)!;
+
+    const gStun = makeComboCombat("bandit", "ogre");
+    gStun.combat!.units[1].haste = -2;
+    const abStun = abilityPreview(gStun, 1)!;
+    const afterStun = useUnitAbility(gStun, 1);
+
+    const gWill = makeComboCombat("rider", "ogre");
+    gWill.combat!.units[1].psyWillBroken = 2;
+    const abWill = abilityPreview(gWill, 1)!;
+    const ratio = abStun.hit / abBase.hit;
+
+    check(
+      "Status-Kombo Hinrichtung (execution): +20 % auf betäubt/Willensbruch + lance/ambush, kein Gegenschlag & 100 % Parität",
+      abStun.combo?.id === "execution" &&
+        abStun.combo?.noRetaliation === true &&
+        abStun.back === null &&
+        ratio >= 1.17 &&
+        ratio <= 1.23 &&
+        afterStun.combat?.lastAction?.dmg === abStun.hit &&
+        afterStun.combat?.lastAction?.backDmg === 0 &&
+        afterStun.combat?.lastAction?.comboId === "execution" &&
+        abWill.combo?.id === "execution",
+      JSON.stringify({ base: abBase.hit, stunHit: abStun.hit, actual: afterStun.combat?.lastAction?.dmg, willCombo: abWill.combo?.id })
+    );
+  }
+
+  // 254. Kombo-Priorität (slag_burst schlägt torn_open & erhält exposed) + Gegenschlag löst nie eine Kombo aus
+  {
+    const gPrio = makeComboCombat("bow", "ogre");
+    gPrio.combat!.units[1].burning = 2;
+    gPrio.combat!.units[1].bleeding = 2;
+    gPrio.combat!.exposed = 1;
+    const abPrio = abilityPreview(gPrio, 1)!;
+    const afterPrio = useUnitAbility(gPrio, 1);
+
+    // Gegenschlag-Schutz: Angreifer (Index 0) ist bleeding + exposed -> Gegenschlag von Index 1 darf KEIN torn_open auslösen
+    const gRetA = makeComboCombat("pike", "pike");
+    gRetA.combat!.exposed = 0;
+    const prevRetA = preview(gRetA, 1)!;
+
+    const gRetB = makeComboCombat("pike", "pike");
+    gRetB.combat!.exposed = 0;
+    gRetB.combat!.units[0].bleeding = 3;
+    const prevRetB = preview(gRetB, 1)!;
+
+    check(
+      "Status-Kombo Priorität & Gegenschlag-Schutz: slag_burst vor torn_open (exposed bleibt) & Gegenschlag löst nie Kombo aus",
+      abPrio.combo?.id === "slag_burst" &&
+        afterPrio.combat?.exposed === 1 &&
+        prevRetA.back !== null &&
+        prevRetA.back === prevRetB.back &&
+        COMBAT_COMBO_SPEC.slagBurstMult === 1.25 &&
+        evaluateCombatCombo(gPrio.combat, gPrio.combat!.units[1], "pierce")?.id === "slag_burst",
+      JSON.stringify({ prio: abPrio.combo?.id, exposedAfter: afterPrio.combat?.exposed, retA: prevRetA.back, retB: prevRetB.back })
+    );
+  }
+
+  // 255. Taktik-KI nutzt Status-Kombos deterministisch (iron/kronmark bevorzugt Kombo-Ziel, relaxed neutral)
+  {
+    const makeAiCombo = (diff: "relaxed" | "kronmark" | "iron") => {
+      const g = newGame(88, "foe", 64, diff, { gameMode: "solo" });
+      g.mode = "combat";
+      g.combat = {
+        kind: "monster",
+        destX: 10,
+        destY: 10,
+        terrain: "grass",
+        round: 1,
+        log: [],
+        units: [
+          { side: 0, unitId: "pike", count: 14, topHp: UNITS.pike.health, acted: true, retaliated: false, waited: false, haste: 0, guard: false, x: 2, y: 1, mp: 4, maxMp: 4 },
+          { side: 0, unitId: "pike", count: 14, topHp: UNITS.pike.health, acted: true, retaliated: false, waited: false, haste: 0, guard: false, x: 2, y: 3, mp: 4, maxMp: 4, bleeding: 2 },
+          { side: 1, unitId: "wolf", count: 12, topHp: UNITS.wolf.health, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 3, y: 2, mp: 5, maxMp: 5 },
+        ],
+        order: [2, 0, 1],
+        cursor: 0,
+        exposed: 1,
+      };
+      return g;
+    };
+    const gIron = makeAiCombo("iron");
+    const sc0 = aiEvaluateTarget(gIron, 0)!;
+    const sc1 = aiEvaluateTarget(gIron, 1)!;
+
+    // KI-Bogenschütze mit burning Ziel -> nutzt pierce (slag_burst) auf kronmark
+    const gBow = newGame(89, "foe", 64, "kronmark", { gameMode: "solo" });
+    gBow.mode = "combat";
+    gBow.combat = {
+      kind: "monster",
+      destX: 10,
+      destY: 10,
+      terrain: "grass",
+      round: 1,
+      log: [],
+      units: [
+        { side: 0, unitId: "wolf", count: 10, topHp: UNITS.wolf.health, acted: true, retaliated: false, waited: false, haste: 0, guard: false, x: 1, y: 1, mp: 5, maxMp: 5 },
+        { side: 0, unitId: "wolf", count: 10, topHp: UNITS.wolf.health, acted: true, retaliated: false, waited: false, haste: 0, guard: false, x: 1, y: 3, mp: 5, maxMp: 5, burning: 2 },
+        { side: 1, unitId: "bow", count: 10, topHp: UNITS.bow.health, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 7, y: 2, mp: 3, maxMp: 3 },
+      ],
+      order: [2, 0, 1],
+      cursor: 0,
+      exposed: null,
+    };
+    const afterBowA = aiStrike(gBow);
+    const afterBowB = aiStrike(gBow);
+
+    check(
+      "Taktik-KI Status-Kombos: Bevorzugt Aufgerissen- & Schlacke-Explosion-Ziele deterministisch",
+      sc1.score > sc0.score &&
+        sc1.estimatedHit > sc0.estimatedHit &&
+        afterBowA.combat?.lastAction?.abilityId === "pierce" &&
+        afterBowA.combat?.lastAction?.targetIdx === 1 &&
+        afterBowA.combat?.lastAction?.comboId === "slag_burst" &&
+        JSON.stringify(afterBowA.combat?.lastAction) === JSON.stringify(afterBowB.combat?.lastAction),
+      JSON.stringify({ sc0: sc0.score, sc1: sc1.score, bowAct: afterBowA.combat?.lastAction })
+    );
+  }
+
+  // 256. Status-Kombos kronmark-v2 Save/Load- & Alt-Save-Kompatibilität
+  {
+    const gSave = makeComboCombat("pike", "ogre");
+    gSave.combat!.exposed = 1;
+    gSave.combat!.units[1].bleeding = 2;
+    const afterHit = attackTarget(gSave, 1);
+    const raw = serializeSave(afterHit);
+    const loaded = deserializeSave(raw);
+    const legacyObj = JSON.parse(raw);
+    if (legacyObj.combat?.lastAction) delete legacyObj.combat.lastAction.comboId;
+    const loadedLegacy = deserializeSave(JSON.stringify(legacyObj));
+
+    check(
+      "Status-Kombos Save/Load: kronmark-v2 Roundtrip (comboId) & Alt-Save ohne comboId verlustfrei",
+      loaded !== null &&
+        loaded.combat?.lastAction?.comboId === "torn_open" &&
+        loadedLegacy !== null &&
+        loadedLegacy.combat?.lastAction?.dmg === afterHit.combat?.lastAction?.dmg,
+      JSON.stringify({ roundtrip: loaded?.combat?.lastAction?.comboId, legacyOk: loadedLegacy !== null })
+    );
+  }
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

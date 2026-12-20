@@ -741,6 +741,7 @@ export interface CombatAction {
   surface?: SurfaceId;
   chainIds?: string[];
   knockback?: KnockbackResult;
+  comboId?: CombatComboId;
   gateBreachedNow?: boolean;
 }
 
@@ -1842,15 +1843,73 @@ function surfaceOf(c: Combat | null | undefined, side: Side): SurfaceId {
   return c?.surfaces?.[side] ?? "none";
 }
 
-function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number; isRetaliation?: boolean; isFire?: boolean }) {
+export type CombatComboId = "torn_open" | "slag_burst" | "execution";
+
+export interface CombatComboResult {
+  id: CombatComboId;
+  label: string;
+  dmgMult: number;
+  ignoreDefense: boolean;
+  noRetaliation: boolean;
+  consumesExposed: boolean;
+}
+
+export const COMBAT_COMBO_SPEC = {
+  tornOpenMult: 1.2,
+  slagBurstMult: 1.25,
+  executionMult: 1.2,
+} as const;
+
+export function evaluateCombatCombo(
+  c: Combat | null | undefined,
+  def: Combatant,
+  abilityId?: string | null,
+): CombatComboResult | null {
+  if ((def.burning ?? 0) > 0 && (abilityId === "pierce" || abilityId === "demiurge_slam" || abilityId === "archon_seal")) {
+    return {
+      id: "slag_burst",
+      label: "Schlacke-Explosion (+25 %)",
+      dmgMult: COMBAT_COMBO_SPEC.slagBurstMult,
+      ignoreDefense: true,
+      noRetaliation: false,
+      consumesExposed: false,
+    };
+  }
+  if (((def.haste ?? 0) < 0 || (def.psyWillBroken ?? 0) > 0) && (abilityId === "lance" || abilityId === "ambush")) {
+    return {
+      id: "execution",
+      label: "Hinrichtung (+20 %)",
+      dmgMult: COMBAT_COMBO_SPEC.executionMult,
+      ignoreDefense: false,
+      noRetaliation: true,
+      consumesExposed: false,
+    };
+  }
+  const targetIdx = c ? c.units.indexOf(def) : -1;
+  if ((def.bleeding ?? 0) > 0 && c != null && targetIdx >= 0 && c.exposed === targetIdx) {
+    return {
+      id: "torn_open",
+      label: "Aufgerissen (+20 %)",
+      dmgMult: COMBAT_COMBO_SPEC.tornOpenMult,
+      ignoreDefense: false,
+      noRetaliation: false,
+      consumesExposed: true,
+    };
+  }
+  return null;
+}
+
+function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number; isRetaliation?: boolean; isFire?: boolean; abilityId?: string | null }) {
   const A = UNITS[att.unitId];
   const D = UNITS[def.unitId];
   const wk = currentWeekEvent(g).id;
   const arenaMod = g.combat?.arenaMod;
   const attProg = getStackProgression(att);
   const defProg = getStackProgression(def);
-  const arenaDef = !opts?.ignoreDefense && arenaMod === "ruins" ? 1 : 0;
-  let terrainDef = opts?.ignoreDefense ? 0 : (g.combat?.terrain === "forest" ? 1 : 0) + (g.combat?.kind === "siege" && def.side === 1 && g.combat.siegeWall ? 2 : 0) + arenaDef;
+  const combo = !opts?.isRetaliation ? evaluateCombatCombo(g.combat, def, opts?.abilityId) : null;
+  const ignoreDef = Boolean(opts?.ignoreDefense || combo?.ignoreDefense);
+  const arenaDef = !ignoreDef && arenaMod === "ruins" ? 1 : 0;
+  let terrainDef = ignoreDef ? 0 : (g.combat?.terrain === "forest" ? 1 : 0) + (g.combat?.kind === "siege" && def.side === 1 && g.combat.siegeWall ? 2 : 0) + arenaDef;
   if (attProg.evolutionActive && attProg.evolution === "aether_arbalest" && terrainDef > 0) {
     terrainDef = Math.floor(terrainDef * 0.75);
   }
@@ -1930,11 +1989,12 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (opts?.isRetaliation && (att.psyPrecog ?? 0) > 0) {
     heroPct += PSY_SPEC.precognitionRetalBonus;
   }
+  if (combo) heroPct *= combo.dmgMult;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
   raw *= factor;
   const wall = heroForSide(g, def.side);
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
-  if (def.guard && !opts?.ignoreDefense) raw *= 0.6;
+  if (def.guard && !ignoreDef) raw *= 0.6;
   if (def.warded) raw *= 0.75;
   if ((def.psyAegis ?? 0) > 0) raw *= 1 - PSY_SPEC.aegisDmgReduction;
   if ((def.psyPrecog ?? 0) > 0) raw *= 1 - PSY_SPEC.precognitionEvasionReduction;
@@ -2472,7 +2532,9 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const defCountBefore = def.count;
   const attOwner = heroForSide(g, att.side);
   const crit = Boolean(forced || (attOwner && luckMult(g, attOwner, att, def) > 1));
+  const combo = evaluateCombatCombo(c, def);
   const amount = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
+  if (combo?.consumesExposed && c.exposed === c.units.indexOf(def)) c.exposed = null;
   if (volley) {
     c.volley = false;
     c.exposed = c.units.indexOf(def);
@@ -2552,11 +2614,11 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       c.log = [`Rückstoß: ${UNITS[def.unitId].name} wird 1 Feld zurückgeworfen.`, ...c.log].slice(0, 8);
     }
   }
-  const tags = [flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "", (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "", (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß" : "") : ""].filter(Boolean).join(", ");
+  const tags = [combo ? combo.label : "", flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "", (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "", (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß" : "") : ""].filter(Boolean).join(", ");
   let backDmg = 0;
   const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
   c.log = [line, ...c.log].slice(0, 8);
-  if (!ranged && !charge && def.count > 0 && att.count > 0 && !def.retaliated) {
+  if (!ranged && !charge && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated) {
     def.retaliated = true;
     const attWarded = !!att.warded;
     const back = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true });
@@ -2577,6 +2639,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     ranged,
     ...(crit ? { crit: true } : {}),
     ...(volley ? { statusTag: "exposed" } : {}),
+    ...(combo ? { comboId: combo.id } : {}),
     ...(knockback ? { knockback } : {}),
     killedAll: def.count <= 0,
   };
@@ -2604,7 +2667,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
 export function preview(
   state: Game,
   target: number,
-): { hit: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult } | null {
+): { hit: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult } | null {
   if (!state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;
@@ -2631,8 +2694,10 @@ export function preview(
   const volley = c.volley && att.side === 0 && ranged;
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
   const forced = c.sureLuck && att.side === 0;
+  const combo = evaluateCombatCombo(c, def);
   const bias = edge(att.unitId, def.unitId);
   const notes = [
+    combo ? combo.label : "",
     bias > 1 ? "Vorteil" : "",
     volley ? "Salve" : "",
     charge ? "Ansturm" : "",
@@ -2654,6 +2719,7 @@ export function preview(
     c.fortressContext?.unrestMoralePenalty && c.fortressContext.owner === g.turn ? "Provinz-Unruhe (−1 ANG)" : "",
   ].filter(Boolean);
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
+  if (combo?.consumesExposed && c.exposed === target) c.exposed = null;
   if (volley) {
     c.volley = false;
     c.exposed = target;
@@ -2680,11 +2746,11 @@ export function preview(
     else if (knockback.moved) notes.push(knockback.fireStepDmg ? `Rückstoß (Feuer −${knockback.fireStepDmg})` : "Rückstoß 1 Feld");
   }
   const back =
-    !ranged && !charge && def.count > 0 && att.count > 0 && !def.retaliated
+    !ranged && !charge && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
       ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
       : null;
   if (hazardDmg > 0) notes.push(`Feuer-Anmarsch −${hazardDmg} LP`);
-  return { hit, back, note: notes.length ? notes.join(" · ") : null, approachCell, hazardDmg, overchargeBurn, ...(knockback ? { knockback } : {}) };
+  return { hit, back, note: notes.length ? notes.join(" · ") : null, approachCell, hazardDmg, overchargeBurn, ...(knockback ? { knockback } : {}), ...(combo ? { combo } : {}) };
 }
 
 export function waitTurn(state: Game): Game {
@@ -2762,17 +2828,19 @@ export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number |
     const totalHp = (u.count - 1) * unitHealth(u.unitId, u.upgraded, u.branch, u) + u.topHp;
     const isRanged = UNITS[u.unitId].ranged;
     const flankBonus = diff === "iron" && isFlanking(c, att, u, heroForSide(g, 0)) ? 180 : 0;
+    const combo = evaluateCombatCombo(c, u, ab.id);
+    const comboBonus = diff !== "relaxed" && combo ? (diff === "iron" ? 360 : 260) : 0;
     let score = -1e9;
     if (att.unitId === "bow") {
-      // pierce: prioritize warded/guarded/high-def/heavy units
+      // pierce: prioritize warded/guarded/high-def/heavy units or burning targets (slag_burst)
       const hard = Boolean(u.warded || u.guard || c.siegeWall || UNITS[u.unitId].defense >= 6 || u.unitId === "rider" || u.unitId === "ogre" || u.unitId === "wyrm");
-      if (hard || diff === "iron") score = (hard ? 500 : 120) - totalHp + flankBonus;
+      if (hard || diff === "iron" || comboBonus > 0) score = (hard ? 500 : 120) - totalHp + flankBonus;
     } else if (att.unitId === "rider" || att.unitId === "bandit") {
       // lance / ambush: prioritize backline / ranged or un-exposed targets
       score = (isRanged ? 500 : 150) + (c.exposed !== f.i ? 120 : 0) - totalHp * 0.5 + flankBonus;
     } else if (att.unitId === "wolf") {
-      // rend: prioritize healthy stacks not yet bleeding
-      if ((u.bleeding ?? 0) === 0) score = totalHp + (isRanged ? 100 : 0) + flankBonus;
+      // rend: prioritize healthy stacks not yet bleeding, or bleeding+exposed combo
+      if ((u.bleeding ?? 0) === 0 || comboBonus > 0) score = totalHp + (isRanged ? 100 : 0) + flankBonus;
     } else if (att.unitId === "ogre") {
       // smash: stun highest-initiative / ranged target
       score = initiative(u) * 60 + (isRanged ? 180 : 0) + ((u.abilityCd ?? 0) === 0 ? 80 : 0) + flankBonus;
@@ -2788,6 +2856,7 @@ export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number |
       const shielded = Boolean(u.guard || u.warded);
       score = (shielded ? 600 : 200) + (c.exposed !== f.i ? 150 : 0) + flankBonus;
     }
+    if (score > -1e8) score += comboBonus;
     if (score > bestScore) {
       bestScore = score;
       bestIdx = f.i;
@@ -2868,6 +2937,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
   }
 
   const flanking = isFlanking(c, att, def, heroForSide(sim, 0));
+  const combo = evaluateCombatCombo(c, def);
   const estimatedHit = blow(sim, att, def, sideBonus(sim, 1, "attack"), sideBonus(sim, 0, "defense"));
   applyDamage(def, estimatedHit);
 
@@ -2903,7 +2973,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
 
   const kill = def.count <= 0;
   const estimatedRetaliation =
-    !ranged && def.count > 0 && att.count > 0 && !def.retaliated
+    !ranged && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
       ? blow(sim, def, att, sideBonus(sim, 0, "attack"), sideBonus(sim, 1, "defense"), { isRetaliation: true })
       : 0;
 
@@ -2924,6 +2994,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
   }
 
   const flankBonus = flanking ? (diff === "iron" ? AI_SCORE_FLANK_IRON : AI_SCORE_FLANK_KRONMARK) : 0;
+  const comboBonus = combo ? (diff === "iron" ? 220 : 140) : 0;
   const retalWeight = diff === "iron" ? AI_RETAL_WEIGHT_IRON : AI_RETAL_WEIGHT_KRONMARK;
   const retalPenalty = Math.round(estimatedRetaliation * retalWeight);
   const hazardPenalty = Math.round(hazardDmg * AI_HAZARD_WEIGHT);
@@ -2934,6 +3005,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
     rangedBonus +
     Math.round(totalDmg * 2) +
     flankBonus +
+    comboBonus +
     knockbackBonus -
     retalPenalty -
     hazardPenalty -
@@ -8129,7 +8201,7 @@ export function abilityPreview(
   state: Game,
   target?: number,
   allowAi = false
-): { ability: UnitAbilityDef; hit: number; back: number | null; note: string; overchargeBurn?: number; knockback?: KnockbackResult } | null {
+): { ability: UnitAbilityDef; hit: number; back: number | null; note: string; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult } | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;
@@ -8142,11 +8214,14 @@ export function abilityPreview(
   if (target == null) return null;
   const def = c.units[target];
   if (!def || def.side === att.side || def.count <= 0) return null;
+  const combo = evaluateCombatCombo(c, def, ab.id);
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
     isFire: Boolean(ab.burn),
+    abilityId: ab.id,
   });
+  if (combo?.consumesExposed && c.exposed === target) c.exposed = null;
   const ranged = UNITS[att.unitId].ranged;
   if (c.volley && att.side === 0 && ranged) c.volley = false;
   if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
@@ -8161,11 +8236,12 @@ export function abilityPreview(
     knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
   }
   const back =
-    !ranged && !ab.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
+    !ranged && !ab.noRetaliation && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
       ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
       : null;
   const tags = [
     ab.name,
+    combo ? combo.label : "",
     ab.ignoreDefense ? "Rüstungsbruch" : "",
     ab.noRetaliation ? "Kein Gegenschlag" : "",
     ab.expose ? "Legt bloß" : "",
@@ -8179,7 +8255,7 @@ export function abilityPreview(
     overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "",
     knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß 1 Feld" : "") : "",
   ].filter(Boolean);
-  return { ability: ab, hit, back, note: tags.join(" · "), overchargeBurn, ...(knockback ? { knockback } : {}) };
+  return { ability: ab, hit, back, note: tags.join(" · "), overchargeBurn, ...(knockback ? { knockback } : {}), ...(combo ? { combo } : {}) };
 }
 
 function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
@@ -8220,11 +8296,14 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   const attOwner = heroForSide(g, att.side);
   const forced = c.sureLuck && att.side === 0;
   const crit = Boolean(forced || (attOwner && luckMult(g, attOwner, att, def) > 1));
+  const combo = evaluateCombatCombo(c, def, ab.id);
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
     isFire: Boolean(ab.burn),
+    abilityId: ab.id,
   });
+  if (combo?.consumesExposed && c.exposed === target) c.exposed = null;
   const rangedAb = UNITS[att.unitId].ranged;
   if (c.volley && att.side === 0 && rangedAb) c.volley = false;
   if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
@@ -8293,10 +8372,10 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
   }
   att.abilityCd = ab.cooldown;
-  c.log = [`${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!`, ...c.log].slice(0, 8);
+  c.log = [`${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!${combo ? ` (${combo.label})` : ""}`, ...c.log].slice(0, 8);
   let backDmg = 0;
   const ranged = UNITS[att.unitId].ranged;
-  if (!ranged && !ab.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated) {
+  if (!ranged && !ab.noRetaliation && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated) {
     def.retaliated = true;
     const attWarded = !!att.warded;
     backDmg = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true });
@@ -8318,6 +8397,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     ranged,
     ...(crit ? { crit: true } : {}),
     ...(statusTag ? { statusTag } : {}),
+    ...(combo ? { comboId: combo.id } : {}),
     ...(knockback ? { knockback } : {}),
     killedAll: def.count <= 0,
   };
