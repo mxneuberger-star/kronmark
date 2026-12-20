@@ -102,8 +102,9 @@ import {
   resolveEvent,
   SAVE_SLOTS,
   deleteSaveSlot,
-  exportSaveJson,
-  importSaveJson,
+  exportSaveFileJson,
+  importSaveFileJson,
+  loadBestAutosave,
   campaignStats,
   getAutosaveMeta,
   listSaveSlots,
@@ -562,6 +563,26 @@ export function Kronmark() {
   const [autoMeta, setAutoMeta] = useState<AutosaveMeta | null>(() => getAutosaveMeta());
   const [importText, setImportText] = useState("");
   const [slotNotice, setSlotNotice] = useState<string | null>(null);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+  const showSaveToast = (msg: string) => {
+    setSaveToast(msg);
+    window.setTimeout(() => setSaveToast((cur) => (cur === msg ? null : cur)), 6000);
+  };
+  const loadBestSaveWithNotice = () => {
+    if (typeof window === "undefined") return;
+    const res = loadBestAutosave(window.localStorage);
+    if (res.ok) {
+      dispatch({ type: "replace", game: res.game });
+      if (res.noticeDe) {
+        setSlotNotice(res.noticeDe);
+        showSaveToast(res.noticeDe);
+      }
+      setShowMainMenu(false);
+    } else {
+      setSlotNotice(res.errorDe);
+      showSaveToast(res.errorDe);
+    }
+  };
   const refreshSlots = () => {
     setSlots(listSaveSlots());
     setAutoMeta(getAutosaveMeta());
@@ -1780,7 +1801,16 @@ export function Kronmark() {
             </div>
           );
         })()}
-        {state.mode === "title" && (
+        {saveToast && (
+        <div
+          role="status"
+          className="fixed left-1/2 top-3 z-[90] -translate-x-1/2 border border-gold/75 bg-ink/95 px-4 py-2 text-xs text-parchment shadow-lg backdrop-blur"
+        >
+          <span className="font-semibold text-gold">Speicherstand: </span>
+          {saveToast}
+        </div>
+      )}
+      {state.mode === "title" && (
           <div
             className="absolute inset-0 z-30 flex items-center justify-center overflow-auto bg-ink bg-cover bg-center px-3 pt-16 pb-4 sm:px-5"
             style={{
@@ -2218,7 +2248,7 @@ export function Kronmark() {
                       ☰ Hauptmenü
                     </button>
                     {canLoad && (
-                      <button className="btn" onClick={() => dispatch({ type: "load" })}>
+                      <button className="btn" onClick={loadBestSaveWithNotice}>
                         Weiterspielen
                       </button>
                     )}
@@ -2677,8 +2707,7 @@ export function Kronmark() {
                       disabled={!canLoad}
                       onClick={() => {
                         sfx("click");
-                        dispatch({ type: "load" });
-                        setShowMainMenu(false);
+                        loadBestSaveWithNotice();
                       }}
                     >
                       Spielstand laden
@@ -2778,39 +2807,74 @@ export function Kronmark() {
                         </div>
                       );
                     })}
-                    <div className="mt-1 flex flex-wrap gap-1.5">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <button
                         className="btn btn-tiny"
-                                    onClick={() => {
-                          const json = exportSaveJson(state);
-                          if (navigator.clipboard?.writeText) {
-                            navigator.clipboard.writeText(json).catch(() => {});
-                          }
+                        onClick={() => {
+                          const json = exportSaveFileJson(state);
+                          if (navigator.clipboard?.writeText) navigator.clipboard.writeText(json).catch(() => {});
                           setImportText(json);
+                          const blob = new Blob([json], { type: "application/json" });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `kronmark-tag-${state.day}.json`;
+                          a.click();
+                          URL.revokeObjectURL(url);
                           sfx("click");
-                          setSlotNotice("Spielstand-JSON kopiert.");
+                          setSlotNotice("Spielstand mit Prüfsumme exportiert (.json & Zwischenablage).");
                         }}
                       >
-                        JSON exportieren
+                        Datei / JSON exportieren
                       </button>
                       <button
                         className="btn btn-tiny"
                         disabled={!importText.trim()}
                         onClick={() => {
-                          const loaded = importSaveJson(importText.trim());
-                          if (loaded) {
+                          const res = importSaveFileJson(importText.trim());
+                          if (res.ok) {
                             sfx("gold");
-                            dispatch({ type: "replace", game: loaded });
+                            dispatch({ type: "replace", game: res.game });
                             setImportText("");
-                            setSlotNotice("Spielstand importiert.");
+                            const msg = res.warning ?? "Spielstand importiert (Prüfsumme OK).";
+                            setSlotNotice(msg);
+                            showSaveToast(msg);
                             setShowMainMenu(false);
                           } else {
-                            setSlotNotice("Ungültiges Spielstand-JSON.");
+                            setSlotNotice(res.errorDe);
+                            showSaveToast(res.errorDe);
                           }
                         }}
                       >
                         JSON importieren
                       </button>
+                      <label className="btn btn-tiny cursor-pointer">
+                        .json laden
+                        <input
+                          type="file"
+                          accept=".json,application/json"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            f.text().then((txt) => {
+                              const res = importSaveFileJson(txt.trim());
+                              if (res.ok) {
+                                sfx("gold");
+                                dispatch({ type: "replace", game: res.game });
+                                const msg = res.warning ?? "Spielstand-Datei importiert (Prüfsumme OK).";
+                                setSlotNotice(msg);
+                                showSaveToast(msg);
+                                setShowMainMenu(false);
+                              } else {
+                                setSlotNotice(res.errorDe);
+                                showSaveToast(res.errorDe);
+                              }
+                            }).catch(() => setSlotNotice("Datei konnte nicht gelesen werden."));
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
                     </div>
                     <input
                       type="text"
