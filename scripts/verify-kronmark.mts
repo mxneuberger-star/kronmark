@@ -97,6 +97,13 @@ import {
   MERCHANT_BUNDLES,
   gearRuneSet,
   bagLimitOf,
+  isCoop,
+  activeCoopPlayer,
+  coopSummary,
+  sendCoopResources,
+  aiChooseAbility,
+  explored,
+  inSight,
   type Game,
   type Combat,
   type Combatant,
@@ -2457,6 +2464,269 @@ function totalHp(u: Combatant) {
     "Pass 12 Branch×Ability & Beutel: Langbogen-Schnitter + Durchbohrschuss setzt Blutung (2) & Beutel 6->8",
     (gBrAfter.combat!.units[dIdx].bleeding ?? 0) === 2 && limBefore === 6 && limAfter === 8,
     `bleed=${gBrAfter.combat!.units[dIdx].bleeding}, bag=${limBefore}->${limAfter}`
+  );
+}
+
+
+// ── Pass 13: Koop-Modus, 256×256-Pathfinding, cloneGame, lastMove, KI-Fähigkeiten & Arbitrage-Fix ──
+{
+  // 155. Koop-Modus Start, Spielerwechsel & Tages-/KI-Timing (Spieler 1 -> Spieler 2 -> Tag+1 & Calder)
+  let gCoop = newGame(143, "off", 60, "kronmark", undefined, true);
+  gCoop.mode = "map";
+  const p0Info = activeCoopPlayer(gCoop);
+  const lordWolf = gCoop.lord?.army.find((s) => s.unitId === "wolf")?.count ?? 0;
+  const gAfterP0 = endTurn(gCoop);
+  const dayAfterP0 = gAfterP0.day;
+  const turnAfterP0 = gAfterP0.turn;
+  const gP1 = takeSeat(gAfterP0);
+  const gAfterP1 = endTurn(gP1);
+  check(
+    "Pass 13 Koop-Start & Zugfolge: Calder verstärkt, Tag+1 & KI erst nach beiden Koop-Spielern",
+    isCoop(gCoop) &&
+      gCoop.lord?.stance === "foe" &&
+      lordWolf >= 13 &&
+      p0Info?.side === 0 &&
+      dayAfterP0 === 1 &&
+      turnAfterP0 === 1 &&
+      gAfterP1.day === 2 &&
+      gAfterP1.turn === 0,
+    `coop=${isCoop(gCoop)}, wolf=${lordWolf}, dayP0=${dayAfterP0}, turnP0=${turnAfterP0}, dayP1=${gAfterP1.day}`
+  );
+
+  // 156. Koop-Modus Geteilte Sicht (Shared Fog of War, 1 gemeinsames Array ohne Doppel-Klon)
+  const gFog = newGame(145, "foe", 60, "kronmark", undefined, true);
+  gFog.mode = "map";
+  const p1Hero = gFog.players[1].hero;
+  const sharedRef = gFog.seen[0] === gFog.seen[1];
+  const p0SeesP1 = explored(gFog, p1Hero.x, p1Hero.y) && inSight(gFog, p1Hero.x, p1Hero.y);
+  check(
+    "Pass 13 Koop-Sicht: Geteilter Fog of War als einzelne gemeinsame Array-Referenz",
+    sharedRef && p0SeesP1,
+    `sharedRef=${sharedRef}, p0SeesP1=${p0SeesP1}`
+  );
+
+  // 157. Koop-Modus Kein Friendly Fire (Partner-Held & Partner-Stadt nicht angreifbar)
+  const gFF = newGame(147, "foe", 60, "kronmark", undefined, true);
+  gFF.mode = "map";
+  const h0 = gFF.players[0].hero;
+  const h1 = gFF.players[1].hero;
+  h1.x = h0.x + 1;
+  h1.y = h0.y;
+  gFF.terrain[h1.y * gFF.w + h1.x] = "grass";
+  const mpBeforeFF = h0.mp;
+  const gHitPartner = tryMove(gFF, h1.x, h1.y);
+  const t1 = gFF.towns.find((t) => t.owner === 1)!;
+  h0.x = t1.x - 1;
+  h0.y = t1.y;
+  gFF.terrain[h0.y * gFF.w + h0.x] = "grass";
+  const gHitTown = tryMove(gFF, t1.x, t1.y);
+  check(
+    "Pass 13 Koop Kein Friendly Fire: Partner-Held & Partner-Stadt lösen keinen Kampf/Eroberung aus",
+    gHitPartner.mode === "map" &&
+      gHitPartner.combat === null &&
+      gHitPartner.players[0].hero.mp === mpBeforeFF &&
+      gHitTown.mode === "map" &&
+      gHitTown.towns.find((t) => t.id === t1.id)!.owner === 1,
+    `modeP=${gHitPartner.mode}, modeT=${gHitTown.mode}, ownerT=${gHitTown.towns.find((t) => t.id === t1.id)!.owner}`
+  );
+
+  // 158. Koop-Modus sendCoopResources: atomar, Anti-Exploit & exakte Summen-Konstanz
+  const gTr = newGame(149, "foe", 60, "kronmark", undefined, true);
+  gTr.mode = "map";
+  const sumGold0 = gTr.players[0].resources.gold + gTr.players[1].resources.gold;
+  const sumWood0 = gTr.players[0].resources.wood + gTr.players[1].resources.wood;
+  const gTrOk = sendCoopResources(gTr, 0, { gold: 400, wood: 2 });
+  const sumGold1 = gTrOk.players[0].resources.gold + gTrOk.players[1].resources.gold;
+  const sumWood1 = gTrOk.players[0].resources.wood + gTrOk.players[1].resources.wood;
+  const gTrNeg = sendCoopResources(gTrOk, 0, { gold: -100 });
+  const gTrFloat = sendCoopResources(gTrOk, 0, { gold: 12.5 });
+  const gTrTooMuch = sendCoopResources(gTrOk, 0, { gold: 999999 });
+  const gTrWrongSide = sendCoopResources(gTrOk, 1, { gold: 100 });
+  check(
+    "Pass 13 Koop-Transfer (sendCoopResources): Summen-Konstanz & Anti-Exploit-Block",
+    sumGold1 === sumGold0 &&
+      sumWood1 === sumWood0 &&
+      gTrOk.players[1].resources.gold === gTr.players[1].resources.gold + 400 &&
+      gTrNeg.players[0].resources.gold === gTrOk.players[0].resources.gold &&
+      gTrFloat.players[0].resources.gold === gTrOk.players[0].resources.gold &&
+      gTrTooMuch.players[0].resources.gold === gTrOk.players[0].resources.gold &&
+      gTrWrongSide.players[1].resources.gold === gTrOk.players[1].resources.gold,
+    `sumG=${sumGold0}->${sumGold1}, p1G=${gTr.players[1].resources.gold}->${gTrOk.players[1].resources.gold}`
+  );
+
+  // 159. Koop-Modus Gemeinsamer Sieg & Save/Load-Invarianz (inkl. Legacy-Save ohne coop)
+  const gVic = newGame(151, "foe", 60, "kronmark", undefined, true);
+  gVic.mode = "map";
+  const savedCoop = importSaveJson(exportSaveJson(gVic))!;
+  const gLegacy = newGame(151, "foe", 60);
+  const savedLegacy = importSaveJson(exportSaveJson(gLegacy))!;
+  // Beat Fürst Calder with overwhelming army
+  gVic.players[0].hero.army = [{ unitId: "wyrm", count: 20 }];
+  gVic.players[0].hero.x = gVic.lord!.x - 1;
+  gVic.players[0].hero.y = gVic.lord!.y;
+  gVic.terrain[gVic.players[0].hero.y * gVic.w + gVic.players[0].hero.x] = "grass";
+  gVic.terrain[gVic.lord!.y * gVic.w + gVic.lord!.x] = "grass";
+  gVic.seen[0][gVic.lord!.y * gVic.w + gVic.lord!.x] = true;
+  const gWon = tryMove(gVic, gVic.lord!.x, gVic.lord!.y);
+  const summ = coopSummary(gWon);
+  check(
+    "Pass 13 Koop-Sieg & Save-Invarianz: Calder-Sieg gewinnt gemeinsam, Koop- & Legacy-Saves laden sauber",
+    gWon.mode === "victory" &&
+      summ.outcome === "victory" &&
+      isCoop(savedCoop) &&
+      savedCoop.seen[0] === savedCoop.seen[1] &&
+      !isCoop(savedLegacy),
+    `mode=${gWon.mode}, outcome=${summ.outcome}, savedCoop=${isCoop(savedCoop)}, legacy=${isCoop(savedLegacy)}`
+  );
+
+  // 160. lastMove-Telemetrie bei tryMove()
+  const gMv = newGame(153, "off", 60);
+  gMv.mode = "map";
+  const mh = gMv.players[0].hero;
+  const nx = mh.x + 1;
+  const ny = mh.y;
+  gMv.terrain[ny * gMv.w + nx] = "grass";
+  gMv.monsters = gMv.monsters.filter((m) => !(m.x === nx && m.y === ny));
+  const gMvAfter = tryMove(gMv, nx, ny);
+  check(
+    "Pass 13 lastMove-Telemetrie: tryMove() erfasst seq, side, from & to exakt",
+    gMvAfter.lastMove?.seq === 1 &&
+      gMvAfter.lastMove?.side === 0 &&
+      gMvAfter.lastMove?.from.x === mh.x &&
+      gMvAfter.lastMove?.to.x === nx &&
+      gMvAfter.lastMove?.to.y === ny,
+    `lastMove=${JSON.stringify(gMvAfter.lastMove)}`
+  );
+
+  // 161. Karawanen-Arbitrage-Fix (MERCHANT_BUNDLES): Erz-Fuhre + Kriegskasse erzeugt KEINEN Netto-Gewinn
+  const oreB = MERCHANT_BUNDLES.ore_cart;
+  const warB = MERCHANT_BUNDLES.war_chest;
+  const netGold = (warB.gain.gold ?? 0) - (oreB.pay.gold ?? 0);
+  const netOre = (oreB.gain.ore ?? 0) - (warB.pay.ore ?? 0);
+  const netWood = (oreB.gain.wood ?? 0) - (warB.pay.wood ?? 0);
+  check(
+    "Pass 13 Karawanen-Arbitrage-Fix: Erz-Fuhre + Kriegskasse ergibt negativen Netto-Goldwert (kein Exploit)",
+    netGold < 0 && netOre <= 0 && netWood <= 0,
+    `netGold=${netGold}, netOre=${netOre}, netWood=${netWood}`
+  );
+
+  // 162. Erweiterte Kampf-Animations-Telemetrie (combat.lastAction: ranged, crit, statusTag, killedAll, spellId)
+  const gFx = newGame(155, "off", 60);
+  gFx.players[0].hero.army = [{ unitId: "bow", count: 20 }];
+  gFx.players[0].hero.mana = 20;
+  gFx.players[0].hero.maxMana = 20;
+  gFx.players[0].hero.spells = ["bolt", "shatter"];
+  gFx.mode = "combat";
+  gFx.combat = {
+    units: [
+      { side: 0, unitId: "bow", count: 20, topHp: 12, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+      { side: 1, unitId: "wolf", count: 1, topHp: 5, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+      { side: 1, unitId: "pike", count: 15, topHp: 10, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+    ],
+    order: [0, 1, 2],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: true,
+    exposed: null,
+    terrain: "grass",
+  };
+  const gSpellFx = castSpell(gFx, "shatter", 2);
+  const spellAct = gSpellFx.combat!.lastAction!;
+  const gKillFx = attackTarget(gSpellFx, 1);
+  const killAct = gKillFx.combat!.lastAction!;
+  check(
+    "Pass 13 Kampf-Animations-Telemetrie: lastAction liefert spellId, ranged, crit, statusTag & killedAll",
+    spellAct.kind === "spell" &&
+      spellAct.spellId === "shatter" &&
+      spellAct.statusTag === "exposed" &&
+      killAct.ranged === true &&
+      killAct.crit === true &&
+      killAct.killedAll === true,
+    `spell=${JSON.stringify(spellAct)}, kill=${JSON.stringify(killAct)}`
+  );
+
+  // 163. Faire KI-Fähigkeitsnutzung (aiChooseAbility + aiStrike, 1x/Runde-Cap, Relaxed-Runde-1-Block & Parität)
+  const gAi = newGame(157, "off", 60, "kronmark");
+  gAi.mode = "combat";
+  gAi.combat = {
+    units: [
+      { side: 0, unitId: "bow", count: 10, topHp: 12, acted: true, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+      { side: 1, unitId: "wolf", count: 10, topHp: 12, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+      { side: 1, unitId: "bandit", count: 8, topHp: 12, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+    ],
+    order: [0, 1, 2],
+    cursor: 1,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass",
+  };
+  const gAiEasy = { ...gAi, difficulty: "relaxed" as const };
+  const easyChoiceR1 = aiChooseAbility(gAiEasy);
+  const aiChoice = aiChooseAbility(gAi)!;
+  const aiPrev = abilityPreview(gAi, aiChoice.targetIdx ?? undefined, true)!;
+  const gAiAfter1 = aiStrike(gAi);
+  const act1 = gAiAfter1.combat!.lastAction!;
+  // Second AI unit in same round must be capped (aiChooseAbility === null)
+  const secondChoice = aiChooseAbility(gAiAfter1);
+  check(
+    "Pass 13 KI-Fähigkeitsnutzung: Parität, Relaxed-Rd1-Schutz & 1x/Runde-Fairness-Cap",
+    easyChoiceR1 === null &&
+      aiChoice.abilityId === "rend" &&
+      act1.kind === "ability" &&
+      act1.abilityId === "rend" &&
+      act1.dmg === aiPrev.hit &&
+      gAiAfter1.combat!.aiAbilityRound === 1 &&
+      secondChoice === null,
+    `easy=${easyChoiceR1}, dmg=${act1.dmg}/${aiPrev.hit}, cap=${secondChoice}`
+  );
+
+  // 164. 256×256-Pathfinding-Performance (< 50 ms) & cloneGame Terrain-Referenz-Sharing
+  const g256 = newGame(159, "off", 256);
+  g256.mode = "map";
+  g256.seen[0].fill(true);
+  g256.players[0].hero.mp = 40;
+  const t0 = performance.now();
+  const reach256 = reachable(g256);
+  const h256 = g256.players[0].hero;
+  const farKey = Array.from(reach256.keys()).pop()!;
+  const [fx, fy] = farKey.split(",").map(Number);
+  const path256 = findPath(g256, fx, fy);
+  const elapsedMs = performance.now() - t0;
+  const g256Moved = tryMove(g256, fx, fy);
+  check(
+    `Pass 13 256×256-Performance & cloneGame: reachable+findPath in ${elapsedMs.toFixed(2)} ms (< 50 ms) & Terrain-Ref geteilt`,
+    elapsedMs < 50 &&
+      reach256.size > 100 &&
+      Boolean(path256 && path256.length > 0) &&
+      g256Moved.terrain === g256.terrain,
+    `ms=${elapsedMs.toFixed(2)}, reach=${reach256.size}, pathLen=${path256?.length}, sameTerrain=${g256Moved.terrain === g256.terrain}`
   );
 }
 

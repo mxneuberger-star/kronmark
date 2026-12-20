@@ -669,5 +669,5 @@ export interface MerchantBundleDef {
 export const MERCHANT_BUNDLES: Record<MerchantBundleId, MerchantBundleDef> = {
   ore_cart: { id: "ore_cart", name: "Erz-Fuhre", blurb: "Tausche 600 Gold gegen +6 Erz & +4 Holz.", pay: { gold: 600 }, gain: { ore: 6, wood: 4 } },
   crystal_chest: { id: "crystal_chest", name: "Kristall-Truhe", blurb: "Tausche 750 Gold gegen +3 Kristall & +2 Edelsteine.", pay: { gold: 750 }, gain: { crystal: 3, gems: 2 } },
-  war_chest: { id: "war_chest", name: "Kriegskasse", blurb: "Tausche 4 Erz & 4 Holz gegen +1.100 Gold.", pay: { ore: 4, wood: 4 }, gain: { gold: 1100 } },
+  war_chest: { id: "war_chest", name: "Kriegskasse", blurb: "Tausche 6 Erz & 6 Holz gegen +480 Gold.", pay: { ore: 6, wood: 6 }, gain: { gold: 480 } },
 };

@@ -273,6 +273,7 @@ export interface Combat {
   terrain?: Terrain;
   lastAction?: CombatAction;
   arenaMod?: ArenaModId;
+  aiAbilityRound?: number;
 }
 
 export interface CombatAction {
@@ -286,6 +287,17 @@ export interface CombatAction {
   flanking?: boolean;
   abilityId?: string;
   spellId?: string;
+  ranged?: boolean;
+  crit?: boolean;
+  statusTag?: string;
+  killedAll?: boolean;
+}
+
+export interface HeroMoveTelemetry {
+  seq: number;
+  side: 0 | 1;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
 }
 
 export interface BattleScar {
@@ -332,6 +344,24 @@ export interface Game {
   sites: Site[];
   quests: Quest[];
   event: string | null;
+  coop?: boolean;
+  coopOutcome?: "victory" | "defeat";
+  lastMove?: HeroMoveTelemetry;
+}
+
+function cloneGame(state: Game): Game {
+  const { terrain, seen, ...rest } = state;
+  const g = structuredClone(rest) as Game;
+  g.terrain = terrain;
+  g.seen = seen;
+  return g;
+}
+
+function cloneCombatState(state: Game): Game {
+  return {
+    ...state,
+    combat: state.combat ? structuredClone(state.combat) : null,
+  };
 }
 
 export function blankRes(gold = 0): Record<ResKey, number> {
@@ -499,9 +529,9 @@ function blocked(g: Game, x: number, y: number, dest: { x: number; y: number }, 
   const isDest = x === dest.x && y === dest.y;
   if (monsterAt(g, x, y) >= 0 && !isDest) return true;
   const hid = heroAt(g, x, y, mover);
-  if (hid != null && !isDest) return true;
+  if (hid != null && (g.coop || !isDest)) return true;
   const town = townAt(g, x, y);
-  if (town && town.owner !== mover && !isDest) return true;
+  if (town && town.owner !== mover && (g.coop || !isDest)) return true;
   const lord = g.lord;
   if (lord?.alive && lord.x === x && lord.y === y) {
     const friend = (lord.stance === "red" && mover === 0) || (lord.stance === "blue" && mover === 1);
@@ -516,67 +546,168 @@ export interface PathNode {
   cost: number;
 }
 
+const PATH_INF = 0x3fffffff;
+
 function spread(g: Game, goal: { x: number; y: number } | null) {
   const w = g.w;
   const h = g.h;
+  const n = w * h;
   const mover = g.turn;
   const hero = g.players[mover].hero;
   const maxMp = Math.max(0, Math.floor(hero.mp));
   const seen = g.seen?.[mover];
-  const stopCells = new Set<number>();
-  for (const m of g.monsters) stopCells.add(m.y * w + m.x);
+  // 0 = open, 1 = stop (enemy/monster/hostile town), 2 = impassable (ally/friend lord)
+  const cellMask = new Uint8Array(n);
+  for (const m of g.monsters) cellMask[m.y * w + m.x] = 1;
   const other = g.players[mover === 0 ? 1 : 0].hero;
-  stopCells.add(other.y * w + other.x);
-  for (const t of g.towns) if (t.owner !== mover) stopCells.add(t.y * w + t.x);
-  let friendLordCell = -1;
+  cellMask[other.y * w + other.x] = g.coop ? 2 : 1;
+  for (const t of g.towns) {
+    if (t.owner !== mover) cellMask[t.y * w + t.x] = g.coop ? 2 : 1;
+  }
   if (g.lord?.alive) {
     const lc = g.lord.y * w + g.lord.x;
-    const friend = (g.lord.stance === "red" && mover === 0) || (g.lord.stance === "blue" && mover === 1);
-    if (friend) friendLordCell = lc;
-    else stopCells.add(lc);
+    const friend = !g.coop && ((g.lord.stance === "red" && mover === 0) || (g.lord.stance === "blue" && mover === 1));
+    cellMask[lc] = friend ? 2 : 1;
   }
+
   const start = hero.y * w + hero.x;
   const goalCell = goal ? goal.y * w + goal.x : -1;
-  const dist = new Map<number, number>([[start, 0]]);
-  const prev = new Map<number, number>();
-  const buckets: number[][] = Array.from({ length: maxMp + 1 }, () => []);
-  buckets[0].push(start);
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ] as const;
-  for (let cost = 0; cost <= maxMp; cost++) {
-    const bucket = buckets[cost];
-    for (let i = 0; i < bucket.length; i++) {
-      const cur = bucket[i];
-      if (dist.get(cur) !== cost) continue;
-      if (goalCell >= 0 && cur === goalCell) return { dist, prev, w };
-      if (cur !== start && stopCells.has(cur)) continue;
-      const cx = cur % w;
-      const cy = (cur - cx) / w;
-      for (const [dx, dy] of dirs) {
-        const nx = cx + dx;
-        const ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const nk = ny * w + nx;
-        if (seen && !seen[nk]) continue;
-        if (nk === friendLordCell) continue;
-        if (goalCell >= 0 && nk !== goalCell && stopCells.has(nk)) continue;
+  const dist = new Int32Array(n);
+  dist.fill(PATH_INF);
+  const prev = new Int32Array(n);
+  prev.fill(-1);
+  const visited: number[] = [];
+
+  // Flat binary min-heap (cost, cell)
+  let heapCap = Math.min(n * 2, Math.max(256, maxMp * 16));
+  let heapCost = new Int32Array(heapCap);
+  let heapCell = new Int32Array(heapCap);
+  let heapSize = 0;
+
+  const pushHeap = (cost: number, cell: number) => {
+    if (heapSize >= heapCap) {
+      heapCap *= 2;
+      const nc = new Int32Array(heapCap);
+      nc.set(heapCost);
+      heapCost = nc;
+      const nk = new Int32Array(heapCap);
+      nk.set(heapCell);
+      heapCell = nk;
+    }
+    let i = heapSize++;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      const pc = heapCost[p];
+      if (pc < cost || (pc === cost && heapCell[p] <= cell)) break;
+      heapCost[i] = pc;
+      heapCell[i] = heapCell[p];
+      i = p;
+    }
+    heapCost[i] = cost;
+    heapCell[i] = cell;
+  };
+
+  dist[start] = 0;
+  pushHeap(0, start);
+
+  while (heapSize > 0) {
+    const cost = heapCost[0];
+    const cur = heapCell[0];
+    const lastIdx = --heapSize;
+    if (lastIdx > 0) {
+      const lc = heapCost[lastIdx];
+      const lk = heapCell[lastIdx];
+      let i = 0;
+      const half = lastIdx >> 1;
+      while (i < half) {
+        let child = (i << 1) + 1;
+        const right = child + 1;
+        if (
+          right < lastIdx &&
+          (heapCost[right] < heapCost[child] || (heapCost[right] === heapCost[child] && heapCell[right] < heapCell[child]))
+        ) {
+          child = right;
+        }
+        const cc = heapCost[child];
+        if (lc < cc || (lc === cc && lk <= heapCell[child])) break;
+        heapCost[i] = cc;
+        heapCell[i] = heapCell[child];
+        i = child;
+      }
+      heapCost[i] = lc;
+      heapCell[i] = lk;
+    }
+
+    if (dist[cur] !== cost) continue;
+    visited.push(cur);
+    if (goalCell >= 0 && cur === goalCell) return { dist, prev, visited, w };
+    if (cur !== start && cellMask[cur] === 1) continue;
+
+    const cx = cur % w;
+    const cy = (cur - cx) / w;
+    // 4-neighbor expansion: right, left, down, up
+    if (cx + 1 < w) {
+      const nk = cur + 1;
+      const mk = cellMask[nk];
+      if ((!seen || seen[nk]) && mk !== 2 && !(goalCell >= 0 && nk !== goalCell && mk === 1)) {
         const price = stepPrice(g.terrain[nk], hero);
-        if (price == null) continue;
-        const nd = cost + price;
-        if (nd > maxMp) continue;
-        if (nd < (dist.get(nk) ?? 1e9)) {
-          dist.set(nk, nd);
-          prev.set(nk, cur);
-          buckets[nd].push(nk);
+        if (price != null) {
+          const nd = cost + price;
+          if (nd <= maxMp && nd < dist[nk]) {
+            dist[nk] = nd;
+            prev[nk] = cur;
+            pushHeap(nd, nk);
+          }
+        }
+      }
+    }
+    if (cx > 0) {
+      const nk = cur - 1;
+      const mk = cellMask[nk];
+      if ((!seen || seen[nk]) && mk !== 2 && !(goalCell >= 0 && nk !== goalCell && mk === 1)) {
+        const price = stepPrice(g.terrain[nk], hero);
+        if (price != null) {
+          const nd = cost + price;
+          if (nd <= maxMp && nd < dist[nk]) {
+            dist[nk] = nd;
+            prev[nk] = cur;
+            pushHeap(nd, nk);
+          }
+        }
+      }
+    }
+    if (cy + 1 < h) {
+      const nk = cur + w;
+      const mk = cellMask[nk];
+      if ((!seen || seen[nk]) && mk !== 2 && !(goalCell >= 0 && nk !== goalCell && mk === 1)) {
+        const price = stepPrice(g.terrain[nk], hero);
+        if (price != null) {
+          const nd = cost + price;
+          if (nd <= maxMp && nd < dist[nk]) {
+            dist[nk] = nd;
+            prev[nk] = cur;
+            pushHeap(nd, nk);
+          }
+        }
+      }
+    }
+    if (cy > 0) {
+      const nk = cur - w;
+      const mk = cellMask[nk];
+      if ((!seen || seen[nk]) && mk !== 2 && !(goalCell >= 0 && nk !== goalCell && mk === 1)) {
+        const price = stepPrice(g.terrain[nk], hero);
+        if (price != null) {
+          const nd = cost + price;
+          if (nd <= maxMp && nd < dist[nk]) {
+            dist[nk] = nd;
+            prev[nk] = cur;
+            pushHeap(nd, nk);
+          }
         }
       }
     }
   }
-  return { dist, prev, w };
+  return { dist, prev, visited, w };
 }
 
 export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
@@ -587,16 +718,16 @@ export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
   if (blocked(g, tx, ty, dest, g.turn)) return null;
   const { dist, prev, w } = spread(g, dest);
   const endCell = ty * w + tx;
-  if (!dist.has(endCell)) return null;
+  if (dist[endCell] >= PATH_INF) return null;
   const nodes: PathNode[] = [];
   let k = endCell;
   const startCell = hero.y * w + hero.x;
   while (k !== startCell) {
     const x = k % w;
     const y = (k - x) / w;
-    nodes.push({ x, y, cost: dist.get(k)! });
-    const p = prev.get(k);
-    if (p == null) return null;
+    nodes.push({ x, y, cost: dist[k] });
+    const p = prev[k];
+    if (p < 0) return null;
     k = p;
   }
   nodes.reverse();
@@ -608,12 +739,13 @@ export function reachable(g: Game): Map<string, number> {
   if (g.mode !== "map") return map;
   const hero = current(g).hero;
   const startCell = hero.y * g.w + hero.x;
-  const { dist, w } = spread(g, null);
-  for (const [cell, cost] of dist) {
+  const { dist, visited, w } = spread(g, null);
+  for (let i = 0; i < visited.length; i++) {
+    const cell = visited[i];
     if (cell === startCell) continue;
     const x = cell % w;
     const y = (cell - x) / w;
-    map.set(`${x},${y}`, cost);
+    map.set(`${x},${y}`, dist[cell]);
   }
   return map;
 }
@@ -1041,7 +1173,7 @@ function dealFor(g: Game): SkillId[] {
 export function chooseGrowth(state: Game, pick: SkillId): Game {
   if (state.offer == null || state.offer !== state.turn) return state;
   if (!state.deals.includes(pick)) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const h = g.players[g.turn].hero;
   const before = moveOf(h);
   h.skills[pick] = (h.skills[pick] ?? 0) + 1;
@@ -1140,6 +1272,26 @@ function wipeHero(g: Game, player: 0 | 1) {
 }
 
 function checkWinner(g: Game) {
+  if (g.coop) {
+    if (g.lord && !g.lord.alive) {
+      g.winner = 0;
+      g.coopOutcome = "victory";
+      g.mode = "victory";
+      g.combat = null;
+      pushLog(g, `Gemeinsamer Koop-Sieg! ${g.lord.name} ist bezwungen — die Mark ist frei!`);
+      return;
+    }
+    const p0Alive = g.players[0].hero.army.some((s) => s.count > 0) || g.towns.some((t) => t.owner === 0);
+    const p1Alive = g.players[1].hero.army.some((s) => s.count > 0) || g.towns.some((t) => t.owner === 1);
+    if (!p0Alive && !p1Alive) {
+      g.winner = 1;
+      g.coopOutcome = "defeat";
+      g.mode = "victory";
+      g.combat = null;
+      pushLog(g, "Gemeinsame Niederlage! Beide Koop-Helden & Festungen sind gefallen.");
+    }
+    return;
+  }
   const owners = new Set(g.towns.map((t) => t.owner));
   if (owners.size === 1) {
     g.winner = g.towns[0].owner;
@@ -1253,6 +1405,8 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const warded = !!def.warded;
   const flanking = isFlanking(c, att, def, heroForSide(g, def.side));
   const defCountBefore = def.count;
+  const attOwner = heroForSide(g, att.side);
+  const crit = Boolean(forced || (attOwner && luckMult(g, attOwner, att, def) > 1));
   const amount = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
   if (volley) {
     c.volley = false;
@@ -1285,6 +1439,10 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     backDmg,
     killed: Math.max(0, defCountBefore - def.count),
     flanking,
+    ranged,
+    ...(crit ? { crit: true } : {}),
+    ...(volley ? { statusTag: "exposed" } : {}),
+    killedAll: def.count <= 0,
   };
   att.acted = true;
   if (!living(c, 0)) {
@@ -1309,7 +1467,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
 
 export function preview(state: Game, target: number): { hit: number; back: number | null; note: string | null } | null {
   if (!state.combat) return null;
-  const g = structuredClone(state) as Game;
+  const g = cloneCombatState(state);
   const c = g.combat!;
   const att = activeUnit(c);
   const def = c.units[target];
@@ -1355,7 +1513,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
 
 export function waitTurn(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const c = g.combat!;
   const att = activeUnit(c);
   if (!att || att.side !== 0 || att.waited) return state;
@@ -1374,7 +1532,7 @@ export function waitTurn(state: Game): Game {
 
 export function attackTarget(state: Game, target: number): Game {
   if (state.mode !== "combat" || !state.combat) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const c = g.combat!;
   const att = activeUnit(c);
   const def = c.units[target];
@@ -1383,11 +1541,83 @@ export function attackTarget(state: Game, target: number): Game {
   return g;
 }
 
+export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number | null; abilityId: string } | null {
+  if (g.mode !== "combat" || !g.combat) return null;
+  const c = g.combat;
+  const att = activeUnit(c);
+  if (!att || att.side !== 1 || att.count <= 0) return null;
+  if ((att.abilityCd ?? 0) > 0) return null;
+  // Fairness cap: max 1 AI ability per combat round globally
+  if (c.aiAbilityRound === c.round) return null;
+  const ab = UNIT_ABILITIES[att.unitId];
+  if (!ab) return null;
+  const unitIdx = c.units.indexOf(att);
+  const maxUnitHp = unitHealth(att.unitId, att.upgraded, att.branch);
+  const diff = g.difficulty ?? "kronmark";
+  // Difficulty scaling: on "relaxed", never in round 1 and only when weakened (<40% topHp or single unit left)
+  if (diff === "relaxed") {
+    if (c.round <= 1) return null;
+    if (att.count > 1 && att.topHp >= maxUnitHp * 0.4) return null;
+  }
+  const foes = c.units
+    .map((u, i) => ({ u, i }))
+    .filter((x) => x.u.side === 0 && x.u.count > 0);
+  if (!foes.length) return null;
+
+  if (ab.kind === "self") {
+    if (att.guard || att.warded) return null;
+    const weakened = att.topHp < maxUnitHp * 0.55 || att.count <= 3;
+    const arenaFav = c.arenaMod === "highground" || c.arenaMod === "bloodground";
+    const danger = foes.some((f) => {
+      const est = blow(g, f.u, att, sideBonus(g, 0, "attack"), sideBonus(g, 1, "defense"));
+      const curHp = (att.count - 1) * maxUnitHp + att.topHp;
+      return est >= curHp * 0.5;
+    });
+    if (weakened || arenaFav || danger) {
+      return { unitIdx, targetIdx: null, abilityId: ab.id };
+    }
+    return null;
+  }
+
+  let bestIdx: number | null = null;
+  let bestScore = -1e9;
+  for (const f of foes) {
+    const u = f.u;
+    const totalHp = (u.count - 1) * unitHealth(u.unitId, u.upgraded, u.branch) + u.topHp;
+    const isRanged = UNITS[u.unitId].ranged;
+    const flankBonus = diff === "iron" && isFlanking(c, att, u, heroForSide(g, 0)) ? 180 : 0;
+    let score = -1e9;
+    if (att.unitId === "bow") {
+      // pierce: prioritize warded/guarded/high-def/heavy units
+      const hard = Boolean(u.warded || u.guard || c.siegeWall || UNITS[u.unitId].defense >= 6 || u.unitId === "rider" || u.unitId === "ogre" || u.unitId === "wyrm");
+      if (hard || diff === "iron") score = (hard ? 500 : 120) - totalHp + flankBonus;
+    } else if (att.unitId === "rider" || att.unitId === "bandit") {
+      // lance / ambush: prioritize backline / ranged or un-exposed targets
+      score = (isRanged ? 500 : 150) + (c.exposed !== f.i ? 120 : 0) - totalHp * 0.5 + flankBonus;
+    } else if (att.unitId === "wolf") {
+      // rend: prioritize healthy stacks not yet bleeding
+      if ((u.bleeding ?? 0) === 0) score = totalHp + (isRanged ? 100 : 0) + flankBonus;
+    } else if (att.unitId === "ogre") {
+      // smash: stun highest-initiative / ranged target
+      score = initiative(u) * 60 + (isRanged ? 180 : 0) + ((u.abilityCd ?? 0) === 0 ? 80 : 0) + flankBonus;
+    } else if (att.unitId === "wyrm") {
+      // breath: highest threat target
+      score = u.count * UNITS[u.unitId].max * 10 + (isRanged ? 220 : 0) + (u.unitId === "rider" ? 150 : 0) + flankBonus;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = f.i;
+    }
+  }
+  if (bestIdx == null || bestScore <= -1e8) return null;
+  return { unitIdx, targetIdx: bestIdx, abilityId: ab.id };
+}
+
 export function aiStrike(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const peek = activeUnit(state.combat);
   if (!peek || peek.side !== 1) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const c = g.combat!;
   const att = activeUnit(c);
   if (!att || att.side !== 1) return state;
@@ -1399,6 +1629,11 @@ export function aiStrike(state: Game): Game {
     c.log = [`${UNITS[att.unitId].name} wartet die schnellere Seite ab.`, ...c.log].slice(0, 8);
     advance(c, g.seed, g);
     return g;
+  }
+  const abChoice = aiChooseAbility(g);
+  if (abChoice) {
+    c.aiAbilityRound = c.round;
+    return applyUnitAbility(g, att, abChoice.targetIdx ?? undefined);
   }
   const foes = c.units
     .map((u, i) => ({ u, i }))
@@ -1419,7 +1654,7 @@ export function aiStrike(state: Game): Game {
 
 export function fleeCombat(state: Game): Game {
   if (state.mode !== "combat") return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   finishCombat(g, "flee");
   return g;
 }
@@ -1489,7 +1724,7 @@ export function gearLines(h: Hero): GearLine[] {
 }
 
 function noted(state: Game, note: string) {
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   g.note = note;
   return g;
 }
@@ -1500,15 +1735,15 @@ export function invokeRelic(state: Game): Game {
   const hasBoots = h0.worn?.boots === "boots";
   if (state.mode === "map" || state.mode === "town") {
     if (relic === "glass" && rank(h0, "scouting") >= 1 && !h0.spent?.includes("glass")) {
-      const g = structuredClone(state) as Game;
+      const g = cloneGame(state);
       const h = g.players[g.turn].hero;
       h.spent.push("glass");
-      paintSight(g.seen[g.turn], g.w, g.h, h.x, h.y, heroSight(g, g.turn) + 3);
+      paintSightFor(g, g.turn, h.x, h.y, heroSight(g, g.turn) + 3);
       g.note = "Das Fernglas öffnet den nächsten Ring.";
       return g;
     }
     if (relic === "ledger" && rank(h0, "estates") >= 1 && !h0.spent?.includes("ledger")) {
-      const g = structuredClone(state) as Game;
+      const g = cloneGame(state);
       const h = g.players[g.turn].hero;
       const gold = 150 * rank(h, "estates");
       h.spent.push("ledger");
@@ -1517,7 +1752,7 @@ export function invokeRelic(state: Game): Game {
       return g;
     }
     if (hasBoots && rank(h0, "logistics") >= 1 && !h0.spent?.includes("boots")) {
-      const g = structuredClone(state) as Game;
+      const g = cloneGame(state);
       const h = g.players[g.turn].hero;
       h.spent.push("boots");
       h.mp = Math.min(moveOf(h) + 6, h.mp + 4);
@@ -1539,7 +1774,7 @@ export function invokeRelic(state: Game): Game {
   }
   if (!relic) return noted(state, "Keine Reliquie angelegt.");
   if (state.mode !== "combat" || !state.combat) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const c = g.combat!;
   const h = g.players[g.turn].hero;
   const att = activeUnit(c);
@@ -1581,7 +1816,7 @@ export function brace(state: Game): Game {
   if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
   if (UNITS[att0.unitId].ranged) return noted(state, "Fernkampf hält nicht die Linie.");
   if (!state.combat.units.some((u) => u.side === 1 && u.count > 0 && !u.acted)) return noted(state, "Niemand schlägt mehr in dieser Runde.");
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const c = g.combat!;
   const att = activeUnit(c)!;
   att.guard = true;
@@ -1651,7 +1886,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   if (def.target === "ally" && tgt0.side !== 0) return noted(state, `${def.name} wirkt nur auf eigene Haufen.`);
   if (def.target === "enemy" && tgt0.side !== 1) return noted(state, `${def.name} wirkt nur auf Gegner.`);
 
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const c = g.combat!;
   const h = g.players[g.turn].hero;
   const tgt = c.units[targetIndex];
@@ -1659,13 +1894,21 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   h.mana = Math.max(0, (h.mana ?? 0) - effCost);
   c.spellUsed = true;
 
+  const actorNow = activeUnit(c);
+  const actorIdx = actorNow ? c.units.indexOf(actorNow) : 0;
+  const tgtBefore = tgt.count;
+  let spellDmg = 0;
+  let spellStatus: string | undefined;
+
   if (spellId === "haste") {
     tgt.haste += 2;
     reorderRemaining(c);
+    spellStatus = "haste";
     c.log = [`Eile: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
   } else if (spellId === "slow") {
     tgt.haste -= 2;
     reorderRemaining(c);
+    spellStatus = "slow";
     c.log = [`Langsam: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
   } else if (spellId === "bless") {
     tgt.blessed = true;
@@ -1675,26 +1918,46 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
       reorderRemaining(c);
       cleansed = true;
     }
+    spellStatus = "bless";
     c.log = [`Segen liegt auf ${UNITS[tgt.unitId].name}${cleansed ? " (Langsam gelöst)" : ""}.`, ...c.log].slice(0, 8);
   } else if (spellId === "ward") {
     tgt.warded = true;
+    spellStatus = "guard";
     c.log = [`Schutzschild umgibt ${UNITS[tgt.unitId].name}.`, ...c.log].slice(0, 8);
   } else if (spellId === "shatter") {
     c.exposed = targetIndex;
     tgt.guard = false;
     tgt.warded = false;
+    spellStatus = "exposed";
     c.log = [`Rüstungsbruch macht ${UNITS[tgt.unitId].name} bloß (Schild & Deckung gelöst).`, ...c.log].slice(0, 8);
   } else if (spellId === "bolt") {
     const prev = spellPreview(g, "bolt", targetIndex)!;
     const dmg = prev.dmg ?? 24;
+    spellDmg = dmg;
     applyDamage(tgt, dmg);
     const ignited = tgt.count > 0 && (c.terrain === "sand" || c.terrain === "forest");
-    if (ignited) tgt.burning = Math.max(tgt.burning ?? 0, 2);
-    c.log = [`Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`, ...c.log].slice(0, 8);
-    if (!living(c, 1)) {
-      finishCombat(g, "win");
-      return g;
+    if (ignited) {
+      tgt.burning = Math.max(tgt.burning ?? 0, 2);
+      spellStatus = "burn";
     }
+    c.log = [`Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`, ...c.log].slice(0, 8);
+  }
+  c.lastAction = {
+    seq: (c.lastAction?.seq ?? 0) + 1,
+    kind: "spell",
+    actorIdx,
+    targetIdx: targetIndex,
+    dmg: spellDmg,
+    backDmg: 0,
+    killed: Math.max(0, tgtBefore - tgt.count),
+    spellId,
+    ranged: true,
+    ...(spellStatus ? { statusTag: spellStatus } : {}),
+    killedAll: tgt.count <= 0,
+  };
+  if (spellId === "bolt" && !living(c, 1)) {
+    finishCombat(g, "win");
+    return g;
   }
   return g;
 }
@@ -1721,7 +1984,7 @@ function refillMana(g: Game, player: 0 | 1) {
 
 export function autoResolveCombat(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
-  let g = structuredClone(state) as Game;
+  let g = cloneGame(state);
   for (let step = 0; step < 240 && g.mode === "combat" && g.combat; step++) {
     const c = g.combat;
     const att = activeUnit(c);
@@ -1804,11 +2067,11 @@ function beginCombat(
 export function tryMove(state: Game, tx: number, ty: number): Game {
   if (state.mode !== "map" || state.winner) return state;
   if (state.offer != null || state.event) {
-    const g = structuredClone(state) as Game;
+    const g = cloneGame(state);
     g.note = state.event ? "Erst die Begegnung." : "Erst die Stufe wählen.";
     return g;
   }
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const hero = g.players[g.turn].hero;
   if (hero.x === tx && hero.y === ty) {
     const town = townAt(g, tx, ty);
@@ -1823,6 +2086,18 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     g.note = "Dorthin reicht der Marsch nicht.";
     return g;
   }
+  const fromX = hero.x;
+  const fromY = hero.y;
+  const recordMove = () => {
+    if (hero.x !== fromX || hero.y !== fromY) {
+      g.lastMove = {
+        seq: (g.lastMove?.seq ?? 0) + 1,
+        side: g.turn,
+        from: { x: fromX, y: fromY },
+        to: { x: hero.x, y: hero.y },
+      };
+    }
+  };
   const dest = path[path.length - 1];
   const prev = path.length > 1 ? path[path.length - 2] : { x: hero.x, y: hero.y, cost: 0 };
   const mi = monsterAt(g, dest.x, dest.y);
@@ -1832,19 +2107,26 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   if (mi >= 0) {
     hero.x = prev.x;
     hero.y = prev.y;
+    recordMove();
     beginCombat(g, "monster", g.monsters[mi].army, mi, dest.x, dest.y, prev.x, prev.y);
     pushLog(g, `${g.monsters[mi].name} stellt sich.`);
     return g;
   }
   if (foe != null) {
+    if (g.coop) {
+      hero.mp += dest.cost;
+      g.note = `${g.players[foe].hero.name} ist dein Koop-Partner — kein Angriff möglich.`;
+      return g;
+    }
     hero.x = prev.x;
     hero.y = prev.y;
+    recordMove();
     beginCombat(g, "hero", g.players[foe].hero.army, null, dest.x, dest.y, prev.x, prev.y);
     pushLog(g, `${g.players[foe].hero.name} hält das Feld.`);
     return g;
   }
   if (g.lord?.alive && g.lord.x === dest.x && g.lord.y === dest.y) {
-    const friend = (g.lord.stance === "red" && g.turn === 0) || (g.lord.stance === "blue" && g.turn === 1);
+    const friend = !g.coop && ((g.lord.stance === "red" && g.turn === 0) || (g.lord.stance === "blue" && g.turn === 1));
     if (friend) {
       hero.mp += dest.cost;
       g.note = `${g.lord.name} hält den Weg frei.`;
@@ -1852,16 +2134,24 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     }
     hero.x = prev.x;
     hero.y = prev.y;
+    recordMove();
     meetLord(g, g.turn);
+    return g;
+  }
+  if (town && town.owner !== g.turn && g.coop) {
+    hero.mp += dest.cost;
+    g.note = `${town.name} gehört deinem Koop-Partner.`;
     return g;
   }
   hero.x = dest.x;
   hero.y = dest.y;
+  recordMove();
   if (town && town.owner !== g.turn) {
     const defenders = (town.garrison ?? []).filter((st) => st.count > 0);
     if (defenders.length > 0) {
       hero.x = prev.x;
       hero.y = prev.y;
+      recordMove();
       beginCombat(g, "siege", defenders, null, dest.x, dest.y, prev.x, prev.y);
       if (g.combat) g.combat.siegeWall = town.buildings.length >= 2;
       pushLog(g, `Belagerung von ${town.name} beginnt!`);
@@ -1886,7 +2176,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     pushLog(g, `Wandernder Händler: ${wand.name} bietet Ausrüstung an.`);
   }
   const mine = mineAt(g, dest.x, dest.y);
-  if (mine && (mine.owner !== g.turn || mine.lordHold)) {
+  if (mine && (mine.lordHold || mine.owner == null || (!g.coop && mine.owner !== g.turn))) {
     mine.owner = g.turn;
     mine.lordHold = false;
     pushLog(g, `${g.players[g.turn].name} sichert ${labelRes(mine.resource)}.`);
@@ -1944,12 +2234,39 @@ function townSight(town: Town) {
   return town.buildings.includes("watch") ? 4 : 2;
 }
 
+function paintSightFor(g: Game, player: 0 | 1, cx: number, cy: number, radius: number) {
+  if (!g.seen?.[player]) return;
+  if (g.coop) {
+    const shared = g.seen[0].slice();
+    paintSight(shared, g.w, g.h, cx, cy, radius);
+    g.seen = [shared, shared];
+    return;
+  }
+  const copy = g.seen[player].slice();
+  paintSight(copy, g.w, g.h, cx, cy, radius);
+  g.seen = player === 0 ? [copy, g.seen[1]] : [g.seen[0], copy];
+}
+
 export function reveal(g: Game, player: 0 | 1) {
   if (!g.seen?.[player]) return;
+  if (g.coop) {
+    const shared = g.seen[0].slice();
+    for (const side of [0, 1] as const) {
+      const h = g.players[side].hero;
+      paintSight(shared, g.w, g.h, h.x, h.y, heroSight(g, side));
+      for (const town of g.towns) {
+        if (town.owner === side) paintSight(shared, g.w, g.h, town.x, town.y, townSight(town));
+      }
+    }
+    g.seen = [shared, shared];
+    return;
+  }
+  const copy = g.seen[player].slice();
   const h = g.players[player].hero;
-  paintSight(g.seen[player], g.w, g.h, h.x, h.y, heroSight(g, player));
+  paintSight(copy, g.w, g.h, h.x, h.y, heroSight(g, player));
   const town = g.towns.find((t) => t.owner === player);
-  if (town) paintSight(g.seen[player], g.w, g.h, town.x, town.y, townSight(town));
+  if (town) paintSight(copy, g.w, g.h, town.x, town.y, townSight(town));
+  g.seen = player === 0 ? [copy, g.seen[1]] : [g.seen[0], copy];
 }
 
 export function explored(g: Game, x: number, y: number) {
@@ -1958,10 +2275,13 @@ export function explored(g: Game, x: number, y: number) {
 }
 
 export function inSight(g: Game, x: number, y: number) {
-  const h = g.players[g.turn].hero;
-  if (Math.max(Math.abs(x - h.x), Math.abs(y - h.y)) <= heroSight(g, g.turn)) return true;
-  const town = g.towns.find((t) => t.owner === g.turn);
-  if (town && Math.max(Math.abs(x - town.x), Math.abs(y - town.y)) <= townSight(town)) return true;
+  const sides: readonly (0 | 1)[] = g.coop ? [0, 1] : [g.turn];
+  for (const side of sides) {
+    const h = g.players[side].hero;
+    if (Math.max(Math.abs(x - h.x), Math.abs(y - h.y)) <= heroSight(g, side)) return true;
+    const town = g.towns.find((t) => t.owner === side);
+    if (town && Math.max(Math.abs(x - town.x), Math.abs(y - town.y)) <= townSight(town)) return true;
+  }
   return false;
 }
 
@@ -2007,7 +2327,7 @@ function retune(g: Game, before: number, sight: boolean) {
 
 export function equipItem(state: Game, index: number): Game {
   if (state.mode === "combat" || state.mode === "handoff" || state.mode === "title" || state.mode === "victory") return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const h = g.players[g.turn].hero;
   const art = h.bag[index];
   if (!art) return state;
@@ -2025,7 +2345,7 @@ export function equipItem(state: Game, index: number): Game {
 
 export function unequipItem(state: Game, slot: SlotId): Game {
   if (state.mode === "combat" || state.mode === "handoff" || state.mode === "title" || state.mode === "victory") return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const h = g.players[g.turn].hero;
   const art = h.worn[slot];
   if (!art) return state;
@@ -2043,7 +2363,7 @@ export function unequipItem(state: Game, slot: SlotId): Game {
 
 export function dropItem(state: Game, bagIndex: number | null, slot: SlotId | null): Game {
   if (state.mode !== "map") return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const h = g.players[g.turn].hero;
   if (g.chests.some((c) => c.x === h.x && c.y === h.y)) {
     g.note = "Hier liegt schon etwas.";
@@ -2069,7 +2389,7 @@ export function dropItem(state: Game, bagIndex: number | null, slot: SlotId | nu
 
 export function openTown(state: Game): Game {
   if (state.mode !== "map" || state.offer != null) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const hero = g.players[g.turn].hero;
   const town =
     g.towns.find((t) => t.owner === g.turn && Math.abs(t.x - hero.x) + Math.abs(t.y - hero.y) <= 1) ?? null;
@@ -2085,7 +2405,7 @@ export function openTown(state: Game): Game {
 
 export function closeTown(state: Game): Game {
   if (state.mode !== "town") return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   g.mode = "map";
   g.focusTown = null;
   return g;
@@ -2093,7 +2413,7 @@ export function closeTown(state: Game): Game {
 
 export function build(state: Game, id: BuildingId): Game {
   if (state.mode !== "town" || state.focusTown == null) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn) return state;
   if (!nearTown(g, town)) return state;
@@ -2132,7 +2452,7 @@ export const FORGE_COST: Partial<Record<ResKey, number>> = { gold: 400, gems: 2 
 
 export function setHeroStance(state: Game, stance: HeroStance): Game {
   if (state.mode !== "map" || state.winner) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const h = g.players[g.turn].hero;
   const oldMax = moveOf(h);
   h.marchStance = stance;
@@ -2150,7 +2470,7 @@ export function setCrownDecree(state: Game, decree: CrownDecree): Game {
   if (p0.decreeWeek === week && p0.decree && p0.decree !== "none") {
     return noted(state, "In dieser Woche wurde bereits ein Kron-Erlass verkündet.");
   }
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   p.decree = decree;
   p.decreeWeek = week;
@@ -2180,7 +2500,7 @@ export function enactCouncilTech(state: Game, techId: CouncilTechId): Game {
     return noted(state, `Setzt zuerst „${req?.name ?? def.requires}“ im Kronrat voraus.`);
   }
   if (!canPay(p0.resources, def.cost)) return noted(state, `Nicht genug Rohstoffe für ${def.name}.`);
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   pay(p.resources, def.cost);
   p.council = [...(p.council ?? []), techId];
@@ -2201,7 +2521,7 @@ export function enactCouncilTech(state: Game, techId: CouncilTechId): Game {
 
 export function forgeEmpower(state: Game, stat: "attack" | "defense"): Game {
   if (state.mode !== "town" || state.focusTown == null) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn || !nearTown(g, town)) return state;
   const hero = g.players[g.turn].hero;
@@ -2231,7 +2551,7 @@ export function drillStack(state: Game, unitId: UnitId): Game {
   if (!st0) return noted(state, "Dieser Haufen steht nicht im Heer.");
   if ((st0.vet ?? 0) >= 3) return noted(state, `${UNITS[unitId].name} trägt bereits Veteranen-Rang 3.`);
   if (!canPay(p0.resources, { gold: 300, ore: 1 })) return noted(state, "Truppen-Drill kostet 300 Gold und 1 Erz.");
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   pay(p.resources, { gold: 300, ore: 1 });
   const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
@@ -2260,7 +2580,7 @@ export function upgradeStack(state: Game, unitId: UnitId): Game {
   if (st0.upgraded) return noted(state, `${unitLabel(unitId, true)} ist bereits aufgewertet.`);
   const cost = upgradeCost(unitId, st0.count);
   if (!canPay(p0.resources, cost)) return noted(state, "Nicht genug Mittel für die Aufwertung.");
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   pay(p.resources, cost);
   const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
@@ -2275,7 +2595,7 @@ export function chooseHeroSpec(state: Game, spec: HeroSpec): Game {
   const h0 = state.players[state.turn].hero;
   if (h0.level < 3) return noted(state, "Spezialisierung erst ab Heldenstufe 3 verfügbar.");
   if (h0.spec) return noted(state, `Bereits spezialisiert als ${HERO_SPECS[h0.spec].name}.`);
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const h = g.players[g.turn].hero;
   h.spec = spec;
   if (spec === "tactician") h.mp += 2;
@@ -2290,7 +2610,7 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
   if (state.mode !== "town" || state.focusTown == null) return state;
   const town0 = state.towns.find((t) => t.id === state.focusTown);
   if (!town0 || town0.owner !== state.turn || !nearTown(state, town0)) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown)!;
   if (!town.garrison) town.garrison = [];
   const army = g.players[g.turn].hero.army;
@@ -2315,7 +2635,7 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
 
 export function recruit(state: Game, unitId: UnitId, count: number): Game {
   if (state.mode !== "town" || state.focusTown == null || count <= 0) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn || !nearTown(g, town)) return state;
   const have = town.pool[unitId] ?? 0;
@@ -2387,7 +2707,7 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
 
 export function trade(state: Game, resource: MarketGood, dir: "buy" | "sell"): Game {
   if (state.mode !== "town" || state.focusTown == null) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn || !nearTown(g, town) || !town.buildings.includes("market")) return state;
   const rate = MARKET[resource];
@@ -2437,7 +2757,8 @@ function meetLord(g: Game, player: 0 | 1) {
     lord.alive = false;
     lord.army = [];
     pushLog(g, `${hero.name} schlägt ${lord.name}. Der Fürst weicht ins Lager.`);
-    tryLevel(g);
+    if (g.coop) checkWinner(g);
+    if (!g.winner) tryLevel(g);
     return;
   }
   lord.army = thin(lord.army, Math.max(0.4, 1 - (ap / dp) * 0.45));
@@ -2525,7 +2846,7 @@ function actLord(g: Game) {
   const lord = g.lord;
   if (!lord) return;
   if (!lord.alive) {
-    if (g.day % 7 === 0) {
+    if (!g.coop && g.day % 7 === 0) {
       lord.alive = true;
       lord.x = lord.campX;
       lord.y = lord.campY;
@@ -2536,6 +2857,10 @@ function actLord(g: Game) {
       pushLog(g, `${lord.name} wirbt im Lager neu.`);
     }
     return;
+  }
+  if (g.coop && g.day > 1 && (g.day - 1) % 7 === 0) {
+    // Coop: Fürst Calder erhält +20 % Wochenverstärkung
+    lord.army = lord.army.map((s) => ({ ...s, count: Math.max(s.count + 1, Math.round(s.count * 1.2)) }));
   }
   lord.mp = lord.maxMp;
   const stub = { skills: {}, trail: false } as Hero;
@@ -2570,6 +2895,7 @@ function actLord(g: Game) {
         lord.alive = false;
         lord.army = [];
         pushLog(g, `${foe.name} hält ${lord.name} auf.`);
+        if (g.coop) checkWinner(g);
       }
       moved = true;
       break;
@@ -2678,7 +3004,7 @@ function settleQuests(g: Game) {
 
 export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
   if (!state.event || state.mode === "combat") return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const site = g.sites.find((s) => s.id === g.event);
   if (!site || site.used) {
     g.event = null;
@@ -2720,7 +3046,7 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
     }
   } else if (site.kind === "watchtower") {
     if (pick === "a") {
-      paintSight(g.seen[g.turn], g.w, g.h, site.x, site.y, 12);
+      paintSightFor(g, g.turn, site.x, site.y, 12);
       pushLog(g, "Der Aussichtsturm lichtet den Nebel weithin.");
     } else {
       hero.xp += 30;
@@ -2744,7 +3070,7 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
     if (pick === "a") {
       hero.attack += 1;
       hero.defense += 1;
-      paintSight(g.seen[g.turn], g.w, g.h, site.x, site.y, 14);
+      paintSightFor(g, g.turn, site.x, site.y, 14);
       checkExplorationMilestones(g, g.turn);
       pushLog(g, `${site.title} weiht ${hero.name}: +1 Angriff, +1 Verteidigung & weite Sicht.`);
     } else {
@@ -2777,11 +3103,11 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
 export function endTurn(state: Game): Game {
   if (state.mode !== "map" || state.winner) return state;
   if (state.offer != null || state.event) {
-    const held = structuredClone(state) as Game;
+    const held = cloneGame(state);
     held.note = state.event ? "Erst die Begegnung." : "Erst die Stufe wählen.";
     return held;
   }
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   if (g.turn === 0) {
     g.turn = 1;
     g.mode = "handoff";
@@ -2864,7 +3190,7 @@ export function endTurn(state: Game): Game {
 
 export function takeSeat(state: Game): Game {
   if (state.mode !== "handoff") return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   g.mode = "map";
   reveal(g, g.turn);
   settleQuests(g);
@@ -2872,13 +3198,13 @@ export function takeSeat(state: Game): Game {
 }
 
 export function toggleDebug(state: Game): Game {
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   g.debug = !g.debug;
   return g;
 }
 
 export function debugGrant(state: Game): Game {
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const r = g.players[g.turn].resources;
   r.gold += 2000;
   r.wood += 8;
@@ -3062,9 +3388,12 @@ export interface HeroConfig {
   origin?: HeroOriginId;
   traits?: HeroTraitId[];
   portrait?: string;
+  coop?: boolean;
 }
 
-export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, difficulty: Difficulty = "kronmark", heroCfg?: HeroConfig): Game {
+export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, difficulty: Difficulty = "kronmark", heroCfg?: HeroConfig, coop = false): Game {
+  const isCoopMode = Boolean(coop || heroCfg?.coop);
+  const effectiveStance: Stance = isCoopMode ? "foe" : stance;
   const w = Math.max(24, Math.min(256, Math.floor(size)));
   const h = w;
   const scale = w / 36;
@@ -3514,7 +3843,7 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
   }
   const den = openNear({ x: cx, y: Math.max(4, Math.round(h * 0.28)) }, 1, Math.max(8, sc(8)));
   const lord: Lord | null =
-    stance === "off" || !den
+    effectiveStance === "off" || !den
       ? null
       : {
           name: "Fürst Calder",
@@ -3525,11 +3854,11 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
           mp: 16,
           maxMp: 16,
           army: [
-            { unitId: "wolf", count: 10 },
-            { unitId: "bandit", count: 6 },
+            { unitId: "wolf", count: isCoopMode ? 13 : 10 },
+            { unitId: "bandit", count: isCoopMode ? 8 : 6 },
           ],
           alive: true,
-          stance,
+          stance: effectiveStance,
         };
 
   const startRes = (): Record<ResKey, number> => ({ gold: 1600, wood: 7, ore: 5, crystal: 0, gems: 0 });
@@ -3673,6 +4002,10 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
     if (heroCfg.traits?.length) {
       h0.traits = Array.from(new Set(heroCfg.traits)).slice(0, 2);
     }
+  }
+  if (isCoopMode) {
+    game.coop = true;
+    game.log = ["Koop-Feldzug: Rotsiegel & Blaupakt vereint gegen Fürst Calder!"];
   }
   reveal(game, 0);
   reveal(game, 1);
@@ -3821,6 +4154,11 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     if (!p.hero.spent) p.hero.spent = [];
     if (p.hero.trail == null) p.hero.trail = false;
   }
+  if (g.coop) {
+    const merged = new Array<boolean>(cells);
+    for (let i = 0; i < cells; i++) merged[i] = Boolean(g.seen[0][i] || g.seen[1][i]);
+    g.seen = [merged, merged];
+  }
   reveal(g, 0);
   reveal(g, 1);
   return g;
@@ -3942,7 +4280,7 @@ export type DiplomacyKind = "tribute" | "provoke";
 export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
   if (!state.lord || !state.lord.alive) return noted(state, "Fürst Calder ist derzeit nicht im Feld.");
   if (state.turn !== 0) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[0];
   if (kind === "tribute") {
     if (p.resources.gold < 450) return noted(state, "Fürst Calder fordert 450 Gold Tribut.");
@@ -3962,7 +4300,7 @@ export function applyCombatStatus(state: Game, targetIndex: number, kind: "bleed
   if (state.mode !== "combat" || !state.combat) return state;
   const tgt0 = state.combat.units[targetIndex];
   if (!tgt0 || tgt0.count <= 0) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const tgt = g.combat!.units[targetIndex];
   tgt[kind] = Math.max(tgt[kind] ?? 0, Math.max(1, rounds));
   return g;
@@ -4084,7 +4422,7 @@ export function chooseUnitBranch(state: Game, unitId: UnitId, branch: UnitBranch
   if (!canPay(state.players[state.turn].resources, BRANCH_COST)) {
     return noted(state, "Benötigt 250 Gold, 2 Erz und 1 Kristall.");
   }
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   pay(g.players[g.turn].resources, BRANCH_COST);
   const st = g.players[g.turn].hero.army.find((s) => s.unitId === unitId && s.count > 0)!;
   st.branch = branch;
@@ -4194,7 +4532,7 @@ export const MAP_EVENTS: Record<MapEventId, MapEventDef> = {
 const MAP_EVENT_IDS = Object.keys(MAP_EVENTS) as MapEventId[];
 
 export function triggerMapEvent(state: Game, eventId?: MapEventId): Game {
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const pick = eventId ?? MAP_EVENT_IDS[(g.seed + g.day * 7 + g.players[g.turn].hero.x + g.players[g.turn].hero.y) % MAP_EVENT_IDS.length];
   g.activeMapEvent = pick;
   pushLog(g, `Ereignis auf der Karte: ${MAP_EVENTS[pick].title}.`);
@@ -4206,7 +4544,7 @@ export function resolveMapEvent(state: Game, choiceIndex: number): Game {
   if (!id) return state;
   const def = MAP_EVENTS[id];
   if (!def || choiceIndex < 0 || choiceIndex >= def.choices.length) return state;
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   const h = p.hero;
   const r = p.resources;
@@ -4307,20 +4645,21 @@ export interface MapEventSite {
 // ── Pass 10: Aktive Einheiten-Fähigkeiten im Kampf (mit exakter Vorschau-Parität) ──
 export function abilityPreview(
   state: Game,
-  target?: number
+  target?: number,
+  allowAi = false
 ): { ability: UnitAbilityDef; hit: number; back: number | null; note: string } | null {
   if (state.mode !== "combat" || !state.combat) return null;
-  const g = structuredClone(state) as Game;
+  const g = cloneCombatState(state);
   const c = g.combat!;
   const att = activeUnit(c);
-  if (!att || att.side !== 0 || (att.abilityCd ?? 0) > 0) return null;
+  if (!att || (!allowAi && att.side !== 0) || (att.abilityCd ?? 0) > 0) return null;
   const ab = UNIT_ABILITIES[att.unitId];
   if (ab.kind === "self") {
     return { ability: ab, hit: 0, back: null, note: `${ab.name}: Schutz + Schild` };
   }
   if (target == null) return null;
   const def = c.units[target];
-  if (!def || def.side !== 1 || def.count <= 0) return null;
+  if (!def || def.side === att.side || def.count <= 0) return null;
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
@@ -4346,16 +4685,8 @@ export function abilityPreview(
   return { ability: ab, hit, back, note: tags.join(" · ") };
 }
 
-export function useUnitAbility(state: Game, target?: number): Game {
-  if (state.mode !== "combat" || !state.combat) return state;
-  const g = structuredClone(state) as Game;
+function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   const c = g.combat!;
-  const att = activeUnit(c);
-  if (!att || att.side !== 0) return state;
-  if ((att.abilityCd ?? 0) > 0) {
-    g.note = `Fähigkeit lädt noch (${att.abilityCd} Runden).`;
-    return g;
-  }
   const ab = UNIT_ABILITIES[att.unitId];
   const actorIdx = c.units.indexOf(att);
   if (ab.kind === "self") {
@@ -4376,16 +4707,22 @@ export function useUnitAbility(state: Game, target?: number): Game {
       backDmg: 0,
       killed: 0,
       abilityId: ab.id,
+      ranged: false,
+      statusTag: "guard",
+      killedAll: false,
     };
     c.log = [`${UNITS[att.unitId].name} nutzt ${ab.name} (Schutz + Schild).`, ...c.log].slice(0, 8);
     advance(c, g.seed, g);
     return g;
   }
-  if (target == null) return state;
+  if (target == null) return g;
   const def = c.units[target];
-  if (!def || def.side !== 1 || def.count <= 0) return state;
+  if (!def || def.side === att.side || def.count <= 0) return g;
   const defBefore = def.count;
   const flanking = isFlanking(c, att, def, heroForSide(g, def.side));
+  const attOwner = heroForSide(g, att.side);
+  const forced = c.sureLuck && att.side === 0;
+  const crit = Boolean(forced || (attOwner && luckMult(g, attOwner, att, def) > 1));
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
@@ -4415,6 +4752,7 @@ export function useUnitAbility(state: Game, target?: number): Game {
     applyDamage(att, backDmg);
     c.log = [`Gegenschlag ${backDmg}${attWarded ? " (Schild)" : ""}.`, ...c.log].slice(0, 8);
   }
+  const statusTag = totalBleed > 0 ? "bleed" : ab.burn ? "burn" : ab.stun ? "stun" : ab.expose ? "exposed" : undefined;
   c.lastAction = {
     seq: (c.lastAction?.seq ?? 0) + 1,
     kind: "ability",
@@ -4425,6 +4763,10 @@ export function useUnitAbility(state: Game, target?: number): Game {
     killed: Math.max(0, defBefore - def.count),
     flanking,
     abilityId: ab.id,
+    ranged,
+    ...(crit ? { crit: true } : {}),
+    ...(statusTag ? { statusTag } : {}),
+    killedAll: def.count <= 0,
   };
   att.acted = true;
   if (!living(c, 0)) {
@@ -4437,6 +4779,25 @@ export function useUnitAbility(state: Game, target?: number): Game {
   }
   advance(c, g.seed, g);
   return g;
+}
+
+export function useUnitAbility(state: Game, target?: number): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  const g = cloneGame(state);
+  const c = g.combat!;
+  const att = activeUnit(c);
+  if (!att || att.side !== 0) return state;
+  if ((att.abilityCd ?? 0) > 0) {
+    g.note = `Fähigkeit lädt noch (${att.abilityCd} Runden).`;
+    return g;
+  }
+  const ab = UNIT_ABILITIES[att.unitId];
+  if (ab.kind !== "self") {
+    if (target == null) return state;
+    const def = c.units[target];
+    if (!def || def.side !== 1 || def.count <= 0) return state;
+  }
+  return applyUnitAbility(g, att, target);
 }
 
 export { PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, UNIT_ABILITIES, type PlayableFactionId, type HeroOriginId, type HeroTraitId, type UnitAbilityDef } from "./content";
@@ -4495,7 +4856,7 @@ export function buyTownGear(state: Game, townId: number, artId: ArtId): Game {
   if (!offer) return noted(state, "Dieser Gegenstand ist beim Stadt-Händler ausverkauft.");
   const p0 = state.players[state.turn];
   if (p0.resources.gold < offer.price) return noted(state, `Zu wenig Gold (${offer.price} benötigt).`);
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   const town = g.towns.find((t) => t.id === townId)!;
   if (!grantGearToHero(p.hero, artId, bagLimitOf(g, g.turn))) return noted(state, "Rucksack ist voll.");
@@ -4508,7 +4869,7 @@ export function buyTownGear(state: Game, townId: number, artId: ArtId): Game {
 export function sellGear(state: Game, artId: ArtId): Game {
   const idxBag = state.players[state.turn].hero.bag.indexOf(artId);
   if (idxBag < 0) return noted(state, "Nur unangelegte Gegenstände aus dem Rucksack können verkauft werden.");
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   const tier = p.hero.gearUpgrades?.[artId] ?? 0;
   const value = Math.round(GEAR_PRICES[artId] * 0.5) + tier * 200;
@@ -4528,7 +4889,7 @@ export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): 
   if (!m0 || !m0.stock.includes(artId)) return noted(state, "Beim Wanderhändler nicht mehr verfügbar.");
   const price = Math.max(100, Math.round(GEAR_PRICES[artId] * (1 - m0.discountPct / 100)));
   if (state.players[state.turn].resources.gold < price) return noted(state, `Zu wenig Gold (${price} benötigt).`);
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   const m = g.merchants!.find((x) => x.id === merchantId)!;
   if (!grantGearToHero(p.hero, artId, bagLimitOf(g, g.turn))) return noted(state, "Rucksack ist voll.");
@@ -4552,7 +4913,7 @@ export function upgradeGear(state: Game, artId: ArtId): Game {
   if (res.gold < cost.gold || res.ore < cost.ore || res.crystal < cost.crystal) {
     return noted(state, `Schmiedekosten nicht gedeckt (${cost.gold}G, ${cost.ore} Erz, ${cost.crystal} Kristall).`);
   }
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   p.resources.gold -= cost.gold;
   p.resources.ore -= cost.ore;
@@ -4575,7 +4936,7 @@ export function enchantGear(state: Game, artId: ArtId, runeId: GearRuneId): Game
   if (res.gold < rune.cost.gold || res.crystal < rune.cost.crystal || res.gems < rune.cost.gems) {
     return noted(state, `Runenkosten nicht gedeckt (${rune.cost.gold}G, ${rune.cost.crystal} Kristall, ${rune.cost.gems} Edelsteine).`);
   }
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const p = g.players[g.turn];
   const prevRuneId = p.hero.gearRunes?.[artId];
   p.resources.gold -= rune.cost.gold;
@@ -4606,7 +4967,7 @@ export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: M
   for (const [k, v] of Object.entries(b.pay) as Array<[ResKey, number]>) {
     if (res0[k] < v) return noted(state, `Zu wenig ${RES_LABEL[k]} für ${b.name}.`);
   }
-  const g = structuredClone(state) as Game;
+  const g = cloneGame(state);
   const res = g.players[g.turn].resources;
   for (const [k, v] of Object.entries(b.pay) as Array<[ResKey, number]>) res[k] -= v;
   for (const [k, v] of Object.entries(b.gain) as Array<[ResKey, number]>) res[k] += v;
@@ -4617,3 +4978,113 @@ export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: M
 }
 
 export { GEAR_RUNES, GEAR_RUNE_IDS, ARENA_MODIFIERS, ARENA_MOD_IDS, MERCHANT_BUNDLES, type GearRuneId, type ArenaModId, type MerchantBundleId } from "./content";
+
+// ── Pass 13: Koop-Modus UI-Hooks & Ressourcen-Transfer ──
+export function isCoop(g: Game): boolean {
+  return Boolean(g.coop);
+}
+
+export interface ActiveCoopPlayerInfo {
+  side: 0 | 1;
+  name: string;
+  heroName: string;
+  partnerSide: 0 | 1;
+  partnerName: string;
+  partnerHeroName: string;
+}
+
+export function activeCoopPlayer(g: Game): ActiveCoopPlayerInfo | null {
+  if (!g.coop) return null;
+  const side = g.turn;
+  const partnerSide = otherIndex(side);
+  return {
+    side,
+    name: g.players[side].name,
+    heroName: g.players[side].hero.name,
+    partnerSide,
+    partnerName: g.players[partnerSide].name,
+    partnerHeroName: g.players[partnerSide].hero.name,
+  };
+}
+
+export interface CoopPlayerSummary {
+  side: 0 | 1;
+  name: string;
+  heroName: string;
+  power: number;
+  gold: number;
+  towns: number;
+}
+
+export interface CoopSummary {
+  active: boolean;
+  turn: 0 | 1;
+  day: number;
+  outcome: "ongoing" | "victory" | "defeat";
+  lordAlive: boolean;
+  lordPower: number;
+  players: [CoopPlayerSummary, CoopPlayerSummary];
+  sharedExploredPct: number;
+}
+
+export function coopSummary(g: Game): CoopSummary {
+  const seenArr = g.seen?.[0] ?? [];
+  let seenCount = 0;
+  for (let i = 0; i < seenArr.length; i++) if (seenArr[i]) seenCount++;
+  const sharedExploredPct = seenArr.length > 0 ? Math.round((seenCount / seenArr.length) * 100) : 0;
+  const mkPlayer = (side: 0 | 1): CoopPlayerSummary => ({
+    side,
+    name: g.players[side].name,
+    heroName: g.players[side].hero.name,
+    power: power(g.players[side].hero.army),
+    gold: g.players[side].resources.gold,
+    towns: g.towns.filter((t) => t.owner === side).length,
+  });
+  return {
+    active: Boolean(g.coop),
+    turn: g.turn,
+    day: g.day,
+    outcome: g.coopOutcome ?? "ongoing",
+    lordAlive: Boolean(g.lord?.alive),
+    lordPower: g.lord?.alive ? power(g.lord.army) : 0,
+    players: [mkPlayer(0), mkPlayer(1)],
+    sharedExploredPct,
+  };
+}
+
+export function sendCoopResources(
+  state: Game,
+  fromSide: 0 | 1,
+  transfer: Partial<Record<ResKey, number>>
+): Game {
+  if (!state.coop || state.winner != null) return state;
+  if (fromSide !== state.turn) return noted(state, "Nur der aktive Koop-Spieler kann Rohstoffe senden.");
+  const toSide = otherIndex(fromSide);
+  const keys: ResKey[] = ["gold", "wood", "ore", "crystal", "gems"];
+  const entries: Array<[ResKey, number]> = [];
+  for (const k of keys) {
+    const raw = transfer[k];
+    if (raw === undefined || raw === 0) continue;
+    if (typeof raw !== "number" || !Number.isFinite(raw) || !Number.isInteger(raw) || raw < 0) {
+      return noted(state, "Ungültige Transfermenge (nur ganze positive Zahlen erlaubt).");
+    }
+    entries.push([k, raw]);
+  }
+  if (entries.length === 0) {
+    return noted(state, "Keine Rohstoffe zum Senden gewählt.");
+  }
+  const srcRes = state.players[fromSide].resources;
+  for (const [k, amt] of entries) {
+    if ((srcRes[k] ?? 0) < amt) {
+      return noted(state, `Nicht genug ${RES_LABEL[k]} für den Koop-Transfer.`);
+    }
+  }
+  const g = cloneGame(state);
+  for (const [k, amt] of entries) {
+    g.players[fromSide].resources[k] -= amt;
+    g.players[toSide].resources[k] += amt;
+  }
+  const parts = entries.map(([k, amt]) => `${amt} ${RES_LABEL[k]}`);
+  pushLog(g, `Koop-Transfer: ${g.players[fromSide].name} sendet ${parts.join(", ")} an ${g.players[toSide].name}.`);
+  return g;
+}
