@@ -30,6 +30,8 @@ import {
   aiChooseSpell,
   AI_REPOSITION_SPEC,
   aiChooseReposition,
+  AI_ADVANCE_SPEC,
+  aiChooseAdvance,
   turnQueue,
   initiative,
   invokeRelic,
@@ -8679,6 +8681,200 @@ function totalHp(u: Combatant) {
     snapT === JSON.stringify(gTgt.combat) && afterT.combat!.lastAction?.targetIdx === tc!.targetIdx &&
       loadedT !== null && JSON.stringify(aiChooseTarget(loadedT)) === JSON.stringify(tc),
     JSON.stringify({ la: afterT.combat?.lastAction, tc })
+  );
+}
+
+
+// ── KI Taktischer Nahkampf-Vormarsch bei blockiertem Ziel (AI_ADVANCE_SPEC, aiChooseAdvance) ──
+{
+  const mkAdvGrid = () =>
+    Array.from({ length: 45 }, (_, idx) => ({
+      x: idx % 9,
+      y: Math.floor(idx / 9),
+      blocked: false,
+      propId: null as string | null,
+      surface: "none" as "none" | "fire" | "oil" | "steam" | "water" | "grass",
+      ttl: 0,
+    }));
+
+  const mkBlockedAdv = (
+    attOverrides: Partial<ReturnType<typeof makeUnit>> = {},
+    diff: "relaxed" | "kronmark" | "iron" = "kronmark",
+    setup?: (g: Game) => void,
+  ) => {
+    const g = newGame(3101, "off", 36, diff);
+    g.mode = "combat";
+    const grid = mkAdvGrid();
+    grid[0 * 9 + 1].propId = "bar-1";
+    grid[1 * 9 + 0].propId = "bar-2";
+    g.combat = {
+      units: [
+        makeUnit(1, "pike", 10, { x: 4, y: 2, mp: 1, maxMp: 4, haste: 5, abilityCd: 2, ...attOverrides }),
+        makeUnit(0, "bow", 5, { x: 0, y: 0, mp: 4, maxMp: 4, acted: false, abilityCd: 2 }),
+      ],
+      props: [
+        { id: "bar-1", kind: "barricade", x: 1, y: 0, hp: 30, maxHp: 30, intact: true },
+        { id: "bar-2", kind: "barricade", x: 0, y: 1, hp: 30, maxHp: 30, intact: true },
+      ],
+      order: [0, 1],
+      cursor: 0,
+      round: 1,
+      log: [],
+      kind: "monster",
+      monsterIndex: null,
+      destX: 5,
+      destY: 5,
+      standX: 4,
+      standY: 5,
+      waitPhase: false,
+      prize: 10,
+      relicUsed: false,
+      guardUsed: false,
+      volley: false,
+      bannerStrike: false,
+      sureLuck: false,
+      exposed: null,
+      terrain: "grass",
+      grid,
+    };
+    if (setup) setup(g);
+    return g;
+  };
+
+  // 308. Guards & AI_ADVANCE_SPEC Konsistenz
+  const gRanged = mkBlockedAdv({ unitId: "bow" });
+  const gNoMp = mkBlockedAdv({ mp: 0 });
+  const gFreeAdj = mkBlockedAdv({}, "kronmark", (g) => {
+    g.combat!.props = [];
+    g.combat!.grid![1].propId = null;
+    g.combat!.grid![9].propId = null;
+  });
+  const gPlayerSide = mkBlockedAdv();
+  gPlayerSide.combat!.units[0].side = 0;
+  gPlayerSide.combat!.units[1].side = 1;
+  check(
+    "KI-Advance Guards: Fernkämpfer, 0-MP, freies Nachbarfeld & Spielerzug -> null; AI_ADVANCE_SPEC konsistent",
+    aiChooseAdvance(gRanged) === null &&
+      aiChooseAdvance(gNoMp) === null &&
+      aiChooseAdvance(gFreeAdj) === null &&
+      aiChooseAdvance(gPlayerSide) === null &&
+      AI_ADVANCE_SPEC.minGainByDifficulty.iron < AI_ADVANCE_SPEC.minGainByDifficulty.kronmark &&
+      AI_ADVANCE_SPEC.minGainByDifficulty.kronmark < AI_ADVANCE_SPEC.minGainByDifficulty.relaxed,
+    JSON.stringify({
+      ranged: aiChooseAdvance(gRanged),
+      noMp: aiChooseAdvance(gNoMp),
+      freeAdj: aiChooseAdvance(gFreeAdj),
+      playerSide: aiChooseAdvance(gPlayerSide),
+    })
+  );
+
+  // 309. Gefahren- & Deckungswertung: meidet Feuer/Öl/Fass, bevorzugt Dampf-Deckung bei gleicher Distanz
+  const gTac = mkBlockedAdv({ x: 4, y: 2, mp: 1 }, "kronmark", (g) => {
+    // (3,2) und (4,1) haben beide Distanz 5 zu (0,0):
+    // (3,2) ist Öl + neben Fass auf (3,3), (4,1) hat Dampf-Deckung!
+    g.combat!.grid![2 * 9 + 3].surface = "oil";
+    g.combat!.grid![3 * 9 + 3].propId = "barrel-1";
+    g.combat!.props!.push({ id: "barrel-1", kind: "oil_barrel", x: 3, y: 3, hp: 1, maxHp: 1, intact: true });
+    g.combat!.grid![1 * 9 + 4].surface = "steam";
+  });
+  const advTac = aiChooseAdvance(gTac);
+  check(
+    "KI-Advance Taktik: bevorzugt Dampf-Deckung (4,1) über Öl+Fass (3,2) bei gleicher Zieldistanz",
+    advTac !== null &&
+      advTac.to.x === 4 &&
+      advTac.to.y === 1 &&
+      advTac.distAfter === 5 &&
+      advTac.reasons.includes("Distanz verkürzen") &&
+      advTac.reasons.includes("Dampf-Deckung"),
+    JSON.stringify(advTac)
+  );
+
+  // 310. Schwierigkeits-Hysterese: relaxed ignoriert kleinen Seitwärtsschritt für Dampf (+15 < 18), kronmark/iron nutzen ihn
+  const gHystBase = (diff: "relaxed" | "kronmark" | "iron") =>
+    mkBlockedAdv({ x: 2, y: 0, mp: 1 }, diff, (g) => {
+      // Ziel (0,0) blockiert an (1,0) & (0,1). Von (2,0) (Dist 2) sind (3,0) und (2,1) Dist 3 (schlechter),
+      // aber setzen wir att auf (2,1) (Dist 3) und blockieren (1,1) & (2,0): nur (3,1) Dist 4? Nein, einfacher:
+      // Ziel (0,0), att (2,2) (Dist 4), (1,2) & (2,1) blockiert durch Barrikaden -> nur (2,3) & (3,2) erreichbar? Dist 5.
+      // Noch sauberer: Ziel auf (0,2), Barrikaden auf (0,1),(1,2),(0,3). att auf (2,1) (Dist 3):
+      // (2,2) ist Dist 2 (+24), aber blockiert; (3,1) Dist 4; (1,1) Dist 2 blockiert.
+      // Beste Konstellation für gleiche Distanz (0 Distanz-Delta): att auf (2,1), Ziel auf (0,0) -> (1,2) ist Dist 3 (gleich wie (2,1))!
+      g.combat!.units[0].x = 2;
+      g.combat!.units[0].y = 1;
+      g.combat!.units[0].mp = 2;
+      // Blockiere alle näheren Felder (1,1) [Dist 2] und (2,0) [Dist 2] per Barrikade
+      g.combat!.grid![1 * 9 + 1].propId = "bar-h1";
+      g.combat!.grid![0 * 9 + 2].propId = "bar-h2";
+      g.combat!.props!.push(
+        { id: "bar-h1", kind: "barricade", x: 1, y: 1, hp: 30, maxHp: 30, intact: true },
+        { id: "bar-h2", kind: "barricade", x: 2, y: 0, hp: 30, maxHp: 30, intact: true },
+      );
+      // (1,2) hat Distanz 3 (gleich wie (2,1)) und Dampf (+16 - 2*1 = +14 Gain: >= 5 kronmark, < 18 relaxed)
+      g.combat!.grid![2 * 9 + 1].surface = "steam";
+      // Blockiere (3,1) und (2,2) nicht — sie haben Dist 4 (-24)
+    });
+  const advRel = aiChooseAdvance(gHystBase("relaxed"));
+  const advKron = aiChooseAdvance(gHystBase("kronmark"));
+  const advIron = aiChooseAdvance(gHystBase("iron"));
+  check(
+    "KI-Advance Hysterese: relaxed ignoriert reinen Deckungs-Seitwärtsschritt, kronmark/iron beziehen Dampf-Deckung",
+    advRel === null &&
+      advKron !== null &&
+      advKron.to.x === 1 &&
+      advKron.to.y === 2 &&
+      advIron !== null &&
+      advIron.to.x === 1 &&
+      advIron.to.y === 2,
+    JSON.stringify({ advRel, advKron, advIron })
+  );
+
+  // 311. Tödlicher Feuerpfad-Guard & Stellung-Halten: keine Suizid-Bewegung, aiStrike hält Stellung + Schutzstellung
+  const gHold = mkBlockedAdv({ x: 2, y: 1, mp: 1, count: 1, topHp: 1 }, "iron", (g) => {
+    // Alle Nachbarfelder von (2,1) sind Feuer (tödlich für 1 LP)
+    for (const [fx, fy] of [[1, 1], [3, 1], [2, 0], [2, 2]]) {
+      g.combat!.grid![fy * 9 + fx].surface = "fire";
+    }
+  });
+  const advHold = aiChooseAdvance(gHold);
+  const afterHold = aiStrike(gHold);
+  const holdUnit = afterHold.combat!.units[0];
+  check(
+    "KI-Advance Suizid-Guard & Stellung-Halten: tödlicher Feuerpfad -> null, aiStrike bleibt stehen & geht in Schutzstellung",
+    advHold === null &&
+      holdUnit.x === 2 &&
+      holdUnit.y === 1 &&
+      holdUnit.count === 1 &&
+      holdUnit.guard === true &&
+      afterHold.combat!.log.some((l) => l.includes("hält die Stellung")),
+    JSON.stringify({ advHold, pos: { x: holdUnit.x, y: holdUnit.y }, guard: holdUnit.guard, log: afterHold.combat!.log })
+  );
+
+  // 312. 100 % Parität: aiChooseAdvance(g) === aiStrike(g) (Zielzelle, MP-Abzug, Schutzstellung, Log)
+  const advPar = aiChooseAdvance(gTac)!;
+  const afterPar = aiStrike(gTac);
+  const parUnit = afterPar.combat!.units[0];
+  check(
+    "KI-Advance 100 % Parität: aiChooseAdvance() === aiStrike() Zielzelle, MP-Abzug & Schutzstellung",
+    parUnit.x === advPar.to.x &&
+      parUnit.y === advPar.to.y &&
+      parUnit.mp === (gTac.combat!.units[0].mp ?? 0) - advPar.cost &&
+      parUnit.guard === true &&
+      afterPar.combat!.log.some((l) => l.includes(`(${advPar.to.x},${advPar.to.y})`)),
+    JSON.stringify({ advPar, pos: { x: parUnit.x, y: parUnit.y, mp: parUnit.mp, guard: parUnit.guard } })
+  );
+
+  // 313. 100 % Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität
+  const snapAdv = JSON.stringify(gTac.combat);
+  const a1 = aiChooseAdvance(gTac);
+  const a2 = aiChooseAdvance(gTac);
+  const loadedAdv = importSaveJson(exportSaveJson(gTac));
+  const a3 = loadedAdv ? aiChooseAdvance(loadedAdv) : null;
+  check(
+    "KI-Advance: 100 % Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität",
+    a1 !== null &&
+      snapAdv === JSON.stringify(gTac.combat) &&
+      JSON.stringify(a1) === JSON.stringify(a2) &&
+      JSON.stringify(a1) === JSON.stringify(a3),
+    JSON.stringify({ a1, a3 })
   );
 }
 

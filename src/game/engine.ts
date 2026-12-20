@@ -3622,6 +3622,151 @@ export function aiChooseReposition(g: Game): AiRepositionChoice | null {
   return best;
 }
 
+export const AI_ADVANCE_SPEC = {
+  minGainByDifficulty: {
+    relaxed: 18,
+    kronmark: 5,
+    iron: 1,
+  },
+  distanceStepWeight: 24,
+  fireTilePenalty: 90,
+  oilTilePenalty: 26,
+  steamTileBonus: 16,
+  siegeCoverBonus: 20,
+  volatilePropPenalty: 34,
+  firePathPenaltyPerHp: 3,
+  moveCostTiePenalty: 1,
+} as const;
+
+export interface AiAdvanceChoice {
+  unitIdx: number;
+  targetIdx: number;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  cost: number;
+  distBefore: number;
+  distAfter: number;
+  currentScore: number;
+  targetScore: number;
+  gain: number;
+  fireDmg: number;
+  reasons: string[];
+}
+
+function scoreAiAdvanceCell(
+  c: Combat,
+  att: Combatant,
+  target: Combatant,
+  x: number,
+  y: number,
+  volatileProps: CombatProp[],
+): { score: number; dist: number; onFire: boolean; onOil: boolean; onSteam: boolean; siegeCover: boolean; nearProp: boolean } {
+  const S = AI_ADVANCE_SPEC;
+  const tile = c.grid![gridCellIdx(x, y)];
+  const dist = Math.abs(x - target.x!) + Math.abs(y - target.y!);
+  const onFire = tile.surface === "fire";
+  const onOil = tile.surface === "oil";
+  const onSteam = tile.surface === "steam";
+  const siegeCover = Boolean(
+    c.siegeState?.isSiege && !c.siegeState.gateBreached && att.side === 1 && x >= c.siegeState.wallCol,
+  );
+  const nearProp = volatileProps.some((p) => Math.abs(x - p.x!) + Math.abs(y - p.y!) <= 1);
+  let score = -dist * S.distanceStepWeight;
+  if (onFire) score -= S.fireTilePenalty;
+  if (onOil) score -= S.oilTilePenalty;
+  if (onSteam) score += S.steamTileBonus;
+  if (siegeCover) score += S.siegeCoverBonus;
+  if (nearProp) score -= S.volatilePropPenalty;
+  return { score, dist, onFire, onOil, onSteam, siegeCover, nearProp };
+}
+
+/** Deterministische Nahkampf-Vormarsch-Bewertung bei blockiertem Ziel (Gefahren, Deckung, Distanz). Pur, kein RNG. */
+export function aiChooseAdvance(g: Game, targetIdx?: number): AiAdvanceChoice | null {
+  if (g.mode !== "combat" || !g.combat?.grid) return null;
+  const c = g.combat;
+  const att = activeUnit(c);
+  if (!att || att.side !== 1 || att.count <= 0) return null;
+  if (UNITS[att.unitId].ranged) return null;
+  if (att.x == null || att.y == null || (att.mp ?? 0) <= 0) return null;
+
+  const resolvedIdx = targetIdx !== undefined ? targetIdx : (aiChooseTarget(g)?.targetIdx ?? null);
+  if (resolvedIdx == null) return null;
+  const target = c.units[resolvedIdx];
+  if (!target || target.side !== 0 || target.count <= 0 || target.x == null || target.y == null) return null;
+  if (manhattan(att, target) === 1) return null;
+  if (pickApproachCell(c, att, target, heroForSide(g, target.side))) return null;
+  const anyFreeAdj = getOrthogonalNeighbors(target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
+  if (anyFreeAdj) return null;
+
+  const attIdx = c.units.indexOf(att);
+  if (attIdx < 0) return null;
+  const reach = computeReachableCells(c, attIdx);
+  if (!reach.length) return null;
+
+  const diff = g.difficulty ?? "kronmark";
+  const minGain = AI_ADVANCE_SPEC.minGainByDifficulty[diff];
+  const volatileProps = (c.props ?? []).filter(
+    (p) => p.intact && (p.kind === "oil_barrel" || p.kind === "crumbling_pillar") && p.x != null && p.y != null,
+  );
+
+  const cur = scoreAiAdvanceCell(c, att, target, att.x, att.y, volatileProps);
+  const attHp = stackTotalHp(att);
+  const stepFire = fireStepDamage(g, att);
+  let best: AiAdvanceChoice | null = null;
+  let bestIdx = Number.POSITIVE_INFINITY;
+
+  for (const rc of reach) {
+    const path = computeCombatPath(c, attIdx, rc.x, rc.y);
+    if (!path || !path.length) continue;
+    let fireDmg = 0;
+    for (const step of path) {
+      if (step.hazard) fireDmg += stepFire;
+    }
+    if (fireDmg >= attHp) continue;
+    const cand = scoreAiAdvanceCell(c, att, target, rc.x, rc.y, volatileProps);
+    const targetScore =
+      cand.score -
+      fireDmg * AI_ADVANCE_SPEC.firePathPenaltyPerHp -
+      rc.cost * AI_ADVANCE_SPEC.moveCostTiePenalty;
+    const gain = targetScore - cur.score;
+    if (gain < minGain) continue;
+
+    const reasons: string[] = [];
+    if (cand.dist < cur.dist) reasons.push("Distanz verkürzen");
+    if (cur.onFire && !cand.onFire) reasons.push("Feuer meiden");
+    if (cur.onOil && !cand.onOil) reasons.push("Öl meiden");
+    if (cur.nearProp && !cand.nearProp) reasons.push("Fass meiden");
+    if (!cur.onSteam && cand.onSteam) reasons.push("Dampf-Deckung");
+    if (!cur.siegeCover && cand.siegeCover) reasons.push("Wehrgang-Deckung");
+
+    const better =
+      !best ||
+      gain > best.gain ||
+      (gain === best.gain &&
+        (fireDmg < best.fireDmg ||
+          (fireDmg === best.fireDmg &&
+            (rc.cost < best.cost || (rc.cost === best.cost && rc.idx < bestIdx)))));
+    if (better) {
+      bestIdx = rc.idx;
+      best = {
+        unitIdx: attIdx,
+        targetIdx: resolvedIdx,
+        from: { x: att.x, y: att.y },
+        to: { x: rc.x, y: rc.y },
+        cost: rc.cost,
+        distBefore: cur.dist,
+        distAfter: cand.dist,
+        currentScore: cur.score,
+        targetScore,
+        gain,
+        fireDmg,
+        reasons,
+      };
+    }
+  }
+  return best;
+}
+
 export const AI_DEFEND_SPEC = {
   /** Gegenschlag muss den eigenen Treffer um diesen Faktor übersteigen (Standard). */
   tradeRatioKronmark: 2,
@@ -3854,26 +3999,48 @@ export function aiStrike(state: Game): Game {
     advance(c, g.seed, g);
     return g;
   }
-  const target = c.units[aiChooseTarget(g)?.targetIdx ?? ranked[0].targetIdx];
+  const targetIdx = aiChooseTarget(g)?.targetIdx ?? ranked[0].targetIdx;
+  const target = c.units[targetIdx];
   if (!UNITS[att.unitId].ranged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
     const adjNow = manhattan(att, target) === 1;
     const approach = adjNow ? null : pickApproachCell(c, att, target, heroForSide(g, target.side));
     const anyFreeAdj = getOrthogonalNeighbors(target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
     if (!adjNow && !approach && !anyFreeAdj) {
-      const reach = computeReachableCells(c, c.units.indexOf(att));
-      if (reach.length > 0) {
-        reach.sort((a, b) => {
-          const da = Math.abs(a.x - target.x!) + Math.abs(a.y - target.y!);
-          const db = Math.abs(b.x - target.x!) + Math.abs(b.y - target.y!);
-          return Number(a.hazard) - Number(b.hazard) || da - db || a.idx - b.idx;
-        });
-        att.x = reach[0].x;
-        att.y = reach[0].y;
-        att.mp = Math.max(0, (att.mp ?? 0) - reach[0].cost);
+      const adv = aiChooseAdvance(g, targetIdx);
+      if (adv) {
+        const attIdx = c.units.indexOf(att);
+        const path = computeCombatPath(c, attIdx, adv.to.x, adv.to.y);
+        if (path && path.length > 0) {
+          let fireDmg = 0;
+          for (const step of path) {
+            att.x = step.x;
+            att.y = step.y;
+            if (step.hazard && att.count > 0) {
+              const fd = fireStepDamage(g, att);
+              applyDamage(att, fd);
+              att.burning = Math.max(att.burning ?? 0, 1);
+              fireDmg += fd;
+              if (att.count <= 0) break;
+            }
+          }
+          att.mp = Math.max(0, (att.mp ?? 0) - adv.cost);
+          const tag = adv.reasons.length ? ` (${adv.reasons.join(", ")})` : "";
+          pushCombatLog(
+            c,
+            `${UNITS[att.unitId].name} rückt vor nach (${att.x},${att.y})${tag}${fireDmg > 0 ? ` · Feuer −${fireDmg} LP` : ""} und geht in Schutzstellung.`,
+          );
+          if (att.count <= 0) {
+            att.acted = true;
+            if (!living(c, 1)) { finishCombat(g, "win"); return g; }
+            advance(c, g.seed, g);
+            return g;
+          }
+        }
+      } else {
+        pushCombatLog(c, `${UNITS[att.unitId].name} hält die Stellung und geht in Schutzstellung.`);
       }
       att.guard = true;
       att.acted = true;
-      pushCombatLog(c, `${UNITS[att.unitId].name} rückt vor und geht in Schutzstellung.`);
       advance(c, g.seed, g);
       return g;
     }
