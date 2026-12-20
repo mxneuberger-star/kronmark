@@ -19,6 +19,7 @@ interface DebrisBody {
   spin: number;
   size: number;
   bounce: number;
+  bounces: number;
   friction: number;
   life: number;
   maxLife: number;
@@ -66,7 +67,8 @@ interface AmbientMote {
   color: string;
 }
 
-const MAX_DEBRIS = 96;
+const MAX_DEBRIS = 48;
+const FIXED_DT = 1 / 60;
 const MAX_ARCS = 12;
 const MAX_WAVES = 8;
 const MAX_MOTES = 36;
@@ -99,7 +101,8 @@ export class ArenaPhysics25D {
         angle: 0,
         spin: 0,
         size: 3,
-        bounce: 0.45,
+        bounce: 0.34,
+        bounces: 0,
         friction: 0.78,
         life: 0,
         maxLife: 1,
@@ -188,9 +191,10 @@ export class ArenaPhysics25D {
     };
     const colors = palette[kind];
 
-    for (let i = 0; i < n; i++) {
+    const cap = this.quality === "ultra" ? 48 : this.quality === "high" ? 24 : 8;
+    for (let i = 0; i < Math.min(n, cap); i++) {
       const slot = this.debris[this.debrisCursor];
-      this.debrisCursor = (this.debrisCursor + 1) % MAX_DEBRIS;
+      this.debrisCursor = (this.debrisCursor + 1) % cap;
 
       const spread = (Math.random() - 0.5) * 2.2;
       const baseSpeed = (85 + Math.random() * 170) * power;
@@ -209,7 +213,8 @@ export class ArenaPhysics25D {
           : kind === "metal"
           ? 2.4 + Math.random() * 2.6
           : 1.8 + Math.random() * 2.2;
-      slot.bounce = kind === "metal" ? 0.58 : kind === "wood" ? 0.44 : 0.32;
+      slot.bounce = kind === "metal" ? 0.40 : kind === "wood" ? 0.30 : 0.24;
+      slot.bounces = 0;
       slot.friction = kind === "metal" ? 0.84 : 0.74;
       slot.life = 0;
       slot.maxLife = 0.58 + Math.random() * 0.65;
@@ -296,7 +301,8 @@ export class ArenaPhysics25D {
   }
 
   stepAndRender(ctx: CanvasRenderingContext2D, dtRaw: number): void {
-    const dt = Math.min(0.05, Math.max(0.001, dtRaw));
+    if (typeof document !== "undefined" && document.hidden) return;
+    const dt = Math.min(0.033, Math.max(0.001, dtRaw));
     ctx.clearRect(0, 0, this.width, this.height);
     if (this.reducedMotion) return;
 
@@ -420,10 +426,12 @@ export class ArenaPhysics25D {
       // Floor collision & bounce damping
       if (d.z <= 0) {
         d.z = 0;
-        if (Math.abs(d.vz) > 28) {
+        if (d.bounces < 2 && Math.abs(d.vz) > 36) {
           d.vz = -d.vz * d.bounce;
+          d.bounces += 1;
         } else {
           d.vz = 0;
+          d.bounces = 2;
         }
         d.vx *= d.friction;
         d.vy *= d.friction;

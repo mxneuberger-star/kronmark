@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } f
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, setBattleZone, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, type ArtId, type ResKey } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -160,6 +160,12 @@ import {
   setTradeDiplomacy,
   getMarketQuotes,
   tradeMarketGood,
+  getStackProgression,
+  evolveUnitStack,
+  townCanRecruitUnit,
+  socketGnosisCore,
+  transmuteArtifacts,
+  toggleArtifactOvercharge,
   ORIGIN_DOCTRINES,
   ORIGIN_DOCTRINE_IDS,
   HERO_EPITHETS,
@@ -507,6 +513,10 @@ export function Kronmark() {
 
 
   const [showEco, setShowEco] = useState(false);
+  const [showReliquary, setShowReliquary] = useState(false);
+  const [relTab, setRelTab] = useState<"evo" | "forge">("evo");
+  const [transTarget, setTransTarget] = useState<ArtId | "">("");
+  const [transSac, setTransSac] = useState<ArtId | "">("");
   const [ecoTab, setEcoTab] = useState<"fortress" | "market">("fortress");
   const [ecoTownId, setEcoTownId] = useState<number | null>(null);
   const [ecoPickSlot, setEcoPickSlot] = useState<number | null>(null);
@@ -921,6 +931,14 @@ export function Kronmark() {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
           setShowEco((v) => !v);
           setShowTechTree(false);
+          setShowReliquary(false);
+        }
+      }
+      if ((e.key === "e" || e.key === "E") && document.activeElement?.tagName !== "INPUT") {
+        if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
+          setShowReliquary((v) => !v);
+          setShowTechTree(false);
+          setShowEco(false);
         }
       }
       if ((e.key === "t" || e.key === "T") && document.activeElement?.tagName !== "INPUT") {
@@ -1242,6 +1260,19 @@ export function Kronmark() {
             }}
           >
             🏛️ Reich
+          </button>
+          <button
+            className={`btn btn-tiny ${showReliquary ? "btn-primary" : ""}`}
+            title="Einheiten-Evolution (T1–T4) & Reliquiar-Schmiede öffnen (Taste E)"
+            disabled={state.mode !== "map" && state.mode !== "town"}
+            onClick={() => {
+              sfx("click");
+              setShowReliquary((v) => !v);
+              setShowTechTree(false);
+              setShowEco(false);
+            }}
+          >
+            🔮 Reliquiar
           </button>
           <button className="btn btn-tiny" onClick={toggleFullscreen}>
             {isFullscreen ? "Fenster" : "Vollbild"}
@@ -1927,6 +1958,260 @@ export function Kronmark() {
                 <button className="btn btn-primary mt-5" onClick={() => { sfx("transition"); dispatch({ type: "seat" }); }}>
                   Ich bin dran
                 </button>
+              </div>
+            </div>
+          );
+        })()}
+        {showReliquary && (state.mode === "map" || state.mode === "town") && (() => {
+          const hero = state.players[state.turn].hero;
+          const res = state.players[state.turn].resources;
+          const myTown = state.towns.find((t) => t.owner === state.turn) ?? null;
+          const equippedArts = Object.values(hero.worn).filter((a): a is ArtId => Boolean(a));
+          const allOwnedArts = Array.from(new Set<ArtId>([...equippedArts, ...hero.bag]));
+          const specialUnits: Array<{ id: UnitId; req: string }> = [
+            { id: "alchemist", req: "Nigredo-Raffinerie T2" },
+            { id: "automaton", req: "Schlacke-Schmiede T2" },
+            { id: "inquisitor", req: "Siegel-Kathedrale T2" },
+          ];
+          const evolvableCount = hero.army.filter((s) => s.count > 0 && getStackProgression(s).canEvolve).length;
+          return (
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm" onClick={() => setShowReliquary(false)}>
+              <div
+                className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
+                  <div>
+                    <h2 className="font-display text-lg text-gold">🔮 Einheiten-Evolution (T1–T4) &amp; Reliquiar-Schmiede</h2>
+                    <p className="text-xs text-muted">
+                      Verzweigende Trupp-Evolution, okkulte Spezial-Einheiten, Gnosis-Kerne, 2→1 Transmutation &amp; Überladung
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      className={`btn btn-tiny ${relTab === "evo" ? "btn-primary" : ""}`}
+                      onClick={() => { sfx("click"); setRelTab("evo"); }}
+                    >
+                      🛡️ Evolution {evolvableCount > 0 ? `(${evolvableCount} bereit!)` : ""}
+                    </button>
+                    <button
+                      className={`btn btn-tiny ${relTab === "forge" ? "btn-primary" : ""}`}
+                      onClick={() => { sfx("click"); setRelTab("forge"); }}
+                    >
+                      🔮 Reliquiar-Schmiede ({allOwnedArts.length})
+                    </button>
+                    <button className="btn btn-tiny" onClick={() => setShowReliquary(false)}>
+                      Schließen [E]
+                    </button>
+                  </div>
+                </div>
+
+                {relTab === "evo" ? (
+                  <div className="mt-3 flex flex-col gap-3">
+                    <div className="km-eco-panel">
+                      <strong className="mb-2 block text-xs text-gold">⚔️ Heer von {hero.name} — Veteranen-Ränge &amp; Evolution</strong>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {hero.army.filter((s) => s.count > 0).map((s, idx) => {
+                          const prog = getStackProgression(s);
+                          const uDef = UNITS[s.unitId];
+                          const pct = prog.nextXp ? Math.min(100, Math.round((prog.xp / prog.nextXp) * 100)) : 100;
+                          const evoDef = prog.evolution ? UNIT_EVOLUTIONS[prog.evolution] : null;
+                          return (
+                            <div key={`${s.unitId}-${idx}`} className="km-eco-slot">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <strong>
+                                  {s.count}× {evoDef ? evoDef.name : uDef.name}{" "}
+                                  <span className="text-gold">T{prog.rank} ({prog.title})</span>
+                                </strong>
+                                <span className="text-[11px] text-muted">
+                                  {prog.nextXp ? `${prog.xp}/${prog.nextXp} XP` : `${prog.xp} XP (MAX)`}
+                                </span>
+                              </div>
+                              <div className="my-1.5 h-2 w-full overflow-hidden rounded bg-white/10">
+                                <div style={{ width: `${pct}%`, height: "100%", background: prog.canEvolve ? "#c084fc" : "#d4a24c" }} />
+                              </div>
+                              {evoDef ? (
+                                <div className="text-[11px] text-sky-300">
+                                  ✦ Pfad {evoDef.path}: {evoDef.blurb} {prog.evolutionActive ? `· ${evoDef.effectBlurb}` : "(T3-Signatur ab Rang 3 aktiv)"}
+                                </div>
+                              ) : prog.canEvolve && prog.availableEvolutions.length > 0 ? (
+                                <div className="mt-1.5 flex flex-col gap-1">
+                                  <div className="text-[11px] font-semibold text-purple-300">✦ Verzweigung wählen (dauerhaft):</div>
+                                  {prog.availableEvolutions.map((eid) => {
+                                    const ed = UNIT_EVOLUTIONS[eid as EvolutionId];
+                                    return (
+                                      <button
+                                        key={eid}
+                                        className="btn btn-tiny btn-primary flex flex-col items-start text-left"
+                                        style={{ padding: "5px 7px", height: "auto" }}
+                                        onClick={() => {
+                                          sfx("build");
+                                          dispatch({ type: "replace", game: evolveUnitStack(state, s.unitId, eid as EvolutionId) });
+                                        }}
+                                      >
+                                        <span className="font-semibold">Pfad {ed.path}: {ed.name}</span>
+                                        <span className="text-[10px] opacity-90">{ed.blurb} · {ed.effectBlurb}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-muted">
+                                  {prog.rank < 2
+                                    ? `Ab Rang T2 (${VETERAN_RANKS[2].xpThreshold} XP) verzweigbare Evolution verfügbar.`
+                                    : "Spezial- oder Höchststufen-Trupp."}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="km-eco-panel">
+                      <strong className="mb-2 block text-xs text-gold">🧪 Grimdark-Spezial-Einheiten (Freischaltung über Festungs-Slots T2)</strong>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {specialUnits.map((su) => {
+                          const uDef = UNITS[su.id];
+                          const unlocked = myTown ? townCanRecruitUnit(myTown, su.id) : false;
+                          const unlockInfo = SPECIAL_UNIT_UNLOCKS[su.id as keyof typeof SPECIAL_UNIT_UNLOCKS];
+                          return (
+                            <div key={su.id} className="km-eco-slot">
+                              <div className="flex items-center justify-between text-xs">
+                                <strong className="text-gold">{uDef.name}</strong>
+                                <span className={unlocked ? "text-emerald-400 font-semibold" : "text-muted"}>
+                                  {unlocked ? "✓ Rekrutierbar" : `🔒 ${su.req}`}
+                                </span>
+                              </div>
+                              <div className="mt-1 text-[11px] text-muted">
+                                ANG {uDef.attack} · VER {uDef.defense} · LP {uDef.health} · {uDef.ranged ? "Fernkampf" : "Nahkampf"} · {uDef.cost.gold ?? 0}G
+                              </div>
+                              {unlockInfo && (
+                                <div className="mt-1 text-[10px] opacity-75">
+                                  Kette: {unlockInfo.chain} (ab T{unlockInfo.minTier})
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex flex-col gap-3">
+                    <div className="km-eco-panel">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <strong className="text-gold">🔮 Artefakte — Gnosis-Sockelung &amp; Okkulte Überladung</strong>
+                        <span className="text-[11px] text-muted">{OVERCHARGE_SPEC.blurb}</span>
+                      </div>
+                      {allOwnedArts.length === 0 ? (
+                        <div className="text-xs text-muted">Noch keine Artefakte im Besitz.</div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {allOwnedArts.map((artId) => {
+                            const art = ARTS[artId];
+                            const tier = (hero.gearTiers?.[artId] ?? 1) as ArtifactTier;
+                            const coreId = hero.gearCores?.[artId] ?? null;
+                            const overcharged = Boolean(hero.gearOvercharged?.[artId]);
+                            const isEq = equippedArts.includes(artId);
+                            return (
+                              <div key={artId} className="km-eco-slot">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <strong>
+                                    {art.name} <span className="text-gold">T{tier}</span>{" "}
+                                    <span className="text-[10px] text-muted">({isEq ? "Angelegt" : "Rucksack"})</span>
+                                  </strong>
+                                  <button
+                                    className={`btn btn-tiny ${overcharged ? "btn-primary" : ""}`}
+                                    title={OVERCHARGE_SPEC.blurb}
+                                    onClick={() => {
+                                      sfx("click");
+                                      dispatch({ type: "replace", game: toggleArtifactOvercharge(state, artId) });
+                                    }}
+                                  >
+                                    {overcharged ? "⚡ Überladen AN" : "⚡ Überladung"}
+                                  </button>
+                                </div>
+                                <div className="my-1 text-[11px] text-sky-300">
+                                  Gnosis-Kern: {coreId ? GNOSIS_CORES[coreId].name : "Keiner gesockelt (max. 1)"}
+                                </div>
+                                <div className="grid grid-cols-2 gap-1">
+                                  {GNOSIS_CORE_IDS.map((cid) => {
+                                    const cd = GNOSIS_CORES[cid];
+                                    const active = coreId === cid;
+                                    const canAfford = res.gold >= (cd.cost.gold ?? 0) && res.crystal >= (cd.cost.crystal ?? 0);
+                                    return (
+                                      <button
+                                        key={cid}
+                                        disabled={active || !canAfford}
+                                        className={`btn btn-tiny text-left ${active ? "btn-primary" : ""}`}
+                                        title={cd.blurb}
+                                        onClick={() => {
+                                          sfx("build");
+                                          dispatch({ type: "replace", game: socketGnosisCore(state, artId, cid as GnosisCoreId) });
+                                        }}
+                                      >
+                                        {cd.name} ({cd.cost.gold ?? 0}G)
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="km-eco-panel">
+                      <strong className="mb-1.5 block text-xs text-gold">⚗️ 2→1 Reliquiar-Transmutation (Rucksack-Artefakte gleicher Stufe → T+1)</strong>
+                      {hero.bag.length < 2 ? (
+                        <div className="text-xs text-muted">Lege mindestens zwei unangelegte Artefakte gleicher Stufe in den Rucksack, um sie aufzuwerten.</div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <select
+                            value={transTarget}
+                            onChange={(e) => setTransTarget(e.target.value as ArtId | "")}
+                            className="rounded border border-gold/35 bg-[#141016] px-2 py-1 text-xs text-parchment"
+                          >
+                            <option value="">Ziel-Artefakt wählen…</option>
+                            {hero.bag.map((a, idx) => (
+                              <option key={`t-${a}-${idx}`} value={a}>
+                                {ARTS[a].name} (T{hero.gearTiers?.[a] ?? 1})
+                              </option>
+                            ))}
+                          </select>
+                          <span>+ Opfer:</span>
+                          <select
+                            value={transSac}
+                            onChange={(e) => setTransSac(e.target.value as ArtId | "")}
+                            className="rounded border border-gold/35 bg-[#141016] px-2 py-1 text-xs text-parchment"
+                          >
+                            <option value="">Opfer-Artefakt wählen…</option>
+                            {hero.bag.map((a, idx) => (
+                              <option key={`s-${a}-${idx}`} value={a}>
+                                {ARTS[a].name} (T{hero.gearTiers?.[a] ?? 1})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            className="btn btn-tiny btn-primary"
+                            disabled={!transTarget || !transSac}
+                            onClick={() => {
+                              if (!transTarget || !transSac) return;
+                              sfx("build");
+                              dispatch({ type: "replace", game: transmuteArtifacts(state, transTarget, transSac) });
+                              setTransTarget("");
+                              setTransSac("");
+                            }}
+                          >
+                            ⚗️ Transmutieren (T+1)
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           );
