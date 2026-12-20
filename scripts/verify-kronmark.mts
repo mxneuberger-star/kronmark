@@ -187,6 +187,31 @@ import {
   getMarketQuotes,
   tradeMarketGood,
   resolveKnockback,
+  hasExpeditionOath,
+  getFortressBattlefieldContext,
+  getReliquaryDiscount,
+  getEffectiveSocketCost,
+  getEffectiveTransmuteCost,
+  detectLeadingTechBranch,
+  getSevenSealsSummary,
+  tickSevenSeals,
+  sealPleromaRift,
+  encodeShareSeed,
+  decodeShareSeed,
+  EXPEDITION_CHRONICLE_KEY,
+  buildExpeditionChronicleEntry,
+  recordExpeditionChronicle,
+  loadExpeditionChronicle,
+  clearExpeditionChronicle,
+  encodeFogBitset,
+  decodeFogBitset,
+  decodeFogBitsetLevels,
+  serializeSave,
+  deserializeSave,
+  SEVEN_SEALS_START_DAY,
+  SEVEN_SEALS_ARCHON_OATH_START_DAY,
+  EXPEDITION_OATHS,
+  EXPEDITION_OATH_IDS,
   evaluateCommanderIntent,
   getLordIntent,
   evaluateRoamerBehavior,
@@ -4492,6 +4517,421 @@ function totalHp(u: Combatant) {
     "Pass 17 Save/Load-Invarianz & Abwärtskompatibilität alter kronmark-v2-Saves (Richter AI4)",
     rt17Ok && legacy17Ok,
     `rt17=${rt17Ok}, legacy17=${legacy17Ok}`
+  );
+}
+
+
+// ── Pass 18: Phase-2 System-Synergien, Sieben Siegel, Schwüre, Bitset-Saves & 50-Tage-Fuzzer ──
+{
+  // 206. Festung <-> Schlachtfeld-Kopplung (Raffinerie -> Ölfässer, Kathedrale -> Archonten-Pylon + Parität, Unruhe -> Feuer-Trümmer)
+  let gF = ({ ...newGame(1801, "foe", 60), mode: "map" as const });
+  const t0 = gF.towns[0];
+  t0.economy = getTownEconomy(gF, t0.id);
+  t0.economy.slots[0] = { chain: "refinery", tier: 2, building: null };
+  t0.economy.slots[1] = { chain: "cathedral", tier: 2, building: null };
+  t0.economy.order = -40;
+  // Monster direkt neben Festung platzieren & Kampf auslösen
+  const tx = t0.x + 1;
+  const ty = t0.y;
+  gF.terrain[ty * gF.w + tx] = "grass";
+  gF.players[0].hero.x = t0.x;
+  gF.players[0].hero.y = t0.y;
+  gF.players[0].hero.mp = 20;
+  gF.monsters = [{ x: tx, y: ty, name: "Grenz-Plünderer", army: [{ unitId: "bandit", count: 8 }] }];
+  const gFCombat = tryMove(gF, tx, ty);
+  const fc = gFCombat.combat;
+  const fortCtx = fc?.fortressContext;
+  const hasExtraOil = (fc?.props?.filter((p) => p.id.startsWith("fort-oil-") && p.kind === "oil_barrel").length ?? 0) === 2;
+  const hasPylon = Boolean(fc?.props?.some((p) => p.id === "fort-archon-pylon" && p.allyAura && p.side === 0));
+  const fireEdgeCount = fc?.grid?.filter((tile) => tile.surface === "fire").length ?? 0;
+
+  // Parität preview() === strike() MIT aktivem Archonten-Pylon & Unruhe-Malus
+  let fortParityOk = false;
+  if (fc) {
+    fc.cursor = 0;
+    fc.order = [0, 1];
+    fc.units[0].side = 0;
+    fc.units[0].x = 3;
+    fc.units[0].y = 2;
+    fc.units[1].side = 1;
+    fc.units[1].x = 4;
+    fc.units[1].y = 2;
+    const pFort = preview(gFCombat, 1);
+    const afterFort = attackTarget(gFCombat, 1);
+    fortParityOk =
+      pFort != null &&
+      afterFort.combat?.lastAction != null &&
+      pFort.hit === afterFort.combat.lastAction.dmg &&
+      Boolean(pFort.note?.includes("Archonten-Pylon"));
+  }
+  check(
+    "Pass 18 Festung <-> Schlachtfeld: Raffinerie-Ölfässer, Kathedralen-Pylon (+1 ANG/VER & Parität) & Unruhe-Trümmer",
+    Boolean(fortCtx) && hasExtraOil && hasPylon && fireEdgeCount >= 2 && fortParityOk,
+    `oil=${hasExtraOil}, pylon=${hasPylon}, fireTiles=${fireEdgeCount}, parity=${fortParityOk}`
+  );
+
+  // 207. Raffinations-Edikt (nigredo_harvest) Reliquiar-Rabatt & Anti-Goldschleifen-Invariante
+  let gRel = ({ ...newGame(1802, "foe", 60), mode: "map" as const });
+  gRel.players[0].resources = { gold: 4000, wood: 50, ore: 50, crystal: 30, gems: 20 };
+  gRel.players[0].hero.bag = ["sword", "mace", "shield"];
+  const baseSock = getEffectiveSocketCost(gRel, "nigredo_lens");
+  const baseTrans = getEffectiveTransmuteCost(gRel, 1);
+  gRel = setProvinceEdict(gRel, gRel.towns[0].id, "nigredo_harvest");
+  const disc = getReliquaryDiscount(gRel, 0);
+  const discSock = getEffectiveSocketCost(gRel, "nigredo_lens");
+  const discTrans = getEffectiveTransmuteCost(gRel, 1);
+  const goldBeforeSock = gRel.players[0].resources.gold;
+  gRel = socketGnosisCore(gRel, "shield", "nigredo_lens");
+  const goldSpentSock = goldBeforeSock - gRel.players[0].resources.gold;
+  const sellBeforeSum = gearSellValue(gRel.players[0].hero, "sword") + gearSellValue(gRel.players[0].hero, "mace");
+  gRel = transmuteArtifacts(gRel, "sword", "mace");
+  const sellAfter = gearSellValue(gRel.players[0].hero, "sword");
+  const noGoldLoop = sellAfter <= Math.floor(sellBeforeSum * TRANSMUTE_SELL_CAP_RATIO);
+  check(
+    "Pass 18 Reliquiar-Synergie: nigredo_harvest gibt 25 %-Rabatt bei strikter 85 %-Verkaufssperre",
+    disc.edictActive &&
+      disc.discountPct === 25 &&
+      (discSock.gold ?? 0) < (baseSock.gold ?? 0) &&
+      (discTrans.gold ?? 0) < (baseTrans.gold ?? 0) &&
+      goldSpentSock === (discSock.gold ?? 0) &&
+      noGoldLoop,
+    `disc=${disc.discountPct}%, spent=${goldSpentSock}, sellAfter=${sellAfter} <= ${Math.floor(sellBeforeSum * TRANSMUTE_SELL_CAP_RATIO)}`
+  );
+
+  // 208. Fürst-Calder-Tech-Konter (Ökonomie / Elementar / Kriegskunst)
+  const gTc = ({ ...newGame(1803, "foe", 60), mode: "map" as const });
+  gTc.players[0].research = { completed: ["eco_levy", "eco_guild"], active: null };
+  const leadEco = detectLeadingTechBranch(gTc, 0);
+  const aiEco = evaluateCommanderIntent(gTc, gTc.lord!);
+  gTc.players[0].research = { completed: ["ele_oils", "ele_conduct"], active: null };
+  const leadElem = detectLeadingTechBranch(gTc, 0);
+  const aiElem = evaluateCommanderIntent(gTc, gTc.lord!);
+  check(
+    "Pass 18 Fürst-Calder-Tech-Konter: Erkennt führenden Tech-Zweig & passt Utility-KI deterministisch an",
+    leadEco.branch === "economy" &&
+      aiEco.counterBranch === "economy" &&
+      leadElem.branch === "elemental" &&
+      aiElem.counterBranch === "elemental" &&
+      typeof aiElem.counterStrategy === "string",
+    `eco=${aiEco.counterBranch}, elem=${aiElem.counterBranch}`
+  );
+
+  // 209. Endgame-Krise „Die Sieben Siegel des Demiurgen“ (Solo + Koop-Synchron-Tore)
+  let gSeals = ({ ...newGame(1804, "foe", 60), mode: "map" as const });
+  const dormant = getSevenSealsSummary(gSeals);
+  gSeals.day = SEVEN_SEALS_START_DAY;
+  tickSevenSeals(gSeals);
+  const after1 = getSevenSealsSummary(gSeals);
+  const rift1 = after1.activeRifts[0];
+  gSeals.players[0].resources = { gold: 3000, wood: 30, ore: 30, crystal: 20, gems: 10 };
+  gSeals.players[0].hero.x = rift1.x;
+  gSeals.players[0].hero.y = rift1.y;
+  gSeals = sealPleromaRift(gSeals, rift1.id);
+  // Öffne Siegel 2 & 3 und schließe alle -> Phase "sealed"
+  gSeals.day += 4;
+  tickSevenSeals(gSeals);
+  const rift2 = gSeals.sevenSeals!.activeRifts.find((r) => !r.sealed)!;
+  gSeals.players[0].hero.x = rift2.x;
+  gSeals.players[0].hero.y = rift2.y;
+  gSeals = sealPleromaRift(gSeals, rift2.id);
+  gSeals.day += 4;
+  tickSevenSeals(gSeals);
+  const rift3 = gSeals.sevenSeals!.activeRifts.find((r) => !r.sealed)!;
+  gSeals.players[0].hero.x = rift3.x;
+  gSeals.players[0].hero.y = rift3.y;
+  gSeals = sealPleromaRift(gSeals, rift3.id);
+  const soloSealed = gSeals.sevenSeals?.phase === "sealed" && gSeals.sevenSeals.sealedCount === 3;
+
+  // Koop-Synchron-Tor (Siegel II erzeugt 2 gekoppelte Risse)
+  let gCoopSeals = ({ ...newGame(1805, "foe", 60, "kronmark", undefined, true), mode: "map" as const });
+  gCoopSeals.day = SEVEN_SEALS_START_DAY;
+  tickSevenSeals(gCoopSeals);
+  gCoopSeals.day += 4;
+  tickSevenSeals(gCoopSeals);
+  const pairedA = gCoopSeals.sevenSeals!.activeRifts.find((r) => r.sealIndex === 2 && r.pairedRiftId != null)!;
+  const pairedB = gCoopSeals.sevenSeals!.activeRifts.find((r) => r.id === pairedA.pairedRiftId)!;
+  gCoopSeals.players[0].resources = { gold: 1000, wood: 10, ore: 10, crystal: 10, gems: 5 };
+  gCoopSeals.players[1].resources = { gold: 1000, wood: 10, ore: 10, crystal: 10, gems: 5 };
+  gCoopSeals.players[0].hero.x = pairedA.x;
+  gCoopSeals.players[0].hero.y = pairedA.y;
+  gCoopSeals.turn = 0;
+  gCoopSeals = sealPleromaRift(gCoopSeals, pairedA.id); // P1 kanalisiert
+  const p1Channeled = gCoopSeals.sevenSeals!.activeRifts.find((r) => r.id === pairedA.id)!.channeledBy === 0;
+  gCoopSeals.players[1].hero.x = pairedB.x;
+  gCoopSeals.players[1].hero.y = pairedB.y;
+  gCoopSeals.turn = 1;
+  gCoopSeals = sealPleromaRift(gCoopSeals, pairedB.id); // P2 schließt synchron
+  const coopSynced =
+    p1Channeled &&
+    gCoopSeals.sevenSeals!.coopSyncCount === 1 &&
+    gCoopSeals.sevenSeals!.activeRifts.find((r) => r.id === pairedA.id)!.sealed &&
+    gCoopSeals.sevenSeals!.activeRifts.find((r) => r.id === pairedB.id)!.sealed;
+
+  check(
+    "Pass 18 Endgame-Krise „Die Sieben Siegel“: Solo-Eskalation & Versiegelung + Koop-Synchron-Tore",
+    dormant.phase === "dormant" && after1.openedSeals === 1 && soloSealed && coopSynced,
+    `soloSealed=${soloSealed}, coopSynced=${coopSynced}`
+  );
+
+  // 210. Expeditions-Schwüre (burning_march, iron_tithe, archon_silence)
+  let gOath = ({
+    ...newGame(1806, "foe", 60, "kronmark", { oaths: ["burning_march", "iron_tithe", "archon_silence"] }),
+    mode: "map" as const,
+  });
+  const tributeBlocked = diplomacyAction(gOath, "tribute").note.includes("Schweigen der Archonten");
+  gOath.day = SEVEN_SEALS_ARCHON_OATH_START_DAY;
+  tickSevenSeals(gOath);
+  const earlySeal = gOath.sevenSeals?.openedSeals === 1;
+  const oathDisc = getReliquaryDiscount(gOath, 0);
+  check(
+    "Pass 18 Expeditions-Schwüre: Tribut-Sperre, frühe Siegel-Krise (Tag 22) & Reliquiar-Rabatt",
+    hasExpeditionOath(gOath, "burning_march") &&
+      tributeBlocked &&
+      earlySeal &&
+      oathDisc.oathActive &&
+      oathDisc.discountPct === 20,
+    `tributeBlocked=${tributeBlocked}, earlySeal=${earlySeal}, oathDisc=${oathDisc.discountPct}%`
+  );
+
+  // 211. Teilbare Karten-Seed-Codes & Expeditions-Chronik
+  const shareCode = encodeShareSeed({
+    size: 84,
+    seed: 180699,
+    difficulty: "iron",
+    coop: true,
+    oaths: ["burning_march", "archon_silence"],
+  });
+  const decoded = decodeShareSeed(shareCode);
+  const invalidDecoded = decodeShareSeed("BROKEN-CODE");
+  clearExpeditionChronicle();
+  const chrEntry = recordExpeditionChronicle(gOath, "sealed");
+  const chrList = loadExpeditionChronicle();
+  check(
+    "Pass 18 Wiederspielwert: Share-Seed-Code Roundtrip & Expeditions-Chronik",
+    decoded != null &&
+      decoded.size === 84 &&
+      decoded.seed === 180699 &&
+      decoded.difficulty === "iron" &&
+      decoded.coop === true &&
+      decoded.oaths.length === 2 &&
+      invalidDecoded === null &&
+      chrList.length === 1 &&
+      chrList[0].shareCode === chrEntry.shareCode &&
+      chrEntry.score > 1000,
+    `code=${shareCode}, score=${chrEntry.score}`
+  );
+
+  // 212. 256×256 Savegame-Bitset-Kompression (>= 80 % kleiner vs Roh-JSON) & Alt-Save-Kompatibilität
+  const levelsSample = [0, 1, 2, 0, 2, 1, 0, 2, 1, 1, 2, 0];
+  const encLevels = encodeFogBitset(levelsSample);
+  const decLevels = Array.from(decodeFogBitsetLevels(encLevels, levelsSample.length));
+  const levelsLossless = levelsSample.every((v, i) => decLevels[i] === v);
+
+  const g256 = ({ ...newGame(1807, "foe", 256), mode: "map" as const });
+  const rawSeenJsonBytes = JSON.stringify(g256.seen).length;
+  const compressedSaveStr = serializeSave(g256);
+  const compressedSeenBytes = JSON.stringify(JSON.parse(compressedSaveStr).seen).length;
+  const seenReductionPct = Math.round((1 - compressedSeenBytes / rawSeenJsonBytes) * 1000) / 10;
+  const fullSaveReductionPct = Math.round((1 - compressedSaveStr.length / (rawSeenJsonBytes + 20000)) * 1000) / 10;
+  const rt256 = deserializeSave(compressedSaveStr);
+  let seenMatches = rt256 != null && rt256.seen[0].length === 65536 && rt256.seen[1].length === 65536;
+  if (seenMatches && rt256) {
+    for (let i = 0; i < 65536; i++) {
+      if (rt256.seen[0][i] !== g256.seen[0][i] || rt256.seen[1][i] !== g256.seen[1][i]) {
+        seenMatches = false;
+        break;
+      }
+    }
+  }
+  // Abwärtskompatibilität: Alt-Save mit normalen boolean[]-Sicht-Arrays (ohne Bitset)
+  const gLegacySmall = ({ ...newGame(1808, "foe", 36), mode: "map" as const });
+  const legacyObj = { ...gLegacySmall };
+  const legacyLoaded = deserializeSave(JSON.stringify(legacyObj));
+  const legacyArrayOk = legacyLoaded != null && legacyLoaded.w === 36 && legacyLoaded.seen[0].length === 36 * 36;
+  console.log(
+    `[Pass 18 Save 256x256] rawSeen=${rawSeenJsonBytes}B, bitsetSeen=${compressedSeenBytes}B (-${seenReductionPct}%), fullSave=${compressedSaveStr.length}B (-${fullSaveReductionPct}%)`
+  );
+  check(
+    "Pass 18 Savegame-Bitset (256×256): Verlustfreies 2-Bit-Base64-Roundtrip, >= 80 % Kompression & Alt-Save-Kompatibilität",
+    levelsLossless && seenMatches && seenReductionPct >= 80 && fullSaveReductionPct >= 75 && legacyArrayOk,
+    `seenRed=${seenReductionPct}%, fullRed=${fullSaveReductionPct}%, lossless=${seenMatches}, legacy=${legacyArrayOk}`
+  );
+
+  // 213. 50-Tage-Makro-Balance- & Determinismus-Fuzzer (Solo)
+  function run50DayFuzzer(seed: number, coop: boolean) {
+    let g = ({
+      ...newGame(seed, "foe", 60, "kronmark", { oaths: ["burning_march"] }, coop),
+      mode: "map" as const,
+    });
+    g.players[0].hero.bag = ["sword", "mace", "shield"];
+    g.players[0].resources.crystal += 6;
+    let nanFound = false;
+    let parityChecks = 0;
+    let parityOk = true;
+    let aiMsSum = 0;
+    let aiMsSamples = 0;
+    let maxGoldSeen = 0;
+
+    const checkFinite = (st: Game) => {
+      for (const p of st.players) {
+        for (const v of Object.values(p.resources)) {
+          if (!Number.isFinite(v)) nanFound = true;
+        }
+        if (p.resources.gold > maxGoldSeen) maxGoldSeen = p.resources.gold;
+      }
+      if (st.marketState) {
+        for (const v of Object.values(st.marketState.priceIndex)) {
+          if (!Number.isFinite(v) || v < MARKET_MIN_INDEX - 0.001 || v > MARKET_MAX_INDEX + 0.001) nanFound = true;
+        }
+      }
+    };
+
+    for (let day = 1; day <= 50; day++) {
+      // Spieler 1 Makro-Aktionen (deterministisch je Tag)
+      const t0 = g.towns.find((t) => t.owner === 0);
+      if (t0) {
+        if (day === 1) g = startSlotBuild(g, t0.id, 0, "refinery");
+        if (day === 4) g = setTownTax(g, t0.id, "high");
+        if (day === 6) g = setProvinceEdict(g, t0.id, "nigredo_harvest");
+        if (day === 10) g = startSlotBuild(g, t0.id, 1, "cathedral");
+        if (day === 15) g = setTownTax(g, t0.id, "normal");
+      }
+      if (day === 2) g = startResearch(g, "eco_levy");
+      if (day === 8) g = startResearch(g, "war_drill");
+      if (day === 9) g = socketGnosisCore(g, "shield", "nigredo_lens");
+      if (day === 11) g = toggleArtifactOvercharge(g, "shield");
+      if (day === 12) g = transmuteArtifacts(g, "sword", "mace");
+      if (day === 14 && g.players[0].resources.gold >= 400) {
+        g = tradeMarketGood(g, "wood", "buy", 2);
+      }
+      if (day === 16) {
+        const pike = g.players[0].hero.army.find((s) => s.unitId === "pike");
+        if (pike) {
+          pike.xp = 150;
+          pike.rank = 2;
+          g = evolveUnitStack(g, "pike", "halberd_guard");
+        }
+      }
+      if (day === 25) {
+        const snap = serializeSave(g);
+        const restored = deserializeSave(snap);
+        if (!restored || restored.day !== g.day) nanFound = true;
+        else g = restored;
+      }
+      if (day === 30 && g.sevenSeals && g.sevenSeals.activeRifts.length > 0) {
+        const openRift = g.sevenSeals.activeRifts.find((r) => !r.sealed);
+        if (openRift) {
+          g.players[0].hero.x = openRift.x;
+          g.players[0].hero.y = openRift.y;
+          g = sealPleromaRift(g, openRift.id);
+        }
+      }
+      // Deterministisches Fuzzer-Gefecht an Tag 20 & 40 für preview() === strike() Parität
+      if (day === 20 || day === 40) {
+        const gFight = structuredClone(g);
+        const nearTown = gFight.towns[0];
+        const fx = Math.min(gFight.w - 2, nearTown.x + 1);
+        const fy = nearTown.y;
+        gFight.terrain[fy * gFight.w + fx] = "grass";
+        gFight.players[0].hero.x = nearTown.x;
+        gFight.players[0].hero.y = nearTown.y;
+        gFight.players[0].hero.mp = 20;
+        gFight.monsters = [{ x: fx, y: fy, name: "Fuzzer-Wächter", army: [{ unitId: "bandit", count: 10 }] }];
+        const inCombat = tryMove(gFight, fx, fy);
+        if (inCombat.combat) {
+          inCombat.combat.cursor = 0;
+          inCombat.combat.order = [0, 1];
+          inCombat.combat.units[0].side = 0;
+          inCombat.combat.units[0].x = 3;
+          inCombat.combat.units[0].y = 2;
+          inCombat.combat.units[1].side = 1;
+          inCombat.combat.units[1].x = 4;
+          inCombat.combat.units[1].y = 2;
+          const pv = preview(inCombat, 1);
+          const st = attackTarget(inCombat, 1);
+          parityChecks += 1;
+          if (!pv || !st.combat?.lastAction || pv.hit !== st.combat.lastAction.dmg) {
+            parityOk = false;
+          }
+        }
+      }
+
+      // Zug beenden -> Spieler 2
+      g = takeSeat(endTurn(g));
+      if (coop && day === 3) {
+        g = startResearch(g, "ele_oils");
+      }
+      if (coop && day === 34 && g.sevenSeals) {
+        const paired = g.sevenSeals.activeRifts.find((r) => !r.sealed && r.pairedRiftId != null);
+        if (paired) {
+          g.players[1].hero.x = paired.x;
+          g.players[1].hero.y = paired.y;
+          g = sealPleromaRift(g, paired.id);
+        }
+      }
+      // Tag beenden -> neuer Tag
+      g = takeSeat(endTurn(g));
+      if (g.aiTelemetry) {
+        aiMsSum += g.aiTelemetry.lastDayMs;
+        aiMsSamples += 1;
+      }
+      checkFinite(g);
+    }
+
+    const avgAiMs = aiMsSamples > 0 ? Number((aiMsSum / aiMsSamples).toFixed(3)) : 0;
+    return {
+      day: g.day,
+      nanFound,
+      parityChecks,
+      parityOk,
+      avgAiMs,
+      maxGoldSeen,
+      goldP0: g.players[0].resources.gold,
+      goldP1: g.players[1].resources.gold,
+      sealsOpened: g.sevenSeals?.openedSeals ?? 0,
+      sealsSealed: g.sevenSeals?.sealedCount ?? 0,
+      calderPos: g.lord ? `${g.lord.x},${g.lord.y}:${g.lord.aiState?.intent ?? "none"}` : "none",
+      marketSnap: g.marketState ? JSON.stringify(g.marketState.priceIndex) : "",
+    };
+  }
+
+  const soloRunA = run50DayFuzzer(1850, false);
+  const soloRunB = run50DayFuzzer(1850, false);
+  const soloDeterministic = JSON.stringify({ ...soloRunA, avgAiMs: 0 }) === JSON.stringify({ ...soloRunB, avgAiMs: 0 });
+  console.log(
+    `[Pass 18 Fuzzer Solo 50d] day=${soloRunA.day}, goldP0=${soloRunA.goldP0}, maxGold=${soloRunA.maxGoldSeen}, seals=${soloRunA.sealsOpened}/${soloRunA.sealsSealed}, avgAi=${soloRunA.avgAiMs}ms, parity=${soloRunA.parityChecks}/${soloRunA.parityOk}`
+  );
+  check(
+    "Pass 18 50-Tage-Fuzzer (Solo): 0 NaN, 0 Softlocks, keine Gold-Inflation, AI <= 5 ms, 100 % Parität & Determinismus",
+    soloRunA.day === 51 &&
+      !soloRunA.nanFound &&
+      soloRunA.maxGoldSeen < 150000 &&
+      soloRunA.avgAiMs <= 5 &&
+      soloRunA.parityChecks === 2 &&
+      soloRunA.parityOk &&
+      soloRunA.sealsOpened >= 5 &&
+      soloDeterministic,
+    `day=${soloRunA.day}, maxGold=${soloRunA.maxGoldSeen}, avgAi=${soloRunA.avgAiMs}ms, det=${soloDeterministic}`
+  );
+
+  // 214. 50-Tage-Makro-Balance- & Determinismus-Fuzzer (Koop)
+  const coopRunA = run50DayFuzzer(1851, true);
+  const coopRunB = run50DayFuzzer(1851, true);
+  const coopDeterministic = JSON.stringify({ ...coopRunA, avgAiMs: 0 }) === JSON.stringify({ ...coopRunB, avgAiMs: 0 });
+  console.log(
+    `[Pass 18 Fuzzer Koop 50d] day=${coopRunA.day}, goldP0=${coopRunA.goldP0}, goldP1=${coopRunA.goldP1}, seals=${coopRunA.sealsOpened}/${coopRunA.sealsSealed}, avgAi=${coopRunA.avgAiMs}ms`
+  );
+  check(
+    "Pass 18 50-Tage-Fuzzer (Koop): 0 NaN, 0 Softlocks, keine Gold-Inflation, AI <= 5 ms, 100 % Parität & Determinismus",
+    coopRunA.day === 51 &&
+      !coopRunA.nanFound &&
+      coopRunA.maxGoldSeen < 150000 &&
+      coopRunA.avgAiMs <= 5 &&
+      coopRunA.parityChecks === 2 &&
+      coopRunA.parityOk &&
+      coopRunA.sealsOpened >= 5 &&
+      coopDeterministic,
+    `day=${coopRunA.day}, maxGold=${coopRunA.maxGoldSeen}, avgAi=${coopRunA.avgAiMs}ms, det=${coopDeterministic}`
   );
 }
 

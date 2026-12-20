@@ -136,6 +136,24 @@ import {
   type DiplomacyStance,
   type WorldRumorCategory,
   type WorldRumorDe,
+  FORTRESS_BATTLEFIELD_RADIUS,
+  NIGREDO_RELIQUARY_DISCOUNT_PCT,
+  IRON_TITHE_RELIQUARY_DISCOUNT_PCT,
+  MAX_RELIQUARY_DISCOUNT_PCT,
+  SEVEN_SEALS_START_DAY,
+  SEVEN_SEALS_ARCHON_OATH_START_DAY,
+  SEVEN_SEALS_INTERVAL_DAYS,
+  SEVEN_SEALS_MAX_SEALS,
+  SEVEN_SEALS_RIFT_SEAL_COST,
+  SEVEN_SEALS_DEFS,
+  SEAL_PHASE_LABELS_DE,
+  EXPEDITION_OATH_IDS,
+  EXPEDITION_OATHS,
+  CALDER_TECH_COUNTER_DE,
+  type SealCrisisPhase,
+  type SealDef,
+  type ExpeditionOathId,
+  type ExpeditionOathDef,
 } from "./content";
 
 export const MAP_W = 84;
@@ -231,6 +249,8 @@ export interface CommanderAiState {
   lockTurnsLeft: number;
   lockUntilDay: number;
   evaluatedDay: number;
+  counterBranch?: TechBranch | null;
+  counterStrategy?: string;
 }
 
 export interface MemoryEntry {
@@ -536,6 +556,20 @@ export interface CombatProp {
   x?: number;
   y?: number;
   hp?: number;
+  allyAura?: boolean;
+}
+
+export interface FortressBattlefieldContext {
+  townId: number;
+  townName: string;
+  owner: 0 | 1;
+  extraOilBarrels: number;
+  hasArchonPylon: boolean;
+  archonPylonSide: Side | null;
+  burningRubbleTiles: number;
+  unrestMoralePenalty: boolean;
+  distance: number;
+  summaryLabels: string[];
 }
 
 export interface Combat {
@@ -570,6 +604,7 @@ export interface Combat {
   catalystUsed?: boolean;
   vanguardBlockUsed?: Record<Side, boolean>;
   initialFoePower?: number;
+  fortressContext?: FortressBattlefieldContext | null;
 }
 
 export interface CombatAction {
@@ -654,6 +689,60 @@ export interface Game {
   worldTicker?: WorldTickerEntry[];
   worldBoss?: WorldBossState | null;
   aiTelemetry?: { lastDayMs: number; fieldsComputed: number; roamersMoved: number; day: number };
+  oaths?: ExpeditionOathId[];
+  sevenSeals?: SevenSealsState | null;
+}
+
+export interface PleromaRift {
+  id: string;
+  sealIndex: number;
+  x: number;
+  y: number;
+  sectorLabel: string;
+  sealed: boolean;
+  sealedBy?: 0 | 1 | null;
+  sealedDay?: number;
+  pairedRiftId?: string | null;
+  channeledBy?: 0 | 1 | null;
+  channeledDay?: number | null;
+}
+
+export interface SevenSealsState {
+  phase: SealCrisisPhase;
+  openedSeals: number;
+  sealedCount: number;
+  activeRifts: PleromaRift[];
+  marketPressurePct: number;
+  bossEnragePct: number;
+  startedDay: number | null;
+  resolvedDay: number | null;
+  lastSealDay: number;
+  coopSyncRequired: boolean;
+  coopSyncCount: number;
+}
+
+export interface ShareSeedPayload {
+  size: number;
+  seed: number;
+  difficulty: Difficulty;
+  coop: boolean;
+  oaths: ExpeditionOathId[];
+}
+
+export interface ExpeditionChronicleEntry {
+  id: string;
+  shareCode: string;
+  seed: number;
+  size: number;
+  difficulty: Difficulty;
+  coop: boolean;
+  oaths: ExpeditionOathId[];
+  outcome: "victory" | "defeat" | "sealed" | "ongoing";
+  days: number;
+  sealsSealed: number;
+  score: number;
+  heroName: string;
+  recordedAtDay: number;
 }
 
 function cloneGame(state: Game): Game {
@@ -1841,7 +1930,8 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
   }
   if (result === "win") {
     const defeatedPower = Math.max(0, c.initialFoePower ?? c.prize * 4);
-    const unitXpGain = Math.max(15, Math.min(120, Math.round(defeatedPower * 0.15)));
+    const baseUnitXp = Math.max(15, Math.min(120, Math.round(defeatedPower * 0.15)));
+    const unitXpGain = hasExpeditionOath(g, "archon_silence") ? Math.round(baseUnitXp * 1.5) : baseUnitXp;
     g.players[me].hero.army = armyOf(c.units, 0).map((st) => {
       const prevXp = Math.max(0, Math.floor(st.xp ?? 0));
       const prevRank = (st.rank ?? rankForXp(prevXp)) as VetRank;
@@ -1893,6 +1983,11 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       g.players[me].resources.gold += bonusGold;
       pushLog(g, `Plünderer-Beute: +${bonusGold} Gold.`);
     }
+    if (hasExpeditionOath(g, "burning_march") && c.prize > 0) {
+      const oathGold = Math.max(30, Math.round(c.prize * 0.25) * 4);
+      g.players[me].resources.gold += oathGold;
+      pushLog(g, `Brennende Mark: +${oathGold} Gold Kampf-Beute.`);
+    }
     reveal(g, me);
     g.combat = null;
     g.mode = "map";
@@ -1933,6 +2028,12 @@ function sideBonus(g: Game, side: 0 | 1, stat: "attack" | "defense") {
   }
   if (stat === "attack" && hero.doctrine === "blood_mercenary") {
     val += 1;
+  }
+  if (g.combat?.props?.some((p) => p.intact && p.allyAura && p.side === side)) {
+    val += 1;
+  }
+  if (stat === "attack" && g.combat?.fortressContext?.unrestMoralePenalty && g.combat.fortressContext.owner === pIdx) {
+    val -= 1;
   }
   return val;
 }
@@ -2141,6 +2242,8 @@ export function preview(
     ranged && surfaceOf(c, def.side) === "steam" ? "Dampfnebel −15 %" : "",
     isFlanking(c, att, def, heroForSide(g, def.side)) ? "Flanke" : "",
     c.exposed === target ? "bloß" : "",
+    c.props?.some((p) => p.intact && p.allyAura && p.side === att.side) ? "Archonten-Pylon (+1)" : "",
+    c.fortressContext?.unrestMoralePenalty && c.fortressContext.owner === g.turn ? "Provinz-Unruhe (−1 ANG)" : "",
   ].filter(Boolean);
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"));
   if (volley) {
@@ -2768,13 +2871,31 @@ function beginCombat(
     const side: Side = i < 2 ? 1 : pKind === "water_cask" ? 0 : 1;
     props.push({ id: `prop-${i}`, kind: pKind, side, intact: true });
   }
+  const fortressContext = getFortressBattlefieldContext(g, destX, destY, g.turn);
+  const extraOilCount = (fortressContext?.extraOilBarrels ?? 0) + (hasExpeditionOath(g, "burning_march") ? 2 : 0);
+  for (let i = 0; i < extraOilCount; i++) {
+    props.push({ id: `fort-oil-${i}`, kind: "oil_barrel", side: 1, intact: true });
+  }
+  if (fortressContext?.hasArchonPylon && fortressContext.archonPylonSide != null) {
+    props.push({
+      id: "fort-archon-pylon",
+      kind: "rune_pylon",
+      side: fortressContext.archonPylonSide,
+      intact: true,
+      allyAura: true,
+    });
+  }
+  const startLogLine = terrainNote ? `Das Feld ist offen (${terrainNote}).` : "Das Feld ist offen.";
+  const combatLog = fortressContext?.summaryLabels.length
+    ? [`Festungs-Einfluss (${fortressContext.townName}): ${fortressContext.summaryLabels.join(" · ")}`, startLogLine]
+    : [startLogLine];
   g.combat = {
     units,
     order: orderOf(units),
     cursor: 0,
     round: 1,
     terrain: fieldTerrain,
-    log: [terrainNote ? `Das Feld ist offen (${terrainNote}).` : "Das Feld ist offen."],
+    log: combatLog,
     kind,
     monsterIndex,
     destX,
@@ -2794,6 +2915,7 @@ function beginCombat(
     catalystUsed: false,
     vanguardBlockUsed: { 0: false, 1: false },
     initialFoePower: power(enemy),
+    fortressContext,
   };
   initCombatGrid(g, g.combat, propSeed);
   g.mode = "combat";
@@ -4048,6 +4170,7 @@ export function endTurn(state: Game): Game {
   const fieldsComputed = actLord(g);
   const roamersMoved = evaluateRoamerBehavior(g);
   tickWorldBoss(g);
+  tickSevenSeals(g);
   emitDailyWorldRumors(g);
   const aiElapsed = Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - aiT0);
   g.aiTelemetry = {
@@ -4266,6 +4389,7 @@ export interface HeroConfig {
   crest?: string;
   epithet?: string;
   heroCfgP2?: HeroConfig;
+  oaths?: ExpeditionOathId[];
 }
 
 export function newGame(
@@ -4822,6 +4946,9 @@ export function newGame(
     activeMerchantId: null,
     quests: [],
     event: null,
+    oaths: Array.isArray(heroCfg?.oaths)
+      ? Array.from(new Set(heroCfg.oaths.filter((o): o is ExpeditionOathId => (EXPEDITION_OATH_IDS as readonly string[]).includes(o))))
+      : [],
   };
   if (difficulty === "relaxed") {
     for (const p of game.players) {
@@ -4946,13 +5073,110 @@ function decodeSeenHex(hex: string, len: number): boolean[] {
   return out;
 }
 
+const B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const B64_LOOKUP = (() => {
+  const arr = new Int16Array(128).fill(-1);
+  for (let i = 0; i < B64_ALPHABET.length; i++) arr[B64_ALPHABET.charCodeAt(i)] = i;
+  return arr;
+})();
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    out += B64_ALPHABET[b0 >> 2];
+    out += B64_ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
+    out += i + 1 < bytes.length ? B64_ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : "=";
+    out += i + 2 < bytes.length ? B64_ALPHABET[b2 & 63] : "=";
+  }
+  return out;
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  let cleanLen = b64.length;
+  while (cleanLen > 0 && b64.charCodeAt(cleanLen - 1) === 61) cleanLen--;
+  const outLen = Math.floor((cleanLen * 3) / 4);
+  const out = new Uint8Array(outLen);
+  let p = 0;
+  for (let i = 0; i < cleanLen; i += 4) {
+    const c0 = B64_LOOKUP[b64.charCodeAt(i) & 127] ?? 0;
+    const c1 = i + 1 < cleanLen ? (B64_LOOKUP[b64.charCodeAt(i + 1) & 127] ?? 0) : 0;
+    const c2 = i + 2 < cleanLen ? (B64_LOOKUP[b64.charCodeAt(i + 2) & 127] ?? 0) : 0;
+    const c3 = i + 3 < cleanLen ? (B64_LOOKUP[b64.charCodeAt(i + 3) & 127] ?? 0) : 0;
+    if (p < outLen) out[p++] = ((c0 << 2) | (c1 >> 4)) & 255;
+    if (p < outLen) out[p++] = (((c1 & 15) << 4) | (c2 >> 2)) & 255;
+    if (p < outLen) out[p++] = (((c2 & 3) << 6) | c3) & 255;
+  }
+  return out;
+}
+
+/** Pass 18: 2-Bit-pro-Kachel (0/1/2) Base64-Bitset-Kompression für Fog-of-War / Sicht-Arrays */
+export function encodeFogBitset(seen: ReadonlyArray<boolean | number>): string {
+  const byteLen = Math.ceil(seen.length / 4);
+  const bytes = new Uint8Array(byteLen);
+  for (let i = 0; i < seen.length; i++) {
+    const raw = seen[i];
+    const v = typeof raw === "number" ? (raw <= 0 ? 0 : raw >= 2 ? 2 : 1) : raw ? 1 : 0;
+    if (v !== 0) {
+      bytes[i >> 2] |= (v & 3) << ((i & 3) * 2);
+    }
+  }
+  return "b64v2:" + bytesToBase64(bytes);
+}
+
+export function decodeFogBitsetLevels(encoded: string, len: number): Uint8Array {
+  const payload = encoded.startsWith("b64v2:") ? encoded.slice(6) : encoded;
+  const bytes = base64ToBytes(payload);
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    const byteIdx = i >> 2;
+    if (byteIdx >= bytes.length) break;
+    out[i] = (bytes[byteIdx] >> ((i & 3) * 2)) & 3;
+  }
+  return out;
+}
+
+export function decodeFogBitset(encoded: string, len: number): boolean[] {
+  const levels = decodeFogBitsetLevels(encoded, len);
+  const out = new Array<boolean>(len);
+  for (let i = 0; i < len; i++) out[i] = levels[i] > 0;
+  return out;
+}
+
+function decodeSeenEntry(entry: unknown, len: number): boolean[] | null {
+  if (typeof entry === "string") {
+    if (entry.startsWith("b64v2:")) return decodeFogBitset(entry, len);
+    return decodeSeenHex(entry, len);
+  }
+  if (Array.isArray(entry) && entry.length === len) {
+    return entry.map((v) => Boolean(v));
+  }
+  return null;
+}
+
 function packGame(g: Game): unknown {
+  const seen0 = encodeFogBitset(g.seen[0]);
+  const seen1 = g.coop ? "b64v2:@0" : encodeFogBitset(g.seen[1]);
   return {
     ...g,
     terrain: encodeTerrainRle(g.terrain),
-    seen: [encodeSeenHex(g.seen[0]), encodeSeenHex(g.seen[1])],
-    _packed: 1,
+    seen: [seen0, seen1],
+    _packed: 2,
   };
+}
+
+export function serializeSave(g: Game): string {
+  return JSON.stringify(packGame(g));
+}
+
+export function deserializeSave(raw: string): Game | null {
+  try {
+    return normalizeLoadedGame(JSON.parse(raw));
+  } catch {
+    return null;
+  }
 }
 
 function normalizeLoadedGame(parsed: unknown): Game | null {
@@ -4966,8 +5190,15 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     return null;
   }
   const g: Game = { ...rawObj, terrain: terrainArr };
-  if (Array.isArray(rawObj.seen) && typeof rawObj.seen[0] === "string" && typeof rawObj.seen[1] === "string") {
-    g.seen = [decodeSeenHex(rawObj.seen[0], cellsCheck), decodeSeenHex(rawObj.seen[1], cellsCheck)];
+  if (Array.isArray(rawObj.seen) && rawObj.seen.length === 2) {
+    const s0 = decodeSeenEntry(rawObj.seen[0], cellsCheck);
+    const s1 =
+      rawObj.seen[1] === "b64v2:@0" && s0
+        ? [...s0]
+        : decodeSeenEntry(rawObj.seen[1], cellsCheck);
+    if (s0 && s1) {
+      g.seen = [s0, s1];
+    }
   }
   delete (g as any)._packed;
   const cells = g.w * g.h;
@@ -5050,6 +5281,16 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   } else if (Array.isArray(g.worldTicker) && g.worldTicker.length > PASS17_AI_LIMITS.WORLD_TICKER_MAX) {
     g.worldTicker = g.worldTicker.slice(0, PASS17_AI_LIMITS.WORLD_TICKER_MAX);
   }
+  if (Array.isArray(g.oaths)) {
+    g.oaths = Array.from(
+      new Set(g.oaths.filter((o): o is ExpeditionOathId => (EXPEDITION_OATH_IDS as readonly string[]).includes(o)))
+    );
+  }
+  if (g.sevenSeals && typeof g.sevenSeals === "object") {
+    if (!Array.isArray(g.sevenSeals.activeRifts)) g.sevenSeals.activeRifts = [];
+    g.sevenSeals.openedSeals = Math.max(0, Math.min(SEVEN_SEALS_MAX_SEALS, Math.floor(g.sevenSeals.openedSeals ?? 0)));
+    g.sevenSeals.sealedCount = Math.max(0, Math.min(SEVEN_SEALS_MAX_SEALS, Math.floor(g.sevenSeals.sealedCount ?? 0)));
+  }
   if (g.coop) {
     const merged = new Array<boolean>(cells);
     for (let i = 0; i < cells; i++) merged[i] = Boolean(g.seen[0][i] || g.seen[1][i]);
@@ -5062,7 +5303,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
 
 export function saveGame(g: Game) {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(packGame(g)));
+    localStorage.setItem(SAVE_KEY, serializeSave(g));
   } catch {
     /* ignore quota */
   }
@@ -5072,7 +5313,7 @@ export function loadGame(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    return normalizeLoadedGame(JSON.parse(raw));
+    return deserializeSave(raw);
   } catch {
     return null;
   }
@@ -5179,6 +5420,9 @@ export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
   const g = cloneGame(state);
   const p = g.players[0];
   if (kind === "tribute") {
+    if (hasExpeditionOath(state, "archon_silence")) {
+      return noted(state, "Schweigen der Archonten: Kein Tribut-Pakt mit Fürst Calder möglich.");
+    }
     if (p.resources.gold < 450) return noted(state, "Fürst Calder fordert 450 Gold Tribut.");
     p.resources.gold -= 450;
     g.truceUntilDay = g.day + 4;
@@ -6861,10 +7105,11 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
 
   // Deterministische Gras-/Geländefelder in Arena-Mitte (x ∈ 2..6)
   const rng = rng32((seed ^ 0x51f15e) >>> 0);
+  const grassProb = hasExpeditionOath(g, "burning_march") ? 0.44 : 0.22;
   if (c.terrain === "grass" || c.terrain === "forest" || !c.terrain) {
     for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
       for (let x = 2; x <= 6; x++) {
-        if (rng() < 0.22) {
+        if (rng() < grassProb) {
           grid[gridCellIdx(x, y)].surface = "grass";
         }
       }
@@ -6894,6 +7139,23 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
     }
   }
 
+  if (c.fortressContext && c.fortressContext.burningRubbleTiles > 0) {
+    const edgeCells: ReadonlyArray<{ x: number; y: number }> = [
+      { x: 2, y: 0 },
+      { x: 6, y: 4 },
+      { x: 2, y: 4 },
+      { x: 6, y: 0 },
+    ];
+    let placedRubble = 0;
+    for (const ec of edgeCells) {
+      if (placedRubble >= c.fortressContext.burningRubbleTiles) break;
+      const k = gridCellIdx(ec.x, ec.y);
+      if (grid[k].propId != null) continue;
+      grid[k].surface = "fire";
+      grid[k].ttl = 3;
+      placedRubble += 1;
+    }
+  }
   if (c.props?.length) ensureGridConnectivity(grid, c.props);
   c.grid = grid;
 }
@@ -7426,6 +7688,9 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
     }
   }
 
+  if (hasExpeditionOath(g, "iron_tithe") && upkeepGoldPerDay > 0) {
+    upkeepGoldPerDay = Math.round(upkeepGoldPerDay * 1.3);
+  }
   const order = Math.max(-100, Math.min(100, eco.order));
   const orderBand: TownEconomySummary["orderBand"] =
     order >= 50 ? "stable" : order >= -24 ? "neutral" : order >= -74 ? "unrest" : "revolt";
@@ -8071,13 +8336,14 @@ export function socketGnosisCore(state: Game, artId: ArtId, coreId: GnosisCoreId
   if (h0.gearCores?.[artId] === coreId) {
     return noted(state, `${core.name} ist bereits in ${ARTS[artId].name} gesockelt.`);
   }
+  const effCost = getEffectiveSocketCost(state, coreId);
   const res0 = state.players[state.turn].resources;
-  if (!canPay(res0, core.cost)) {
-    return noted(state, `Ressourcen für ${core.name} reichen nicht (${core.cost.gold} G, ${core.cost.crystal} K).`);
+  if (!canPay(res0, effCost)) {
+    return noted(state, `Ressourcen für ${core.name} reichen nicht (${effCost.gold ?? 0} G, ${effCost.crystal ?? 0} K).`);
   }
   const g = cloneGame(state);
   const p = g.players[g.turn];
-  pay(p.resources, core.cost);
+  pay(p.resources, effCost);
   const prevCore = p.hero.gearCores?.[artId];
   p.hero.gearCores = { ...(p.hero.gearCores ?? {}), [artId]: coreId };
   pushLog(
@@ -8104,8 +8370,9 @@ export function transmuteArtifacts(state: Game, targetArtId: ArtId, sacrificeArt
   if (tierA >= 3) return noted(state, `${ARTS[targetArtId].name} ist bereits auf Maximalstufe T3.`);
 
   const recipe = TRANSMUTE_RECIPES[tierA as 1 | 2];
+  const effCost = getEffectiveTransmuteCost(state, tierA as 1 | 2);
   const res0 = state.players[state.turn].resources;
-  if (!canPay(res0, recipe.cost)) {
+  if (!canPay(res0, effCost)) {
     return noted(state, "Ressourcen für die Transmutation reichen nicht aus.");
   }
 
@@ -8115,7 +8382,7 @@ export function transmuteArtifacts(state: Game, targetArtId: ArtId, sacrificeArt
   const sellB = gearSellValue(p.hero, sacrificeArtId);
   const sellCap = Math.floor((sellA + sellB) * TRANSMUTE_SELL_CAP_RATIO);
 
-  pay(p.resources, recipe.cost);
+  pay(p.resources, effCost);
   p.hero.bag.splice(sacIdx, 1);
 
   const stillOwnsSac = Object.values(p.hero.worn).includes(sacrificeArtId) || p.hero.bag.includes(sacrificeArtId);
@@ -8651,6 +8918,10 @@ export function evaluateCommanderIntent(
   }
 
   const candidates: Candidate[] = [];
+  const primaryHostile = hostileSides[0] ?? 0;
+  const techInfo = detectLeadingTechBranch(g, primaryHostile);
+  const counterBranch = techInfo.branch;
+  const counterStrategy = counterBranch ? CALDER_TECH_COUNTER_DE[counterBranch].strategy : undefined;
 
   // 1. Rückzug (retreat)
   let worstNearRatio = 1;
@@ -8828,6 +9099,25 @@ export function evaluateCommanderIntent(
     };
   }
 
+  if (counterBranch) {
+    for (const c of candidates) {
+      if (counterBranch === "economy" && c.intent === "raid") {
+        c.score += 18;
+        c.reason = `${c.reason} [${CALDER_TECH_COUNTER_DE.economy.label}]`;
+      } else if (counterBranch === "elemental" && c.intent === "siege") {
+        c.score += 16;
+        c.reason = `${c.reason} [${CALDER_TECH_COUNTER_DE.elemental.label}]`;
+      } else if (counterBranch === "elemental" && c.intent === "secure") {
+        c.score += 8;
+      } else if (counterBranch === "warfare" && c.intent === "secure") {
+        c.score += 14;
+        c.reason = `${c.reason} [${CALDER_TECH_COUNTER_DE.warfare.label}]`;
+      } else if (counterBranch === "warfare" && c.intent === "attack") {
+        c.score += 10;
+      }
+    }
+  }
+
   candidates.sort(
     (a, b) =>
       b.score - a.score ||
@@ -8877,6 +9167,8 @@ export function evaluateCommanderIntent(
     lockTurnsLeft: nextLockTurns,
     lockUntilDay: nextLockUntil,
     evaluatedDay: g.day,
+    counterBranch,
+    counterStrategy,
   };
 }
 
@@ -9066,4 +9358,528 @@ export {
   type DiplomacyStance,
   type WorldRumorCategory,
   type WorldRumorDe,
+} from "./content";
+
+// ── Pass 18: Phase-2 System-Synergien, Sieben Siegel des Demiurgen, Schwüre, Share-Seeds & Chronik ──
+
+export function hasExpeditionOath(g: Game, oath: ExpeditionOathId): boolean {
+  return Boolean(g.oaths?.includes(oath));
+}
+
+export function getFortressBattlefieldContext(
+  g: Game,
+  x: number,
+  y: number,
+  attackerSide: 0 | 1 = g.turn,
+): FortressBattlefieldContext | null {
+  let bestTown: Town | null = null;
+  let bestDist = Infinity;
+  for (const t of g.towns) {
+    if (t.owner == null) continue;
+    const d = Math.abs(t.x - x) + Math.abs(t.y - y);
+    if (d > FORTRESS_BATTLEFIELD_RADIUS) continue;
+    if (
+      d < bestDist ||
+      (d === bestDist && bestTown != null && t.owner === attackerSide && bestTown.owner !== attackerSide) ||
+      (d === bestDist && bestTown != null && t.owner === bestTown.owner && t.id < bestTown.id)
+    ) {
+      bestDist = d;
+      bestTown = t;
+    }
+  }
+  if (!bestTown || bestTown.owner == null) return null;
+
+  const eco = bestTown.economy;
+  let refineryTier = 0;
+  let cathedralTier = 0;
+  if (eco?.slots) {
+    for (const sl of eco.slots) {
+      if (!sl) continue;
+      if (sl.chain === "refinery" && sl.tier > refineryTier) refineryTier = sl.tier;
+      if (sl.chain === "cathedral" && sl.tier > cathedralTier) cathedralTier = sl.tier;
+    }
+  }
+  const extraOilBarrels = refineryTier >= 2 ? 2 : refineryTier === 1 ? 1 : 0;
+  const hasArchonPylon = cathedralTier >= 2;
+  const archonPylonSide: Side | null = hasArchonPylon ? (bestTown.owner === attackerSide ? 0 : 1) : null;
+  const order = eco?.order ?? 25;
+  const burningRubbleTiles = order <= -60 ? 3 : order < -25 ? 2 : 0;
+  const unrestMoralePenalty = order < -25;
+
+  const summaryLabels: string[] = [];
+  if (extraOilBarrels > 0) summaryLabels.push(`+${extraOilBarrels} Ölfässer (Raffinerie T${refineryTier})`);
+  if (hasArchonPylon) summaryLabels.push(`Archonten-Pylon (+1 ANG/VER, Kathedrale T${cathedralTier})`);
+  if (burningRubbleTiles > 0) summaryLabels.push(`${burningRubbleTiles} brennende Trümmer · Unruhe −1 ANG`);
+
+  if (summaryLabels.length === 0) return null;
+  return {
+    townId: bestTown.id,
+    townName: bestTown.name,
+    owner: bestTown.owner,
+    extraOilBarrels,
+    hasArchonPylon,
+    archonPylonSide,
+    burningRubbleTiles,
+    unrestMoralePenalty,
+    distance: bestDist,
+    summaryLabels,
+  };
+}
+
+export function getReliquaryDiscount(
+  g: Game,
+  side: 0 | 1 = g.turn,
+): { discountPct: number; costMul: number; edictActive: boolean; oathActive: boolean } {
+  const edictActive = g.towns.some((t) => t.owner === side && t.economy?.edict === "nigredo_harvest");
+  const oathActive = hasExpeditionOath(g, "iron_tithe");
+  const rawPct =
+    (edictActive ? NIGREDO_RELIQUARY_DISCOUNT_PCT : 0) +
+    (oathActive ? IRON_TITHE_RELIQUARY_DISCOUNT_PCT : 0);
+  const discountPct = Math.min(MAX_RELIQUARY_DISCOUNT_PCT, rawPct);
+  const costMul = Math.round((1 - discountPct / 100) * 100) / 100;
+  return { discountPct, costMul, edictActive, oathActive };
+}
+
+function applyCostDiscount(cost: Partial<Record<ResKey, number>>, costMul: number): Partial<Record<ResKey, number>> {
+  if (costMul >= 1) return { ...cost };
+  const out: Partial<Record<ResKey, number>> = {};
+  for (const [k, v] of Object.entries(cost) as Array<[ResKey, number | undefined]>) {
+    if (v != null && v > 0) {
+      out[k] = Math.max(1, Math.floor(v * costMul));
+    }
+  }
+  return out;
+}
+
+export function getEffectiveSocketCost(g: Game, coreId: GnosisCoreId, side: 0 | 1 = g.turn): Partial<Record<ResKey, number>> {
+  const core = GNOSIS_CORES[coreId];
+  const { costMul } = getReliquaryDiscount(g, side);
+  return applyCostDiscount(core.cost, costMul);
+}
+
+export function getEffectiveTransmuteCost(g: Game, fromTier: 1 | 2, side: 0 | 1 = g.turn): Partial<Record<ResKey, number>> {
+  const recipe = TRANSMUTE_RECIPES[fromTier];
+  const { costMul } = getReliquaryDiscount(g, side);
+  return applyCostDiscount(recipe.cost, costMul);
+}
+
+export function detectLeadingTechBranch(
+  g: Game,
+  side: 0 | 1,
+): { branch: TechBranch | null; score: number; counterLabel: string | null } {
+  const rs = g.players[side]?.research;
+  if (!rs) return { branch: null, score: 0, counterLabel: null };
+  const counts: Record<TechBranch, number> = { warfare: 0, economy: 0, elemental: 0 };
+  for (const tid of rs.completed) {
+    const def = TECH_TREE[tid];
+    if (def) counts[def.branch] += 1;
+  }
+  if (rs.active) {
+    const def = TECH_TREE[rs.active.id];
+    if (def) counts[def.branch] += 0.5;
+  }
+  const order: readonly TechBranch[] = ["warfare", "economy", "elemental"];
+  let best: TechBranch | null = null;
+  let bestScore = 0;
+  for (const b of order) {
+    if (counts[b] > bestScore) {
+      bestScore = counts[b];
+      best = b;
+    }
+  }
+  return {
+    branch: best,
+    score: bestScore,
+    counterLabel: best ? CALDER_TECH_COUNTER_DE[best].label : null,
+  };
+}
+
+function defaultSevenSealsState(coop = false): SevenSealsState {
+  return {
+    phase: "dormant",
+    openedSeals: 0,
+    sealedCount: 0,
+    activeRifts: [],
+    marketPressurePct: 0,
+    bossEnragePct: 0,
+    startedDay: null,
+    resolvedDay: null,
+    lastSealDay: 0,
+    coopSyncRequired: coop,
+    coopSyncCount: 0,
+  };
+}
+
+export function getSevenSealsSummary(g: Game): SevenSealsState {
+  return g.sevenSeals ?? defaultSevenSealsState(Boolean(g.coop));
+}
+
+function pickDeterministicRiftTile(g: Game, sealIndex: number, salt = 0): { x: number; y: number } {
+  const cx = Math.floor(g.w / 2);
+  const cy = Math.floor(g.h / 2);
+  const radius = Math.max(4, Math.min(18, Math.floor(g.w * 0.28)));
+  const h = ((g.seed ^ Math.imul(sealIndex, 2654435761) ^ Math.imul(salt + 1, 2246822519)) >>> 0);
+  for (let attempt = 0; attempt < 48; attempt++) {
+    const angleIdx = (h + attempt * 7) % 16;
+    const rad = Math.max(2, radius - (attempt % 5) * 2);
+    const angle = (angleIdx / 16) * Math.PI * 2;
+    const rx = Math.max(2, Math.min(g.w - 3, Math.round(cx + Math.cos(angle) * rad)));
+    const ry = Math.max(2, Math.min(g.h - 3, Math.round(cy + Math.sin(angle) * rad)));
+    const ter = g.terrain[ry * g.w + rx];
+    if (ter === "water" || ter === "mountain") continue;
+    if (g.towns.some((t) => Math.abs(t.x - rx) + Math.abs(t.y - ry) <= 2)) continue;
+    if (g.sevenSeals?.activeRifts.some((r) => r.x === rx && r.y === ry)) continue;
+    return { x: rx, y: ry };
+  }
+  return { x: Math.max(2, Math.min(g.w - 3, cx)), y: Math.max(2, Math.min(g.h - 3, cy)) };
+}
+
+function recomputeSealCrisisMetrics(g: Game, ss: SevenSealsState): void {
+  const openRifts = ss.activeRifts.filter((r) => !r.sealed);
+  const sealedRifts = ss.activeRifts.filter((r) => r.sealed);
+  ss.sealedCount = sealedRifts.length;
+  if (ss.phase === "sealed") {
+    ss.marketPressurePct = 0;
+    ss.bossEnragePct = 0;
+    return;
+  }
+  if (ss.openedSeals === 0) {
+    ss.phase = "dormant";
+    ss.marketPressurePct = 0;
+    ss.bossEnragePct = 0;
+    return;
+  }
+  if (openRifts.length === 0 && ss.sealedCount >= 3) {
+    ss.phase = "sealed";
+    ss.resolvedDay = g.day;
+    ss.marketPressurePct = 0;
+    ss.bossEnragePct = 0;
+    return;
+  }
+  const sealDef = SEVEN_SEALS_DEFS[Math.min(SEVEN_SEALS_DEFS.length - 1, Math.max(0, ss.openedSeals - 1))];
+  ss.marketPressurePct = Math.min(30, openRifts.length * 5);
+  ss.bossEnragePct = openRifts.length > 0 ? sealDef.bossPowerBonusPct : 0;
+  if (ss.openedSeals >= SEVEN_SEALS_MAX_SEALS && openRifts.length > 0) ss.phase = "apocalypse";
+  else if (ss.openedSeals >= 4) ss.phase = "escalation";
+  else ss.phase = "awakening";
+}
+
+export function tickSevenSeals(g: Game): SevenSealsState {
+  if (!g.sevenSeals) g.sevenSeals = defaultSevenSealsState(Boolean(g.coop));
+  const ss = g.sevenSeals;
+  ss.coopSyncRequired = Boolean(g.coop);
+  if (ss.phase === "sealed") return ss;
+
+  const startDay = hasExpeditionOath(g, "archon_silence")
+    ? SEVEN_SEALS_ARCHON_OATH_START_DAY
+    : SEVEN_SEALS_START_DAY;
+  if (g.day < startDay) return ss;
+
+  const shouldOpen =
+    ss.openedSeals === 0 ||
+    (ss.openedSeals < SEVEN_SEALS_MAX_SEALS && g.day - ss.lastSealDay >= SEVEN_SEALS_INTERVAL_DAYS);
+
+  if (shouldOpen) {
+    ss.openedSeals += 1;
+    if (ss.startedDay == null) ss.startedDay = g.day;
+    ss.lastSealDay = g.day;
+    const def = SEVEN_SEALS_DEFS[ss.openedSeals - 1];
+    const pos = pickDeterministicRiftTile(g, ss.openedSeals, 0);
+    const riftId = `rift-${ss.openedSeals}a`;
+    const isPairedCoop = Boolean(g.coop) && (ss.openedSeals === 2 || ss.openedSeals === 4 || ss.openedSeals === 6);
+    const pairedId = isPairedCoop ? `rift-${ss.openedSeals}b` : null;
+
+    ss.activeRifts.push({
+      id: riftId,
+      sealIndex: ss.openedSeals,
+      x: pos.x,
+      y: pos.y,
+      sectorLabel: regionAt(g, pos.x, pos.y).name,
+      sealed: false,
+      pairedRiftId: pairedId,
+    });
+
+    if (isPairedCoop && pairedId) {
+      const posB = pickDeterministicRiftTile(g, ss.openedSeals, 1);
+      ss.activeRifts.push({
+        id: pairedId,
+        sealIndex: ss.openedSeals,
+        x: posB.x,
+        y: posB.y,
+        sectorLabel: regionAt(g, posB.x, posB.y).name,
+        sealed: false,
+        pairedRiftId: riftId,
+      });
+    }
+
+    if (g.marketState) {
+      for (const good of MARKET_GOODS) {
+        const drift = def.marketDrift[good];
+        if (drift) {
+          g.marketState.priceIndex[good] = clampMarketIndex(g.marketState.priceIndex[good] + drift);
+        }
+      }
+    }
+
+    if (g.worldBoss?.alive) {
+      g.worldBoss.waypoints = [{ x: pos.x, y: pos.y }, ...g.worldBoss.waypoints.slice(0, 3)];
+      g.worldBoss.waypointIndex = 0;
+      g.worldBoss.nextSectorLabel = regionAt(g, pos.x, pos.y).name;
+    }
+
+    pushWorldTicker(g, {
+      day: g.day,
+      category: "pleroma",
+      speaker: `Siegel ${def.roman}`,
+      text: `${def.name} bricht in ${regionAt(g, pos.x, pos.y).name}: ${def.blurb}`,
+      targetPos: pos,
+    });
+    pushLog(g, `Die Sieben Siegel — ${def.roman}. ${def.name} öffnet sich (${regionAt(g, pos.x, pos.y).name}).`);
+  }
+
+  recomputeSealCrisisMetrics(g, ss);
+  return ss;
+}
+
+export function sealPleromaRift(state: Game, riftId: string): Game {
+  if (state.mode !== "map" && state.mode !== "town") {
+    return noted(state, "Pleroma-Risse können nur auf der Weltkarte versiegelt werden.");
+  }
+  const ss0 = state.sevenSeals;
+  if (!ss0) return noted(state, "Derzeit ist kein Pleroma-Riss aktiv.");
+  const r0 = ss0.activeRifts.find((r) => r.id === riftId);
+  if (!r0) return noted(state, "Unbekannter Pleroma-Riss.");
+  if (r0.sealed) return noted(state, "Dieser Pleroma-Riss ist bereits versiegelt.");
+
+  const p0 = state.players[state.turn];
+  const dist = Math.abs(p0.hero.x - r0.x) + Math.abs(p0.hero.y - r0.y);
+  if (dist > 2) {
+    return noted(state, `Held muss in Reichweite (≤ 2 Felder) zum Riss stehen (aktuell ${dist}).`);
+  }
+  const canUseMana = (p0.hero.mana ?? 0) >= SEVEN_SEALS_RIFT_SEAL_COST.manaAlt;
+  const resCost: Partial<Record<ResKey, number>> = {
+    gold: SEVEN_SEALS_RIFT_SEAL_COST.gold,
+    crystal: SEVEN_SEALS_RIFT_SEAL_COST.crystal,
+  };
+  if (!canUseMana && !canPay(p0.resources, resCost)) {
+    return noted(
+      state,
+      `Benötigt ${SEVEN_SEALS_RIFT_SEAL_COST.manaAlt} Mana oder ${SEVEN_SEALS_RIFT_SEAL_COST.gold} Gold & ${SEVEN_SEALS_RIFT_SEAL_COST.crystal} Kristall.`,
+    );
+  }
+
+  const g = cloneGame(state);
+  const p = g.players[g.turn];
+  const ss = g.sevenSeals!;
+  const rift = ss.activeRifts.find((r) => r.id === riftId)!;
+
+  if (canUseMana) {
+    p.hero.mana = Math.max(0, (p.hero.mana ?? 0) - SEVEN_SEALS_RIFT_SEAL_COST.manaAlt);
+  } else {
+    pay(p.resources, resCost);
+  }
+
+  if (g.coop && rift.pairedRiftId) {
+    const partner = ss.activeRifts.find((r) => r.id === rift.pairedRiftId);
+    if (partner && !partner.sealed) {
+      const partnerChanneled =
+        partner.channeledBy != null &&
+        partner.channeledBy !== g.turn &&
+        partner.channeledDay != null &&
+        g.day - partner.channeledDay <= 1;
+      if (!partnerChanneled) {
+        rift.channeledBy = g.turn;
+        rift.channeledDay = g.day;
+        pushLog(
+          g,
+          `${p.hero.name} kanalisiert das Koop-Siegel-Tor in ${rift.sectorLabel} — Partner muss das Gegentor bis Tag ${g.day + 1} schließen!`,
+        );
+        return g;
+      }
+      rift.sealed = true;
+      rift.sealedBy = g.turn;
+      rift.sealedDay = g.day;
+      partner.sealed = true;
+      partner.sealedBy = partner.channeledBy ?? otherIndex(g.turn);
+      partner.sealedDay = g.day;
+      ss.coopSyncCount += 1;
+      g.players[0].resources.gold += 250;
+      g.players[1].resources.gold += 250;
+      g.players[0].resources.crystal += 2;
+      g.players[1].resources.crystal += 2;
+      recordFactionMemory(g, "guild", "common_enemy");
+      recomputeSealCrisisMetrics(g, ss);
+      pushWorldTicker(g, {
+        day: g.day,
+        category: "pleroma",
+        speaker: "Koop-Versiegelung",
+        text: `Synchrones Siegel-Tor in ${rift.sectorLabel} & ${partner.sectorLabel} geschlossen (+250 G, +2 K je Seite).`,
+        targetPos: { x: rift.x, y: rift.y },
+      });
+      pushLog(g, `Koop-Siegel-Tore synchron versiegelt! (+250 Gold & +2 Kristall für beide Helden)`);
+      return g;
+    }
+  }
+
+  rift.sealed = true;
+  rift.sealedBy = g.turn;
+  rift.sealedDay = g.day;
+  p.resources.gold += 200;
+  p.hero.xp += 180;
+  recomputeSealCrisisMetrics(g, ss);
+  if (ss.phase === "sealed") {
+    p.resources.gold += 600;
+    p.resources.crystal += 4;
+    pushWorldTicker(g, {
+      day: g.day,
+      category: "pleroma",
+      speaker: "Pleroma gebändigt",
+      text: `Die Sieben Siegel des Demiurgen wurden an Tag ${g.day} gebändigt — die Kronmark übersteht die Endkrise!`,
+    });
+    pushLog(g, `Endkrise gemeistert: Die Sieben Siegel des Demiurgen sind versiegelt (+600 Gold, +4 Kristall)!`);
+  } else {
+    pushLog(g, `Pleroma-Riss in ${rift.sectorLabel} versiegelt (+200 Gold, +180 EP).`);
+  }
+  return g;
+}
+
+const DIFF_TO_CODE: Record<Difficulty, string> = {
+  relaxed: "R",
+  kronmark: "K",
+  iron: "I",
+};
+const CODE_TO_DIFF: Record<string, Difficulty> = {
+  R: "relaxed",
+  K: "kronmark",
+  I: "iron",
+};
+
+export function encodeShareSeed(payload: ShareSeedPayload): string {
+  const size = Math.max(24, Math.min(256, Math.floor(payload.size)));
+  const seed = (Math.floor(payload.seed) >>> 0);
+  const diffCode = DIFF_TO_CODE[payload.difficulty] ?? "K";
+  const coopCode = payload.coop ? "C" : "S";
+  let oathMask = 0;
+  for (let i = 0; i < EXPEDITION_OATH_IDS.length; i++) {
+    if (payload.oaths.includes(EXPEDITION_OATH_IDS[i])) oathMask |= 1 << i;
+  }
+  return `KM2-${size}-${seed.toString(36).toUpperCase()}-${diffCode}-${coopCode}-${oathMask}`;
+}
+
+export function decodeShareSeed(code: string): ShareSeedPayload | null {
+  if (typeof code !== "string") return null;
+  const parts = code.trim().toUpperCase().split("-");
+  if (parts.length !== 6 || parts[0] !== "KM2") return null;
+  const size = Number.parseInt(parts[1], 10);
+  const seed = Number.parseInt(parts[2], 36);
+  const difficulty = CODE_TO_DIFF[parts[3]];
+  const coop = parts[4] === "C" ? true : parts[4] === "S" ? false : null;
+  const oathMask = Number.parseInt(parts[5], 10);
+  if (
+    !Number.isFinite(size) || size < 24 || size > 256 ||
+    !Number.isFinite(seed) || seed < 0 ||
+    !difficulty || coop === null ||
+    !Number.isFinite(oathMask) || oathMask < 0 || oathMask >= (1 << EXPEDITION_OATH_IDS.length)
+  ) {
+    return null;
+  }
+  const oaths: ExpeditionOathId[] = [];
+  for (let i = 0; i < EXPEDITION_OATH_IDS.length; i++) {
+    if ((oathMask & (1 << i)) !== 0) oaths.push(EXPEDITION_OATH_IDS[i]);
+  }
+  return { size, seed, difficulty, coop, oaths };
+}
+
+export const EXPEDITION_CHRONICLE_KEY = "kronmark-chronicle-v1";
+
+export function buildExpeditionChronicleEntry(
+  g: Game,
+  outcome: ExpeditionChronicleEntry["outcome"],
+): ExpeditionChronicleEntry {
+  const oaths = g.oaths ?? [];
+  const oathBonusPct = oaths.reduce((acc, o) => acc + (EXPEDITION_OATHS[o]?.scoreBonusPct ?? 0), 0);
+  const sealsSealed = g.sevenSeals?.sealedCount ?? 0;
+  const townsOwned = g.towns.filter((t) => t.owner === 0 || (g.coop && t.owner === 1)).length;
+  const baseScore =
+    (outcome === "victory" || outcome === "sealed" ? 1000 : outcome === "ongoing" ? 300 : 150) +
+    sealsSealed * 250 +
+    townsOwned * 150 +
+    Math.max(0, 60 - g.day) * 10;
+  const score = Math.round(baseScore * (1 + oathBonusPct / 100));
+  const shareCode = encodeShareSeed({
+    size: g.w,
+    seed: g.seed,
+    difficulty: g.difficulty ?? "kronmark",
+    coop: Boolean(g.coop),
+    oaths,
+  });
+  return {
+    id: `chr-${g.seed}-${g.day}-${outcome}`,
+    shareCode,
+    seed: g.seed,
+    size: g.w,
+    difficulty: g.difficulty ?? "kronmark",
+    coop: Boolean(g.coop),
+    oaths: [...oaths],
+    outcome,
+    days: g.day,
+    sealsSealed,
+    score,
+    heroName: g.players[0].hero.name,
+    recordedAtDay: g.day,
+  };
+}
+
+export function loadExpeditionChronicle(): ExpeditionChronicleEntry[] {
+  try {
+    const raw = localStorage.getItem(EXPEDITION_CHRONICLE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordExpeditionChronicle(
+  g: Game,
+  outcome: ExpeditionChronicleEntry["outcome"],
+): ExpeditionChronicleEntry {
+  const entry = buildExpeditionChronicleEntry(g, outcome);
+  try {
+    const prev = loadExpeditionChronicle().filter((e) => e.id !== entry.id);
+    localStorage.setItem(EXPEDITION_CHRONICLE_KEY, JSON.stringify([entry, ...prev].slice(0, 20)));
+  } catch {
+    /* ignore storage quota */
+  }
+  return entry;
+}
+
+export function clearExpeditionChronicle(): void {
+  try {
+    localStorage.removeItem(EXPEDITION_CHRONICLE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export {
+  FORTRESS_BATTLEFIELD_RADIUS,
+  NIGREDO_RELIQUARY_DISCOUNT_PCT,
+  IRON_TITHE_RELIQUARY_DISCOUNT_PCT,
+  MAX_RELIQUARY_DISCOUNT_PCT,
+  SEVEN_SEALS_START_DAY,
+  SEVEN_SEALS_ARCHON_OATH_START_DAY,
+  SEVEN_SEALS_INTERVAL_DAYS,
+  SEVEN_SEALS_MAX_SEALS,
+  SEVEN_SEALS_RIFT_SEAL_COST,
+  SEVEN_SEALS_DEFS,
+  SEAL_PHASE_LABELS_DE,
+  EXPEDITION_OATH_IDS,
+  EXPEDITION_OATHS,
+  CALDER_TECH_COUNTER_DE,
+  type SealCrisisPhase,
+  type SealDef,
+  type ExpeditionOathId,
+  type ExpeditionOathDef,
 } from "./content";

@@ -2065,3 +2065,172 @@ export const PASS17_AI_LIMITS = {
   WORLD_TICKER_MAX: 12,
   LORD_VISION_RADIUS: 10,
 } as const;
+
+// ── Pass 18: Phase-2 System-Synergien, Sieben Siegel des Demiurgen & Expeditions-Schwüre ──
+
+export const FORTRESS_BATTLEFIELD_RADIUS = 7 as const;
+export const NIGREDO_RELIQUARY_DISCOUNT_PCT = 25 as const;
+export const IRON_TITHE_RELIQUARY_DISCOUNT_PCT = 20 as const;
+export const MAX_RELIQUARY_DISCOUNT_PCT = 40 as const;
+
+export const SEVEN_SEALS_START_DAY = 29 as const;
+export const SEVEN_SEALS_ARCHON_OATH_START_DAY = 22 as const;
+export const SEVEN_SEALS_INTERVAL_DAYS = 4 as const;
+export const SEVEN_SEALS_MAX_SEALS = 7 as const;
+export const SEVEN_SEALS_RIFT_SEAL_COST = { gold: 150, crystal: 2, manaAlt: 6 } as const;
+
+export type SealCrisisPhase = "dormant" | "awakening" | "escalation" | "apocalypse" | "sealed";
+
+export interface SealDef {
+  index: number;
+  roman: string;
+  name: string;
+  blurb: string;
+  marketDrift: Partial<Record<MarketGood, number>>;
+  bossPowerBonusPct: number;
+}
+
+export const SEVEN_SEALS_DEFS: readonly SealDef[] = [
+  {
+    index: 1,
+    roman: "I",
+    name: "Siegel der Kalten Asche",
+    blurb: "Erster Pleroma-Riss am Grenzstein — Holzkohle und Bauholz verknappen sich unter grauem Staub.",
+    marketDrift: { wood: 0.06, ore: 0.03 },
+    bossPowerBonusPct: 8,
+  },
+  {
+    index: 2,
+    roman: "II",
+    name: "Siegel des Gespaltenen Glases",
+    blurb: "Kristalladern singen falsch; im Koop öffnen sich zwei gekoppelte Riss-Tore zugleich.",
+    marketDrift: { crystal: 0.08, wood: 0.03 },
+    bossPowerBonusPct: 16,
+  },
+  {
+    index: 3,
+    roman: "III",
+    name: "Siegel der Rostigen Waage",
+    blurb: "Handelskarawanen zahlen doppelte Wegzölle, während Erz unter dem Rissdruck anzieht.",
+    marketDrift: { ore: 0.08, gems: 0.05 },
+    bossPowerBonusPct: 24,
+  },
+  {
+    index: 4,
+    roman: "IV",
+    name: "Siegel des Blinden Archonten",
+    blurb: "Die Weltbestien wittern das offene Pleroma und steuern ungeschützte Schreine an.",
+    marketDrift: { crystal: 0.07, gems: 0.07 },
+    bossPowerBonusPct: 32,
+  },
+  {
+    index: 5,
+    roman: "V",
+    name: "Siegel der Schwarzen Sonne",
+    blurb: "Albedo erlischt zu Nigredo; die Märkte schwanken unter der Last belagerter Provinzen.",
+    marketDrift: { wood: 0.05, ore: 0.06, crystal: 0.06 },
+    bossPowerBonusPct: 40,
+  },
+  {
+    index: 6,
+    roman: "VI",
+    name: "Siegel des Geborstenen Pleromas",
+    blurb: "Zwei gekoppelte Risse zerren an den Festungsmauern — nur synchrones Schließen bändigt den Strom.",
+    marketDrift: { crystal: 0.09, gems: 0.09 },
+    bossPowerBonusPct: 48,
+  },
+  {
+    index: 7,
+    roman: "VII",
+    name: "Siegel des Demiurgen",
+    blurb: "Das siebte Siegel bricht: Alle verbliebenen Risse speisen den Demiurgen, bis die Kronmark sie schließt.",
+    marketDrift: { wood: 0.06, ore: 0.08, crystal: 0.1, gems: 0.1 },
+    bossPowerBonusPct: 60,
+  },
+] as const;
+
+export const SEAL_PHASE_LABELS_DE: Record<SealCrisisPhase, { name: string; badge: string; blurb: string }> = {
+  dormant: {
+    name: "Schlummernd",
+    badge: "Siegel ruhen",
+    blurb: "Die Sieben Siegel des Demiurgen schweigen noch bis Woche 5.",
+  },
+  awakening: {
+    name: "Erwachen",
+    badge: "Risse öffnen sich",
+    blurb: "Erste Pleroma-Risse verzerren die Regionalmärkte und locken Archon-Bestien.",
+  },
+  escalation: {
+    name: "Eskalation",
+    badge: "Pleroma-Druck",
+    blurb: "Mehrere Siegel stehen offen — Schließen der Risse verhindert den Marktkollaps.",
+  },
+  apocalypse: {
+    name: "Siebtes Siegel",
+    badge: "Endkrise aktiv",
+    blurb: "Das Siegel des Demiurgen brennt offen — versiegle die verbliebenen Risse zum Triumph.",
+  },
+  sealed: {
+    name: "Versiegelt",
+    badge: "Pleroma gebändigt",
+    blurb: "Die Pleroma-Risse sind geschlossen; die Kronmark hat der Endkrise standgehalten.",
+  },
+};
+
+export const EXPEDITION_OATH_IDS = ["burning_march", "iron_tithe", "archon_silence"] as const;
+export type ExpeditionOathId = (typeof EXPEDITION_OATH_IDS)[number];
+
+export interface ExpeditionOathDef {
+  id: ExpeditionOathId;
+  name: string;
+  icon: string;
+  blurb: string;
+  riskLabel: string;
+  rewardLabel: string;
+  scoreBonusPct: number;
+}
+
+export const EXPEDITION_OATHS: Record<ExpeditionOathId, ExpeditionOathDef> = {
+  burning_march: {
+    id: "burning_march",
+    name: "Brennende Mark",
+    icon: "🔥",
+    blurb: "Doppelte Ölfass- und Trockengras-Dichte auf jedem Schlachtfeld.",
+    riskLabel: "Erhöhte Explosions- & Brandgefahr",
+    rewardLabel: "+25 % Kampf-Beute · +20 % Wertung",
+    scoreBonusPct: 20,
+  },
+  iron_tithe: {
+    id: "iron_tithe",
+    name: "Eiserner Zehnt",
+    icon: "⛓️",
+    blurb: "Die Eisenkammern fordern härteren Unterhalt, öffnen jedoch den Reliquiar-Tiegel günstiger.",
+    riskLabel: "+30 % Festungs-Unterhalt",
+    rewardLabel: "−20 % Reliquiar-Kosten · +25 % Wertung",
+    scoreBonusPct: 25,
+  },
+  archon_silence: {
+    id: "archon_silence",
+    name: "Schweigen der Archonten",
+    icon: "🌑",
+    blurb: "Kein Tribut-Pakt mit Fürst Calder; die Sieben Siegel erwachen bereits an Tag 22.",
+    riskLabel: "Kein Waffenstillstand · Krise ab Tag 22",
+    rewardLabel: "+50 % Veteranen-EP · +30 % Wertung",
+    scoreBonusPct: 30,
+  },
+};
+
+export const CALDER_TECH_COUNTER_DE: Record<TechBranch, { label: string; strategy: string }> = {
+  economy: {
+    label: "Konter: Ökonomie",
+    strategy: "Verstärkte Karawanen- und Minen-Überfälle gegen Handelsnetze.",
+  },
+  elemental: {
+    label: "Konter: Elementar",
+    strategy: "Vorgezogener Belagerungsdruck auf Festungen und Kathedralen.",
+  },
+  warfare: {
+    label: "Konter: Kriegskunst",
+    strategy: "Stützpunkt-Sicherung und gezielte Überzahl-Angriffe.",
+  },
+};
