@@ -33,3 +33,4 @@
 
 ## Spickzettel des Experten-Rats (5-Zeilen-Format)
 *(Werden hier verlinkt, sobald auf Anfrage des Chefs erstellt: Prinzip · Anwendung auf Kronmark · typischer Fehler · Prüfkriterium)*
+- [2026-12-20] [UI] In-Game-Floating-Toolbar ohne Mode-Guard -> Überlagert Setup-Buttons auf dem Titelbildschirm -> In-Game-HUD-Leisten strikt an state.mode !== "title" koppeln -> src/components/Kronmark.tsx

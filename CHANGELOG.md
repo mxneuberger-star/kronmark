@@ -2,6 +2,7 @@
 Verantwortlich: Chef Grok Bot
 
 ## 2026-12-20
+- Befehl D Punkt 2: lore-bibel.md (Neuer Bothbt) inkl. Inspirationsrahmen; ARCHITECTURE.md nach richter-Review; Lernlog-Eintrag gdfhBot
 - Befehl D: Gerüst (STATE, ARCHITECTURE, lore-bibel, budgets, tech-debt, release-checklist, CHANGELOG) + Punkt 1 (STATE.md, ARCHITECTURE.md)
 - Befehl C: Gerüst-Dateien & Git-Sicherheitsregeln (`caee0fd`)
 - Pass 21 Engine: Solo-Modus, Marschpunkte-Diagnose, Post-Combat-Summary, Koop-Balance (`dbff326`, 224/224 PASS) — noch nicht live

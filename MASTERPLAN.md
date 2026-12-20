@@ -143,3 +143,4 @@ Lebendiger Arbeitsplan für alle drei Bots (**Grok Bot** = Engine/Mechaniken/KI/
 4. **Brutale Ork-artige Kriegsfraktion:** Eine archaische, rohe, unerbittliche Kriegs- und Plünderer-Horde.
 5. **Dämonisch-unterweltliche Fraktion:** Mächte aus dem Abgrund und der Unterwelt (Dämonen, okkulte Verderbnis).
 6. **Spirituell entkoppeltes Altvolk (Elfen-/Romulaner-artig):** Ein altes, hochzivilisiertes Volk, das den Bezug zur Spiritualität völlig verloren hat, **nicht** mit KI verschmolzen ist, sie aber kalkuliert als externe Adaption/Werkzeug nutzt, um mit den anderen mitzuhalten und die eigene Lücke auszugleichen.
+- Story-Lore-Inspirationsquellen (Max, 2026-12-20): Herr der Ringe, Star Trek, Stargate, Anunnaki/Sumerer, heilige Schriften & Mythen, Verschwörungstheorien, Matrix — nur eigenständige Motiv-/Ton-Inspiration, siehe lore-bibel.md 5a.
