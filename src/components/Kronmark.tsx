@@ -180,6 +180,10 @@ import {
   getCampaignState,
   isSiegeWallBlocked,
   getSiegeCoverReduction,
+  diagnoseTileReach,
+  dismissCombatSummary,
+  startGame,
+  type GameMode,
   inSight,
   terrainAt,
   ORIGIN_DOCTRINES,
@@ -201,6 +205,7 @@ import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
 import { CampaignModal } from "@/components/CampaignModal";
+import { CombatSummaryModal } from "@/components/CombatSummaryModal";
 
 type Action =
   | { type: "move"; x: number; y: number }
@@ -257,6 +262,7 @@ type Action =
   | { type: "prop"; propId: string }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig }
   | { type: "event"; pick: "a" | "b" | "leave" }
+  | { type: "dismissSummary" }
   | { type: "replace"; game: Game };
 
 function reducer(state: Game, action: Action): Game {
@@ -329,8 +335,7 @@ function reducer(state: Game, action: Action): Game {
             action.heroCfgP2,
           )
         : (structuredClone(state) as Game);
-      g.mode = "handoff";
-      return g;
+      return startGame(g);
     }
     case "load":
       return loadGame() ?? state;
@@ -387,9 +392,10 @@ function reducer(state: Game, action: Action): Game {
       return moveCombatUnit(state, action.x, action.y);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg);
-      if (action.play) g.mode = "handoff";
-      return g;
+      return action.play ? startGame(g) : g;
     }
+    case "dismissSummary":
+      return dismissCombatSummary(state);
     case "event":
       return resolveEvent(state, action.pick);
     case "replace":
@@ -523,7 +529,7 @@ function propSfxOf(kind: CombatPropKind): SoundKind {
 }
 
 export function Kronmark() {
-  const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3));
+  const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [canLoad, setCanLoad] = useState(false);
   const [hire, setHire] = useState<Record<string, number>>({ pike: 1, bow: 1, rider: 1 });
@@ -598,7 +604,11 @@ export function Kronmark() {
     }, 1050);
   };
   const [stance, setStance] = useState<Stance>("foe");
-  const [coopMode, setCoopMode] = useState(false);
+  const [gameMode, setGameMode] = useState<GameMode>("solo");
+  const coopMode = gameMode === "coop";
+  const [reachToast, setReachToast] = useState<string | null>(null);
+  const reachToastTimerRef = useRef<number | null>(null);
+  const shownBattleIdsRef = useRef<Set<string>>(new Set());
   const [startOaths, setStartOaths] = useState<ExpeditionOathId[]>([]);
   const [shareSeedInput, setShareSeedInput] = useState("");
   const [seedApplyMsg, setSeedApplyMsg] = useState<string | null>(null);
@@ -1276,6 +1286,18 @@ export function Kronmark() {
       return;
     }
     if (!local) return;
+    const key = `${local.x},${local.y}`;
+    if (!reachRef.current.has(key)) {
+      const diag = diagnoseTileReach(stateRef.current, local.x, local.y);
+      if (!diag.reachable) {
+        sfx("error");
+        setReachToast(diag.labelDe);
+        if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
+        reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+        return;
+      }
+    }
+    setReachToast(null);
     sfx("step");
     dispatch({ type: "move", x: local.x, y: local.y });
   };
@@ -1315,11 +1337,11 @@ export function Kronmark() {
           <span>☰</span>
           <span>Hauptmenü</span>
         </button>
+        {state.mode !== "title" && (
         <div className="absolute top-24 right-3 z-40 flex flex-col gap-2">
           <button
             className={`btn btn-tiny ${player.hero.mp > 0 && state.mode === "map" ? "border-sky-400/75 text-sky-200" : ""}`}
             title="Kamera auf eigenen Helden zentrieren (Pos1 / Tab)"
-            disabled={state.mode === "title"}
             onClick={() => {
               const w = wrapRef.current?.clientWidth ?? 900;
               const h = wrapRef.current?.clientHeight ?? 600;
@@ -1334,7 +1356,6 @@ export function Kronmark() {
           <button
             className={`btn btn-tiny ${state.towns.some((t) => t.owner === state.turn && !t.builtToday) ? "btn-primary" : ""}`}
             title="Kamera auf eigene Stadt zentrieren"
-            disabled={state.mode === "title"}
             onClick={() => {
               const own = state.towns.find((t) => t.owner === state.turn);
               if (!own) return;
@@ -1456,7 +1477,7 @@ export function Kronmark() {
           <button className="btn btn-tiny" onClick={() => setMenu((v) => !v)}>
             {menu ? "Leiste zu" : "Leiste auf"}
           </button>
-          {lastAutosaveAt && state.mode !== "title" && (
+          {lastAutosaveAt && (
             <span
               className="rounded border border-gold-dim/40 bg-ink/85 px-2 py-0.5 text-center text-[10px] text-muted"
               title="Letzte automatische Sicherung"
@@ -1498,6 +1519,7 @@ export function Kronmark() {
             {Math.round(zoom * 100)}%
           </button>
         </div>
+        )}
         {state.mode !== "title" && state.mode !== "victory" && (
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-end gap-3 bg-gradient-to-b from-ink via-ink/80 to-transparent px-3 pt-2 pb-8" style={{ opacity: panelAlpha }}>
             <img
@@ -1718,7 +1740,7 @@ export function Kronmark() {
         })()}
         {state.mode === "title" && (
           <div
-            className="absolute inset-0 flex items-center justify-center overflow-auto bg-ink bg-cover bg-center p-3 sm:p-5"
+            className="absolute inset-0 z-30 flex items-center justify-center overflow-auto bg-ink bg-cover bg-center px-3 pt-16 pb-4 sm:px-5"
             style={{
               backgroundImage:
                 'linear-gradient(180deg, rgba(9,6,8,0.58) 0%, rgba(18,7,10,0.78) 55%, rgba(9,6,8,0.94) 100%), url("/game/title-bg.jpg")',
@@ -1896,10 +1918,21 @@ export function Kronmark() {
                           </button>
                         ))}
                         <button
-                          className={`btn btn-tiny ${!coopMode ? "btn-primary" : ""}`}
+                          className={`btn btn-tiny ${gameMode === "solo" ? "btn-primary" : ""}`}
+                          title="1 Spieler allein gegen Fürst Calder — kein Spielerwechsel-Screen"
                           onClick={() => {
-                            setCoopMode(false);
-                            dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty, heroCfg: { coop: false } });
+                            setGameMode("solo");
+                            dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty, heroCfg: { gameMode: "solo", solo: true, coop: false } });
+                          }}
+                        >
+                          🗡 1P Solo
+                        </button>
+                        <button
+                          className={`btn btn-tiny ${gameMode === "hotseat" ? "btn-primary" : ""}`}
+                          title="2 Spieler gegeneinander an einem Gerät"
+                          onClick={() => {
+                            setGameMode("hotseat");
+                            dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty, heroCfg: { gameMode: "hotseat", solo: false, coop: false } });
                           }}
                         >
                           ⚔ 1v1 Hotseat
@@ -1907,9 +1940,9 @@ export function Kronmark() {
                         <button
                           className={`btn btn-tiny ${coopMode ? "border-sky-400/80 bg-sky-950/60 text-sky-200" : ""}`}
                           onClick={() => {
-                            setCoopMode(true);
+                            setGameMode("coop");
                             setStance("foe");
-                            dispatch({ type: "fresh", seed: state.seed, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } });
+                            dispatch({ type: "fresh", seed: state.seed, stance: "foe", size: mapSize, difficulty, heroCfg: { gameMode: "coop", solo: false, coop: true } });
                           }}
                           title="2 Spieler gemeinsam im Bündnis gegen Fürst Calder — geteilte Sicht & Rohstoff-Transfer"
                         >
@@ -2027,7 +2060,7 @@ export function Kronmark() {
                         {heroSigil} {heroNameInput.trim() || "Kommandant der Mark"} · {PLAYABLE_FACTIONS[startFaction].name}
                       </p>
                       <p className="truncate text-parchment/90">
-                        Herkunft: {HERO_ORIGINS[startOrigin].name} · {coopMode ? "🤝 2-Spieler-Koop gegen Fürst Calder" : "⚔ 1v1 Hotseat"}
+                        Herkunft: {HERO_ORIGINS[startOrigin].name} · {coopMode ? "🤝 2-Spieler-Koop gegen Fürst Calder" : gameMode === "solo" ? "🗡 1P Solo gegen Fürst Calder" : "⚔ 1v1 Hotseat"}
                       </p>
                       <p className="truncate text-[11px] text-muted">
                         Merkmale: {startTraits.length ? startTraits.map((t) => HERO_TRAITS[t].name).join(", ") : "Keine gewählt"}
@@ -2057,7 +2090,7 @@ export function Kronmark() {
                             }
                             setMapSize(dec.size);
                             setDifficulty(dec.difficulty);
-                            setCoopMode(dec.coop);
+                            setGameMode(dec.coop ? "coop" : "solo");
                             setStartOaths(dec.oaths);
                             setSeedApplyMsg(`Seed #${dec.seed} geladen`);
                             sfx("click");
@@ -2111,6 +2144,8 @@ export function Kronmark() {
                             doctrine: startDoctrine,
                             crest: heroSigil,
                             epithet: HERO_EPITHETS.find((e) => e.id === startEpithet)?.title,
+                            gameMode,
+                            solo: gameMode === "solo",
                             coop: coopMode,
                             oaths: startOaths,
                           },
@@ -2216,6 +2251,21 @@ export function Kronmark() {
               onClick: () => { sfx("click"); setShowReliquary(true); },
             });
           }
+          if (state.coopCapitalCountdown) {
+            const cc = state.coopCapitalCountdown;
+            const townObj = state.towns.find((t) => t.id === cc.townId);
+            alerts.push({
+              id: "coop-capital-timer",
+              icon: "🔥",
+              label: `Hauptstadt retten: ${cc.daysLeft} T`,
+              tone: "crimson",
+              onClick: () => {
+                sfx("click");
+                const cv = canvasRef.current;
+                if (cv && townObj) camRef.current = cameraOn(townObj.x, townObj.y, cv.clientWidth, cv.clientHeight);
+              },
+            });
+          }
           const campaignSt = getCampaignState(state);
           if (campaignSt.pendingAct != null) {
             const roman = campaignSt.pendingAct === 1 ? "I" : campaignSt.pendingAct === 2 ? "II" : "III";
@@ -2286,6 +2336,24 @@ export function Kronmark() {
                 </span>
               )}
             </button>
+          );
+        })()}
+        {reachToast && state.mode === "map" && (
+          <div className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl backdrop-blur-sm">
+            ⚠ {reachToast}
+          </div>
+        )}
+        {state.mode === "map" && state.lastCombatSummary && (() => {
+          const sum = state.lastCombatSummary;
+          shownBattleIdsRef.current.add(sum.battleId);
+          return (
+            <CombatSummaryModal
+              summary={sum}
+              onDismiss={() => {
+                sfx("click");
+                dispatch({ type: "dismissSummary" });
+              }}
+            />
           );
         })()}
         {showCampaign && (state.mode === "map" || state.mode === "town") && (
@@ -2511,8 +2579,14 @@ export function Kronmark() {
           </div>
         )}
         {showMainMenu && (
-          <div className="fixed inset-0 z-[65] flex items-center justify-center bg-ink/85 p-4 backdrop-blur-[2px]">
-            <div className="frame max-h-[90vh] w-full max-w-md overflow-auto p-5">
+          <div
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-ink/85 p-4 backdrop-blur-[2px]"
+            onClick={() => setShowMainMenu(false)}
+          >
+            <div
+              className="frame max-h-[90vh] w-full max-w-md overflow-auto p-5"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-2xl text-gold">Hauptmenü</h2>
                 <button className="btn btn-tiny" onClick={() => setShowMainMenu(false)}>
@@ -2547,8 +2621,7 @@ export function Kronmark() {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       className="btn btn-tiny"
-                      disabled={state.mode === "title"}
-                      onClick={() => {
+                                onClick={() => {
                         saveGame(state);
                         setCanLoad(true);
                         sfx("gold");
@@ -2623,8 +2696,7 @@ export function Kronmark() {
                           <div className="flex gap-1">
                             <button
                               className="btn btn-tiny"
-                              disabled={state.mode === "title"}
-                              onClick={() => {
+                                                onClick={() => {
                                 saveToSlot(state, slot);
                                 refreshSlots();
                                 sfx("gold");
@@ -2667,8 +2739,7 @@ export function Kronmark() {
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <button
                         className="btn btn-tiny"
-                        disabled={state.mode === "title"}
-                        onClick={() => {
+                                    onClick={() => {
                           const json = exportSaveJson(state);
                           if (navigator.clipboard?.writeText) {
                             navigator.clipboard.writeText(json).catch(() => {});
@@ -3688,19 +3759,21 @@ export function Kronmark() {
                       🏰 Festungsmauer: +2 Verteidigung für Garnison
                     </p>
                   )}
-                  {combatTerrainNote(state.combat.terrain) && (
-                    <p className="mt-1 mr-1.5 inline-block border border-gold-dim/60 bg-ink/70 px-2 py-0.5 text-xs text-gold">
-                      Gelände: {combatTerrainNote(state.combat.terrain)}
-                    </p>
-                  )}
-                  {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
-                    <p
-                      className="mt-1 inline-block border border-purple-500/60 bg-purple-950/50 px-2 py-0.5 text-xs text-purple-200"
-                      title={ARENA_MODIFIERS[state.combat.arenaMod].blurb}
-                    >
-                      🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}: {ARENA_MODIFIERS[state.combat.arenaMod].blurb}
-                    </p>
-                  )}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {combatTerrainNote(state.combat.terrain) && (
+                      <span className="max-w-full truncate rounded border border-gold-dim/60 bg-ink/70 px-2 py-0.5 text-xs text-gold">
+                        Gelände: {combatTerrainNote(state.combat.terrain)}
+                      </span>
+                    )}
+                    {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
+                      <span
+                        className="max-w-full truncate rounded border border-purple-500/60 bg-purple-950/50 px-2 py-0.5 text-xs text-purple-200"
+                        title={ARENA_MODIFIERS[state.combat.arenaMod].blurb}
+                      >
+                        🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}: {ARENA_MODIFIERS[state.combat.arenaMod].blurb}
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-2 text-sm text-muted">
                     Schneller schlägt zuerst. Warten legt den Haufen ans Rundenende, danach zieht er wieder vorn. Piken fassen Reiter. Reiter fangen Bogen, Wölfe und Wegelagerer.
                   </p>
@@ -3992,14 +4065,7 @@ export function Kronmark() {
                   <polygon points="0,54 47,-27 -47,-27" fill="none" stroke="#c49a45" strokeWidth="0.7" />
                 </g>
                 <line x1="320" y1="14" x2="320" y2="218" stroke="rgba(212,162,76,0.16)" strokeDasharray="4 6" />
-                {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
-                  <g pointerEvents="none">
-                    <rect x="8" y="8" width="142" height="20" rx="3" fill="rgba(12, 8, 18, 0.82)" stroke="rgba(168, 85, 247, 0.55)" strokeWidth="1" />
-                    <text x="16" y="21.5" fontSize="10" fontWeight="700" fill="#e9d5ff">
-                      🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}
-                    </text>
-                  </g>
-                )}
+
                 {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
                   <g className="arena-intro-banner" pointerEvents="none">
                     <rect x="170" y="76" width="300" height="48" rx="6" fill="rgba(9, 6, 12, 0.90)" stroke="rgba(212, 162, 76, 0.78)" strokeWidth="1.4" />
@@ -5045,9 +5111,15 @@ export function Kronmark() {
         </div>
       )}
       <aside
-        className={`frame flex max-h-[48vh] w-full flex-col gap-3 overflow-auto p-4 transition-[opacity] duration-200 lg:max-h-none lg:shrink-0 ${menu ? "" : "hidden"}`}
+        className={`frame flex max-h-[48vh] min-h-0 w-full flex-col overflow-hidden transition-[opacity] duration-200 lg:h-screen lg:max-h-none lg:shrink-0 ${menu ? "" : "hidden"}`}
         style={{ opacity: panelAlpha, zoom: uiScale, flexBasis: menu ? `${sidebarWidth}px` : undefined }}
       >
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+        {state.coopCapitalCountdown && (
+          <div className="rounded border border-crimson/80 bg-crimson/25 px-2.5 py-2 text-xs font-semibold text-red-100">
+            🔥 Hauptstadt verloren! Rückeroberung in {state.coopCapitalCountdown.daysLeft} {state.coopCapitalCountdown.daysLeft === 1 ? "Tag" : "Tagen"} nötig.
+          </div>
+        )}
         <div className="flex gap-2">
           <button className="btn btn-tiny" onClick={() => setShowSet((v) => !v)}>
             Anzeige
@@ -5398,14 +5470,6 @@ export function Kronmark() {
             ? describeTile(state, hover, path, state.turn)
             : state.note || "Klick marschiert. Eigene Stadt öffnet den Bau."}
         </p>
-        <div className="mt-auto flex flex-wrap gap-2">
-          <button className="btn" disabled={!adjacentOwnTown(state)} onClick={() => dispatch({ type: "town" })}>
-            Stadt
-          </button>
-          <button className="btn btn-primary" disabled={state.mode !== "map"} onClick={() => { sfx("day"); dispatch({ type: "end" }); }}>
-            Zug beenden
-          </button>
-        </div>
         <ul className="text-xs text-muted">
           {state.log.slice(0, 4).map((line, i) => (
             <li key={i}>{line}</li>
@@ -5422,6 +5486,15 @@ export function Kronmark() {
             </button>
           </div>
         )}
+        </div>
+        <div className="shrink-0 border-t border-gold-dim/40 bg-ink/95 px-4 py-3 flex flex-wrap items-center gap-2">
+          <button className="btn flex-1" disabled={!adjacentOwnTown(state)} onClick={() => dispatch({ type: "town" })}>
+            🏰 Stadt
+          </button>
+          <button className="btn btn-primary flex-1" disabled={state.mode !== "map"} onClick={() => { sfx("day"); dispatch({ type: "end" }); }}>
+            Zug beenden
+          </button>
+        </div>
       </aside>
     </main>
   );
