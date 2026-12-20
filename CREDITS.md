@@ -47,3 +47,10 @@ Alle 7 Legacy-Einheiten-Sprites vollständig durch moderne Sci-Fi-Grimdark-HD-Sp
 - `public/game/ogre.webp` (72.176 B, 512×512) & `public/game/ogre.png` (103.611 B, 256×256) — Siege-Juggernaut Exo-Brute (Eigenproduktion / Projekt Kronmark)
 - `public/game/wolf.webp` (59.502 B, 512×512) & `public/game/wolf.png` (81.819 B, 256×256) — Cybernetic Stalker-Hound (Eigenproduktion / Projekt Kronmark)
 - `public/game/wyrm.webp` (90.464 B, 512×512) & `public/game/wyrm.png` (106.948 B, 256×256) — Void-Leviathan Bio-Dragon (Eigenproduktion / Projekt Kronmark)
+
+## Kampfarena-Hintergründe (3/4-Taktikperspektive, 2026-12-20)
+- `public/game/arena-grass.webp` — Eigenproduktion (KI-generiert, Grok Bot), Perspektiv-Kampfarena-Hintergrund 1280×720 WebP, 179694 B
+- `public/game/arena-forest.webp` — Eigenproduktion (KI-generiert, Grok Bot), Perspektiv-Kampfarena-Hintergrund 1280×720 WebP, 208670 B
+- `public/game/arena-mountain.webp` — Eigenproduktion (KI-generiert, Grok Bot), Perspektiv-Kampfarena-Hintergrund 1280×720 WebP, 189420 B
+- `public/game/arena-sand.webp` — Eigenproduktion (KI-generiert, Grok Bot), Perspektiv-Kampfarena-Hintergrund 1280×720 WebP, 170708 B
+- `public/game/arena-ruins.webp` — Eigenproduktion (KI-generiert, Grok Bot), Perspektiv-Kampfarena-Hintergrund 1280×720 WebP, 204266 B
