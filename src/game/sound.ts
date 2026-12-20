@@ -5,6 +5,7 @@ export interface SoundSettings {
   combatSfx?: boolean;
   chainHops?: number;
   playerIndex?: number;
+  resonanceTriggered?: boolean;
 }
 
 export type SoundKind =
@@ -95,6 +96,12 @@ export type SoundKind =
   | "sealClose"
   | "finisherHit"
   | "gateBreach"
+  | "psyMindRend"
+  | "psyTelekinesis"
+  | "psyAegis"
+  | "psyShatterWill"
+  | "psyPrecognition"
+  | "psyResonance"
   | "error";
 
 export const SOUND_KINDS: readonly SoundKind[] = [
@@ -104,8 +111,16 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
   "season", "tribute", "provoke", "burn", "bleed",
   "branch", "altar", "crypt", "caravan", "mercenary",
-  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave", "evolve", "transmute", "sealOpen", "sealClose", "finisherHit", "gateBreach", "error",
+  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "relicawaken", "warhorn", "irongong", "titleimpact", "edhover", "edselect", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave", "evolve", "transmute", "sealOpen", "sealClose", "finisherHit", "gateBreach", "psyMindRend", "psyTelekinesis", "psyAegis", "psyShatterWill", "psyPrecognition", "psyResonance", "error",
 ] as const;
+
+export const PSY_SPELL_SOUND: Readonly<Record<string, SoundKind>> = {
+  psy_mind_rend: "psyMindRend",
+  psy_telekinesis: "psyTelekinesis",
+  psy_aegis: "psyAegis",
+  psy_shatter_will: "psyShatterWill",
+  psy_precognition: "psyPrecognition",
+};
 
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
@@ -196,6 +211,12 @@ const KIND_COOLDOWN: Partial<Record<SoundKind, number>> = {
   gateBreach: 0.18,
   sealOpen: 0.25,
   sealClose: 0.2,
+  psyMindRend: 0.12,
+  psyTelekinesis: 0.12,
+  psyAegis: 0.12,
+  psyShatterWill: 0.12,
+  psyPrecognition: 0.12,
+  psyResonance: 0.15,
 };
 
 function chainFactor(audio: AudioContext, kind: SoundKind): number {
@@ -351,7 +372,17 @@ function noiseBurst(
   src.stop(now + duration + 0.02);
 }
 
-const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave", "finisherHit", "gateBreach"]);
+const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "e33Windup", "e33Impact", "e33HeavyImpact", "debrisWood", "debrisMetal", "wallSlam", "shockwave", "finisherHit", "gateBreach", "psyMindRend", "psyTelekinesis", "psyAegis", "psyShatterWill", "psyPrecognition", "psyResonance"]);
+
+function triggerPsyResonanceLayer(audio: AudioContext, v: number, delay = 0, scale = 1.0) {
+  const s = v * scale;
+  duckAmbient(audio, 0.55, 0.6);
+  tone(audio, 293.7, 0.22, s * 0.48, "sine", delay, 880, 3600);
+  tone(audio, 1174.7, 0.58, s * 0.42, "triangle", delay + 0.09, 1181, 4500);
+  tone(audio, 1479.9, 0.55, s * 0.28, "sine", delay + 0.12, 1486, 4800);
+  tone(audio, 73.4, 0.62, s * 0.65, "sine", delay + 0.06, 55, 220);
+  noiseSweep(audio, 0.45, s * 0.26, "bandpass", 2600, 5200, 7.0, delay + 0.05, 0.04);
+}
 
 /**
  * Grimdark / Diablo- & Warhammer-40k-inspiriertes Layer-Klangprofil:
@@ -935,6 +966,59 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       duckAmbient(audio, 0.38, 1.25);
       break;
     }
+    case "psyMindRend": {
+      const f = chainFactor(audio, kind);
+      duckAmbient(audio, 0.65, 0.45);
+      noiseSweep(audio, 0.16, v * 0.65 * f, "bandpass", 3800, 920, 5.5, 0, 0.008);
+      tone(audio, jit(622, 0.02), 0.32, v * 0.55 * f, "sawtooth", 0, 415, 2400);
+      tone(audio, jit(440, 0.02), 0.38, v * 0.5 * f, "triangle", 0.02, 311, 1900);
+      tone(audio, 118, 0.48, v * 0.75 * f, "sine", 0.06, 46, 260);
+      if (settings.resonanceTriggered) triggerPsyResonanceLayer(audio, v, 0.065, 0.55);
+      break;
+    }
+    case "psyTelekinesis": {
+      const f = chainFactor(audio, kind);
+      duckAmbient(audio, 0.55, 0.55);
+      noiseSweep(audio, 0.12, v * 0.45 * f, "bandpass", 220, 1600, 3.2, 0, 0.08);
+      tone(audio, 95, 0.11, v * 0.4 * f, "sine", 0, 260, 600);
+      tone(audio, jit(155, 0.03), 0.46, v * 1.1 * f, "sine", 0.11, 38, 320);
+      noiseSweep(audio, 0.42, v * 0.7 * f, "lowpass", 2200, 180, 1.8, 0.11, 0.01);
+      tone(audio, 520, 0.24, v * 0.38 * f, "triangle", 0.12, 140, 1400);
+      if (settings.resonanceTriggered) triggerPsyResonanceLayer(audio, v, 0.12, 0.55);
+      break;
+    }
+    case "psyAegis": {
+      duckAmbient(audio, 0.75, 0.5);
+      tone(audio, 293.7, 0.65, v * 0.62, "sine", 0, 293.7, 1400);
+      tone(audio, 440, 0.62, v * 0.46, "triangle", 0.03, 445, 2200);
+      tone(audio, 880, 0.52, v * 0.32, "sine", 0.08, 884, 3200);
+      noiseSweep(audio, 0.35, v * 0.28, "bandpass", 1400, 4200, 6.0, 0.02, 0.04);
+      if (settings.resonanceTriggered) triggerPsyResonanceLayer(audio, v, 0.08, 0.55);
+      break;
+    }
+    case "psyShatterWill": {
+      const f = chainFactor(audio, kind);
+      duckAmbient(audio, 0.6, 0.55);
+      noiseBurst(audio, 0.09, v * 0.58 * f, "highpass", 2400, 2.4, 0);
+      tone(audio, jit(370, 0.02), 0.44, v * 0.52 * f, "sawtooth", 0.01, 233, 1500);
+      tone(audio, jit(392, 0.02), 0.48, v * 0.46 * f, "sawtooth", 0.03, 246.9, 1350);
+      tone(audio, 98, 0.58, v * 0.85 * f, "sine", 0.08, 41, 240);
+      noiseSweep(audio, 0.38, v * 0.36 * f, "bandpass", 1800, 420, 3.0, 0.07, 0.015);
+      if (settings.resonanceTriggered) triggerPsyResonanceLayer(audio, v, 0.07, 0.55);
+      break;
+    }
+    case "psyPrecognition": {
+      duckAmbient(audio, 0.8, 0.35);
+      noiseSweep(audio, 0.15, v * 0.34, "bandpass", 600, 3600, 5.0, 0, 0.11);
+      tone(audio, 587.3, 0.24, v * 0.52, "sine", 0.11, 590, 3200);
+      tone(audio, 1174.7, 0.32, v * 0.46, "triangle", 0.19, 1179, 4200);
+      tone(audio, 1760, 0.26, v * 0.22, "sine", 0.22, 1760, 4800);
+      if (settings.resonanceTriggered) triggerPsyResonanceLayer(audio, v, 0.14, 0.55);
+      break;
+    }
+    case "psyResonance":
+      triggerPsyResonanceLayer(audio, v, 0, 1.0);
+      break;
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);
       tone(audio, 220, 0.18, v * 0.8, "triangle", 0.14, 220, 1300);
