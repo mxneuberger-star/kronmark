@@ -3979,9 +3979,9 @@ export function Kronmark() {
               : null;
           return (
           <div
-            className="fixed inset-0 z-[95] flex flex-col bg-[#07090d] p-1.5 sm:p-2"
+            className="fixed inset-0 z-[95] flex flex-col bg-[#07090d] p-1"
           >
-            <div className="mx-auto flex h-full w-full max-w-[1600px] min-h-0 flex-col gap-1.5">
+            <div className="flex h-full w-full min-h-0 flex-col gap-1">
               {/* Ultra-slim Top Strip: Battlefield stays the star */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gold-dim/45 bg-ink/85 px-3 py-1.5 text-xs backdrop-blur">
                 <div className="flex flex-wrap items-center gap-2">
@@ -5249,10 +5249,7 @@ export function Kronmark() {
                           <rect x="-40" y="176" width="720" height="58" fill="url(#kmMistGrad)" className="km-ground-mist" />
                         </>
                       )}
-                      <rect x="502" y="6" width="132" height="16" rx="3" fill="rgba(10, 12, 18, 0.82)" stroke={atmo.rim} strokeWidth="0.9" />
-                      <text x="568" y="17" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#e2e8f0">
-                        {atmo.label}
-                      </text>
+
                     </g>
                   );
                 })()}
