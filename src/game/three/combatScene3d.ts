@@ -1,6 +1,11 @@
 import {
+  BufferGeometry,
   Color,
   DirectionalLight,
+  Float32BufferAttribute,
+  LineBasicMaterial,
+  LineSegments,
+  Points,
   Fog,
   Group,
   HemisphereLight,
@@ -18,6 +23,7 @@ import {
 import type { GfxQuality } from "../draw";
 import type { Terrain } from "../engine";
 import {
+  applyNightSkyEnvironment,
   ARENA_COLS,
   ARENA_ROWS,
   buildArenaEnvironment3D,
@@ -105,16 +111,17 @@ export class CombatArena3D {
 
   private readonly activeRing: Mesh;
   private readonly hoverDecal: Mesh;
-  private readonly reachMeshes: Mesh[] = [];
-  private readonly reachGeo = new RingGeometry(CELL_SIZE * 0.36, CELL_SIZE * 0.44, 4);
-  private readonly reachMat = new MeshBasicMaterial({
-    color: 0xe6be70,
+  private readonly reachBrackets: LineSegments[] = [];
+  private readonly reachGeo: BufferGeometry;
+  private readonly reachMat = new LineBasicMaterial({
+    color: 0xf0c975,
     transparent: true,
-    opacity: 0.38,
-    depthWrite: false,
+    opacity: 0.55,
   });
 
   private brazierLights: PointLight[] = [];
+  private embers: Points | null = null;
+  private emberBaseY: Float32Array | null = null;
   private reliefAmp = 0.1;
 
   private quality: GfxQuality;
@@ -141,12 +148,25 @@ export class CombatArena3D {
     this.scene.background = new Color(theme.skyHex);
     this.scene.fog = new Fog(0x0d1018, 19, 54);
 
-    // PMREM procedural studio/dusk environment reflections for metallic armor & wet blood
+    // Build delicate L-bracket corner geometry for reachable tactical cells (NO boxy squares!)
+    const s = CELL_SIZE * 0.43;
+    const t = CELL_SIZE * 0.14;
+    const verts = [
+      -s, 0, -s, -s + t, 0, -s,  -s, 0, -s, -s, 0, -s + t,
+       s, 0, -s,  s - t, 0, -s,   s, 0, -s,  s, 0, -s + t,
+      -s, 0,  s, -s + t, 0,  s,  -s, 0,  s, -s, 0,  s - t,
+       s, 0,  s,  s - t, 0,  s,   s, 0,  s,  s, 0,  s - t,
+    ];
+    this.reachGeo = new BufferGeometry();
+    this.reachGeo.setAttribute("position", new Float32BufferAttribute(verts, 3));
+
+    // PMREM reflections + real Poly Haven night-sky equirectangular environment
     try {
       this.scene.environment = getGrimdarkEnvMap(this.handle.renderer);
     } catch {
-      // Safe fallback if PMREM unavailable
+      // Safe fallback
     }
+    applyNightSkyEnvironment(this.scene, this.handle.renderer);
 
     // Cinematic low-horizon 3/4 tactical camera showcasing sky, gothic ruins & heroic 3D units
     this.camera.position.set(0, 7.6, 16.4);
@@ -181,10 +201,12 @@ export class CombatArena3D {
     fill.position.set(5, 4, 12);
     this.scene.add(fill);
 
-    // Sculpted 3D Terrain, Sky Dome, Monoliths, Braziers & Etched Grid
-    const env = buildArenaEnvironment3D(opts.terrain, theme, opts.isSiege);
+    // Sculpted 3D Photogrammetry Terrain, Ruined Arches, Boulders, Braziers & Embers
+    const env = buildArenaEnvironment3D(opts.terrain, theme);
     this.reliefAmp = env.reliefAmp;
     this.brazierLights = env.brazierLights;
+    this.embers = env.embers;
+    this.emberBaseY = env.emberBaseY;
     this.scene.add(env.root);
 
     // Tactical Cell Overlays (Active spinning ring + Hover target + Reachable tiles)
@@ -216,8 +238,11 @@ export class CombatArena3D {
   }
 
   getStats() {
+    let glbLoaded = 0;
+    for (const r of this.units.values()) if (r.glbLoaded) glbLoaded++;
     return {
       unitCount: this.units.size,
+      glbLoaded,
       propCount: this.props.size,
       bloodDecals: this.vfx.bloodDecalCount,
       isSoftwareGl: this.handle.isSoftwareGl,
@@ -327,28 +352,25 @@ export class CombatArena3D {
   }
 
   setReachableCells(cells: ReadonlyMap<string, number>) {
-    // Reuse pool of tactical move overlays
     let used = 0;
     for (const key of cells.keys()) {
       const [cs, rs] = key.split(",");
       const col = Number(cs);
       const row = Number(rs);
       if (!Number.isFinite(col) || !Number.isFinite(row)) continue;
-      let m = this.reachMeshes[used];
+      let m = this.reachBrackets[used];
       if (!m) {
-        m = new Mesh(this.reachGeo, this.reachMat);
-        m.rotation.x = -Math.PI / 2;
-        m.rotation.z = Math.PI / 4;
-        this.reachMeshes.push(m);
+        m = new LineSegments(this.reachGeo, this.reachMat);
+        this.reachBrackets.push(m);
         this.reachGroup.add(m);
       }
       const [wx, wy, wz] = gridToWorld(col, row, this.reliefAmp);
-      m.position.set(wx, wy + 0.036, wz);
+      m.position.set(wx, wy + 0.045, wz);
       m.visible = true;
       used++;
     }
-    for (let i = used; i < this.reachMeshes.length; i++) {
-      this.reachMeshes[i].visible = false;
+    for (let i = used; i < this.reachBrackets.length; i++) {
+      this.reachBrackets[i].visible = false;
     }
   }
 
@@ -413,8 +435,8 @@ export class CombatArena3D {
         opts.isCritOrKill,
         ty
       );
-      if (opts.kind === "spell" || opts.kind === "ability") {
-        this.vfx.spawnSpellBurst(tx, ty, tz, 0xc084fc, 28);
+      if (opts.kind === "spell") {
+        this.vfx.spawnSpellBurst(tx, ty, tz, 0xa855f7, 22);
       }
       if (!this.reducedMotion) {
         this.hitstopLeft = opts.isCritOrKill ? 0.055 : 0.032;
@@ -474,6 +496,16 @@ export class CombatArena3D {
       }
 
       this.elapsed += rawDt;
+
+      // Animate drifting atmospheric embers
+      if (this.embers && this.emberBaseY && !this.reducedMotion) {
+        const attr = this.embers.geometry.attributes.position as Float32BufferAttribute;
+        for (let i = 0; i < this.emberBaseY.length; i++) {
+          const y = ((this.emberBaseY[i] + this.elapsed * (0.45 + (i % 5) * 0.08)) % 6.8) + 0.35;
+          attr.setY(i, y);
+        }
+        attr.needsUpdate = true;
+      }
 
       // Subtle brazier firelight flicker
       for (let i = 0; i < this.brazierLights.length; i++) {

@@ -14,7 +14,9 @@ import {
   TorusGeometry,
   Vector2,
 } from "three";
+import { AnimationMixer, RepeatWrapping, SRGBColorSpace, TextureLoader } from "three";
 import { getContactShadowTexture } from "./core";
+import { instantiateBarrelPropGlb, instantiateUnitGlb, type RiggedModelInstance } from "./gltfAssets";
 import { getProceduralPbr } from "./pbrTextures";
 
 export type UnitAnimKind = "idle" | "walk" | "lunge" | "shoot" | "cast" | "hit" | "dead";
@@ -42,6 +44,9 @@ export interface UnitRig3D {
   heightHint: number;
   goreType: "blood" | "ichor" | "oil";
   phaseOffset: number;
+  glb?: RiggedModelInstance;
+  mixer?: AnimationMixer | null;
+  glbLoaded: boolean;
 }
 
 /** Lazily built sculpted shared geometries (zero raw Minecraft boxes for silhouettes). */
@@ -602,7 +607,7 @@ export function createUnitRig3D(unitId: string, side: 0 | 1): UnitRig3D {
   body.scale.setScalar(1.32);
   body.rotation.y = facing === 1 ? Math.PI / 2 : -Math.PI / 2;
 
-  return {
+  const rig: UnitRig3D = {
     root,
     body,
     torso,
@@ -625,7 +630,22 @@ export function createUnitRig3D(unitId: string, side: 0 | 1): UnitRig3D {
     heightHint,
     goreType: goreTypeOf(unitId),
     phaseOffset: (unitId.charCodeAt(0) * 1.37 + side * 2.1) % (Math.PI * 2),
+    glbLoaded: false,
   };
+
+  // Upgrade rig asynchronously with real rigged CC0/MIT GLB model + skeletal AnimationMixer
+  void instantiateUnitGlb(unitId, side).then((inst) => {
+    if (!inst) return;
+    // Remove fallback primitive body children and mount the real rigged GLB strictly at y = 0
+    while (body.children.length > 0) body.remove(body.children[0]);
+    body.scale.setScalar(1.0);
+    body.add(inst.group);
+    rig.glb = inst;
+    rig.mixer = inst.mixer;
+    rig.glbLoaded = true;
+  });
+
+  return rig;
 }
 
 export function updateUnitRig3D(
@@ -635,8 +655,14 @@ export function updateUnitRig3D(
   reducedMotion: boolean,
   sampleY: (x: number, z: number) => number
 ) {
+  // Advance real skeletal GLB AnimationMixer if loaded
+  if (rig.mixer) {
+    rig.mixer.update(dt);
+  }
+
   // Smooth grounded 3D locomotion along terrainHeight(x, z)
   if (rig.moveT < 1) {
+    rig.glb?.playClip(["run", "walk"], 0.15);
     rig.moveT = Math.min(1, rig.moveT + dt / Math.max(0.12, rig.moveDur));
     const s = rig.moveT * rig.moveT * (3 - 2 * rig.moveT);
     const nx = rig.fromX + (rig.toX - rig.fromX) * s;
@@ -651,6 +677,7 @@ export function updateUnitRig3D(
     }
     if (rig.moveT >= 1 && rig.anim === "walk") {
       rig.anim = "idle";
+      rig.glb?.playClip(["idle", "survey"], 0.2);
     }
   } else {
     rig.legL.rotation.x *= 0.82;
@@ -659,6 +686,7 @@ export function updateUnitRig3D(
 
   // Death collapse onto ground
   if (rig.anim === "dead") {
+    rig.glb?.playClip(["death", "idle"], 0.15);
     rig.animT = Math.min(1, rig.animT + dt / 0.45);
     const e = 1 - Math.pow(1 - rig.animT, 3);
     rig.body.rotation.z = -rig.facing * (Math.PI / 2.15) * e;
@@ -725,18 +753,27 @@ export function createArenaProp3D(kind: string, intact: boolean): Group {
   const g = getGeo();
   const root = new Group();
 
-  const stonePbr = getProceduralPbr("stone", 1, 1);
+  const texL = new TextureLoader();
+  const loadRock = (url: string, isCol: boolean) => {
+    const t = texL.load(url);
+    if (isCol) t.colorSpace = SRGBColorSpace;
+    t.wrapS = RepeatWrapping;
+    t.wrapT = RepeatWrapping;
+    t.repeat.set(1.5, 2.0);
+    return t;
+  };
+  const stonePbr = null;
   const woodPbr = getProceduralPbr("wood", 1, 1);
   const brassPbr = getProceduralPbr("brass", 1, 1);
 
   const stoneMat = new MeshStandardMaterial({
-    map: stonePbr?.map ?? undefined,
-    bumpMap: stonePbr?.bumpMap ?? undefined,
-    bumpScale: 0.08,
-    roughnessMap: stonePbr?.roughnessMap ?? undefined,
-    color: 0x676b75,
-    roughness: 0.86,
-    metalness: 0.16,
+    map: loadRock("/game/3d/textures/rock_diff.webp", true),
+    normalMap: loadRock("/game/3d/textures/rock_nor.webp", false),
+    normalScale: new Vector2(1.4, 1.4),
+    roughnessMap: loadRock("/game/3d/textures/rock_arm.webp", false),
+    color: 0x9ea3ad,
+    roughness: 0.88,
+    metalness: 0.12,
   });
   const woodMat = new MeshStandardMaterial({
     map: woodPbr?.map ?? undefined,
@@ -783,6 +820,14 @@ export function createArenaProp3D(kind: string, intact: boolean): Group {
     return root;
   }
 
+  if (kind === "oil_barrel" || kind === "water_cask") {
+    const tint = kind === "water_cask" ? 0x6db6d9 : 0xc99c7a;
+    void instantiateBarrelPropGlb(tint).then((m) => {
+      if (!m) return;
+      while (root.children.length > 1) root.remove(root.children[root.children.length - 1]);
+      root.add(m);
+    });
+  }
   if (kind === "oil_barrel") {
     addShadowMesh(new Mesh(g.barrel, woodMat), root);
     const hoop1 = addShadowMesh(new Mesh(g.hoop, brassMat), root);

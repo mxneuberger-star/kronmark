@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type 
 // Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
 const COMBAT_3D_READY = true;
 const LazyCombatScene3D = lazy(() => import("./CombatScene3D"));
-import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
+import { Coins, Droplets, Flame, Gem, Landmark, Mountain, Shield, SlidersHorizontal, Sparkles, Trees, X, Zap } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, PSY_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
@@ -4173,7 +4173,7 @@ export function Kronmark() {
                   {state.combat.kind === "siege" && state.combat.siegeState?.isSiege && (
                     <span className="rounded border border-crimson/60 bg-crimson/20 px-1.5 py-0.5 text-[11px] text-red-200">
                       {state.combat.siegeState.gateBreached
-                        ? "🔥 Torhaus durchbrochen"
+                        ? "Torhaus durchbrochen"
                         : `Torhaus ${state.combat.siegeState.gateHp}/${state.combat.siegeState.gateMaxHp}`}
                     </span>
                   )}
@@ -4182,7 +4182,7 @@ export function Kronmark() {
                       className="hidden rounded border border-purple-500/45 bg-purple-950/45 px-1.5 py-0.5 text-[11px] text-purple-200 sm:inline-block"
                       title={ARENA_MODIFIERS[state.combat.arenaMod].blurb}
                     >
-                      🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}
+                      {ARENA_MODIFIERS[state.combat.arenaMod].name}
                     </span>
                   )}
                   {!isPlayerTurn && (
@@ -4193,15 +4193,15 @@ export function Kronmark() {
                   {activeAnim?.knockback && (
                     <span className="rounded border border-red-500/45 bg-red-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                       {activeAnim.knockback.immuneReason
-                        ? "🛡️ Standhaft"
+                        ? "Standhaft"
                         : activeAnim.knockback.collision === "wall"
-                          ? `💥 Wandaufprall +${activeAnim.knockback.impactDmgTarget}`
+                          ? `Wandaufprall +${activeAnim.knockback.impactDmgTarget}`
                           : activeAnim.knockback.collision === "unit"
-                            ? `💥 Kollision +${activeAnim.knockback.impactDmgTarget}`
+                            ? `Kollision +${activeAnim.knockback.impactDmgTarget}`
                             : activeAnim.knockback.collision === "prop"
-                              ? "💥 Kettenreaktion!"
+                              ? "Kettenreaktion"
                               : activeAnim.knockback.moved
-                                ? "💨 Rückstoß!"
+                                ? "Rückstoß"
                                 : ""}
                     </span>
                   )}
@@ -4211,7 +4211,7 @@ export function Kronmark() {
                     className={`btn btn-tiny ${combatDrawerOpen ? "btn-primary" : ""}`}
                     onClick={() => setCombatDrawerOpen((v) => !v)}
                   >
-                    {combatDrawerOpen ? "✕ Details schließen" : "☰ Details · Initiative · Log"}
+                    {combatDrawerOpen ? (<><X className="mr-1 inline h-3.5 w-3.5 -mt-0.5" />Details schließen</>) : (<><SlidersHorizontal className="mr-1 inline h-3.5 w-3.5 -mt-0.5" />Details · Initiative · Log</>)}
                   </button>
                 </div>
               </div>
@@ -5727,7 +5727,7 @@ export function Kronmark() {
                             }
                           }}
                         >
-                          {cd > 0 ? `⚡ ${ab.name} (${cd})` : `⚡ ${ab.name}`}
+                          <Zap className="mr-1 inline h-3.5 w-3.5 -mt-0.5 text-amber-300" />{cd > 0 ? `${ab.name} (${cd})` : ab.name}
                         </button>
                       );
                     })()}
@@ -5737,7 +5737,7 @@ export function Kronmark() {
                         disabled={!isPlayerTurn}
                         onClick={() => setCombatSpellTrayOpen((v) => !v)}
                       >
-                        ✦ Zauber ({player.hero.mana ?? 0})
+                        <Sparkles className="mr-1 inline h-3.5 w-3.5 -mt-0.5 text-purple-300" />Zauber ({player.hero.mana ?? 0})
                       </button>
                     )}
                     {(state.combat.props ?? []).filter((p) => p.intact).map((p) => {
@@ -5756,7 +5756,7 @@ export function Kronmark() {
                             dispatch({ type: "prop", propId: p.id });
                           }}
                         >
-                          {def.icon} {def.name}
+                          {p.kind === "oil_barrel" ? <Flame className="mr-1 inline h-3.5 w-3.5 -mt-0.5 text-amber-400" /> : p.kind === "water_cask" ? <Droplets className="mr-1 inline h-3.5 w-3.5 -mt-0.5 text-sky-400" /> : p.kind === "rune_pylon" ? <Sparkles className="mr-1 inline h-3.5 w-3.5 -mt-0.5 text-cyan-300" /> : p.kind === "siege_gate" ? <Shield className="mr-1 inline h-3.5 w-3.5 -mt-0.5 text-amber-300" /> : <Landmark className="mr-1 inline h-3.5 w-3.5 -mt-0.5 text-slate-300" />}{def.name}
                         </button>
                       );
                     })}

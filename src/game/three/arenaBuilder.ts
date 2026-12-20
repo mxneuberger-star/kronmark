@@ -1,27 +1,32 @@
 import {
-  BackSide,
+  AdditiveBlending,
   BoxGeometry,
   BufferGeometry,
-  CanvasTexture,
   Color,
   CylinderGeometry,
   DodecahedronGeometry,
+  EquirectangularReflectionMapping,
   Float32BufferAttribute,
   Group,
+  IcosahedronGeometry,
   LineBasicMaterial,
   LineSegments,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
+  PMREMGenerator,
   PointLight,
-  SphereGeometry,
+  Points,
+  PointsMaterial,
+  RepeatWrapping,
+  Scene,
   SRGBColorSpace,
+  TextureLoader,
+  Vector2,
+  WebGLRenderer,
 } from "three";
 import type { Terrain } from "../engine";
 import type { BiomeTheme3D } from "./biomeThemes";
-import { getPbrTexture } from "./core";
-import { getProceduralPbr } from "./pbrTextures";
 
 export const ARENA_COLS = 9;
 export const ARENA_ROWS = 5;
@@ -29,10 +34,20 @@ export const CELL_SIZE = 2.15;
 export const HALF_W = (ARENA_COLS * CELL_SIZE) / 2;
 export const HALF_H = (ARENA_ROWS * CELL_SIZE) / 2;
 
+const texLoader = new TextureLoader();
+
+function loadRepeatTex(url: string, rx: number, ry: number, isColor: boolean) {
+  const t = texLoader.load(url);
+  if (isColor) t.colorSpace = SRGBColorSpace;
+  t.wrapS = RepeatWrapping;
+  t.wrapT = RepeatWrapping;
+  t.repeat.set(rx, ry);
+  return t;
+}
+
 /**
  * Shared exact mathematical heightfield for the 3D arena & surrounding landscape.
- * Every unit, prop, decal, and tactical cell highlight queries this exact function
- * so feet and bases sit 100% flush at y = terrainHeight(x, z) (ZERO floating!).
+ * Every unit, prop, decal, and tactical highlight sits flush at y = terrainHeight(x, z).
  */
 export function terrainHeight(x: number, z: number, reliefAmp = 0.11): number {
   const nx = Math.abs(x) / HALF_W;
@@ -46,12 +61,11 @@ export function terrainHeight(x: number, z: number, reliefAmp = 0.11): number {
 
   if (edgeDist <= 0) return arenaWave;
 
-  const hillRamp = Math.min(3.8, edgeDist * edgeDist * 0.95 + edgeDist * 0.6);
+  const hillRamp = Math.min(4.2, edgeDist * edgeDist * 0.95 + edgeDist * 0.65);
   const crag =
     (Math.sin(x * 0.31 + z * 0.24) * 0.65 + Math.cos(x * 0.57 - z * 0.41) * 0.35) *
-    Math.min(1.4, edgeDist * 0.95);
+    Math.min(1.5, edgeDist * 0.95);
 
-  // Keep camera foreground (+Z) gently sloped down so nothing blocks the low cinematic camera
   const frontClear = z > HALF_H ? Math.max(0.05, 1.0 - (z - HALF_H) * 0.14) : 1.0;
   return arenaWave + (hillRamp + crag) * frontClear;
 }
@@ -70,100 +84,91 @@ export function worldToGrid(x: number, z: number): { x: number; y: number } | nu
   return { x: col, y: row };
 }
 
-function createSkyDome(theme: BiomeTheme3D): Mesh {
-  const geo = new SphereGeometry(72, 28, 18);
-  let tex: CanvasTexture | null = null;
-  if (typeof document !== "undefined") {
-    const c = document.createElement("canvas");
-    c.width = 128;
-    c.height = 256;
-    const ctx = c.getContext("2d");
-    if (ctx) {
-      // Dramatic Grimdark Twilight Sky: deep obsidian zenith -> stormy indigo -> ember/mist horizon
-      const g = ctx.createLinearGradient(0, 0, 0, 256);
-      g.addColorStop(0.0, "#05070d");
-      g.addColorStop(0.32, "#0d1322");
-      g.addColorStop(0.46, "#1f2333");
-      g.addColorStop(0.53, "#4a332a");
-      g.addColorStop(0.58, "#18171f");
-      g.addColorStop(1.0, "#06070a");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 128, 256);
-
-      // Subtle atmospheric cloud strata along horizon
-      ctx.fillStyle = "rgba(255, 168, 102, 0.08)";
-      for (let i = 0; i < 14; i++) {
-        const y = 112 + (i % 5) * 6;
-        ctx.fillRect((i * 19) % 128, y, 36 + (i % 3) * 14, 2.5);
-      }
-      tex = new CanvasTexture(c);
-      tex.colorSpace = SRGBColorSpace;
+/**
+ * Loads the real CC0 Poly Haven night-sky equirectangular texture (blaubeuren_night)
+ * into PMREMGenerator so metallic armor, brass, rocks & wet blood catch genuine sky reflections.
+ */
+export function applyNightSkyEnvironment(scene: Scene, renderer: WebGLRenderer) {
+  texLoader.load("/game/3d/textures/night_sky_env.webp", (tex) => {
+    tex.colorSpace = SRGBColorSpace;
+    tex.mapping = EquirectangularReflectionMapping;
+    try {
+      const pmrem = new PMREMGenerator(renderer);
+      const envRT = pmrem.fromEquirectangular(tex);
+      scene.environment = envRT.texture;
+      scene.background = tex;
+      scene.backgroundIntensity = 0.55;
+      scene.backgroundBlurriness = 0.06;
+      pmrem.dispose();
+    } catch {
+      scene.background = tex;
     }
-  }
-  const mat = new MeshBasicMaterial({
-    map: tex ?? undefined,
-    color: tex ? 0xffffff : theme.skyHex,
-    side: BackSide,
-    depthWrite: false,
-    fog: false,
   });
-  return new Mesh(geo, mat);
+}
+
+/** Displaces an Icosahedron into an organic craggy photogrammetry-textured boulder. */
+function createCraggyBoulderGeo(seed: number): IcosahedronGeometry {
+  const geo = new IcosahedronGeometry(1.35, 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const n =
+      0.78 +
+      0.22 * Math.sin(vx * 2.1 + seed) * Math.cos(vy * 1.9 - seed * 0.7) +
+      0.16 * Math.cos(vz * 2.7 + vx * 1.4);
+    pos.setXYZ(i, vx * n, vy * n * 0.78, vz * n);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 export interface ArenaEnvironment3D {
   root: Group;
   brazierLights: PointLight[];
+  embers: Points;
+  emberBaseY: Float32Array;
   reliefAmp: number;
 }
 
 /**
- * Builds the dark-fantasy / grimdark sci-fi 3D sculpted terrain with vertex-color
- * moisture/mud/moss variation, gothic-sci-fi ruined arches & monoliths, craggy basalt
- * cliffs, and warm flickering iron braziers.
+ * Builds the AAA 3D battleground with real Poly Haven CC0 photogrammetry PBR ground
+ * (diffuse + normal + roughness), displaced photogrammetry boulders, weathered stone
+ * ruined arches, iron fire braziers, and drifting glowing embers.
  */
 export function buildArenaEnvironment3D(
   terrain: Terrain,
-  theme: BiomeTheme3D,
-  _isSiege = false
+  theme: BiomeTheme3D
 ): ArenaEnvironment3D {
   const root = new Group();
   const brazierLights: PointLight[] = [];
   const reliefAmp = Math.min(0.12, Math.max(0.06, theme.reliefAmp * 0.6));
 
-  // 1. Atmospheric Grimdark Sky Dome
-  root.add(createSkyDome(theme));
-
-  // 2. Sculpted 3D Terrain Mesh with Rich Vertex Color Contrast (dark mud, moss flanks, battleground center)
-  const groundGeo = new PlaneGeometry(90, 68, 108, 84);
+  // 1. Real Poly Haven Photogrammetry PBR Ground (aerial_grass_rock 1K diffuse + normal + roughness)
+  const groundGeo = new PlaneGeometry(92, 70, 112, 88);
   groundGeo.rotateX(-Math.PI / 2);
   const pos = groundGeo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
 
-  const cCenter = new Color(theme.groundTintHex).multiplyScalar(0.68);
-  const cDark = new Color(theme.groundTintHex).multiplyScalar(0.36);
-  const cFlank =
-    terrain === "grass" || terrain === "forest"
-      ? new Color(0x1f2d22)
-      : terrain === "sand"
-        ? new Color(0x3d2e20)
-        : new Color(0x1f232c);
+  const biomeTint =
+    terrain === "sand"
+      ? new Color(0x9e8364)
+      : terrain === "mountain"
+        ? new Color(0x6e7580)
+        : terrain === "forest"
+          ? new Color(0x5c6e5a)
+          : new Color(0x7c8276);
+  const flankTint = new Color(0x282d35);
   const tmp = new Color();
 
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i);
     const vz = pos.getZ(i);
-    const vy = terrainHeight(vx, vz, reliefAmp);
-    pos.setY(i, vy);
-
-    // Organic vertex shading: darker in troughs & flanks, subtle battle-worn texture in arena
-    const n =
-      Math.sin(vx * 0.37 + vz * 0.29) * 0.5 +
-      Math.cos(vx * 0.83 - vz * 0.61) * 0.5;
-    const dist = Math.hypot(vx / (HALF_W * 1.15), vz / (HALF_H * 1.25));
-    const flankMix = Math.min(1, Math.max(0, (dist - 0.72) * 0.95));
-
-    tmp.copy(cCenter).lerp(cDark, Math.max(0, Math.min(1, 0.35 - n * 0.32)));
-    tmp.lerp(cFlank, flankMix * 0.75);
+    pos.setY(i, terrainHeight(vx, vz, reliefAmp));
+    const dist = Math.hypot(vx / (HALF_W * 1.18), vz / (HALF_H * 1.25));
+    const flankMix = Math.min(1, Math.max(0, (dist - 0.72) * 0.92));
+    tmp.copy(biomeTint).lerp(flankTint, flankMix * 0.72);
     colors[i * 3] = tmp.r;
     colors[i * 3 + 1] = tmp.g;
     colors[i * 3 + 2] = tmp.b;
@@ -171,63 +176,55 @@ export function buildArenaEnvironment3D(
   groundGeo.setAttribute("color", new Float32BufferAttribute(colors, 3));
   groundGeo.computeVertexNormals();
 
-  const detailPbr = getProceduralPbr("terrain_detail", 14, 11);
-  const albedoMap = getPbrTexture(theme.pbrUrl, 16, 12);
   const groundMat = new MeshStandardMaterial({
-    map: albedoMap,
-    bumpMap: detailPbr?.bumpMap ?? undefined,
-    bumpScale: 0.18,
-    roughnessMap: detailPbr?.roughnessMap ?? undefined,
+    map: loadRepeatTex("/game/3d/textures/ground_diff.webp", 12, 9, true),
+    normalMap: loadRepeatTex("/game/3d/textures/ground_nor.webp", 12, 9, false),
+    normalScale: new Vector2(1.4, 1.4),
+    roughnessMap: loadRepeatTex("/game/3d/textures/ground_rough.webp", 12, 9, false),
     vertexColors: true,
-    roughness: Math.max(0.62, theme.roughness),
-    metalness: Math.min(0.22, theme.metalness + 0.06),
+    roughness: 0.92,
+    metalness: 0.08,
   });
   const groundMesh = new Mesh(groundGeo, groundMat);
   groundMesh.receiveShadow = true;
   root.add(groundMesh);
 
-  // 3. Weathered Stone & Obsidian Materials for Gothic-Sci-Fi Architecture
-  const stonePbr = getProceduralPbr("stone", 2, 2);
-  const stoneMat = new MeshStandardMaterial({
-    map: stonePbr?.map ?? undefined,
-    bumpMap: stonePbr?.bumpMap ?? undefined,
-    bumpScale: 0.11,
-    roughnessMap: stonePbr?.roughnessMap ?? undefined,
-    color: 0x454a54,
-    roughness: 0.85,
-    metalness: 0.18,
+  // 2. Real Poly Haven Photogrammetry Rock PBR Material (boulder_01 diff + normal + ARM)
+  const rockMat = new MeshStandardMaterial({
+    map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true),
+    normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false),
+    normalScale: new Vector2(1.3, 1.3),
+    roughnessMap: loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false),
+    color: 0x8e9299,
+    roughness: 0.88,
+    metalness: 0.12,
   });
-  const obsidianMat = new MeshStandardMaterial({
-    map: stonePbr?.map ?? undefined,
-    bumpMap: stonePbr?.bumpMap ?? undefined,
-    bumpScale: 0.1,
-    color: 0x1e232e,
-    roughness: 0.52,
-    metalness: 0.45,
+
+  const ironMat = new MeshStandardMaterial({
+    map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 1, 1, true),
+    normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 1, 1, false),
+    color: 0x3b3f4a,
+    roughness: 0.45,
+    metalness: 0.78,
   });
-  const runeGlowMat = new MeshStandardMaterial({
-    color: 0x5ce1ff,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 2.8,
-    roughness: 0.15,
-  });
+
   const emberGlowMat = new MeshStandardMaterial({
-    color: 0xffb347,
-    emissive: 0xff4d12,
-    emissiveIntensity: 3.4,
+    color: 0xffc066,
+    emissive: 0xff5214,
+    emissiveIntensity: 3.6,
     roughness: 0.2,
   });
 
-  // 4. Iron Fire Braziers framing the 4 arena corners (casting warm pools of firelight!)
+  // 3. Iron Fire Braziers framing the 4 arena corners (real flickering warm firelight!)
   const cornerCoords: [number, number][] = [
-    [-HALF_W - 0.8, -HALF_H - 0.7],
-    [HALF_W + 0.8, -HALF_H - 0.7],
-    [-HALF_W - 0.9, HALF_H + 0.5],
-    [HALF_W + 0.9, HALF_H + 0.5],
+    [-HALF_W - 0.85, -HALF_H - 0.75],
+    [HALF_W + 0.85, -HALF_H - 0.75],
+    [-HALF_W - 0.95, HALF_H + 0.55],
+    [HALF_W + 0.95, HALF_H + 0.55],
   ];
-  const brazierPedGeo = new CylinderGeometry(0.28, 0.48, 1.45, 6);
-  const brazierBowlGeo = new CylinderGeometry(0.46, 0.24, 0.36, 6);
-  const emberGeo = new DodecahedronGeometry(0.28, 0);
+  const pedGeo = new CylinderGeometry(0.24, 0.46, 1.45, 8);
+  const bowlGeo = new CylinderGeometry(0.48, 0.22, 0.36, 8);
+  const emberGeo = new DodecahedronGeometry(0.27, 1);
 
   for (let i = 0; i < cornerCoords.length; i++) {
     const [cx, cz] = cornerCoords[i];
@@ -235,32 +232,32 @@ export function buildArenaEnvironment3D(
     const grp = new Group();
     grp.position.set(cx, cy, cz);
 
-    const ped = new Mesh(brazierPedGeo, obsidianMat);
+    const ped = new Mesh(pedGeo, ironMat);
     ped.position.y = 0.72;
     ped.castShadow = true;
     ped.receiveShadow = true;
     grp.add(ped);
 
-    const bowl = new Mesh(brazierBowlGeo, stoneMat);
+    const bowl = new Mesh(bowlGeo, ironMat);
     bowl.position.y = 1.54;
     bowl.castShadow = true;
     grp.add(bowl);
 
-    const ember = new Mesh(emberGeo, emberGlowMat);
-    ember.position.y = 1.78;
-    grp.add(ember);
+    const coal = new Mesh(emberGeo, emberGlowMat);
+    coal.position.y = 1.78;
+    grp.add(coal);
 
-    const pLight = new PointLight(0xff6e24, i < 2 ? 7.5 : 4.2, 16, 1.45);
-    pLight.position.set(0, 2.2, 0);
+    const pLight = new PointLight(0xff7228, i < 2 ? 9.5 : 5.2, 18, 1.4);
+    pLight.position.set(0, 2.25, 0);
     grp.add(pLight);
     brazierLights.push(pLight);
 
     root.add(grp);
   }
 
-  // 5. Ultra-subtle ground-conforming etched tactical grid lines (low opacity so terrain rules!)
+  // 4. Ultra-subtle etched tactical grid lines (just enough to read 9x5 cells cleanly)
   const gridVerts: number[] = [];
-  const yLift = 0.028;
+  const yLift = 0.025;
   for (let c = 0; c <= ARENA_COLS; c++) {
     const x = -HALF_W + c * CELL_SIZE;
     for (let s = 0; s < ARENA_ROWS * 2; s++) {
@@ -284,115 +281,94 @@ export function buildArenaEnvironment3D(
   root.add(
     new LineSegments(
       gridGeo,
-      new LineBasicMaterial({ color: 0xc9b07a, transparent: true, opacity: 0.14 })
+      new LineBasicMaterial({ color: 0xd9c28a, transparent: true, opacity: 0.11 })
     )
   );
 
-  // 6. Dramatic Gothic-Sci-Fi Ruined Citadel Backdrop (tall arches, monoliths, angular crags — ZERO toy cones/spheres!)
-  const archColGeo = new BoxGeometry(0.95, 5.8, 0.95);
-  const archCapGeo = new BoxGeometry(4.8, 0.85, 1.15);
-  const buttressGeo = new BoxGeometry(0.65, 3.6, 1.65);
-  const monolithGeo = new CylinderGeometry(0.38, 1.15, 8.2, 5);
-  const cragGeo = new CylinderGeometry(0.25, 1.45, 3.4, 5);
-
-  const backdropSpots: [number, number, number, number, "arch" | "monolith" | "wall"][] = [
-    [-14.5, -10.5, 1.15, 0.22, "monolith"],
-    [-7.8, -11.8, 1.25, -0.06, "arch"],
-    [-0.5, -14.2, 1.45, 0.04, "monolith"],
-    [7.2, -11.6, 1.22, 0.1, "arch"],
-    [14.8, -10.2, 1.18, -0.2, "monolith"],
-    [-15.8, -3.5, 1.05, 0.45, "wall"],
-    [16.0, -3.2, 1.08, -0.42, "wall"],
+  // 5. Weathered Ruined Stone Arches & Shattered Fortress Pillars (photogrammetry rock PBR, ZERO flat stripes!)
+  const archPillarGeo = new BoxGeometry(0.95, 5.2, 0.95);
+  const archLintelGeo = new BoxGeometry(4.8, 0.85, 1.15);
+  const archSpots: [number, number, number, number][] = [
+    [-8.4, -11.4, 1.25, -0.1],
+    [7.8, -11.2, 1.2, 0.12],
   ];
-
-  for (let i = 0; i < backdropSpots.length; i++) {
-    const [bx, bz, sc, rotY, kind] = backdropSpots[i];
-    const by = terrainHeight(bx, bz, reliefAmp) - 0.5;
+  for (const [ax, az, sc, rotY] of archSpots) {
+    const ay = terrainHeight(ax, az, reliefAmp) - 0.5;
     const g = new Group();
-    g.position.set(bx, by, bz);
+    g.position.set(ax, ay, az);
     g.rotation.y = rotY;
     g.scale.setScalar(sc);
 
-    if (kind === "arch") {
-      const pL = new Mesh(archColGeo, stoneMat);
-      pL.position.set(-1.75, 2.9, 0);
-      pL.castShadow = true;
-      pL.receiveShadow = true;
-      g.add(pL);
-      const pR = new Mesh(archColGeo, stoneMat);
-      pR.position.set(1.75, 2.9, 0);
-      pR.castShadow = true;
-      pR.receiveShadow = true;
-      g.add(pR);
-      const lintel = new Mesh(archCapGeo, obsidianMat);
-      lintel.position.set(0, 5.75, 0);
-      lintel.rotation.z = i % 2 === 0 ? -0.05 : 0.06;
-      lintel.castShadow = true;
-      g.add(lintel);
-      // Glowing imperial sigil strip under arch
-      const rune = new Mesh(new BoxGeometry(0.14, 3.4, 0.14), runeGlowMat);
-      rune.position.set(-1.75, 2.8, 0.52);
-      g.add(rune);
-    } else if (kind === "wall") {
-      const w = new Mesh(archCapGeo, stoneMat);
-      w.scale.set(1.1, 3.2, 0.8);
-      w.position.y = 1.4;
-      w.castShadow = true;
-      w.receiveShadow = true;
-      g.add(w);
-      const b1 = new Mesh(buttressGeo, obsidianMat);
-      b1.position.set(-1.6, 1.7, 0.5);
-      b1.castShadow = true;
-      g.add(b1);
-      const b2 = new Mesh(buttressGeo, obsidianMat);
-      b2.position.set(1.6, 1.7, 0.5);
-      b2.castShadow = true;
-      g.add(b2);
-    } else {
-      const mono = new Mesh(monolithGeo, obsidianMat);
-      mono.position.y = 3.9;
-      mono.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.08;
-      mono.castShadow = true;
-      mono.receiveShadow = true;
-      g.add(mono);
-      const rune = new Mesh(new BoxGeometry(0.16, 5.2, 0.16), runeGlowMat);
-      rune.position.set(0, 4.1, 0.72);
-      g.add(rune);
-    }
+    const pL = new Mesh(archPillarGeo, rockMat);
+    pL.position.set(-1.75, 2.6, 0);
+    pL.castShadow = true;
+    pL.receiveShadow = true;
+    g.add(pL);
+
+    const pR = new Mesh(archPillarGeo, rockMat);
+    pR.position.set(1.75, 2.6, 0);
+    pR.castShadow = true;
+    pR.receiveShadow = true;
+    g.add(pR);
+
+    const top = new Mesh(archLintelGeo, rockMat);
+    top.position.set(0, 5.15, 0);
+    top.rotation.z = rotY > 0 ? 0.06 : -0.05;
+    top.castShadow = true;
+    g.add(top);
+
     root.add(g);
   }
 
-  // Sharp angular basalt crag formations along the outer rim (NO smooth spheres!)
-  const cragSpots: [number, number, number, number][] = [
-    [-12.4, -7.8, 1.1, 0.3],
-    [-13.6, 1.2, 0.95, 1.1],
-    [12.8, -7.4, 1.15, -0.4],
-    [13.8, 1.6, 1.0, 0.8],
-    [-4.2, -9.6, 0.85, 0.2],
-    [4.6, -9.4, 0.9, -0.5],
+  // 6. Displaced Organic Photogrammetry Rock Boulders along the perimeter
+  const boulderGeos = [createCraggyBoulderGeo(1.1), createCraggyBoulderGeo(3.7), createCraggyBoulderGeo(6.4)];
+  const boulderSpots: [number, number, number, number][] = [
+    [-13.5, -8.8, 1.8, 0.4],
+    [-15.2, -2.6, 1.45, 1.2],
+    [-12.8, 3.8, 1.2, 2.1],
+    [-1.2, -13.2, 2.3, 0.7],
+    [13.8, -8.4, 1.75, -0.5],
+    [15.4, -2.2, 1.5, -1.1],
+    [13.1, 4.1, 1.15, 0.9],
+    [-4.8, -9.8, 1.05, 1.7],
+    [4.6, -9.6, 1.1, -0.8],
   ];
-  for (let i = 0; i < cragSpots.length; i++) {
-    const [cx, cz, sc, rot] = cragSpots[i];
-    const cy = terrainHeight(cx, cz, reliefAmp) - 0.35;
-    const grp = new Group();
-    grp.position.set(cx, cy, cz);
-    grp.rotation.y = rot;
-    const main = new Mesh(cragGeo, stoneMat);
-    main.scale.set(sc * 1.1, sc * 1.25, sc * 0.9);
-    main.position.y = 1.4 * sc;
-    main.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.18;
-    main.castShadow = true;
-    main.receiveShadow = true;
-    grp.add(main);
-
-    const sub = new Mesh(cragGeo, obsidianMat);
-    sub.scale.set(sc * 0.75, sc * 0.8, sc * 0.7);
-    sub.position.set(0.85 * sc, 0.85 * sc, 0.45 * sc);
-    sub.rotation.z = (i % 2 === 0 ? -1 : 1) * 0.25;
-    sub.castShadow = true;
-    grp.add(sub);
-    root.add(grp);
+  for (let i = 0; i < boulderSpots.length; i++) {
+    const [bx, bz, sc, rot] = boulderSpots[i];
+    const by = terrainHeight(bx, bz, reliefAmp) - 0.15 * sc;
+    const m = new Mesh(boulderGeos[i % boulderGeos.length], rockMat);
+    m.position.set(bx, by + 0.55 * sc, bz);
+    m.scale.set(sc * 1.15, sc * 0.85, sc * 0.95);
+    m.rotation.set(0.15 * (i % 3), rot, 0.1 * ((i % 2) - 0.5));
+    m.castShadow = true;
+    m.receiveShadow = true;
+    root.add(m);
   }
 
-  return { root, brazierLights, reliefAmp };
+  // 7. Drifting Atmospheric Embers floating across the battlefield
+  const emberCount = 140;
+  const emberPos = new Float32Array(emberCount * 3);
+  const emberBaseY = new Float32Array(emberCount);
+  for (let i = 0; i < emberCount; i++) {
+    emberPos[i * 3] = ((i * 73.13) % 28) - 14;
+    emberBaseY[i] = 0.4 + ((i * 19.7) % 6.5);
+    emberPos[i * 3 + 1] = emberBaseY[i];
+    emberPos[i * 3 + 2] = ((i * 41.3) % 18) - 9;
+  }
+  const emberBuf = new BufferGeometry();
+  emberBuf.setAttribute("position", new Float32BufferAttribute(emberPos, 3));
+  const embers = new Points(
+    emberBuf,
+    new PointsMaterial({
+      color: 0xffa448,
+      size: 0.11,
+      transparent: true,
+      opacity: 0.72,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  root.add(embers);
+
+  return { root, brazierLights, embers, emberBaseY, reliefAmp };
 }

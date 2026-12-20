@@ -72,7 +72,7 @@ export class CombatVfxSystem {
   private shakeAmp = 0;
 
   constructor() {
-    const pGeo = new DodecahedronGeometry(0.085, 0);
+    const pGeo = new DodecahedronGeometry(0.04, 0);
     const pMat = new MeshStandardMaterial({
       color: 0xffffff,
       roughness: 0.22,
@@ -187,7 +187,7 @@ export class CombatVfxSystem {
       this.pVel[idx * 3 + 1] = (isCritOrKill ? 3.8 : 2.6) + (i % 5) * 0.7;
       this.pVel[idx * 3 + 2] = nz * spd + Math.sin(spreadA) * cone;
 
-      this.pScale[idx] = isCritOrKill && i % 4 === 0 ? 1.55 : 0.75 + (i % 4) * 0.24;
+      this.pScale[idx] = isCritOrKill && i % 4 === 0 ? 1.2 : 0.55 + (i % 4) * 0.22;
       this.pMaxLife[idx] = 0.48 + (i % 6) * 0.08;
       this.pLife[idx] = this.pMaxLife[idx];
       this.pGravity[idx] = goreType === "oil" && i % 2 === 0 ? 8.5 : 14.5;
@@ -203,7 +203,7 @@ export class CombatVfxSystem {
       groundY,
       z + nz * 0.35,
       goreType,
-      isCritOrKill ? 1.45 : 0.95
+      isCritOrKill ? 1.85 : 1.3
     );
     if (isCritOrKill) {
       this.spawnFloorDecal(x - nx * 0.2, groundY, z + 0.25, goreType, 1.15);
@@ -277,7 +277,7 @@ export class CombatVfxSystem {
       this.pVel[idx * 3] = Math.cos(a) * spd;
       this.pVel[idx * 3 + 1] = 2.4 + (i % 4) * 0.8;
       this.pVel[idx * 3 + 2] = Math.sin(a) * spd;
-      this.pScale[idx] = 1.0 + (i % 3) * 0.35;
+      this.pScale[idx] = 0.65 + (i % 3) * 0.25;
       this.pMaxLife[idx] = 0.55;
       this.pLife[idx] = 0.55;
       this.pGravity[idx] = 6.5;
