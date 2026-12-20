@@ -323,6 +323,7 @@ export class ArenaPhysics25D {
 
   /** High-contrast 1–2 frame impact flash overlay (Zero-GC) */
   triggerImpactFlash(color = "#fff4e0", ms = 55) {
+    if (this.reducedMotion) return;
     this.flashColor = color;
     this.flashDuration = Math.max(0.025, Math.min(0.14, ms / 1000));
     this.flashRemaining = this.flashDuration;

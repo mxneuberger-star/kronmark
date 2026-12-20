@@ -399,6 +399,17 @@ function drawWalls(ctx: CanvasRenderingContext2D, game: Game, x: number, y: numb
   }
 }
 
+function biomeBlendColor(t: Terrain): string {
+  switch (t) {
+    case "water": return "rgba(32, 92, 122, 0.28)";
+    case "mountain": return "rgba(116, 108, 98, 0.26)";
+    case "forest": return "rgba(34, 72, 42, 0.28)";
+    case "sand": return "rgba(196, 168, 108, 0.26)";
+    case "road": return "rgba(176, 138, 86, 0.26)";
+    default: return "rgba(74, 98, 54, 0.22)";
+  }
+}
+
 function drawTop(
   ctx: CanvasRenderingContext2D,
   game: Game,
@@ -417,18 +428,64 @@ function drawTop(
     ctx.fill();
   }
   if (zoom >= 0.5) {
-    ctx.strokeStyle = t === "water" ? "rgba(148, 198, 224, 0.12)" : "rgba(255, 236, 198, 0.09)";
+    const hw = tw() / 2;
+    const hh = th() / 2;
+    const myLift = liftOf(t);
+    const nT = y > 0 ? terrainAt(game, x, y - 1) : t;
+    const wT = x > 0 ? terrainAt(game, x - 1, y) : t;
+    const sLift = y + 1 < game.h ? liftOf(terrainAt(game, x, y + 1)) : myLift;
+    const eLift = x + 1 < game.w ? liftOf(terrainAt(game, x + 1, y)) : myLift;
+    const nLift = liftOf(nT);
+    const wLift = liftOf(wT);
+
+    // Soft biome edge feathering on differing N / W neighbors (Zero-GC, no gradients)
+    if (nT !== t) {
+      ctx.strokeStyle = biomeBlendColor(nT);
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + hw, py + hh);
+      ctx.stroke();
+    }
+    if (wT !== t) {
+      ctx.strokeStyle = biomeBlendColor(wT);
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(px - hw, py + hh);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+    }
+
+    // Relief cast shadow from taller N / W neighbors + cliff rim light toward lower S / E
+    if (nLift > myLift || wLift > myLift) {
+      ctx.strokeStyle = "rgba(6, 4, 10, 0.36)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      if (wLift > myLift) { ctx.moveTo(px - hw, py + hh); ctx.lineTo(px, py); }
+      if (nLift > myLift) { ctx.moveTo(px, py); ctx.lineTo(px + hw, py + hh); }
+      ctx.stroke();
+    }
+    if (myLift > sLift || myLift > eLift) {
+      ctx.strokeStyle = "rgba(255, 232, 188, 0.28)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      if (myLift > sLift) { ctx.moveTo(px - hw, py + hh); ctx.lineTo(px, py + th()); }
+      if (myLift > eLift) { ctx.moveTo(px, py + th()); ctx.lineTo(px + hw, py + hh); }
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = t === "water" ? "rgba(148, 198, 224, 0.12)" : "rgba(255, 236, 198, 0.08)";
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(px - tw() / 2, py + th() / 2);
+    ctx.moveTo(px - hw, py + hh);
     ctx.lineTo(px, py);
-    ctx.lineTo(px + tw() / 2, py + th() / 2);
+    ctx.lineTo(px + hw, py + hh);
     ctx.stroke();
-    ctx.strokeStyle = "rgba(4, 2, 6, 0.24)";
+    ctx.strokeStyle = "rgba(4, 2, 6, 0.22)";
     ctx.beginPath();
-    ctx.moveTo(px - tw() / 2, py + th() / 2);
+    ctx.moveTo(px - hw, py + hh);
     ctx.lineTo(px, py + th());
-    ctx.lineTo(px + tw() / 2, py + th() / 2);
+    ctx.lineTo(px + hw, py + hh);
     ctx.stroke();
   }
   if (t === "road") {
