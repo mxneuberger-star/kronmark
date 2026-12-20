@@ -22,6 +22,11 @@ import {
   MERCHANT_BUNDLES,
   PLAYABLE_FACTIONS,
   type GearRuneId,
+  COMBAT_PROPS,
+  COMBAT_PROP_KINDS,
+  SURFACE_INFO,
+  type SurfaceId,
+  type CombatPropKind,
   type ArenaModId,
   type MerchantBundleId,
   HERO_ORIGINS,
@@ -248,6 +253,15 @@ export interface Combatant {
   abilityCd?: number;
 }
 
+export type Side = 0 | 1;
+
+export interface CombatProp {
+  id: string;
+  kind: CombatPropKind;
+  side: Side;
+  intact: boolean;
+}
+
 export interface Combat {
   units: Combatant[];
   order: number[];
@@ -274,11 +288,13 @@ export interface Combat {
   lastAction?: CombatAction;
   arenaMod?: ArenaModId;
   aiAbilityRound?: number;
+  props?: CombatProp[];
+  surfaces?: Record<Side, SurfaceId>;
 }
 
 export interface CombatAction {
   seq: number;
-  kind: "melee" | "ranged" | "ability" | "spell" | "wait";
+  kind: "melee" | "ranged" | "ability" | "spell" | "wait" | "prop";
   actorIdx: number;
   targetIdx: number | null;
   dmg: number;
@@ -291,6 +307,9 @@ export interface CombatAction {
   crit?: boolean;
   statusTag?: string;
   killedAll?: boolean;
+  propKind?: CombatPropKind;
+  surface?: SurfaceId;
+  chainIds?: string[];
 }
 
 export interface HeroMoveTelemetry {
@@ -1055,7 +1074,11 @@ function heroHasRune(h: Hero | null | undefined, rune: GearRuneId): boolean {
   return false;
 }
 
-function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number; isRetaliation?: boolean }) {
+function surfaceOf(c: Combat | null | undefined, side: Side): SurfaceId {
+  return c?.surfaces?.[side] ?? "none";
+}
+
+function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number; isRetaliation?: boolean; isFire?: boolean }) {
   const A = UNITS[att.unitId];
   const D = UNITS[def.unitId];
   const wk = currentWeekEvent(g).id;
@@ -1117,6 +1140,9 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (heroHasRune(wall, "bastion")) raw *= 0.9;
   if (gearRuneSet(wall).bloodbond) raw *= 0.95;
   if (opts?.isRetaliation && arenaMod === "ashfog") raw *= 0.85;
+  const defSurface = surfaceOf(g.combat, def.side);
+  if (defSurface === "steam" && A.ranged) raw *= 0.85;
+  if (defSurface === "fire" && opts?.isFire) raw *= 1.1;
   return Math.max(1, Math.floor(raw));
 }
 
@@ -1230,11 +1256,17 @@ function advance(c: Combat, seed?: number, g?: Game) {
         u.bleeding = Math.max(0, (u.bleeding ?? 0) - 1);
         c.log = [`Blutung: ${unitLabel(u.unitId, u.upgraded)} verliert ${bd} LP.`, ...c.log].slice(0, 8);
       }
+      const onFire = surfaceOf(c, u.side) === "fire";
       if (u.count > 0 && (u.burning ?? 0) > 0) {
-        const fd = Math.max(1, Math.round(unitHealth(u.unitId, u.upgraded) * 0.1));
+        const fd = Math.max(1, Math.round(unitHealth(u.unitId, u.upgraded, u.branch) * 0.1 * (onFire ? 1.1 : 1)));
         applyDamage(u, fd);
         u.burning = Math.max(0, (u.burning ?? 0) - 1);
         c.log = [`Brand: ${unitLabel(u.unitId, u.upgraded)} verliert ${fd} LP.`, ...c.log].slice(0, 8);
+      }
+      if (u.count > 0 && onFire) {
+        const sd = Math.max(1, Math.round(unitHealth(u.unitId, u.upgraded, u.branch) * 0.05));
+        applyDamage(u, sd);
+        c.log = [`Feuerfläche: ${unitLabel(u.unitId, u.upgraded)} verliert ${sd} LP.`, ...c.log].slice(0, 8);
       }
     }
     if (u.count > 0) {
@@ -1487,6 +1519,7 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
     def.warded ? "Schild" : "",
     c.terrain === "forest" ? "Wald-Deckung" : "",
     c.arenaMod ? ARENA_MODIFIERS[c.arenaMod].name : "",
+    ranged && surfaceOf(c, def.side) === "steam" ? "Dampfnebel −15 %" : "",
     isFlanking(c, att, def, heroForSide(g, def.side)) ? "Flanke" : "",
     c.exposed === target ? "bloß" : "",
   ].filter(Boolean);
@@ -1853,9 +1886,14 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
     if (arch) dmg = Math.round(dmg * 1.2);
     const frost = seasonOfWeek(state.day).id === "bloodfrost";
     if (frost) dmg = Math.round(dmg * 1.1);
+    const tgtSurface = surfaceOf(c, tgt.side);
+    if (tgtSurface === "electrified") dmg = Math.round(dmg * 1.2);
+    else if (tgtSurface === "water") dmg = Math.round(dmg * 1.35);
     const tags = [
       combo ? "bloß +25 %" : "",
       terrainBoost ? (c.terrain === "water" ? "Wasser +15 %" : "Sand +15 %") : "",
+      tgtSurface === "electrified" ? "Elektrisiert +20 %" : "",
+      tgtSurface === "water" ? "Wasser-Schock +35 %" : "",
       arcane ? "Erzmagie" : "",
       arch ? "Erzmagier +20 %" : "",
       frost ? "Blutfrost +10 %" : "",
@@ -1935,6 +1973,10 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     const dmg = prev.dmg ?? 24;
     spellDmg = dmg;
     applyDamage(tgt, dmg);
+    if (surfaceOf(c, tgt.side) === "water") {
+      if (!c.surfaces) c.surfaces = { 0: "none", 1: "none" };
+      c.surfaces[tgt.side] = "electrified";
+    }
     const ignited = tgt.count > 0 && (c.terrain === "sand" || c.terrain === "forest");
     if (ignited) {
       tgt.burning = Math.max(tgt.burning ?? 0, 2);
@@ -2035,6 +2077,16 @@ function beginCombat(
     for (const u of units) u.haste += terrainInit;
   }
   const terrainNote = combatTerrainNote(fieldTerrain);
+  const propSeed = (g.seed ^ Math.imul(destX + 1, 73856093) ^ Math.imul(destY + 1, 19349663) ^ Math.imul(g.day, 83492791)) >>> 0;
+  const propRng = rng32(propSeed);
+  const propCount = propRng() < 0.5 ? 2 : 3;
+  const props: CombatProp[] = [];
+  for (let i = 0; i < propCount; i++) {
+    const kindIdx = Math.floor(propRng() * COMBAT_PROP_KINDS.length) % COMBAT_PROP_KINDS.length;
+    const pKind = COMBAT_PROP_KINDS[kindIdx];
+    const side: Side = i < 2 ? 1 : pKind === "water_cask" ? 0 : 1;
+    props.push({ id: `prop-${i}`, kind: pKind, side, intact: true });
+  }
   g.combat = {
     units,
     order: orderOf(units),
@@ -2056,6 +2108,8 @@ function beginCombat(
     bannerStrike: false,
     sureLuck: false,
     exposed: null,
+    props,
+    surfaces: { 0: "none", 1: "none" },
   };
   g.mode = "combat";
   const first = activeUnit(g.combat);
@@ -2279,8 +2333,9 @@ export function inSight(g: Game, x: number, y: number) {
   for (const side of sides) {
     const h = g.players[side].hero;
     if (Math.max(Math.abs(x - h.x), Math.abs(y - h.y)) <= heroSight(g, side)) return true;
-    const town = g.towns.find((t) => t.owner === side);
-    if (town && Math.max(Math.abs(x - town.x), Math.abs(y - town.y)) <= townSight(town)) return true;
+    for (const town of g.towns) {
+      if (town.owner === side && Math.max(Math.abs(x - town.x), Math.abs(y - town.y)) <= townSight(town)) return true;
+    }
   }
   return false;
 }
@@ -4289,6 +4344,9 @@ export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
     pushLog(g, `Tribut an ${g.lord!.name} (450 Gold): Waffenstillstand bis Tag ${g.truceUntilDay}.`);
     return g;
   }
+  if (!state.truceUntilDay || state.truceUntilDay <= state.day) {
+    return noted(state, "Kein aktiver Waffenstillstand zum Brechen vorhanden.");
+  }
   g.truceUntilDay = undefined;
   p.hero.xp += 150;
   g.lord!.mp += 2;
@@ -4663,6 +4721,7 @@ export function abilityPreview(
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
+    isFire: Boolean(ab.burn),
   });
   const ranged = UNITS[att.unitId].ranged;
   if (c.volley && att.side === 0 && ranged) c.volley = false;
@@ -4726,6 +4785,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   const hit = blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
+    isFire: Boolean(ab.burn),
   });
   const rangedAb = UNITS[att.unitId].ranged;
   if (c.volley && att.side === 0 && rangedAb) c.volley = false;
@@ -5058,6 +5118,9 @@ export function sendCoopResources(
   transfer: Partial<Record<ResKey, number>>
 ): Game {
   if (!state.coop || state.winner != null) return state;
+  if (state.mode !== "map" && state.mode !== "town") {
+    return noted(state, "Rohstoff-Transfer nur auf der Karte oder in der Stadt möglich.");
+  }
   if (fromSide !== state.turn) return noted(state, "Nur der aktive Koop-Spieler kann Rohstoffe senden.");
   const toSide = otherIndex(fromSide);
   const keys: ResKey[] = ["gold", "wood", "ore", "crystal", "gems"];
@@ -5088,3 +5151,283 @@ export function sendCoopResources(
   pushLog(g, `Koop-Transfer: ${g.players[fromSide].name} sendet ${parts.join(", ")} an ${g.players[toSide].name}.`);
   return g;
 }
+
+// ── Pass 13b: BG3 / Divinity-Umgebung — Zerstörbare Arena-Objekte & Elementar-Ketten ──
+export interface PropPreviewResult {
+  propId: string;
+  propKind: CombatPropKind;
+  side: Side;
+  dmg: number;
+  killed: number;
+  killedAll: boolean;
+  targetIdx: number | null;
+  surface: SurfaceId;
+  chainIds: string[];
+  statusTag?: string;
+  note: string;
+}
+
+const MAX_PROP_CHAIN_STEPS = 3;
+
+function frontLivingIdx(c: Combat, side: Side): number {
+  for (let i = 0; i < c.units.length; i++) {
+    if (c.units[i].side === side && c.units[i].count > 0) return i;
+  }
+  return -1;
+}
+
+function strongestLivingIdx(c: Combat, side: Side): number {
+  let best = -1;
+  let bestHp = -1;
+  for (let i = 0; i < c.units.length; i++) {
+    const u = c.units[i];
+    if (u.side !== side || u.count <= 0) continue;
+    const hp = (u.count - 1) * unitHealth(u.unitId, u.upgraded, u.branch) + u.topHp;
+    if (hp > bestHp) {
+      bestHp = hp;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
+  const c = g.combat;
+  if (!c || !c.props) return null;
+  const root = c.props.find((p) => p.id === propId && p.intact);
+  if (!root) return null;
+  if (!c.surfaces) c.surfaces = { 0: "none", 1: "none" };
+
+  const visited = new Set<string>();
+  const queue: CombatProp[] = [root];
+  const chainIds: string[] = [];
+  const notes: string[] = [];
+  let totalDmg = 0;
+  let totalKilled = 0;
+  let primaryTargetIdx: number | null = null;
+  let lastStatus: string | undefined;
+
+  while (queue.length > 0 && chainIds.length < MAX_PROP_CHAIN_STEPS) {
+    const prop = queue.shift()!;
+    if (!prop.intact || visited.has(prop.id)) continue;
+    visited.add(prop.id);
+    prop.intact = false;
+    chainIds.push(prop.id);
+
+    const side = prop.side;
+    const curSurface = surfaceOf(c, side);
+
+    if (prop.kind === "oil_barrel") {
+      let dmg = 25;
+      if (curSurface === "oil") {
+        dmg = Math.round(dmg * 1.4);
+        notes.push("Öl-Explosion +40 %");
+      } else if (curSurface === "fire") {
+        dmg = Math.round(dmg * 1.1);
+        notes.push("Feuer-Verstärkung +10 %");
+      }
+      const nextSurface: SurfaceId = curSurface === "water" ? "steam" : "fire";
+      c.surfaces[side] = nextSurface;
+
+      const tIdx = frontLivingIdx(c, side);
+      if (tIdx >= 0) {
+        if (primaryTargetIdx === null) primaryTargetIdx = tIdx;
+        const tgt = c.units[tIdx];
+        const before = tgt.count;
+        applyDamage(tgt, dmg);
+        totalDmg += dmg;
+        totalKilled += Math.max(0, before - tgt.count);
+        if (nextSurface === "fire" && tgt.count > 0) {
+          tgt.burning = Math.max(tgt.burning ?? 0, 2);
+          lastStatus = "burn";
+        }
+        c.log = [
+          `${COMBAT_PROPS.oil_barrel.name} explodiert (${dmg} Schaden → ${SURFACE_INFO[nextSurface].name}).`,
+          ...c.log,
+        ].slice(0, 8);
+      } else {
+        c.log = [`${COMBAT_PROPS.oil_barrel.name} explodiert → ${SURFACE_INFO[nextSurface].name}.`, ...c.log].slice(0, 8);
+      }
+      notes.push(SURFACE_INFO[nextSurface].name);
+
+      if (chainIds.length < MAX_PROP_CHAIN_STEPS) {
+        const nextChain = c.props.find(
+          (p) =>
+            p.intact &&
+            !visited.has(p.id) &&
+            p.side === side &&
+            (p.kind === "oil_barrel" || p.kind === "rune_pylon")
+        );
+        if (nextChain) queue.push(nextChain);
+      }
+    } else if (prop.kind === "water_cask") {
+      const nextSurface: SurfaceId = curSurface === "fire" ? "steam" : "water";
+      c.surfaces[side] = nextSurface;
+      for (const u of c.units) {
+        if (u.side === side && u.count > 0 && (u.burning ?? 0) > 0) {
+          u.burning = 0;
+        }
+      }
+      const tIdx = frontLivingIdx(c, side);
+      if (primaryTargetIdx === null && tIdx >= 0) primaryTargetIdx = tIdx;
+      notes.push(nextSurface === "steam" ? "Dampfnebel (−15 % Fernkampf)" : "Wasserfläche");
+      c.log = [
+        `${COMBAT_PROPS.water_cask.name} zerbirst → ${SURFACE_INFO[nextSurface].name} (Brand gelöscht).`,
+        ...c.log,
+      ].slice(0, 8);
+    } else if (prop.kind === "rune_pylon") {
+      let dmg = 28;
+      let nextSurface: SurfaceId = curSurface;
+      if (curSurface === "water") {
+        dmg = Math.round(dmg * 1.35);
+        nextSurface = "electrified";
+        notes.push("Schock-Kette +35 % → Elektrisiert");
+      } else if (curSurface === "electrified") {
+        dmg = Math.round(dmg * 1.2);
+        nextSurface = "electrified";
+        notes.push("Elektrisiert +20 %");
+      } else {
+        notes.push("Blitzschlag");
+      }
+      c.surfaces[side] = nextSurface;
+
+      const tIdx = frontLivingIdx(c, side);
+      if (tIdx >= 0) {
+        if (primaryTargetIdx === null) primaryTargetIdx = tIdx;
+        const tgt = c.units[tIdx];
+        const before = tgt.count;
+        applyDamage(tgt, dmg);
+        totalDmg += dmg;
+        totalKilled += Math.max(0, before - tgt.count);
+        c.log = [
+          `${COMBAT_PROPS.rune_pylon.name} entlädt Blitz (${dmg} Schaden${nextSurface === "electrified" ? " → Elektrisiert" : ""}).`,
+          ...c.log,
+        ].slice(0, 8);
+      } else {
+        c.log = [`${COMBAT_PROPS.rune_pylon.name} entlädt sich.`, ...c.log].slice(0, 8);
+      }
+
+      if (chainIds.length < MAX_PROP_CHAIN_STEPS && (curSurface === "water" || nextSurface === "electrified")) {
+        const nextChain = c.props.find(
+          (p) =>
+            p.intact &&
+            !visited.has(p.id) &&
+            p.side === side &&
+            (p.kind === "oil_barrel" || p.kind === "rune_pylon")
+        );
+        if (nextChain) queue.push(nextChain);
+      }
+    } else if (prop.kind === "crumbling_pillar") {
+      const dmg = 30;
+      const tIdx = strongestLivingIdx(c, side);
+      if (tIdx >= 0) {
+        if (primaryTargetIdx === null) primaryTargetIdx = tIdx;
+        const tgt = c.units[tIdx];
+        const before = tgt.count;
+        applyDamage(tgt, dmg);
+        totalDmg += dmg;
+        totalKilled += Math.max(0, before - tgt.count);
+        if (tgt.count > 0) {
+          c.exposed = tIdx;
+          lastStatus = "exposed";
+        }
+        c.log = [
+          `${COMBAT_PROPS.crumbling_pillar.name} stürzt ein (${dmg} rüstungsbrechender Schaden, Bloßgelegt).`,
+          ...c.log,
+        ].slice(0, 8);
+      } else {
+        c.log = [`${COMBAT_PROPS.crumbling_pillar.name} stürzt ein.`, ...c.log].slice(0, 8);
+      }
+      notes.push("Rüstungsbrechend · Bloßgelegt");
+
+      if (chainIds.length < MAX_PROP_CHAIN_STEPS) {
+        const nextChain = c.props.find(
+          (p) =>
+            p.intact &&
+            !visited.has(p.id) &&
+            p.side === side &&
+            (p.kind === "oil_barrel" || p.kind === "water_cask")
+        );
+        if (nextChain) queue.push(nextChain);
+      }
+    }
+  }
+
+  const finalSurface = surfaceOf(c, root.side);
+  const killedAll = primaryTargetIdx !== null ? c.units[primaryTargetIdx].count <= 0 : false;
+  return {
+    propId: root.id,
+    propKind: root.kind,
+    side: root.side,
+    dmg: totalDmg,
+    killed: totalKilled,
+    killedAll,
+    targetIdx: primaryTargetIdx,
+    surface: finalSurface,
+    chainIds,
+    ...(lastStatus ? { statusTag: lastStatus } : {}),
+    note: notes.join(" · "),
+  };
+}
+
+export function propPreview(state: Game, propId: string): PropPreviewResult | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const att = activeUnit(state.combat);
+  if (!att || att.side !== 0) return null;
+  if (!state.combat.props?.some((p) => p.id === propId && p.intact)) return null;
+  const g = cloneCombatState(state);
+  return resolveArenaProp(g, propId);
+}
+
+export function triggerArenaProp(state: Game, propId: string): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  const att0 = activeUnit(state.combat);
+  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
+  if (!state.combat.props?.some((p) => p.id === propId && p.intact)) {
+    return noted(state, "Dieses Arena-Objekt wurde bereits ausgelöst.");
+  }
+  const g = cloneGame(state);
+  const c = g.combat!;
+  const att = activeUnit(c);
+  if (!att || att.side !== 0) return state;
+  const actorIdx = c.units.indexOf(att);
+  const res = resolveArenaProp(g, propId);
+  if (!res) return state;
+
+  c.lastAction = {
+    seq: (c.lastAction?.seq ?? 0) + 1,
+    kind: "prop",
+    actorIdx,
+    targetIdx: res.targetIdx,
+    dmg: res.dmg,
+    backDmg: 0,
+    killed: res.killed,
+    ranged: true,
+    propKind: res.propKind,
+    surface: res.surface,
+    chainIds: res.chainIds,
+    ...(res.statusTag ? { statusTag: res.statusTag } : {}),
+    killedAll: res.killedAll,
+  };
+  att.acted = true;
+  if (!living(c, 0)) {
+    finishCombat(g, "lose");
+    return g;
+  }
+  if (!living(c, 1)) {
+    finishCombat(g, "win");
+    return g;
+  }
+  advance(c, g.seed, g);
+  return g;
+}
+
+export {
+  COMBAT_PROPS,
+  COMBAT_PROP_KINDS,
+  SURFACE_INFO,
+  type SurfaceId,
+  type CombatPropKind,
+  type CombatPropDef,
+  type SurfaceInfoDef,
+} from "./content";

@@ -93,6 +93,10 @@ import {
   enchantGear,
   tradeMerchantBundle,
   GEAR_RUNES,
+  COMBAT_PROPS,
+  SURFACE_INFO,
+  propPreview,
+  triggerArenaProp,
   ARENA_MODIFIERS,
   MERCHANT_BUNDLES,
   gearRuneSet,
@@ -2727,6 +2731,248 @@ function totalHp(u: Combatant) {
       Boolean(path256 && path256.length > 0) &&
       g256Moved.terrain === g256.terrain,
     `ms=${elapsedMs.toFixed(2)}, reach=${reach256.size}, pathLen=${path256?.length}, sameTerrain=${g256Moved.terrain === g256.terrain}`
+  );
+
+  // 165. Pass 13b: Deterministische Arena-Props beim Kampfstart
+  const gPropA = newGame(161, "off", 60, "kronmark");
+  const gPropB = newGame(161, "off", 60, "kronmark");
+  const startFirstMonsterCombat = (gm: typeof gPropA) => {
+    gm.mode = "map";
+    const h = gm.players[0].hero;
+    h.mp = 99;
+    gm.seen[0].fill(true);
+    const m = gm.monsters[0];
+    const adj = [
+      [m.x - 1, m.y],
+      [m.x + 1, m.y],
+      [m.x, m.y - 1],
+      [m.x, m.y + 1],
+    ].find(([ax, ay]) => ax >= 0 && ay >= 0 && ax < gm.w && ay < gm.h && gm.terrain[ay * gm.w + ax] !== "water" && gm.terrain[ay * gm.w + ax] !== "rock");
+    if (adj) {
+      h.x = adj[0];
+      h.y = adj[1];
+    }
+    return tryMove(gm, m.x, m.y);
+  };
+  const gCombatA = startFirstMonsterCombat(gPropA);
+  const gCombatB = startFirstMonsterCombat(gPropB);
+  const propsA = gCombatA.combat?.props ?? [];
+  const propsB = gCombatB.combat?.props ?? [];
+  check(
+    "Pass 13b Deterministische Arena-Props beim Kampfstart (2–3 Objekte, identisch bei gleichem Seed)",
+    gCombatA.mode === "combat" &&
+      propsA.length >= 2 &&
+      propsA.length <= 3 &&
+      JSON.stringify(propsA) === JSON.stringify(propsB) &&
+      gCombatA.combat?.surfaces?.[0] === "none" &&
+      gCombatA.combat?.surfaces?.[1] === "none" &&
+      Boolean(COMBAT_PROPS.oil_barrel && SURFACE_INFO.electrified),
+    "count=" + propsA.length + ", equal=" + (JSON.stringify(propsA) === JSON.stringify(propsB))
+  );
+
+  // 166. Pass 13b: propPreview() === triggerArenaProp() Parität + max. 3 Kettenstufen
+  const gChain = newGame(163, "off", 60, "kronmark");
+  gChain.mode = "combat";
+  gChain.combat = {
+    units: [
+      { side: 0, unitId: "pike", count: 12, topHp: 10, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+      { side: 1, unitId: "ogre", count: 8, topHp: 30, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+    ],
+    order: [0, 1],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass",
+    surfaces: { 0: "none", 1: "oil" },
+    props: [
+      { id: "p1", kind: "oil_barrel", side: 1, intact: true },
+      { id: "p2", kind: "oil_barrel", side: 1, intact: true },
+      { id: "p3", kind: "rune_pylon", side: 1, intact: true },
+      { id: "p4", kind: "oil_barrel", side: 1, intact: true },
+    ],
+  };
+  const prevChain = propPreview(gChain, "p1")!;
+  const gAfterChain = triggerArenaProp(gChain, "p1");
+  const actChain = gAfterChain.combat!.lastAction!;
+  const p4StillIntact = gAfterChain.combat!.props!.find((p) => p.id === "p4")!.intact;
+  check(
+    "Pass 13b propPreview() === triggerArenaProp(): exakte Schaden-, Kill-, Flächen-Parität & 3-Stufen-Ketten-Cap",
+    Boolean(prevChain) &&
+      actChain.kind === "prop" &&
+      actChain.propKind === "oil_barrel" &&
+      actChain.dmg === prevChain.dmg &&
+      actChain.killed === prevChain.killed &&
+      actChain.surface === prevChain.surface &&
+      JSON.stringify(actChain.chainIds) === JSON.stringify(prevChain.chainIds) &&
+      prevChain.chainIds.length === 3 &&
+      p4StillIntact === true,
+    "dmg=" + actChain.dmg + "/" + prevChain.dmg + ", killed=" + actChain.killed + "/" + prevChain.killed + ", chain=" + JSON.stringify(actChain.chainIds) + ", p4Intact=" + p4StillIntact
+  );
+
+  // 167. Pass 13b: Wasserfass auf Feuerfläche -> steam (löscht Brand & -15 % Fernkampf in preview() === strike())
+  const gSteamBase = newGame(165, "off", 60, "kronmark");
+  gSteamBase.mode = "combat";
+  gSteamBase.combat = {
+    units: [
+      { side: 0, unitId: "bow", count: 15, topHp: 8, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+      { side: 0, unitId: "bow", count: 15, topHp: 8, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+      { side: 1, unitId: "ogre", count: 10, topHp: 30, acted: false, retaliated: false, waited: false, haste: 0, guard: false, burning: 2 },
+    ],
+    order: [0, 1, 2],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass",
+    surfaces: { 0: "none", 1: "fire" },
+    props: [{ id: "wc1", kind: "water_cask", side: 1, intact: true }],
+  };
+  const rangedBeforeSteam = preview(gSteamBase, 2)!.hit;
+  const gSteam = triggerArenaProp(gSteamBase, "wc1");
+  const rangedSteamPrev = preview(gSteam, 2)!;
+  const gSteamShot = attackTarget(gSteam, 2);
+  const steamShotDmg = gSteamShot.combat!.lastAction!.dmg;
+  check(
+    "Pass 13b Wasserfass auf Feuer -> Dampfnebel (steam): löscht Brand & -15 % Fernkampf exakt in preview() === strike()",
+    gSteam.combat!.surfaces![1] === "steam" &&
+      (gSteam.combat!.units[2].burning ?? 0) === 0 &&
+      rangedSteamPrev.hit < rangedBeforeSteam &&
+      steamShotDmg === rangedSteamPrev.hit,
+    "surface=" + gSteam.combat!.surfaces![1] + ", burn=" + gSteam.combat!.units[2].burning + ", dmgBefore=" + rangedBeforeSteam + ", steamPrev=" + rangedSteamPrev.hit + ", steamActual=" + steamShotDmg
+  );
+
+  // 168. Pass 13b: Runen-Pylon auf Wasserfläche -> electrified mit +35 % Schockbonus & +20 % Blitz-Zauber
+  const gElecBase = newGame(167, "off", 60, "kronmark");
+  gElecBase.players[0].hero.spells = ["bolt"];
+  gElecBase.players[0].hero.mana = 20;
+  gElecBase.players[0].hero.maxMana = 20;
+  gElecBase.mode = "combat";
+  const mkElecCombat = (surf: "none" | "water") => ({
+    units: [
+      { side: 0 as const, unitId: "pike" as const, count: 10, topHp: 10, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+      { side: 0 as const, unitId: "bow" as const, count: 10, topHp: 8, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+      { side: 1 as const, unitId: "ogre" as const, count: 10, topHp: 30, acted: false, retaliated: false, waited: false, haste: 0, guard: false },
+    ],
+    order: [0, 1, 2],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster" as const,
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass" as const,
+    surfaces: { 0: "none" as const, 1: surf },
+    props: [{ id: "rp1", kind: "rune_pylon" as const, side: 1 as const, intact: true }],
+  });
+  const gElecDry = { ...gElecBase, combat: mkElecCombat("none") };
+  const gElecWet = { ...gElecBase, combat: mkElecCombat("water") };
+  const dryDmg = propPreview(gElecDry, "rp1")!.dmg;
+  const wetPrev = propPreview(gElecWet, "rp1")!;
+  const gAfterPylon = triggerArenaProp(gElecWet, "rp1");
+  const boltDry = spellPreview(gElecDry, "bolt", 2)!.dmg!;
+  const boltElecPrev = spellPreview(gAfterPylon, "bolt", 2)!.dmg!;
+  const gAfterBolt = castSpell(gAfterPylon, "bolt", 2);
+  const boltElecActual = gAfterBolt.combat!.lastAction!.dmg;
+  check(
+    "Pass 13b Runen-Pylon auf Wasser -> electrified (+35 % Pylon-Schock & +20 % Blitz-Zauber mit Parität)",
+    wetPrev.dmg === Math.round(dryDmg * 1.35) &&
+      gAfterPylon.combat!.surfaces![1] === "electrified" &&
+      gAfterPylon.combat!.lastAction!.dmg === wetPrev.dmg &&
+      boltElecPrev === Math.round(boltDry * 1.2) &&
+      boltElecActual === boltElecPrev,
+    "dry=" + dryDmg + ", wet=" + wetPrev.dmg + ", surf=" + gAfterPylon.combat!.surfaces![1] + ", boltDry=" + boltDry + ", boltElec=" + boltElecActual + "/" + boltElecPrev
+  );
+
+  // 169. Pass 13b: Save/Load-Invarianz mit combat.props & combat.surfaces + Legacy-Combat-Save ohne props/surfaces
+  const savedElec = exportSaveJson(gAfterPylon);
+  const loadedElec = importSaveJson(savedElec);
+  const legacyObj = JSON.parse(savedElec);
+  delete legacyObj.combat.props;
+  delete legacyObj.combat.surfaces;
+  const loadedLegacy = importSaveJson(JSON.stringify(legacyObj));
+  const legacyPreviewOk = loadedLegacy ? preview(loadedLegacy, 2) !== null : false;
+  check(
+    "Pass 13b Save/Load-Invarianz: props & surfaces erhalten + Legacy-Combat-Save ohne props/surfaces läuft stabil",
+    Boolean(loadedElec) &&
+      loadedElec!.combat?.surfaces?.[1] === "electrified" &&
+      loadedElec!.combat?.props?.[0]?.id === "rp1" &&
+      loadedElec!.combat?.props?.[0]?.intact === false &&
+      Boolean(loadedLegacy) &&
+      legacyPreviewOk,
+    "loadedSurf=" + loadedElec?.combat?.surfaces?.[1] + ", legacyOk=" + legacyPreviewOk
+  );
+
+  // 170. Richter Audit-Fix #1: diplomacyAction("provoke") ohne aktiven Waffenstillstand blockiert (kein XP-Exploit)
+  const gDipGuard = newGame(169, "foe", 60, "kronmark");
+  gDipGuard.mode = "map";
+  gDipGuard.players[0].resources.gold = 1000;
+  const xpStartGuard = gDipGuard.players[0].hero.xp;
+  const gProvBlocked = diplomacyAction(gDipGuard, "provoke");
+  const gTruce2 = diplomacyAction(gDipGuard, "tribute");
+  const gProvOnce = diplomacyAction(gTruce2, "provoke");
+  const gProvTwice = diplomacyAction(gProvOnce, "provoke");
+  check(
+    "Richter Audit-Fix #1: diplomacyAction('provoke') ohne aktiven Waffenstillstand blockiert (kein Unendlich-XP-Exploit)",
+    gProvBlocked.players[0].hero.xp === xpStartGuard &&
+      gProvOnce.players[0].hero.xp === xpStartGuard + 150 &&
+      gProvTwice.players[0].hero.xp === xpStartGuard + 150,
+    "start=" + xpStartGuard + ", blocked=" + gProvBlocked.players[0].hero.xp + ", once=" + gProvOnce.players[0].hero.xp + ", twice=" + gProvTwice.players[0].hero.xp
+  );
+
+  // 171. Richter Audit-Fix #2: sendCoopResources() blockiert in combat & handoff (nur map/town erlaubt)
+  const gCoopGuard = newGame(171, "foe", 60, "kronmark", undefined, true);
+  gCoopGuard.players[0].resources.gold = 500;
+  gCoopGuard.players[1].resources.gold = 500;
+  const gCoopHandoff = { ...gCoopGuard, mode: "handoff" as const };
+  const gCoopCombat = { ...gCoopGuard, mode: "combat" as const };
+  const resHandoff = sendCoopResources(gCoopHandoff, 0, { gold: 100 });
+  const resCombat = sendCoopResources(gCoopCombat, 0, { gold: 100 });
+  const resMap = sendCoopResources({ ...gCoopGuard, mode: "map" as const }, 0, { gold: 100 });
+  check(
+    "Richter Audit-Fix #2: sendCoopResources() blockiert in combat & handoff, erlaubt in map/town",
+    resHandoff.players[0].resources.gold === 500 &&
+      resCombat.players[0].resources.gold === 500 &&
+      resMap.players[0].resources.gold === 400 &&
+      resMap.players[1].resources.gold === 600,
+    "handoff=" + resHandoff.players[0].resources.gold + ", combat=" + resCombat.players[0].resources.gold + ", map=" + resMap.players[0].resources.gold + "->" + resMap.players[1].resources.gold
   );
 }
 

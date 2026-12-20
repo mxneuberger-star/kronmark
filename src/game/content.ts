@@ -671,3 +671,63 @@ export const MERCHANT_BUNDLES: Record<MerchantBundleId, MerchantBundleDef> = {
   crystal_chest: { id: "crystal_chest", name: "Kristall-Truhe", blurb: "Tausche 750 Gold gegen +3 Kristall & +2 Edelsteine.", pay: { gold: 750 }, gain: { crystal: 3, gems: 2 } },
   war_chest: { id: "war_chest", name: "Kriegskasse", blurb: "Tausche 6 Erz & 6 Holz gegen +480 Gold.", pay: { ore: 6, wood: 6 }, gain: { gold: 480 } },
 };
+
+// ── Pass 13b: BG3 / Divinity-Umgebung — Zerstörbare Arena-Objekte & Elementar-Flächen ──
+export type SurfaceId = "none" | "fire" | "water" | "oil" | "steam" | "electrified";
+export type CombatPropKind = "oil_barrel" | "water_cask" | "rune_pylon" | "crumbling_pillar";
+
+export interface CombatPropDef {
+  name: string;
+  icon: string;
+  desc: string;
+  element: SurfaceId;
+}
+
+export interface SurfaceInfoDef {
+  name: string;
+  icon: string;
+  desc: string;
+}
+
+export const COMBAT_PROP_KINDS: readonly CombatPropKind[] = [
+  "oil_barrel",
+  "water_cask",
+  "rune_pylon",
+  "crumbling_pillar",
+] as const;
+
+export const COMBAT_PROPS: Record<CombatPropKind, CombatPropDef> = {
+  oil_barrel: {
+    name: "Ölfass",
+    icon: "🛢️",
+    desc: "Explodiert → erzeugt Feuerfläche (+40 % Explosionsschaden auf Öl), verursacht Flächenschaden & setzt Brand (2 Rd.) auf gegnerische Front-Einheit.",
+    element: "fire",
+  },
+  water_cask: {
+    name: "Wasserfass",
+    icon: "🪣",
+    desc: "Zerbirst → erzeugt Wasserfläche (auf Feuer → Dampfnebel mit −15 % Fernkampf & löscht Brand; sonst Wasser, anfällig für Blitz).",
+    element: "water",
+  },
+  rune_pylon: {
+    name: "Runen-Pylon",
+    icon: "⚡",
+    desc: "Entlädt Blitz → auf Wasser entsteht elektrifizierter Boden (+35 % Schock-Kettenbonus & +20 % Blitz-/Zauberschaden).",
+    element: "electrified",
+  },
+  crumbling_pillar: {
+    name: "Brüchige Säule",
+    icon: "🏛️",
+    desc: "Stürzt ein → rüstungsbrechender Trümmerschaden auf den stärksten lebenden gegnerischen Haufen & setzt Bloßgelegt.",
+    element: "none",
+  },
+};
+
+export const SURFACE_INFO: Record<SurfaceId, SurfaceInfoDef> = {
+  none: { name: "Freier Boden", icon: "▫️", desc: "Kein aktiver Elementar-Effekt." },
+  fire: { name: "Feuerfläche", icon: "🔥", desc: "+10 % Feuerschaden & Rundenende-Brandschaden auf dieser Seite." },
+  water: { name: "Wasserfläche", icon: "💧", desc: "Löscht Brand; macht Einheiten anfällig für Blitz (+35 % Schock-Bonus → Elektrisiert)." },
+  oil: { name: "Ölfläche", icon: "🛢️", desc: "Entzündet sich bei Feuer/Ölfass mit +40 % Explosionsschaden → Feuerfläche." },
+  steam: { name: "Dampfnebel", icon: "🌫️", desc: "−15 % Fernkampfschaden gegen Einheiten auf dieser Seite." },
+  electrified: { name: "Elektrisiert", icon: "⚡", desc: "+20 % Zauber-/Blitzschaden gegen Einheiten auf dieser Seite." },
+};
