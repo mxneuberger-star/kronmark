@@ -1531,7 +1531,55 @@ export function renderWorld(
     ctx.restore();
   }
 
-    // Multi-layer 3D atmosphere: volumetric light shafts + Zero-GC ember pool + depth vignette (Ultra / High)
+    // Wave 4 (Dead Space × Cyberpunk × Destiny): Pre-baked Zero-GC point-light halos + cold industrial vignette
+type WorldGlowTone = "amber" | "cyan" | "psy";
+const WORLD_GLOW_CACHE: Partial<Record<WorldGlowTone, HTMLCanvasElement>> = {};
+function getWorldGlowSprite(tone: WorldGlowTone): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  let c = WORLD_GLOW_CACHE[tone];
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const gctx = c.getContext("2d");
+  if (!gctx) return null;
+  const pal: Record<WorldGlowTone, [string, string]> = {
+    amber: ["rgba(255, 198, 112, 0.72)", "rgba(234, 118, 36, 0.24)"],
+    cyan: ["rgba(148, 240, 255, 0.72)", "rgba(38, 184, 240, 0.24)"],
+    psy: ["rgba(224, 170, 255, 0.75)", "rgba(168, 85, 247, 0.26)"],
+  };
+  const [inner, mid] = pal[tone];
+  const gr = gctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, inner);
+  gr.addColorStop(0.45, mid);
+  gr.addColorStop(1, "rgba(0, 0, 0, 0)");
+  gctx.fillStyle = gr;
+  gctx.fillRect(0, 0, 64, 64);
+  WORLD_GLOW_CACHE[tone] = c;
+  return c;
+}
+let cachedVigW = 0;
+let cachedVigH = 0;
+let cachedVigCanvas: HTMLCanvasElement | null = null;
+function getColdIndustrialVignette(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === "undefined" || w <= 0 || h <= 0) return null;
+  if (cachedVigCanvas && cachedVigW === w && cachedVigH === h) return cachedVigCanvas;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const vctx = c.getContext("2d");
+  if (!vctx) return null;
+  const vig = vctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.30, w * 0.5, h * 0.5, Math.max(w, h) * 0.74);
+  vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vig.addColorStop(0.72, "rgba(8, 15, 24, 0.18)");
+  vig.addColorStop(1, "rgba(4, 9, 16, 0.44)");
+  vctx.fillStyle = vig;
+  vctx.fillRect(0, 0, w, h);
+  cachedVigW = w;
+  cachedVigH = h;
+  cachedVigCanvas = c;
+  return c;
+}
   if (currentGfxQuality !== "perf") {
     ctx.save();
     const shaftAlpha = currentGfxQuality === "ultra" ? 0.055 : 0.032;
@@ -1582,11 +1630,65 @@ export function renderWorld(
       ctx.arc(px, py, p.size, 0, Math.PI * 2);
       ctx.fill();
     }
-    const vig = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, Math.min(viewW, viewH) * 0.34, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.74);
-    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-    vig.addColorStop(1, "rgba(7, 4, 9, 0.34)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, viewW, viewH);
+    // Wave 4: Zero-GC point-light halos (castles, shrines, rifts, heroes) in lighter blend
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const amberGlow = getWorldGlowSprite("amber");
+    const cyanGlow = getWorldGlowSprite("cyan");
+    const psyGlow = getWorldGlowSprite("psy");
+    if (amberGlow && cyanGlow && psyGlow) {
+      for (const tn of game.towns) {
+        if (!explored(game, tn.x, tn.y)) continue;
+        const tp = iso(tn.x, tn.y, cam);
+        if (tp.x < -90 || tp.x > viewW + 90 || tp.y < -90 || tp.y > viewH + 90) continue;
+        const pulse = 0.84 + 0.16 * Math.sin(sec * 2.1 + tn.x * 0.7);
+        const r = 64 * pulse;
+        ctx.globalAlpha = currentGfxQuality === "ultra" ? 0.52 : 0.36;
+        ctx.drawImage(tn.owner === 0 ? amberGlow : cyanGlow, tp.x - r, tp.y - 16 - r, r * 2, r * 2);
+      }
+      for (const s of game.sites) {
+        if ((s.kind !== "shrine" && s.kind !== "well") || !explored(game, s.x, s.y)) continue;
+        const sp = iso(s.x, s.y, cam);
+        if (sp.x < -70 || sp.x > viewW + 70 || sp.y < -70 || sp.y > viewH + 70) continue;
+        const pulse = 0.82 + 0.18 * Math.sin(sec * 2.6 + s.y * 0.9);
+        const r = 46 * pulse;
+        ctx.globalAlpha = currentGfxQuality === "ultra" ? 0.48 : 0.34;
+        ctx.drawImage(s.kind === "shrine" ? psyGlow : cyanGlow, sp.x - r, sp.y - 10 - r, r * 2, r * 2);
+      }
+      if (game.sevenSeals) {
+        for (const r of game.sevenSeals.activeRifts) {
+          if (r.sealed || !explored(game, r.x, r.y)) continue;
+          const rp = iso(r.x, r.y, cam);
+          if (rp.x < -90 || rp.x > viewW + 90 || rp.y < -90 || rp.y > viewH + 90) continue;
+          const rad = 72 + 10 * Math.sin(sec * 3.1 + r.sealIndex);
+          ctx.globalAlpha = 0.62;
+          ctx.drawImage(psyGlow, rp.x - rad, rp.y - 8 - rad, rad * 2, rad * 2);
+        }
+      }
+      for (let pi = 0; pi < game.players.length; pi++) {
+        const h = game.players[pi].hero;
+        if (!explored(game, h.x, h.y)) continue;
+        const hp = iso(h.x, h.y, cam);
+        if (hp.x < -60 || hp.x > viewW + 60 || hp.y < -60 || hp.y > viewH + 60) continue;
+        ctx.globalAlpha = 0.36;
+        ctx.drawImage(pi === 0 ? amberGlow : cyanGlow, hp.x - 36, hp.y - 14 - 36, 72, 72);
+      }
+    }
+    // Volumetric cold industrial fog bands (Dead Space atmosphere, zero allocation)
+    ctx.globalAlpha = currentGfxQuality === "ultra" ? 0.065 : 0.04;
+    ctx.fillStyle = "#8ec5e8";
+    const fogSpan = viewW + 520;
+    for (let f = 0; f < 3; f++) {
+      const fx = (((sec * (9 + f * 3) + f * 410) % fogSpan) + fogSpan) % fogSpan - 260;
+      const fy = viewH * (0.24 + f * 0.28) + Math.sin(sec * 0.4 + f) * 18;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 260 + f * 44, 54 + f * 12, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    // Cached cold industrial vignette (0 per-frame gradient allocations)
+    const vigCanvas = getColdIndustrialVignette(viewW, viewH);
+    if (vigCanvas) ctx.drawImage(vigCanvas, 0, 0);
     ctx.restore();
   }
   const box = MINI_BOX;

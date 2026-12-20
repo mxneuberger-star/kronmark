@@ -71,13 +71,63 @@ const MAX_DEBRIS = 48;
 const FIXED_DT = 1 / 60;
 const MAX_ARCS = 12;
 const MAX_WAVES = 8;
+const MAX_HALOS = 24;
 const MAX_MOTES = 36;
+
+type HaloTone = "amber" | "cyan" | "psy" | "crimson";
+
+interface LightHalo {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  tone: HaloTone;
+  life: number;
+  maxLife: number;
+}
+
+const HALO_SPRITES: Partial<Record<HaloTone, HTMLCanvasElement>> = {};
+function getHaloSprite(tone: HaloTone): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  let c = HALO_SPRITES[tone];
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const gctx = c.getContext("2d");
+  if (!gctx) return null;
+  const stops: Record<HaloTone, [string, string]> = {
+    amber: ["rgba(255, 210, 130, 0.85)", "rgba(249, 115, 22, 0.28)"],
+    cyan: ["rgba(180, 245, 255, 0.85)", "rgba(56, 189, 248, 0.30)"],
+    psy: ["rgba(240, 190, 255, 0.85)", "rgba(192, 68, 255, 0.30)"],
+    crimson: ["rgba(255, 168, 178, 0.82)", "rgba(239, 68, 68, 0.30)"],
+  };
+  const [inner, mid] = stops[tone];
+  const gr = gctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, inner);
+  gr.addColorStop(0.42, mid);
+  gr.addColorStop(1, "rgba(0, 0, 0, 0)");
+  gctx.fillStyle = gr;
+  gctx.fillRect(0, 0, 64, 64);
+  HALO_SPRITES[tone] = c;
+  return c;
+}
+
+function classifyHaloTone(color: string): HaloTone {
+  const c = color.toLowerCase();
+  if (c.includes("38bdf8") || c.includes("22d3ee") || c.includes("06b6d4")) return "cyan";
+  if (c.includes("e879f9") || c.includes("d946ef") || c.includes("a855f7") || c.includes("c026d3")) return "psy";
+  if (c.includes("ef4444") || c.includes("f43f5e") || c.includes("dc2626")) return "crimson";
+  return "amber";
+}
 const GRAVITY = 860; // px/s^2
 
 export class ArenaPhysics25D {
   private debris: DebrisBody[] = [];
   private arcs: BallisticArc[] = [];
   private waves: Shockwave[] = [];
+  private halos: LightHalo[] = [];
+  private haloCursor = 0;
   private motes: AmbientMote[] = [];
   private debrisCursor = 0;
   private width = 640;
@@ -151,6 +201,17 @@ export class ArenaPhysics25D {
         maxLife: 0.35,
       });
     }
+    for (let i = 0; i < MAX_HALOS; i++) {
+      this.halos.push({
+        active: false,
+        x: 0,
+        y: 0,
+        radius: 48,
+        tone: "amber",
+        life: 0,
+        maxLife: 0.42,
+      });
+    }
     for (let i = 0; i < MAX_MOTES; i++) {
       this.motes.push({
         x: ((i * 73) % width),
@@ -172,6 +233,7 @@ export class ArenaPhysics25D {
   clear(): void {
     for (const d of this.debris) d.active = false;
     for (const a of this.arcs) a.active = false;
+    for (const h of this.halos) h.active = false;
     for (const w of this.waves) w.active = false;
   }
 
@@ -270,8 +332,22 @@ export class ArenaPhysics25D {
     slot.onImpactBurst = kind === "flask" ? "ember" : kind === "bolt" ? "spark" : "metal";
   }
 
+  spawnLightHalo(x: number, y: number, radius = 64, color = "#f97316", maxLife = 0.42): void {
+    if (this.reducedMotion) return;
+    const slot = this.halos[this.haloCursor];
+    this.haloCursor = (this.haloCursor + 1) % this.halos.length;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.radius = this.quality === "perf" ? radius * 0.7 : radius;
+    slot.tone = classifyHaloTone(color);
+    slot.life = 0;
+    slot.maxLife = maxLife;
+  }
+
   spawnShockwave(x: number, y: number, color = "#f97316", maxRadius = 115, force = 260): void {
     if (this.reducedMotion) return;
+    this.spawnLightHalo(x, y, maxRadius * 0.88, color, 0.46);
     const slot = this.waves.find((w) => !w.active) ?? this.waves[0];
     slot.active = true;
     slot.x = x;
@@ -472,6 +548,7 @@ export class ArenaPhysics25D {
       if (a.life >= a.maxLife || a.z <= 0.5) {
         a.active = false;
         this.spawnDebrisBurst(a.x, a.y, a.kind === "flask" ? 18 : 10, a.onImpactBurst, Math.sign(a.vx), 0.9);
+        this.spawnLightHalo(a.x, a.y, a.kind === "flask" ? 78 : 54, a.color, 0.36);
         if (a.kind === "flask" || a.kind === "bolt") {
           this.spawnShockwave(a.x, a.y, a.color, 72, 190);
         }
@@ -542,6 +619,36 @@ export class ArenaPhysics25D {
         ctx.beginPath();
         ctx.arc(0, 0, d.size * 0.65, 0, Math.PI * 2);
         ctx.fill();
+      }
+      ctx.restore();
+    }
+    // Wave 4: Zero-GC additive point-light halos (pre-baked sprites, lighter blend)
+    if (!this.reducedMotion) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < this.halos.length; i++) {
+        const h = this.halos[i];
+        if (!h.active) continue;
+        h.life += dt;
+        if (h.life >= h.maxLife) {
+          h.active = false;
+          continue;
+        }
+        const sp = getHaloSprite(h.tone);
+        if (!sp) continue;
+        const p = h.life / h.maxLife;
+        const easeOut = 1 - p * p;
+        const r = h.radius * (0.72 + p * 0.58);
+        ctx.globalAlpha = easeOut * 0.72;
+        ctx.drawImage(sp, h.x - r, h.y - r, r * 2, r * 2);
+      }
+      for (let i = 0; i < this.arcs.length; i++) {
+        const a = this.arcs[i];
+        if (!a.active || a.kind === "arrow") continue;
+        const sp = getHaloSprite(classifyHaloTone(a.color));
+        if (!sp) continue;
+        ctx.globalAlpha = 0.52;
+        ctx.drawImage(sp, a.x - 28, a.y - a.z - 28, 56, 56);
       }
       ctx.restore();
     }

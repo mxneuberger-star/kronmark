@@ -3975,15 +3975,30 @@ export function Kronmark() {
                     <stop offset="100%" stopColor="rgba(18, 10, 14, 0.74)" />
                   </linearGradient>
                   <radialGradient id="arenaVignette" cx="50%" cy="48%" r="65%">
-                    <stop offset="0%" stopColor="rgba(180, 120, 60, 0.14)" />
-                    <stop offset="70%" stopColor="rgba(18, 8, 12, 0.45)" />
-                    <stop offset="100%" stopColor="rgba(6, 3, 5, 0.86)" />
+                    <stop offset="0%" stopColor="rgba(120, 168, 210, 0.10)" />
+                    <stop offset="70%" stopColor="rgba(8, 14, 24, 0.46)" />
+                    <stop offset="100%" stopColor="rgba(3, 8, 16, 0.88)" />
                   </radialGradient>
                   <linearGradient id="arenaKeyBeam" x1="0" y1="0" x2="0.85" y2="1">
-                    <stop offset="0%" stopColor="rgba(251, 191, 36, 0.16)" />
-                    <stop offset="55%" stopColor="rgba(56, 189, 248, 0.06)" />
+                    <stop offset="0%" stopColor="rgba(251, 191, 36, 0.15)" />
+                    <stop offset="55%" stopColor="rgba(56, 189, 248, 0.09)" />
                     <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
                   </linearGradient>
+                  <radialGradient id="arenaHaloAmber" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="rgba(255, 196, 108, 0.65)" />
+                    <stop offset="55%" stopColor="rgba(249, 115, 22, 0.22)" />
+                    <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+                  </radialGradient>
+                  <radialGradient id="arenaHaloCyan" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="rgba(164, 244, 255, 0.65)" />
+                    <stop offset="55%" stopColor="rgba(56, 189, 248, 0.22)" />
+                    <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+                  </radialGradient>
+                  <radialGradient id="arenaHaloPsy" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="rgba(232, 176, 255, 0.68)" />
+                    <stop offset="55%" stopColor="rgba(168, 85, 247, 0.24)" />
+                    <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+                  </radialGradient>
                 </defs>
                 <g className={activeAnim && activeAnim.kind !== "wait" ? "combat-bg-parallax" : ""}>
                   <image
@@ -4970,6 +4985,22 @@ export function Kronmark() {
                                     dispatch({ type: "prop", propId: p.id });
                                   }}
                                 >
+                                  {p.intact && (
+                                    <circle
+                                      cx="0"
+                                      cy="-2"
+                                      r="30"
+                                      fill={
+                                        def.element === "water" || def.element === "electrified" || def.element === "steam"
+                                          ? "url(#arenaHaloCyan)"
+                                          : def.element === "fire" || def.element === "oil"
+                                            ? "url(#arenaHaloAmber)"
+                                            : "url(#arenaHaloPsy)"
+                                      }
+                                      className="km-prop-halo"
+                                      pointerEvents="none"
+                                    />
+                                  )}
                                   <ellipse cx="0" cy="14" rx="14" ry="5" fill="rgba(0,0,0,0.52)" />
                                   <circle
                                     cx="0"
@@ -5163,6 +5194,9 @@ export function Kronmark() {
                   );
                 })()}
               </svg>
+              <div className="km-arena-fog-a pointer-events-none absolute inset-0" aria-hidden="true" />
+              <div className="km-arena-fog-b pointer-events-none absolute inset-0" aria-hidden="true" />
+              <div className="km-arena-vignette pointer-events-none absolute inset-0" aria-hidden="true" />
               <canvas
                 ref={physCanvasRef}
                 width={640}

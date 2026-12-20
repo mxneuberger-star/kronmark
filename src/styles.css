@@ -647,3 +647,43 @@
 @media (prefers-reduced-motion: reduce) {
   .combat-death-fall { animation: none !important; opacity: 0.25; }
 }
+
+/* Wave 4 (Dead Space x Cyberpunk x Destiny): Arena Volumetric Fog, Cold Vignette & Prop Halos */
+@keyframes km-fog-drift-a {
+  0% { transform: translate3d(-8%, 0, 0) scale(1.06); }
+  50% { transform: translate3d(8%, -3%, 0) scale(1.1); }
+  100% { transform: translate3d(-8%, 0, 0) scale(1.06); }
+}
+@keyframes km-fog-drift-b {
+  0% { transform: translate3d(9%, 2%, 0) scale(1.08); }
+  50% { transform: translate3d(-7%, -2%, 0) scale(1.04); }
+  100% { transform: translate3d(9%, 2%, 0) scale(1.08); }
+}
+@keyframes km-halo-pulse {
+  0%, 100% { opacity: 0.68; }
+  50% { opacity: 0.96; }
+}
+.km-arena-fog-a {
+  background: radial-gradient(60% 42% at 24% 78%, rgba(125, 190, 232, 0.14), transparent 70%),
+              radial-gradient(48% 36% at 78% 26%, rgba(56, 189, 248, 0.10), transparent 72%);
+  mix-blend-mode: screen;
+  animation: km-fog-drift-a 26s ease-in-out infinite;
+  will-change: transform;
+}
+.km-arena-fog-b {
+  background: radial-gradient(54% 38% at 72% 82%, rgba(168, 85, 247, 0.10), transparent 70%),
+              radial-gradient(44% 34% at 28% 24%, rgba(148, 197, 232, 0.11), transparent 70%);
+  mix-blend-mode: screen;
+  animation: km-fog-drift-b 34s ease-in-out infinite;
+  will-change: transform;
+}
+.km-arena-vignette {
+  background: radial-gradient(ellipse at 50% 48%, rgba(0, 0, 0, 0) 52%, rgba(6, 14, 24, 0.34) 84%, rgba(3, 7, 14, 0.62) 100%);
+}
+.km-prop-halo {
+  mix-blend-mode: screen;
+  animation: km-halo-pulse 2.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-arena-fog-a, .km-arena-fog-b, .km-prop-halo { animation: none; }
+}
