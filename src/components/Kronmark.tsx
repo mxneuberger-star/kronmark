@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, setBattleZone, type SoundKind } from "@/game/sound";
+import { ArenaPhysics25D } from "@/game/physics25d";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
@@ -503,6 +504,8 @@ export function Kronmark() {
   const [showMainMenu, setShowMainMenu] = useState(false);
   const [showCouncil, setShowCouncil] = useState(false);
   const [showTechTree, setShowTechTree] = useState(false);
+
+
   const [showEco, setShowEco] = useState(false);
   const [ecoTab, setEcoTab] = useState<"fortress" | "market">("fortress");
   const [ecoTownId, setEcoTownId] = useState<number | null>(null);
@@ -535,6 +538,8 @@ export function Kronmark() {
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
   const [armedAbility, setArmedAbility] = useState(false);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
+  const physCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const physEngineRef = useRef<ArenaPhysics25D | null>(null);
   const lastSeqRef = useRef<number>(0);
   const [townTab, setTownTab] = useState<"build" | "army" | "gear" | "garrison">("build");
   const [heroNameInput, setHeroNameInput] = useState("Vaelen Ascheklinge");
@@ -571,6 +576,74 @@ export function Kronmark() {
     return "ultra";
   });
   const gfxQualityRef = useRef<GfxQuality>(gfxQuality);
+
+  // 2.5D Zero-GC Physics RAF loop (only active during combat; 0 React re-renders/frame)
+  useEffect(() => {
+    if (state.mode !== "combat") {
+      physEngineRef.current?.clear();
+      return;
+    }
+    if (!physEngineRef.current) physEngineRef.current = new ArenaPhysics25D(640, 232);
+    const engine = physEngineRef.current;
+    const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    engine.setConfig(gfxQuality, Boolean(reduced));
+
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      const canvas = physCanvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext("2d");
+        if (ctx) engine.stepAndRender(ctx, dt);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [state.mode, gfxQuality]);
+
+  // Trigger ballistic arcs, rigid-body debris bursts & radial shockwaves on every combat action
+  useEffect(() => {
+    if (!activeAnim || activeAnim.kind === "wait" || !state.combat) return;
+    if (!physEngineRef.current) physEngineRef.current = new ArenaPhysics25D(640, 232);
+    const engine = physEngineRef.current;
+    const c = state.combat;
+    const posOf = (idx?: number | null) => {
+      if (idx == null || !c.units[idx]) return { x: 320, y: 126 };
+      const u = c.units[idx];
+      if (typeof u.x === "number" && typeof u.y === "number") {
+        return { x: 32 + u.x * 64 + 32, y: 34 + u.y * 38 + 20 };
+      }
+      return { x: u.side === 0 ? 150 : 490, y: 126 };
+    };
+    const aPos = posOf(activeAnim.actorIdx);
+    const tPos = posOf(activeAnim.targetIdx);
+    const dirX = tPos.x >= aPos.x ? 1 : -1;
+    const actor = c.units[activeAnim.actorIdx];
+    const isRanged = actor ? UNITS[actor.unitId].ranged : false;
+
+    if (activeAnim.kind === "prop") {
+      engine.spawnDebrisBurst(tPos.x, tPos.y, 24, "wood", dirX, 1.15);
+      engine.spawnDebrisBurst(tPos.x, tPos.y, 14, "ember", dirX, 1.0);
+      engine.spawnShockwave(tPos.x, tPos.y, "#f97316", 128, 300);
+    } else if (activeAnim.kind === "spell") {
+      engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "bolt", "#38bdf8");
+      engine.spawnShockwave(tPos.x, tPos.y, "#a855f7", 118, 260);
+    } else if (activeAnim.kind === "ability") {
+      engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "flask", "#f97316");
+      engine.spawnDebrisBurst(tPos.x, tPos.y, 18, "spark", dirX, 1.1);
+      engine.spawnShockwave(tPos.x, tPos.y, "#f97316", 110, 250);
+    } else if (isRanged) {
+      engine.spawnBallisticArc(aPos.x, aPos.y, tPos.x, tPos.y, "arrow", "#f6c96a");
+    } else {
+      const heavy = Boolean(activeAnim.flanking || (activeAnim.dmg ?? 0) >= 35);
+      engine.spawnDebrisBurst(tPos.x, tPos.y, heavy ? 20 : 12, "metal", dirX, heavy ? 1.15 : 0.85);
+      engine.spawnDebrisBurst(tPos.x, tPos.y, heavy ? 12 : 6, "slag", dirX, 0.9);
+      if (heavy) engine.spawnShockwave(tPos.x, tPos.y, "#f6c96a", 95, 220);
+    }
+  }, [activeAnim]);
   useEffect(() => {
     gfxQualityRef.current = gfxQuality;
     setGfxQuality(gfxQuality);
@@ -3769,7 +3842,7 @@ export function Kronmark() {
                   </div>
                 );
               })()}
-              <div className="mt-3 overflow-hidden border border-gold-dim bg-[#140e0b]">
+              <div className="relative mt-3 overflow-hidden border border-gold-dim bg-[#140e0b]">
               <svg
                 viewBox="0 0 640 232"
                 style={{ ["--km-spd" as string]: fastAnim ? "0.58" : "1" }}
@@ -4610,6 +4683,12 @@ export function Kronmark() {
                   />
                 )}
               </svg>
+              <canvas
+                ref={physCanvasRef}
+                width={640}
+                height={232}
+                className="pointer-events-none absolute inset-0 h-full w-full"
+              />
               </div>
               {(state.combat.props?.length || (state.combat.surfaces && (state.combat.surfaces[0] !== "none" || state.combat.surfaces[1] !== "none"))) && (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-gold-dim/40 bg-black/45 px-2.5 py-1.5 text-xs">
