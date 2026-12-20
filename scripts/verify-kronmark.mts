@@ -108,6 +108,27 @@ import {
   aiChooseAbility,
   explored,
   inSight,
+  TECH_TREE,
+  TECH_IDS,
+  getResearchState,
+  getAvailableTechs,
+  researchRateOf,
+  startResearch,
+  cancelResearch,
+  getTechBonuses,
+  COMBAT_GRID_COLS,
+  COMBAT_GRID_ROWS,
+  getCombatTile,
+  getReachableCells,
+  getCombatPath,
+  moveCombatUnit,
+  pickApproachCell,
+  resolveSurfaceChain,
+  isCombatGridConnected,
+  ORIGIN_DOCTRINES,
+  ORIGIN_DOCTRINE_IDS,
+  HERO_EPITHETS,
+  OCCULT_RELIC_EVENT_IDS,
   type Game,
   type Combat,
   type Combatant,
@@ -1783,7 +1804,7 @@ function totalHp(u: Combatant) {
   const evIds = Object.keys(MAP_EVENTS) as (keyof typeof MAP_EVENTS)[];
   check(
     "Pass 9a Karten-Events: Alle 8 Grimdark-Events mit je 2–3 Wahlmöglichkeiten definiert",
-    evIds.length === 8 && evIds.every((id) => MAP_EVENTS[id].choices.length >= 2),
+    evIds.length === 11 && evIds.every((id) => MAP_EVENTS[id].choices.length >= 2),
     `events=${evIds.length}`
   );
 
@@ -2973,6 +2994,325 @@ function totalHp(u: Combatant) {
       resMap.players[0].resources.gold === 400 &&
       resMap.players[1].resources.gold === 600,
     "handoff=" + resHandoff.players[0].resources.gold + ", combat=" + resCombat.players[0].resources.gold + ", map=" + resMap.players[0].resources.gold + "->" + resMap.players[1].resources.gold
+  );
+}
+
+
+// ── Pass 14: Forschungssystem (Tech Tree), Taktisches 9×5-Kampf-Grid, Doktrinen & Okkulte Events ──
+{
+  // 172. Forschungsbaum: Start, Fortschritt über Tageswechsel (endTurn), Abbruch <= 50 % Refund & Voraussetzungen
+  let gTech = newGame(172, "foe", 60, "kronmark");
+  gTech.mode = "map";
+  gTech.players[0].resources = { gold: 5000, wood: 20, ore: 20, crystal: 20, gems: 20 };
+  const availStart = getAvailableTechs(gTech, 0);
+  const blockedTier2 = startResearch(gTech, "eco_roads"); // Voraussetzung eco_ledger fehlt
+  const gStarted = startResearch(gTech, "eco_ledger"); // 400G, 3 Holz, 2 Tage
+  const gSecondBlocked = startResearch(gStarted, "war_drill"); // Max 1 aktive Forschung
+  const gCancelled = cancelResearch(gStarted); // Max 50 % Refund: +200G, +1 Holz (floor(3*0.5)=1)
+  // Neu starten und über 2 volle Tageswechsel (P0->P1->Tag+1) abschließen
+  let gRun = startResearch(gTech, "eco_ledger");
+  for (let d = 0; d < 2; d++) {
+    gRun = endTurn(gRun); // turn 0 -> 1 handoff
+    gRun.mode = "map";
+    gRun = endTurn(gRun); // turn 1 -> day+1 handoff
+    gRun.mode = "map";
+  }
+  const rsDone = getResearchState(gRun, 0);
+  check(
+    "Pass 14 Forschungssystem: Voraussetzungen, Max-1-Aktiv, Abbruch <= 50 % Refund & Tageswechsel-Abschluss",
+    TECH_IDS.length === 12 &&
+      availStart.includes("eco_ledger") &&
+      !availStart.includes("eco_roads") &&
+      getResearchState(blockedTier2, 0).active === null &&
+      getResearchState(gStarted, 0).active?.id === "eco_ledger" &&
+      getResearchState(gSecondBlocked, 0).active?.id === "eco_ledger" &&
+      gCancelled.players[0].resources.gold === 5000 - 400 + 200 &&
+      gCancelled.players[0].resources.wood === 20 - 3 + 1 &&
+      rsDone.completed.includes("eco_ledger") &&
+      rsDone.active === null,
+    "avail=" + availStart.length + ", cancelGold=" + gCancelled.players[0].resources.gold + ", done=" + rsDone.completed.join(",")
+  );
+
+  // 173. Forschungsbaum: Additive Boni-Deckel, getrennte Koop-Forschung & Koop-Wissensaustausch (-1 Tag, min 1)
+  let gCoopTech = newGame(173, "foe", 60, "kronmark", undefined, true);
+  gCoopTech.mode = "map";
+  gCoopTech.players[0].resources = { gold: 9000, wood: 30, ore: 30, crystal: 30, gems: 30 };
+  gCoopTech.players[1].resources = { gold: 9000, wood: 30, ore: 30, crystal: 30, gems: 30 };
+  gCoopTech.players[0].research = { completed: [...TECH_IDS], active: null };
+  const maxBonuses = getTechBonuses(gCoopTech, 0);
+  const p1BonusesBefore = getTechBonuses(gCoopTech, 1);
+  // Spieler 1 forscht eco_ledger, das Partner P0 schon kennt -> 2 - 1 = 1 Tag (Wissensaustausch)
+  gCoopTech.turn = 1;
+  const gP1Start = startResearch(gCoopTech, "eco_ledger");
+  const p1Active = getResearchState(gP1Start, 1).active;
+  check(
+    "Pass 14 Forschungssystem: Additive Boni-Deckel (ATK/DEF<=2, MP<=1, Econ/Elem<=15 %) & getrennte Koop-Forschung",
+    maxBonuses.attack <= 2 &&
+      maxBonuses.defense <= 2 &&
+      maxBonuses.combatMpRound1 <= 1 &&
+      maxBonuses.econBonusPct <= 0.15 &&
+      maxBonuses.elementalBonusPct <= 0.15 &&
+      maxBonuses.townGoldBonusCap <= 450 &&
+      p1BonusesBefore.attack === 0 &&
+      p1Active?.id === "eco_ledger" &&
+      p1Active?.daysLeft === 1,
+    "atk=" + maxBonuses.attack + ", mp=" + maxBonuses.combatMpRound1 + ", elem=" + maxBonuses.elementalBonusPct + ", p1Days=" + p1Active?.daysLeft
+  );
+
+  // 174. Forschungsbaum: Save/Load-Migration alter Spielstände ohne research-Feld
+  const savedTechJson = exportSaveJson(gRun);
+  const legacyTechObj = JSON.parse(savedTechJson);
+  delete legacyTechObj.players[0].research;
+  delete legacyTechObj.players[1].research;
+  const loadedLegacyTech = importSaveJson(JSON.stringify(legacyTechObj));
+  const loadedModernTech = importSaveJson(savedTechJson);
+  check(
+    "Pass 14 Forschungssystem: Save/Load-Invarianz & Legacy-Save ohne research-Feld lädt fehlerfrei",
+    Boolean(loadedLegacyTech) &&
+      getResearchState(loadedLegacyTech!, 0).completed.length === 0 &&
+      getResearchState(loadedLegacyTech!, 0).active === null &&
+      Boolean(loadedModernTech) &&
+      getResearchState(loadedModernTech!, 0).completed.includes("eco_ledger"),
+    "modernDone=" + (loadedModernTech ? getResearchState(loadedModernTech, 0).completed.join(",") : "null")
+  );
+
+  // 175. 9×5-Kampf-Grid: 4er-BFS-Reichweite, Tie-Break nach kleinstem Zellen-Index & Bewegung + MP-Verbrauch
+  const gGrid = newGame(175, "foe", 60, "kronmark");
+  gGrid.mode = "combat";
+  const emptyGrid = Array.from({ length: COMBAT_GRID_COLS * COMBAT_GRID_ROWS }, (_, i) => ({
+    x: i % COMBAT_GRID_COLS,
+    y: Math.floor(i / COMBAT_GRID_COLS),
+    surface: "none" as const,
+    ttl: 0,
+    propId: null,
+  }));
+  gGrid.combat = {
+    units: [
+      { side: 0, unitId: "pike", count: 10, topHp: 12, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 1, y: 2, mp: 3, maxMp: 3 },
+      { side: 1, unitId: "wolf", count: 6, topHp: 10, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 7, y: 2, mp: 5, maxMp: 5 },
+    ],
+    order: [0, 1],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 50,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    props: [],
+    surfaces: { 0: "none", 1: "none" },
+    grid: emptyGrid,
+  };
+  const reach0 = getReachableCells(gGrid, 0);
+  const pathTo32 = getCombatPath(gGrid, 3, 2, 0);
+  const gMoved = moveCombatUnit(gGrid, 3, 2);
+  const movedU = gMoved.combat!.units[0];
+  // Tie-Break-Test: Pfad von (1,2) nach (2,1) kann über (1,1) [idx 10] oder (2,2) [idx 20] -> muss kleineren Index (10) wählen!
+  const tiePath = getCombatPath(gGrid, 2, 1, 0);
+  check(
+    "Pass 14 9×5-Grid: 4er-BFS-Reichweite, kleinster Zellen-Index Tie-Break & Bewegung + MP-Verbrauch",
+    reach0.length > 0 &&
+      pathTo32 !== null &&
+      pathTo32.length === 2 &&
+      movedU.x === 3 &&
+      movedU.y === 2 &&
+      movedU.mp === 1 &&
+      movedU.acted === false &&
+      tiePath !== null &&
+      tiePath[0].idx === 10,
+    "reach=" + reach0.length + ", pos=(" + movedU.x + "," + movedU.y + "), mp=" + movedU.mp + ", tieFirstIdx=" + tiePath?.[0]?.idx
+  );
+
+  // 176. 9×5-Grid: preview() === strike() Parität inkl. gemeinsamem Anmarsch (pickApproachCell), Flanke & Feuer-Bodenschaden
+  const gPar = JSON.parse(JSON.stringify(gGrid)) as Game;
+  gPar.combat!.units = [
+    { side: 0, unitId: "rider", count: 8, topHp: 30, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 2, y: 2, mp: 6, maxMp: 6 },
+    { side: 0, unitId: "pike", count: 8, topHp: 12, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 6, y: 2, mp: 3, maxMp: 3 },
+    { side: 1, unitId: "ogre", count: 4, topHp: 40, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 5, y: 2, mp: 3, maxMp: 3 },
+  ];
+  gPar.combat!.order = [0, 1, 2];
+  // Feuer auf (4,2) -> pickApproachCell muss feuerfreies Nachbarfeld (5,1) [idx 14] statt Feuerfeld (4,2) wählen!
+  gPar.combat!.grid![2 * 9 + 4].surface = "fire";
+  gPar.combat!.grid![2 * 9 + 4].ttl = 2;
+  const apPick = pickApproachCell(gPar.combat!, gPar.combat!.units[0], gPar.combat!.units[2]);
+  const prevPar = preview(gPar, 2);
+  const gAfterPar = attackTarget(gPar, 2);
+  const actPar = gAfterPar.combat!.lastAction!;
+  check(
+    "Pass 14 9×5-Grid: preview() === strike() Parität mit gemeinsamem Anmarsch (meidet Feuer) & Grid-Flanke",
+    apPick !== null &&
+      apPick.x === 5 &&
+      apPick.y === 1 &&
+      prevPar !== null &&
+      prevPar.hit === actPar.dmg &&
+      (prevPar.back ?? 0) === actPar.backDmg &&
+      actPar.flanking === true &&
+      gAfterPar.combat!.units[0].x === 5 &&
+      gAfterPar.combat!.units[0].y === 1,
+    "ap=(" + apPick?.x + "," + apPick?.y + "), prev=" + prevPar?.hit + ", dmg=" + actPar.dmg + ", flank=" + actPar.flanking
+  );
+
+  // 177. 9×5-Grid: Gras -> Feuer -> 2 Runden -> Asche (nicht erneut entzündbar) & Wasser auf Feuer -> Dampfnebel
+  const gSurf = JSON.parse(JSON.stringify(gGrid)) as Game;
+  const cSurf = gSurf.combat!;
+  cSurf.units[0].count = 200;
+  cSurf.units[1].count = 200;
+  const grassIdx = 2 * 9 + 4; // (4,2)
+  cSurf.grid![grassIdx].surface = "grass";
+  resolveSurfaceChain(gSurf, cSurf, grassIdx, "fire", 0);
+  const afterIgnite = getCombatTile(gSurf, 4, 2);
+  // 2 Runden abwarten (via waitTurn/aiStrike oder direkte Runden-Zyklen):
+  let gTick = gSurf;
+  // Manuell 2 Runden weiterschalten durch beide Einheiten warten lassen
+  for (let r = 0; r < 2; r++) {
+    for (const u of gTick.combat!.units) { u.acted = true; u.waited = false; }
+    // Einmal aiStrike/waitTurn oder end of round über attack/wait auslösen:
+    // Nutze waitTurn auf P0 wenn aktiv, sonst setze P0 aktiv und wait
+    gTick.combat!.units[0].acted = false;
+    gTick.combat!.units[0].waited = true; // bereits gewartet -> führt zum Rundenwechsel
+    gTick.combat!.waitPhase = true;
+    gTick.combat!.order = [0];
+    gTick.combat!.cursor = 0;
+    gTick = attackTarget(gTick, 1); // führt strike -> advance -> Rundenende-Tick aus!
+  }
+  const tileAfter2Rounds = gTick.combat ? getCombatTile(gTick, 4, 2) : null;
+  // Versuch, Asche erneut zu entzünden -> muss Asche bleiben!
+  if (gTick.combat) resolveSurfaceChain(gTick, gTick.combat, grassIdx, "fire", 0);
+  const tileAfterReignite = gTick.combat ? getCombatTile(gTick, 4, 2) : null;
+  // Wasser auf Feuer -> Dampfnebel
+  const gSteam = JSON.parse(JSON.stringify(gGrid)) as Game;
+  gSteam.combat!.grid![grassIdx].surface = "fire";
+  gSteam.combat!.grid![grassIdx].ttl = 2;
+  resolveSurfaceChain(gSteam, gSteam.combat!, grassIdx, "water", 0);
+  const steamTile = getCombatTile(gSteam, 4, 2);
+  check(
+    "Pass 14 9×5-Grid: Gras -> Feuer -> 2 Runden -> nicht-entzündbare Asche & Wasser auf Feuer -> Dampfnebel",
+    afterIgnite?.surface === "fire" &&
+      tileAfter2Rounds?.surface === "ash" &&
+      tileAfterReignite?.surface === "ash" &&
+      steamTile?.surface === "steam",
+    "ignited=" + afterIgnite?.surface + ", after2=" + tileAfter2Rounds?.surface + ", reignite=" + tileAfterReignite?.surface + ", steam=" + steamTile?.surface
+  );
+
+  // 178. 9×5-Grid: Öl-Kettenreaktion mit 3-Stufen-/12-Felder-Deckel & Wasser + Blitz-Kette (electrified)
+  const gChain = JSON.parse(JSON.stringify(gGrid)) as Game;
+  // Ganzes 9×5-Feld mit Öl fluten -> harter Deckel: max. 3 Stufen & max. 12 Felder!
+  for (const t of gChain.combat!.grid!) t.surface = "oil";
+  const oilRes = resolveSurfaceChain(gChain, gChain.combat!, 2 * 9 + 4, "fire", 0);
+  const gBolt = JSON.parse(JSON.stringify(gGrid)) as Game;
+  gBolt.combat!.grid![2 * 9 + 3].surface = "water";
+  gBolt.combat!.grid![2 * 9 + 4].surface = "water";
+  gBolt.combat!.grid![2 * 9 + 5].surface = "water";
+  const boltRes = resolveSurfaceChain(gBolt, gBolt.combat!, 2 * 9 + 3, "lightning", 0);
+  check(
+    "Pass 14 9×5-Grid: Öl-Kettenreaktion Deckel (<= 3 Stufen, <= 12 Felder) & Wasser-Kettenblitz (electrified)",
+    oilRes.chainDepth <= 3 &&
+      oilRes.affectedIndices.length <= 12 &&
+      oilRes.affectedIndices.length >= 5 &&
+      boltRes.affectedIndices.length === 3 &&
+      getCombatTile(gBolt, 3, 2)?.surface === "electrified" &&
+      getCombatTile(gBolt, 4, 2)?.surface === "electrified" &&
+      getCombatTile(gBolt, 5, 2)?.surface === "electrified",
+    "oilDepth=" + oilRes.chainDepth + ", oilCells=" + oilRes.affectedIndices.length + ", boltCells=" + boltRes.affectedIndices.length
+  );
+
+  // 179. 9×5-Grid: Links-Rechts-BFS-Konnektivität & KI-Kampf ohne Softlock (<= 40 Runden)
+  let gAi = newGame(179, "foe", 60, "kronmark");
+  gAi.mode = "map";
+  const m0 = gAi.monsters[0];
+  gAi.players[0].hero.x = m0.x;
+  gAi.players[0].hero.y = Math.max(1, m0.y - 1);
+  gAi.players[0].hero.mp = 20;
+  // Direkt Kampf gegen ein Monster starten via tryMove
+  const gCb = tryMove(gAi, m0.x, m0.y);
+  const connected = gCb.combat?.grid ? isCombatGridConnected(gCb.combat.grid, gCb.combat.props) : false;
+  let gSim = gCb;
+  let steps = 0;
+  while (gSim.mode === "combat" && gSim.combat && gSim.combat.round <= 40 && steps < 200) {
+    const act = gSim.combat.units[gSim.combat.order[gSim.combat.cursor]];
+    if (!act) break;
+    if (act.side === 0) {
+      const foeIdx = gSim.combat.units.findIndex((u) => u.side === 1 && u.count > 0);
+      if (foeIdx < 0) break;
+      gSim = attackTarget(gSim, foeIdx);
+    } else {
+      gSim = aiStrike(gSim);
+    }
+    steps++;
+  }
+  check(
+    "Pass 14 9×5-Grid: Post-Spawn BFS-Konnektivität (links<->rechts) & deterministischer Kampfabschluss <= 40 Runden",
+    gCb.mode === "combat" && connected && gSim.mode !== "combat" && steps < 200,
+    "connected=" + connected + ", endedMode=" + gSim.mode + ", steps=" + steps
+  );
+
+  // 180. Charakter-Editor-Doktrinen & Tag-1-Balance-Deckel (inkl. Koop-Schatzmeister-600-Gold-Cap & P1/P2-Validierung)
+  const gBase = newGame(180, "foe", 60, "kronmark");
+  const baseGold = gBase.players[0].resources.gold;
+  const baseMp = gBase.players[0].hero.maxMp;
+  const gCoopCap = newGame(
+    180,
+    "foe",
+    60,
+    "kronmark",
+    {
+      name: "Inquisitor Vane",
+      origin: "treasurer",
+      doctrine: "ash_inquisitor",
+      crest: "black_sun",
+      epithet: HERO_EPITHETS[0].title,
+      traits: ["bloodblade", "bloodblade", "deadeye", "scholar"], // max 2 dedupliziert
+    },
+    true,
+    {
+      name: "Korsar Lyra",
+      origin: "pathfinder",
+      doctrine: "rune_corsair", // pathfinder (+3 MP) + rune_corsair (+2 MP) -> hart gedeckelt auf +3 MP!
+      traits: ["raider", "ironwill"],
+    },
+  );
+  const p0Cap = gCoopCap.players[0];
+  const p1Cap = gCoopCap.players[1];
+  check(
+    "Pass 14 Editor-Doktrinen: 4 Grimdark-Doktrinen, Tag-1-Deckel (Koop-Schatzmeister <= +600G, MP <= +3) & P1/P2-Validierung",
+    ORIGIN_DOCTRINE_IDS.length === 4 &&
+      HERO_EPITHETS.length === 4 &&
+      p0Cap.hero.doctrine === "ash_inquisitor" &&
+      p0Cap.hero.freeRunes?.includes("ash") === true &&
+      p0Cap.hero.traits?.length === 2 &&
+      p0Cap.resources.gold === baseGold + 600 &&
+      p1Cap.hero.doctrine === "rune_corsair" &&
+      p1Cap.hero.maxMp === baseMp + 3,
+    "p0GoldDelta=" + (p0Cap.resources.gold - baseGold) + ", p1MpDelta=" + (p1Cap.hero.maxMp - baseMp) + ", p0Traits=" + p0Cap.hero.traits?.length
+  );
+
+  // 181. Gnostisch-hermetische okkulte Relikt-Events (3 Events deterministisch integriert & auflösbar)
+  let gOcc = newGame(181, "foe", 60, "kronmark");
+  gOcc.mode = "map";
+  gOcc.players[0].resources.crystal = 5;
+  let occAllOk = OCCULT_RELIC_EVENT_IDS.length === 3;
+  for (const evId of OCCULT_RELIC_EVENT_IDS) {
+    const gTr = triggerMapEvent(gOcc, evId);
+    const gRes = resolveMapEvent(gTr, 0);
+    if (gTr.activeMapEvent !== evId || gRes.activeMapEvent !== null) occAllOk = false;
+    gOcc = gRes;
+  }
+  check(
+    "Pass 14 Okkulte Relikt-Events: Pleroma-Riss, Archonten-Reliquiar & Tiegel der Schwärzung sauber integriert",
+    occAllOk &&
+      (gOcc.resolvedMapEvents?.length ?? 0) >= 3 &&
+      gOcc.players[0].hero.attack >= 5,
+    "resolved=" + (gOcc.resolvedMapEvents?.join(",") ?? "") + ", atk=" + gOcc.players[0].hero.attack
   );
 }
 

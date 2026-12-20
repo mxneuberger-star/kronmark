@@ -731,3 +731,307 @@ export const SURFACE_INFO: Record<SurfaceId, SurfaceInfoDef> = {
   steam: { name: "Dampfnebel", icon: "🌫️", desc: "−15 % Fernkampfschaden gegen Einheiten auf dieser Seite." },
   electrified: { name: "Elektrisiert", icon: "⚡", desc: "+20 % Zauber-/Blitzschaden gegen Einheiten auf dieser Seite." },
 };
+
+// ── Pass 14: Forschungssystem (Tech Tree, 3 Zweige × 4 Stufen) ──
+export type TechBranch = "economy" | "warfare" | "elemental";
+
+export const TECH_BRANCH_LABELS: Record<TechBranch, string> = {
+  economy: "Imperiale Logistik & Industrie",
+  warfare: "Kriegsdoktrin & Belagerung",
+  elemental: "Hermetische Alchemie & Gnosis",
+};
+
+export type TechId =
+  | "eco_ledger"
+  | "eco_roads"
+  | "eco_quarry"
+  | "eco_guild"
+  | "war_drill"
+  | "war_flank"
+  | "war_siege"
+  | "war_vanguard"
+  | "ele_oils"
+  | "ele_conduct"
+  | "ele_wards"
+  | "ele_catalyst";
+
+export interface TechDef {
+  id: TechId;
+  branch: TechBranch;
+  tier: 1 | 2 | 3 | 4;
+  name: string;
+  requires: TechId[];
+  cost: Partial<Record<ResKey, number>>;
+  days: number;
+  summary: string;
+}
+
+export interface ResearchState {
+  completed: TechId[];
+  active: { id: TechId; daysLeft: number; totalDays: number } | null;
+}
+
+export const TECH_IDS: readonly TechId[] = [
+  "eco_ledger",
+  "eco_roads",
+  "eco_quarry",
+  "eco_guild",
+  "war_drill",
+  "war_flank",
+  "war_siege",
+  "war_vanguard",
+  "ele_oils",
+  "ele_conduct",
+  "ele_wards",
+  "ele_catalyst",
+] as const;
+
+export const TECH_TREE: Record<TechId, TechDef> = {
+  // Zweig A: Imperiale Logistik & Industrie
+  eco_ledger: {
+    id: "eco_ledger",
+    branch: "economy",
+    tier: 1,
+    name: "Zehnt-Kataster",
+    requires: [],
+    cost: { gold: 400, wood: 3 },
+    days: 2,
+    summary: "+150 Gold/Tag je eigener Stadt (hart gedeckelt auf +450 Gold/Tag).",
+  },
+  eco_roads: {
+    id: "eco_roads",
+    branch: "economy",
+    tier: 2,
+    name: "Eisen-Trassen",
+    requires: ["eco_ledger"],
+    cost: { gold: 650, wood: 5, ore: 3 },
+    days: 3,
+    summary: "+2 Weltkarten-MP für eigene Helden; +15 % Karawanen-Ertrag.",
+  },
+  eco_quarry: {
+    id: "eco_quarry",
+    branch: "economy",
+    tier: 3,
+    name: "Schlacke-Hochöfen",
+    requires: ["eco_roads"],
+    cost: { gold: 900, ore: 6, crystal: 2 },
+    days: 3,
+    summary: "+1 Erz & +1 Holz täglich bei eigener Mine; Schmiedekosten −20 % (mind. 1).",
+  },
+  eco_guild: {
+    id: "eco_guild",
+    branch: "economy",
+    tier: 4,
+    name: "Archonten-Konsortium",
+    requires: ["eco_quarry"],
+    cost: { gold: 1400, ore: 6, gems: 3 },
+    days: 4,
+    summary: "+15 % Wochenwachstum in eigenen Städten; −5 % eigene Baukosten.",
+  },
+  // Zweig B: Kriegsdoktrin & Belagerung
+  war_drill: {
+    id: "war_drill",
+    branch: "warfare",
+    tier: 1,
+    name: "Exerzier-Kodex",
+    requires: [],
+    cost: { gold: 450, ore: 2 },
+    days: 2,
+    summary: "+1 Kampf-MP auf dem 9×5-Grid in Runde 1 für alle eigenen Nahkämpfer.",
+  },
+  war_flank: {
+    id: "war_flank",
+    branch: "warfare",
+    tier: 2,
+    name: "Zangen-Doktrin",
+    requires: ["war_drill"],
+    cost: { gold: 700, ore: 4, wood: 3 },
+    days: 3,
+    summary: "Flanken- und Rückenangriffe auf dem 9×5-Grid verursachen +5 % Zusatzschaden (additiv).",
+  },
+  war_siege: {
+    id: "war_siege",
+    branch: "warfare",
+    tier: 3,
+    name: "Brechwerk-Pioniere",
+    requires: ["war_flank"],
+    cost: { gold: 1000, ore: 6, wood: 6 },
+    days: 3,
+    summary: "+25 % Schaden gegen Arena-Objekte & Stadtmauern; ignoriert Trümmer-Deckungsmalus.",
+  },
+  war_vanguard: {
+    id: "war_vanguard",
+    branch: "warfare",
+    tier: 4,
+    name: "Eiserne Archon-Vorhut",
+    requires: ["war_siege"],
+    cost: { gold: 1500, ore: 8, gems: 3 },
+    days: 4,
+    summary: "+1 Angriff & +1 Verteidigung für alle eigenen Haufen; erste Schutz-Haltung blockt 1× Betäubung.",
+  },
+  // Zweig C: Hermetische Alchemie & Gnosis
+  ele_oils: {
+    id: "ele_oils",
+    branch: "elemental",
+    tier: 1,
+    name: "Nigredo-Phosphor",
+    requires: [],
+    cost: { gold: 450, crystal: 2 },
+    days: 2,
+    summary: "Brand & Feuerflächen halten +1 Runde (max. 3 Runden); Feuer entzündet trockenes Gras sofort.",
+  },
+  ele_conduct: {
+    id: "ele_conduct",
+    branch: "elemental",
+    tier: 2,
+    name: "Archonten-Spulen",
+    requires: ["ele_oils"],
+    cost: { gold: 750, crystal: 4, ore: 3 },
+    days: 3,
+    summary: "Blitz auf Wasser gibt +40 % (statt +35 %) und kettet über 1 weiteres verbundenes Wasserfeld (max. 3 Stufen).",
+  },
+  ele_wards: {
+    id: "ele_wards",
+    branch: "elemental",
+    tier: 3,
+    name: "Siegel des Demiurgen",
+    requires: ["ele_conduct"],
+    cost: { gold: 1050, crystal: 5, gems: 2 },
+    days: 3,
+    summary: "Eigene Haufen nehmen −30 % Bodenflächen-Schaden & +15 % Zauberkraft (additiv).",
+  },
+  ele_catalyst: {
+    id: "ele_catalyst",
+    branch: "elemental",
+    tier: 4,
+    name: "Pleroma-Katalysator",
+    requires: ["ele_wards"],
+    cost: { gold: 1550, crystal: 6, gems: 4 },
+    days: 4,
+    summary: "1× pro Kampf: Elementar-Treffer auf Fass/Pylon gibt +20 % Explosionsschaden & +2 Mana.",
+  },
+};
+
+// ── Pass 14: Taktisches 9×5-Kampf-Grid & Dynamische Kachel-Flächen ──
+export const COMBAT_GRID_COLS = 9;
+export const COMBAT_GRID_ROWS = 5;
+
+export type GridTileSurface =
+  | "none"
+  | "grass"
+  | "fire"
+  | "ash"
+  | "oil"
+  | "water"
+  | "steam"
+  | "electrified"
+  | "rubble";
+
+export interface CombatGridTile {
+  x: number;
+  y: number;
+  surface: GridTileSurface;
+  ttl: number;
+  propId?: string | null;
+  wasGrass?: boolean;
+}
+
+export const GRID_SURFACE_INFO: Record<GridTileSurface, SurfaceInfoDef> = {
+  none: { name: "Freier Boden", icon: "▫️", desc: "Passierbar (1 MP). Kein aktiver Flächeneffekt." },
+  grass: { name: "Trockenes Gras", icon: "🌾", desc: "Passierbar (1 MP). Entzündet sich bei Feuer und brennt nach 2 Runden zu Asche ab." },
+  fire: { name: "Feuerfläche", icon: "🔥", desc: "Erschwert (2 MP). Betreten verursacht deterministischen Brandschaden & Brand (1 Rd.)." },
+  ash: { name: "Ausgebrannte Asche", icon: "⬛", desc: "Passierbar (1 MP). Verbranntes Gras — nicht erneut entzündbar." },
+  oil: { name: "Ölfläche", icon: "🛢️", desc: "Passierbar (1 MP). Entzündet sich bei Feuer mit Kettenreaktion (max. 3 Stufen / 12 Felder)." },
+  water: { name: "Wasserfläche", icon: "💧", desc: "Passierbar (1 MP). Löscht Feuer zu Dampfnebel; leitet Kettenblitz über verbundene Wasserfelder." },
+  steam: { name: "Dampfnebel", icon: "🌫️", desc: "Passierbar (1 MP). −15 % Fernkampfschaden gegen Einheiten im Nebel." },
+  electrified: { name: "Elektrisiert", icon: "⚡", desc: "Passierbar (1 MP). +20 % Blitz-/Zauberschaden auf geladenem Wasser." },
+  rubble: { name: "Trümmerfeld", icon: "🪨", desc: "Erschwert (2 MP). −15 % Fernkampfschaden als Deckung (ignoriert durch Brechwerk-Pioniere)." },
+};
+
+// ── Pass 14: Charakter-Editor-Doktrinen & Beinamen (Grimdark Sci-Fi-Fantasy / Gnostisch-Hermetisch) ──
+export type DoctrineId =
+  | "ash_inquisitor"
+  | "iron_technocrat"
+  | "blood_mercenary"
+  | "rune_corsair";
+
+export interface OriginDoctrineDef {
+  id: DoctrineId;
+  name: string;
+  lore: string;
+  effectText: string;
+}
+
+export const ORIGIN_DOCTRINE_IDS: readonly DoctrineId[] = [
+  "ash_inquisitor",
+  "iron_technocrat",
+  "blood_mercenary",
+  "rune_corsair",
+] as const;
+
+export const ORIGIN_DOCTRINES: Record<DoctrineId, OriginDoctrineDef> = {
+  ash_inquisitor: {
+    id: "ash_inquisitor",
+    name: "Asche-Inquisitor",
+    lore: "Vollstrecker der Nigredo-Doktrin, der falsche Archonten und verbotene Kulte im Feuer der Läuterung tilgt.",
+    effectText: "+10 % Schaden gegen verwundete Ziele; startet mit 1 Ascherune im Inventar.",
+  },
+  iron_technocrat: {
+    id: "iron_technocrat",
+    name: "Eisen-Technokrat",
+    lore: "Hermetischer Mechaniker, der nach dem Gesetz „Wie im Kern, so im Fleisch“ tote Archonten-Spulen wieder zündet.",
+    effectText: "−15 % Erz- und Kristallkosten in der Schmiede; +1 Verteidigung für alle Einheiten in Runde 1.",
+  },
+  blood_mercenary: {
+    id: "blood_mercenary",
+    name: "Blut-Söldner",
+    lore: "Mit okkulten Blut-Sigillen gezeichnet — dient keinem Demiurgen, sondern nur dem Stahl, der überlebt.",
+    effectText: "+120 Gold nach jeder gewonnenen Schlacht; +1 Angriff auf der ersten Kampflinie.",
+  },
+  rune_corsair: {
+    id: "rune_corsair",
+    name: "Runen-Korsar",
+    lore: "Schmuggler verbotener Gnosis-Fragmente, der entlang der Pleroma-Risse zuschlägt, ehe das Signal stirbt.",
+    effectText: "+2 Marschpunkte pro Tag; +1 Initiative & Flanken-Vorteil.",
+  },
+};
+
+export interface HeroEpithetDef {
+  id: string;
+  title: string;
+  blurb: string;
+}
+
+export const HERO_EPITHETS: readonly HeroEpithetDef[] = [
+  {
+    id: "the_cinderborn",
+    title: "der Nigredo-Gezeichnete",
+    blurb: "Ging durch die erste Schwärzung und kehrte kälter zurück als Stahl.",
+  },
+  {
+    id: "iron_oathbreaker",
+    title: "der Archontenbrecher",
+    blurb: "Zertrat die Siegel des Stummen Demiurgen und verweigerte jedes Knie.",
+  },
+  {
+    id: "blood_auditor",
+    title: "der Siegelzöllner",
+    blurb: "Treibt die okkulte Schuld der Mark mit Blut-Sigillen und Eisen ein.",
+  },
+  {
+    id: "chrome_executioner",
+    title: "der Gnosis-Richter",
+    blurb: "Schneidet Lüge von Wahrheit mit kalter Klinge und ohne Berufung.",
+  },
+] as const;
+
+export type OccultRelicEventId =
+  | "pleroma_rift_monolith"
+  | "archon_reliquary"
+  | "nigredo_crucible";
+
+export const OCCULT_RELIC_EVENT_IDS: readonly OccultRelicEventId[] = [
+  "pleroma_rift_monolith",
+  "archon_reliquary",
+  "nigredo_crucible",
+] as const;

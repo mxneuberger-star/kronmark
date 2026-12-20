@@ -25,9 +25,29 @@ import {
   COMBAT_PROPS,
   COMBAT_PROP_KINDS,
   SURFACE_INFO,
+  TECH_TREE,
+  TECH_IDS,
+  TECH_BRANCH_LABELS,
+  COMBAT_GRID_COLS,
+  COMBAT_GRID_ROWS,
+  GRID_SURFACE_INFO,
+  ORIGIN_DOCTRINES,
+  ORIGIN_DOCTRINE_IDS,
+  HERO_EPITHETS,
+  OCCULT_RELIC_EVENT_IDS,
   type SurfaceId,
   type CombatPropKind,
   type ArenaModId,
+  type TechBranch,
+  type TechId,
+  type TechDef,
+  type ResearchState,
+  type GridTileSurface,
+  type CombatGridTile,
+  type DoctrineId,
+  type OriginDoctrineDef,
+  type HeroEpithetDef,
+  type OccultRelicEventId,
   type MerchantBundleId,
   HERO_ORIGINS,
   HERO_TRAITS,
@@ -220,6 +240,10 @@ export interface Hero {
   portrait?: string;
   gearUpgrades?: Partial<Record<ArtId, number>>;
   gearRunes?: Partial<Record<ArtId, GearRuneId>>;
+  doctrine?: DoctrineId;
+  crest?: string;
+  epithet?: string;
+  freeRunes?: GearRuneId[];
 }
 
 export interface Player {
@@ -230,6 +254,7 @@ export interface Player {
   decreeWeek?: number;
   exploredTier?: number;
   council?: CouncilTechId[];
+  research?: ResearchState;
 }
 
 export interface Combatant {
@@ -251,6 +276,10 @@ export interface Combatant {
   burning?: number;
   branch?: UnitBranch;
   abilityCd?: number;
+  x?: number;
+  y?: number;
+  mp?: number;
+  maxMp?: number;
 }
 
 export type Side = 0 | 1;
@@ -260,6 +289,8 @@ export interface CombatProp {
   kind: CombatPropKind;
   side: Side;
   intact: boolean;
+  x?: number;
+  y?: number;
 }
 
 export interface Combat {
@@ -290,6 +321,9 @@ export interface Combat {
   aiAbilityRound?: number;
   props?: CombatProp[];
   surfaces?: Record<Side, SurfaceId>;
+  grid?: CombatGridTile[];
+  catalystUsed?: boolean;
+  vanguardBlockUsed?: Record<Side, boolean>;
 }
 
 export interface CombatAction {
@@ -1039,10 +1073,17 @@ function luckMult(g: Game, h: Hero, att: Combatant, def: Combatant) {
 export function isFlanking(c: Combat | null, att: Combatant, def: Combatant, defHero?: Hero | null): boolean {
   if (!c || UNITS[att.unitId].ranged) return false;
   if (def.guard || heroHasRune(defHero, "bastion")) return false;
-  const allies = c.units.filter((u) => u.side === att.side && u.count > 0).length;
-  if (allies < 2) return false;
+  const allies = c.units.filter((u) => u.side === att.side && u.count > 0);
+  if (allies.length < 2) return false;
   const idxDef = c.units.indexOf(def);
-  return Boolean(def.retaliated || (idxDef >= 0 && c.exposed === idxDef));
+  if (def.retaliated || (idxDef >= 0 && c.exposed === idxDef)) return true;
+  if (def.x != null && def.y != null && att.x != null && att.y != null) {
+    const otherAdj = allies.some(
+      (u) => u !== att && u.x != null && u.y != null && Math.abs(u.x - def.x!) + Math.abs(u.y - def.y!) === 1,
+    );
+    if (otherAdj) return true;
+  }
+  return false;
 }
 
 export interface GearRuneSetInfo {
@@ -1113,10 +1154,19 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (att.blessed) heroPct += 0.25;
   if (att.vet) heroPct += 0.1 * Math.min(3, att.vet);
   if (owner?.spec === "warlord" && !A.ranged) heroPct += 0.1;
-  if (owner?.traits?.includes("bloodblade") && !A.ranged) heroPct += 0.1;
-  if (owner?.traits?.includes("deadeye") && A.ranged) heroPct += 0.15;
+  let day1DmgBonus = 0;
+  if (owner?.traits?.includes("bloodblade") && !A.ranged) day1DmgBonus += 0.1;
+  if (owner?.traits?.includes("deadeye") && A.ranged) day1DmgBonus += 0.15;
+  const defMaxUnitHp = unitHealth(def.unitId, def.upgraded, def.branch);
+  const defWounded = def.topHp < defMaxUnitHp;
+  if (owner?.doctrine === "ash_inquisitor" && defWounded) day1DmgBonus += 0.1;
+  heroPct += Math.min(0.15, day1DmgBonus);
+  const attPlayerIdx = g.combat?.kind === "monster" && att.side === 1 ? null : (att.side === 0 ? g.turn : otherIndex(g.turn));
+  const attTech = attPlayerIdx != null ? getTechBonuses(g, attPlayerIdx) : null;
   const defHeroForFlank = heroForSide(g, def.side);
-  if (isFlanking(g.combat, att, def, defHeroForFlank)) heroPct += 0.15;
+  if (isFlanking(g.combat, att, def, defHeroForFlank)) {
+    heroPct += 0.15 + (attTech?.flankBonusPct ?? 0);
+  }
   const attRuneSet = gearRuneSet(owner);
   if (attRuneSet.bloodbond && !A.ranged) heroPct += 0.05;
   if (attRuneSet.ashstorm && A.ranged) heroPct += 0.05;
@@ -1141,8 +1191,12 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (gearRuneSet(wall).bloodbond) raw *= 0.95;
   if (opts?.isRetaliation && arenaMod === "ashfog") raw *= 0.85;
   const defSurface = surfaceOf(g.combat, def.side);
-  if (defSurface === "steam" && A.ranged) raw *= 0.85;
-  if (defSurface === "fire" && opts?.isFire) raw *= 1.1;
+  const defTile = g.combat?.grid && def.x != null && def.y != null ? g.combat.grid[def.y * COMBAT_GRID_COLS + def.x] : null;
+  const hasSteam = defSurface === "steam" || defTile?.surface === "steam";
+  const hasRubble = defTile?.surface === "rubble";
+  if (hasSteam && A.ranged) raw *= 0.85;
+  if (hasRubble && A.ranged && !(attTech && attTech.siegePropBonusPct > 0)) raw *= 0.85;
+  if ((defSurface === "fire" || defTile?.surface === "fire") && opts?.isFire) raw *= 1.1;
   return Math.max(1, Math.floor(raw));
 }
 
@@ -1278,6 +1332,16 @@ function advance(c: Combat, seed?: number, g?: Game) {
       u.moraleDone = false;
     }
   }
+  if (c.grid && c.grid.length === COMBAT_GRID_COLS * COMBAT_GRID_ROWS) {
+    tickCombatGridRound(c);
+  }
+  for (const u of c.units) {
+    if (u.count > 0) {
+      const baseMp = Math.max(3, Math.min(6, UNITS[u.unitId].speed));
+      u.maxMp = baseMp;
+      u.mp = baseMp;
+    }
+  }
   c.round += 1;
   c.cursor = 0;
   c.order = orderOf(c.units);
@@ -1386,6 +1450,10 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     }
     const xpGain = g.players[me].hero.traits?.includes("scholar") ? Math.round(c.prize * 1.2) : c.prize;
     g.players[me].hero.xp += xpGain;
+    if (g.players[me].hero.doctrine === "blood_mercenary") {
+      g.players[me].resources.gold += 120;
+      pushLog(g, `Blut-Söldner: +120 Gold Beute nach dem Sieg.`);
+    }
     pushLog(g, `${g.players[me].hero.name} gewinnt ${xpGain} Erfahrung.`);
     if (g.players[me].hero.traits?.includes("raider") && c.prize > 0) {
       const bonusGold = Math.max(50, Math.round(c.prize * 0.25) * 4);
@@ -1424,12 +1492,34 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
 function sideBonus(g: Game, side: 0 | 1, stat: "attack" | "defense") {
   const hero = heroForSide(g, side);
   if (!hero) return 0;
-  return stat === "attack" ? attackOf(hero) : defenseOf(hero);
+  const pIdx = side === 0 ? g.turn : otherIndex(g.turn);
+  const tb = getTechBonuses(g, pIdx);
+  let val = stat === "attack" ? attackOf(hero) + tb.attack : defenseOf(hero) + tb.defense;
+  if (stat === "defense" && hero.doctrine === "iron_technocrat" && (g.combat?.round ?? 1) === 1) {
+    val += 1;
+  }
+  if (stat === "attack" && hero.doctrine === "blood_mercenary") {
+    val += 1;
+  }
+  return val;
 }
 
 function strike(g: Game, att: Combatant, def: Combatant) {
   const c = g.combat!;
   const ranged = UNITS[att.unitId].ranged;
+  if (!ranged && c.grid) {
+    const ap = applyApproachMove(g, c, att, def);
+    if (att.count <= 0) {
+      att.acted = true;
+      if (!living(c, 0)) { finishCombat(g, "lose"); return; }
+      if (!living(c, 1)) { finishCombat(g, "win"); return; }
+      advance(c, g.seed, g);
+      return;
+    }
+    if (ap.fireDmg > 0) {
+      c.log = [`Feuerfeld: ${UNITS[att.unitId].name} nimmt ${ap.fireDmg} Anmarsch-Schaden.`, ...c.log].slice(0, 8);
+    }
+  }
   const volley = c.volley && att.side === 0 && ranged;
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
   const forced = c.sureLuck && att.side === 0;
@@ -1497,7 +1587,10 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   advance(c, g.seed, g);
 }
 
-export function preview(state: Game, target: number): { hit: number; back: number | null; note: string | null } | null {
+export function preview(
+  state: Game,
+  target: number,
+): { hit: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number } | null {
   if (!state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;
@@ -1505,6 +1598,16 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
   const def = c.units[target];
   if (!att || att.side !== 0 || !def || def.count <= 0 || def.side === att.side) return null;
   const ranged = UNITS[att.unitId].ranged;
+  let approachCell: { x: number; y: number } | null = null;
+  let hazardDmg = 0;
+  if (!ranged && c.grid) {
+    const ap = applyApproachMove(g, c, att, def);
+    approachCell = ap.movedTo;
+    hazardDmg = ap.fireDmg;
+    if (att.count <= 0) {
+      return { hit: 0, back: null, note: `Feuerfeld-Anmarsch (−${hazardDmg} LP)`, approachCell, hazardDmg };
+    }
+  }
   const volley = c.volley && att.side === 0 && ranged;
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
   const forced = c.sureLuck && att.side === 0;
@@ -1541,7 +1644,8 @@ export function preview(state: Game, target: number): { hit: number; back: numbe
     !ranged && !charge && def.count > 0 && !def.retaliated
       ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
       : null;
-  return { hit, back, note: notes.length ? notes.join(" · ") : null };
+  if (hazardDmg > 0) notes.push(`Feuer-Anmarsch −${hazardDmg} LP`);
+  return { hit, back, note: notes.length ? notes.join(" · ") : null, approachCell, hazardDmg };
 }
 
 export function waitTurn(state: Game): Game {
@@ -1681,7 +1785,31 @@ export function aiStrike(state: Game): Game {
       return { ...x, score: kills + ranged - hp };
     })
     .sort((a, b) => b.score - a.score);
-  strike(g, att, ranked[0].u);
+  const target = ranked[0].u;
+  if (!UNITS[att.unitId].ranged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
+    const adjNow = Math.abs(att.x - target.x) + Math.abs(att.y - target.y) === 1;
+    const approach = adjNow ? null : pickApproachCell(c, att, target);
+    const anyFreeAdj = getOrthogonalNeighbors(target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
+    if (!adjNow && !approach && !anyFreeAdj) {
+      const reach = computeReachableCells(c, c.units.indexOf(att));
+      if (reach.length > 0) {
+        reach.sort((a, b) => {
+          const da = Math.abs(a.x - target.x!) + Math.abs(a.y - target.y!);
+          const db = Math.abs(b.x - target.x!) + Math.abs(b.y - target.y!);
+          return da - db || a.idx - b.idx;
+        });
+        att.x = reach[0].x;
+        att.y = reach[0].y;
+        att.mp = Math.max(0, (att.mp ?? 0) - reach[0].cost);
+      }
+      att.guard = true;
+      att.acted = true;
+      c.log = [`${UNITS[att.unitId].name} rückt vor und geht in Schutzstellung.`, ...c.log].slice(0, 8);
+      advance(c, g.seed, g);
+      return g;
+    }
+  }
+  strike(g, att, target);
   return g;
 }
 
@@ -2110,7 +2238,10 @@ function beginCombat(
     exposed: null,
     props,
     surfaces: { 0: "none", 1: "none" },
+    catalystUsed: false,
+    vanguardBlockUsed: { 0: false, 1: false },
   };
+  initCombatGrid(g, g.combat, propSeed);
   g.mode = "combat";
   const first = activeUnit(g.combat);
   if (first && first.side === 1) {
@@ -2483,11 +2614,17 @@ export function build(state: Game, id: BuildingId): Game {
     return g;
   }
   const res = g.players[g.turn].resources;
-  if (!canPay(res, def.cost)) {
+  const tbBuild = getTechBonuses(g, g.turn);
+  const effCost: Partial<Record<ResKey, number>> = tbBuild.buildDiscountPct > 0
+    ? Object.fromEntries(
+        Object.entries(def.cost).map(([k, v]) => [k, Math.max(1, Math.floor((v as number) * (1 - tbBuild.buildDiscountPct)))]),
+      )
+    : def.cost;
+  if (!canPay(res, effCost)) {
     g.note = "Die Kasse reicht nicht.";
     return g;
   }
-  pay(res, def.cost);
+  pay(res, effCost);
   town.buildings.push(id);
   town.builtToday = true;
   if (def.recruits) {
@@ -2756,6 +2893,19 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   if (council.includes("realm3")) {
     out.gold += 300;
     out.crystal += 1;
+  }
+  const techB = getTechBonuses(g, player);
+  if (techB.townGoldBonusCap > 0) {
+    const ownedTowns = g.towns.filter((t) => t.owner === player).length;
+    out.gold += Math.min(techB.townGoldBonusCap, ownedTowns * 150);
+  }
+  if (techB.dailyMineBonus > 0) {
+    const hasMine = g.mines.some((m) => m.owner === player && !m.lordHold) ||
+      g.towns.some((t) => t.owner === player && (t.buildings.includes("sawmill") || t.buildings.includes("foundry")));
+    if (hasMine) {
+      out.ore += techB.dailyMineBonus;
+      out.wood += techB.dailyMineBonus;
+    }
   }
   return out;
 }
@@ -3213,8 +3363,9 @@ export function endTurn(state: Game): Game {
         if (!def.recruits) continue;
         const baseG = growthOf(town, def.recruits);
         const decreeMuster = town.owner != null && g.players[town.owner]?.decree === "muster";
-        const mul = (weekEv.id === "muster" ? 1.2 : 1) + (decreeMuster ? 0.2 : 0);
-        const addG = mul > 1 ? Math.ceil(baseG * mul) : baseG;
+        const guildBonus = town.owner != null && getResearchState(g, town.owner).completed.includes("eco_guild") ? 0.15 : 0;
+        const mul = (weekEv.id === "muster" ? 1.2 : 1) + (decreeMuster ? 0.2 : 0) + guildBonus;
+        const addG = mul > 1 ? Math.max(baseG + (guildBonus > 0 ? 1 : 0), Math.floor(baseG * mul)) : baseG;
         town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + addG;
       }
     }
@@ -3225,7 +3376,9 @@ export function endTurn(state: Game): Game {
   for (const side of [0, 1] as const) {
     const p = g.players[side];
     const roadDecree = p.decree === "roads" ? 2 : 0;
-    p.hero.mp = moveOf(p.hero) + (weekEv.id === "march" ? 2 : 0) + roadDecree;
+    const roadTech = getTechBonuses(g, side).worldMp;
+    p.hero.mp = moveOf(p.hero) + (weekEv.id === "march" ? 2 : 0) + roadDecree + roadTech;
+    tickPlayerResearch(g, side);
     p.hero.spent = [];
     p.hero.trail = false;
     const manaRegen = (p.hero.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0);
@@ -3444,9 +3597,21 @@ export interface HeroConfig {
   traits?: HeroTraitId[];
   portrait?: string;
   coop?: boolean;
+  doctrine?: DoctrineId;
+  crest?: string;
+  epithet?: string;
+  heroCfgP2?: HeroConfig;
 }
 
-export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, difficulty: Difficulty = "kronmark", heroCfg?: HeroConfig, coop = false): Game {
+export function newGame(
+  seed = 3,
+  stance: Stance = "foe",
+  size: number = MAP_W,
+  difficulty: Difficulty = "kronmark",
+  heroCfg?: HeroConfig,
+  coop = false,
+  heroCfgP2?: HeroConfig,
+): Game {
   const isCoopMode = Boolean(coop || heroCfg?.coop);
   const effectiveStance: Stance = isCoopMode ? "foe" : stance;
   const w = Math.max(24, Math.min(256, Math.floor(size)));
@@ -4013,50 +4178,11 @@ export function newGame(seed = 3, stance: Stance = "foe", size: number = MAP_W, 
     }
   }
   if (heroCfg) {
-    const p0 = game.players[0];
-    const h0 = p0.hero;
-    if (heroCfg.name && heroCfg.name.trim()) h0.name = heroCfg.name.trim().slice(0, 28);
-    if (heroCfg.portrait) h0.portrait = heroCfg.portrait;
-    if (heroCfg.faction && PLAYABLE_FACTIONS[heroCfg.faction]) {
-      const f = PLAYABLE_FACTIONS[heroCfg.faction];
-      h0.faction = f.id;
-      h0.attack += f.attackBonus;
-      h0.defense += f.defenseBonus;
-      h0.maxMp += f.mpBonus;
-      h0.mp = h0.maxMp;
-      if (f.manaBonus > 0) {
-        h0.maxMana = (h0.maxMana ?? 20) + f.manaBonus;
-        h0.mana = h0.maxMana;
-      }
-      h0.army = f.startArmy.map((s) => ({ ...s }));
-      if (f.startSpells?.length) {
-        h0.spells = Array.from(new Set([...(h0.spells ?? []), ...(f.startSpells as SpellId[])]));
-      }
-      if (f.id === "ironpact") {
-        p0.resources.gold += 500;
-        p0.resources.ore += 4;
-      }
-    }
-    if (heroCfg.origin && HERO_ORIGINS[heroCfg.origin]) {
-      h0.origin = heroCfg.origin;
-      if (heroCfg.origin === "warlord") h0.attack += 2;
-      else if (heroCfg.origin === "runemage") {
-        h0.maxMana = (h0.maxMana ?? 20) + 10;
-        h0.mana = h0.maxMana;
-        h0.spells = Array.from(new Set([...(h0.spells ?? []), "bolt", "bless"])) as SpellId[];
-      } else if (heroCfg.origin === "treasurer") {
-        p0.resources.gold += 1000;
-        p0.resources.wood += 4;
-        p0.resources.ore += 4;
-      } else if (heroCfg.origin === "pathfinder") {
-        h0.maxMp += 3;
-        h0.mp = h0.maxMp;
-        h0.skills.scouting = Math.max(1, h0.skills.scouting ?? 0);
-      }
-    }
-    if (heroCfg.traits?.length) {
-      h0.traits = Array.from(new Set(heroCfg.traits)).slice(0, 2);
-    }
+    applyHeroConfig(game, 0, heroCfg, isCoopMode);
+  }
+  const cfgP2 = heroCfgP2 ?? heroCfg?.heroCfgP2;
+  if (cfgP2) {
+    applyHeroConfig(game, 1, cfgP2, isCoopMode);
   }
   if (isCoopMode) {
     game.coop = true;
@@ -4208,6 +4334,10 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     if (!p.hero.worn) p.hero.worn = {};
     if (!p.hero.spent) p.hero.spent = [];
     if (p.hero.trail == null) p.hero.trail = false;
+    if (p.research) {
+      if (!Array.isArray(p.research.completed)) p.research.completed = [];
+      if (p.research.active === undefined) p.research.active = null;
+    }
   }
   if (g.coop) {
     const merged = new Array<boolean>(cells);
@@ -4497,7 +4627,10 @@ export type MapEventId =
   | "plague_caravan"
   | "bloodmoon_forge"
   | "shadow_scouts"
-  | "ashlord_pact";
+  | "ashlord_pact"
+  | "pleroma_rift_monolith"
+  | "archon_reliquary"
+  | "nigredo_crucible";
 
 export interface MapEventChoice {
   label: string;
@@ -4583,6 +4716,33 @@ export const MAP_EVENTS: Record<MapEventId, MapEventDef> = {
     choices: [
       { label: "Tribut-Pakt annehmen", hint: "+700 Gold & +2 Kristalle" },
       { label: "Siegel zerbrechen", hint: "+2 Verteidigung dauerhaft & +250 EP" },
+    ],
+  },
+  pleroma_rift_monolith: {
+    id: "pleroma_rift_monolith",
+    title: "Pleroma-Riss am Grenzstein",
+    text: "Ein haarfeiner Spalt aus weißem Licht brennt lautlos über einem geborstenen Reaktor-Altar. Wer hineinstarrt, hört die Zahnräder der Welt aus dem Takt geraten.",
+    choices: [
+      { label: "Gnosis-Fragment mit Zangen bergen", hint: "+3 Kristalle, +8 Mana & +200 EP" },
+      { label: "Spalt mit Blut-Sigille versiegeln", hint: "+4 Erz, +1 Verteidigung dauerhaft & +150 EP" },
+    ],
+  },
+  archon_reliquary: {
+    id: "archon_reliquary",
+    title: "Reliquiar der Archonten-Maschine",
+    text: "In einer versunkenen Kammer schlägt noch immer ein eingekapseltes Messingherz im Takt des Stummen Demiurgen. Auf dem Deckel steht in alter Schrift: „Wie im Kern, so im Fleisch.“",
+    choices: [
+      { label: "Albedo-Transmutation erzwingen", hint: "+1 Angriff, +1 Verteidigung dauerhaft & +180 EP" },
+      { label: "Reliquiar zerschlagen und plündern", hint: "+3 Edelsteine, +2 Kristalle & +350 Gold" },
+    ],
+  },
+  nigredo_crucible: {
+    id: "nigredo_crucible",
+    title: "Tiegel der Schwärzung",
+    text: "Am Rand einer toten Mine kocht alchemistischer Ruß in einem geborstenen Schmelztiegel. Ein blinder Kultist bietet an, deine Klinge durch die Nigredo zu führen.",
+    choices: [
+      { label: "Blut-Sigille im Tiegel härten", hint: "+2 Angriff dauerhaft & +200 EP (kostet 2 Kristalle)" },
+      { label: "Tiegel umstoßen und Vorräte sichern", hint: "+550 Gold & +3 Erz" },
     ],
   },
 };
@@ -4685,6 +4845,36 @@ export function resolveMapEvent(state: Game, choiceIndex: number): Game {
     } else {
       h.defense += 2;
       h.xp += 250;
+    }
+  } else if (id === "pleroma_rift_monolith") {
+    if (choiceIndex === 0) {
+      r.crystal += 3;
+      h.mana = (h.mana ?? 0) + 8;
+      h.xp += 200;
+    } else {
+      r.ore += 4;
+      h.defense += 1;
+      h.xp += 150;
+    }
+  } else if (id === "archon_reliquary") {
+    if (choiceIndex === 0) {
+      h.attack += 1;
+      h.defense += 1;
+      h.xp += 180;
+    } else {
+      r.gems += 3;
+      r.crystal += 2;
+      r.gold += 350;
+    }
+  } else if (id === "nigredo_crucible") {
+    if (choiceIndex === 0) {
+      if (r.crystal < 2) return noted(state, "Benötigt 2 Kristalle für den Nigredo-Ritus.");
+      r.crystal -= 2;
+      h.attack += 2;
+      h.xp += 200;
+    } else {
+      r.gold += 550;
+      r.ore += 3;
     }
   }
   g.activeMapEvent = null;
@@ -4967,8 +5157,14 @@ export function upgradeGear(state: Game, artId: ArtId): Game {
   const tier = h0.gearUpgrades?.[artId] ?? 0;
   if (tier >= MAX_GEAR_TIER) return noted(state, `${ARTS[artId].name} ist bereits auf Maximalstufe +${MAX_GEAR_TIER}.`);
   const rawCost = GEAR_UPGRADE_COSTS[tier];
-  const goldCost = h0.faction === "ironpact" ? Math.round(rawCost.gold * 0.8) : rawCost.gold;
-  const cost = { ...rawCost, gold: goldCost };
+  const tbGear = getTechBonuses(state, state.turn);
+  const goldMult = Math.max(0.5, 1 - (h0.faction === "ironpact" ? 0.2 : 0) - tbGear.forgeDiscountPct);
+  const matMult = Math.max(0.5, 1 - tbGear.forgeDiscountPct - (h0.doctrine === "iron_technocrat" ? 0.15 : 0));
+  const cost = {
+    gold: Math.max(1, Math.round(rawCost.gold * goldMult)),
+    ore: rawCost.ore > 0 ? Math.max(1, Math.round(rawCost.ore * matMult)) : 0,
+    crystal: rawCost.crystal > 0 ? Math.max(1, Math.round(rawCost.crystal * matMult)) : 0,
+  };
   const res = state.players[state.turn].resources;
   if (res.gold < cost.gold || res.ore < cost.ore || res.crystal < cost.crystal) {
     return noted(state, `Schmiedekosten nicht gedeckt (${cost.gold}G, ${cost.ore} Erz, ${cost.crystal} Kristall).`);
@@ -4992,16 +5188,23 @@ export function enchantGear(state: Game, artId: ArtId, runeId: GearRuneId): Game
   if (!owns) return noted(state, "Gegenstand nicht im Besitz.");
   if (h0.gearRunes?.[artId] === runeId) return noted(state, `${GEAR_RUNES[runeId].name} ist bereits in ${ARTS[artId].name} eingeprägt.`);
   const rune = GEAR_RUNES[runeId];
+  const freeIdx = h0.freeRunes?.indexOf(runeId) ?? -1;
+  const usesFreeRune = freeIdx >= 0;
   const res = state.players[state.turn].resources;
-  if (res.gold < rune.cost.gold || res.crystal < rune.cost.crystal || res.gems < rune.cost.gems) {
+  if (!usesFreeRune && (res.gold < rune.cost.gold || res.crystal < rune.cost.crystal || res.gems < rune.cost.gems)) {
     return noted(state, `Runenkosten nicht gedeckt (${rune.cost.gold}G, ${rune.cost.crystal} Kristall, ${rune.cost.gems} Edelsteine).`);
   }
   const g = cloneGame(state);
   const p = g.players[g.turn];
   const prevRuneId = p.hero.gearRunes?.[artId];
-  p.resources.gold -= rune.cost.gold;
-  p.resources.crystal -= rune.cost.crystal;
-  p.resources.gems -= rune.cost.gems;
+  if (usesFreeRune && p.hero.freeRunes) {
+    p.hero.freeRunes = [...p.hero.freeRunes];
+    p.hero.freeRunes.splice(freeIdx, 1);
+  } else {
+    p.resources.gold -= rune.cost.gold;
+    p.resources.crystal -= rune.cost.crystal;
+    p.resources.gems -= rune.cost.gems;
+  }
   if (prevRuneId && prevRuneId !== runeId) {
     const prev = GEAR_RUNES[prevRuneId];
     p.resources.crystal += Math.ceil(prev.cost.crystal * 0.5);
@@ -5430,4 +5633,894 @@ export {
   type CombatPropKind,
   type CombatPropDef,
   type SurfaceInfoDef,
+} from "./content";
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Pass 14: Forschungssystem (Tech Tree), Taktisches 9×5-Kampf-Grid & Doktrinen
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── 14A: Charakter-Editor-Konfiguration mit Tag-1-Balance-Deckeln (P1 & P2) ──
+function applyHeroConfig(game: Game, playerIdx: 0 | 1, cfg: HeroConfig, isCoopMode: boolean) {
+  const p = game.players[playerIdx];
+  const h = p.hero;
+  if (cfg.name && cfg.name.trim()) h.name = cfg.name.trim().slice(0, 28);
+  if (cfg.portrait) h.portrait = cfg.portrait;
+  if (cfg.crest) h.crest = cfg.crest.slice(0, 32);
+  if (cfg.epithet) h.epithet = cfg.epithet.slice(0, 48);
+
+  if (cfg.faction && PLAYABLE_FACTIONS[cfg.faction]) {
+    const f = PLAYABLE_FACTIONS[cfg.faction];
+    h.faction = f.id;
+    h.attack += f.attackBonus;
+    h.defense += f.defenseBonus;
+    h.maxMp += f.mpBonus;
+    h.mp = h.maxMp;
+    if (f.manaBonus > 0) {
+      h.maxMana = (h.maxMana ?? 20) + f.manaBonus;
+      h.mana = h.maxMana;
+    }
+    h.army = f.startArmy.map((s) => ({ ...s }));
+    if (f.startSpells?.length) {
+      h.spells = Array.from(new Set([...(h.spells ?? []), ...(f.startSpells as SpellId[])]));
+    }
+    if (f.id === "ironpact") {
+      p.resources.gold += 500;
+      p.resources.ore += 4;
+    }
+  }
+
+  // Harte Tag-1-Deckel über Herkunft + max. 2 Merkmale + 1 Doktrin (richter-perf-audit)
+  let atkDelta = 0;
+  let defDelta = 0;
+  let mpDelta = 0;
+  let goldDelta = 0;
+  let woodDelta = 0;
+  let oreDelta = 0;
+
+  if (cfg.origin && HERO_ORIGINS[cfg.origin]) {
+    h.origin = cfg.origin;
+    if (cfg.origin === "warlord") {
+      atkDelta += 2;
+    } else if (cfg.origin === "runemage") {
+      h.maxMana = (h.maxMana ?? 20) + 10;
+      h.mana = h.maxMana;
+      h.spells = Array.from(new Set([...(h.spells ?? []), "bolt", "bless"])) as SpellId[];
+    } else if (cfg.origin === "treasurer") {
+      // Koop-Schutz gegen Tag-1-Gold-Pooling: Schatzmeister auf +600 Gold im Koop deckeln
+      goldDelta += isCoopMode ? 600 : 1000;
+      woodDelta += 4;
+      oreDelta += 4;
+    } else if (cfg.origin === "pathfinder") {
+      mpDelta += 3;
+      h.skills.scouting = Math.max(1, h.skills.scouting ?? 0);
+    }
+  }
+
+  if (cfg.traits?.length) {
+    const validTraits = cfg.traits.filter((t): t is HeroTraitId => Boolean(HERO_TRAITS[t]));
+    h.traits = Array.from(new Set(validTraits)).slice(0, 2);
+  }
+
+  if (cfg.doctrine && ORIGIN_DOCTRINES[cfg.doctrine]) {
+    h.doctrine = cfg.doctrine;
+    if (cfg.doctrine === "ash_inquisitor") {
+      h.freeRunes = [...(h.freeRunes ?? []), "ash"];
+    } else if (cfg.doctrine === "rune_corsair") {
+      mpDelta += 2;
+    }
+  }
+
+  // Harte Obergrenzen anwenden: max +2 ATK/DEF, max +3 Weltkarten-MP, max +1000G (600G Koop-Schatzmeister), max +4 Holz/Erz
+  const cappedAtk = Math.min(2, atkDelta);
+  const cappedDef = Math.min(2, defDelta);
+  const cappedMp = Math.min(3, mpDelta);
+  const cappedGold = Math.min(isCoopMode && cfg.origin === "treasurer" ? 600 : 1000, goldDelta);
+  const cappedWood = Math.min(4, woodDelta);
+  const cappedOre = Math.min(4, oreDelta);
+
+  h.attack += cappedAtk;
+  h.defense += cappedDef;
+  h.maxMp += cappedMp;
+  h.mp = h.maxMp;
+  p.resources.gold += cappedGold;
+  p.resources.wood += cappedWood;
+  p.resources.ore += cappedOre;
+}
+
+// ── 14B: Civilization / Total-War Forschungssystem (Tech Tree) ──
+export interface TechBonuses {
+  attack: number;
+  defense: number;
+  combatMpRound1: number;
+  worldMp: number;
+  flankBonusPct: number;
+  siegePropBonusPct: number;
+  econBonusPct: number;
+  elementalBonusPct: number;
+  surfaceDamageReductionPct: number;
+  forgeDiscountPct: number;
+  buildDiscountPct: number;
+  townGoldBonusCap: number;
+  dailyMineBonus: number;
+  fireExtraTtl: number;
+  chainLightningExtraHop: number;
+  catalystAvailable: boolean;
+  vanguardStunBlock: boolean;
+}
+
+export function getResearchState(g: Game, player: 0 | 1 = g.turn): ResearchState {
+  const raw = g.players[player]?.research;
+  if (!raw) return { completed: [], active: null };
+  return {
+    completed: Array.isArray(raw.completed) ? raw.completed : [],
+    active: raw.active ?? null,
+  };
+}
+
+export function researchRateOf(g: Game, player: 0 | 1 = g.turn): number {
+  const hasMages = g.towns.some((t) => t.owner === player && t.buildings.includes("spire"));
+  return hasMages ? 2 : 1;
+}
+
+export function getAvailableTechs(g: Game, player: 0 | 1 = g.turn): TechId[] {
+  const rs = getResearchState(g, player);
+  const done = new Set<TechId>(rs.completed);
+  return TECH_IDS.filter((id) => {
+    if (done.has(id)) return false;
+    if (rs.active?.id === id) return false;
+    return TECH_TREE[id].requires.every((req) => done.has(req));
+  });
+}
+
+export function getTechBonuses(g: Game, player: 0 | 1 = g.turn): TechBonuses {
+  const rs = getResearchState(g, player);
+  const has = (id: TechId) => rs.completed.includes(id);
+
+  // Strikt additiv & hart gedeckelt nach richter-perf-audit:
+  // max +2 ATK/DEF, max +1 Kampf-MP, max +15 % Wirtschafts- oder Elementarbonus
+  const attack = Math.min(2, has("war_vanguard") ? 1 : 0);
+  const defense = Math.min(2, has("war_vanguard") ? 1 : 0);
+  const combatMpRound1 = Math.min(1, has("war_drill") ? 1 : 0);
+  const worldMp = has("eco_roads") ? 2 : 0;
+  const flankBonusPct = has("war_flank") ? 0.05 : 0;
+  const siegePropBonusPct = has("war_siege") ? 0.25 : 0;
+  const econBonusPct = Math.min(0.15, (has("eco_roads") || has("eco_guild")) ? 0.15 : 0);
+  const elementalBonusPct = Math.min(
+    0.15,
+    (has("ele_wards") ? 0.15 : 0) + (has("ele_conduct") ? 0.05 : 0),
+  );
+  const surfaceDamageReductionPct = has("ele_wards") ? 0.3 : 0;
+  const forgeDiscountPct = has("eco_quarry") ? 0.2 : 0;
+  const buildDiscountPct = has("eco_guild") ? 0.05 : 0;
+  const townGoldBonusCap = has("eco_ledger") ? 450 : 0;
+  const dailyMineBonus = has("eco_quarry") ? 1 : 0;
+  const fireExtraTtl = has("ele_oils") ? 1 : 0;
+  const chainLightningExtraHop = has("ele_conduct") ? 1 : 0;
+
+  return {
+    attack,
+    defense,
+    combatMpRound1,
+    worldMp,
+    flankBonusPct,
+    siegePropBonusPct,
+    econBonusPct,
+    elementalBonusPct,
+    surfaceDamageReductionPct,
+    forgeDiscountPct,
+    buildDiscountPct,
+    townGoldBonusCap,
+    dailyMineBonus,
+    fireExtraTtl,
+    chainLightningExtraHop,
+    catalystAvailable: has("ele_catalyst"),
+    vanguardStunBlock: has("war_vanguard"),
+  };
+}
+
+export function startResearch(state: Game, techId: TechId): Game {
+  if (state.mode !== "map" && state.mode !== "town") {
+    return noted(state, "Forschung kann nur auf der Karte oder in der Stadt gestartet werden.");
+  }
+  const def = TECH_TREE[techId];
+  if (!def) return noted(state, "Unbekannte Technologie.");
+  const rs0 = getResearchState(state, state.turn);
+  if (rs0.completed.includes(techId)) {
+    return noted(state, `${def.name} wurde bereits erforscht.`);
+  }
+  if (rs0.active) {
+    return noted(state, `Es läuft bereits eine Forschung (${TECH_TREE[rs0.active.id].name}).`);
+  }
+  if (!def.requires.every((req) => rs0.completed.includes(req))) {
+    return noted(state, `Voraussetzung für ${def.name} fehlt.`);
+  }
+  const res0 = state.players[state.turn].resources;
+  if (!canPay(res0, def.cost)) {
+    return noted(state, `Ressourcen für ${def.name} reichen nicht aus.`);
+  }
+
+  const g = cloneGame(state);
+  const p = g.players[g.turn];
+  pay(p.resources, def.cost);
+
+  // Koop-Wissensaustausch: -1 Tag (mind. 1), falls Partner diese Tech bereits hat (kein Doppel-Stacking)
+  const partnerDone = g.coop && getResearchState(g, otherIndex(g.turn)).completed.includes(techId);
+  const totalDays = partnerDone ? Math.max(1, def.days - 1) : def.days;
+
+  const cur = getResearchState(g, g.turn);
+  p.research = {
+    completed: [...cur.completed],
+    active: { id: techId, daysLeft: totalDays, totalDays },
+  };
+  pushLog(
+    g,
+    `Forschung gestartet: ${def.name} (${totalDays} ${totalDays === 1 ? "Tag" : "Tage"}${partnerDone ? ", Koop-Wissensaustausch" : ""}).`,
+  );
+  return g;
+}
+
+export function cancelResearch(state: Game): Game {
+  if (state.mode !== "map" && state.mode !== "town") {
+    return noted(state, "Forschung kann nur auf der Karte oder in der Stadt abgebrochen werden.");
+  }
+  const rs0 = getResearchState(state, state.turn);
+  if (!rs0.active) return noted(state, "Keine aktive Forschung zum Abbrechen.");
+
+  const g = cloneGame(state);
+  const p = g.players[g.turn];
+  const def = TECH_TREE[rs0.active.id];
+  // Max. 50 % Rückerstattung (abgerundet, verhindert Gold-Parken)
+  for (const [k, v] of Object.entries(def.cost)) {
+    const refund = Math.floor((v as number) * 0.5);
+    if (refund > 0) p.resources[k as ResKey] += refund;
+  }
+  p.research = {
+    completed: [...rs0.completed],
+    active: null,
+  };
+  pushLog(g, `Forschung abgebrochen: ${def.name} (50 % Rückerstattung).`);
+  return g;
+}
+
+function tickPlayerResearch(g: Game, side: 0 | 1) {
+  const rs = getResearchState(g, side);
+  if (!rs.active) return;
+  const rate = researchRateOf(g, side);
+  const left = rs.active.daysLeft - rate;
+  if (left <= 0) {
+    const doneId = rs.active.id;
+    const completed = rs.completed.includes(doneId) ? [...rs.completed] : [...rs.completed, doneId];
+    g.players[side].research = { completed, active: null };
+    pushLog(g, `${g.players[side].name}: Forschung abgeschlossen — ${TECH_TREE[doneId].name}!`);
+  } else {
+    g.players[side].research = {
+      completed: [...rs.completed],
+      active: { ...rs.active, daysLeft: left },
+    };
+  }
+}
+
+// ── 14C: Taktisches 9×5-Kampf-Grid, 4er-BFS & Deterministische Kettenreaktionen ──
+export interface CombatReachCell {
+  x: number;
+  y: number;
+  idx: number;
+  cost: number;
+  hazard: boolean;
+}
+
+export interface SurfaceChainResult {
+  affectedIndices: number[];
+  chainDepth: number;
+  totalDamageByUnit: Record<number, number>;
+  ignitedProps: string[];
+}
+
+const MAX_GRID_CHAIN_DEPTH = 3;
+const MAX_GRID_CHAIN_CELLS = 12;
+
+function gridCellIdx(x: number, y: number): number {
+  return y * COMBAT_GRID_COLS + x;
+}
+
+function getOrthogonalNeighbors(x: number, y: number): Array<{ x: number; y: number; idx: number }> {
+  const out: Array<{ x: number; y: number; idx: number }> = [];
+  const dirs = [
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+  ] as const;
+  for (const [dx, dy] of dirs) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx >= 0 && nx < COMBAT_GRID_COLS && ny >= 0 && ny < COMBAT_GRID_ROWS) {
+      out.push({ x: nx, y: ny, idx: gridCellIdx(nx, ny) });
+    }
+  }
+  out.sort((a, b) => a.idx - b.idx);
+  return out;
+}
+
+function isCombatCellBlocked(c: Combat, x: number, y: number, self?: Combatant): boolean {
+  if (x < 0 || x >= COMBAT_GRID_COLS || y < 0 || y >= COMBAT_GRID_ROWS) return true;
+  const tile = c.grid?.[gridCellIdx(x, y)];
+  if (tile?.propId) {
+    const prop = c.props?.find((p) => p.id === tile.propId && p.intact);
+    if (prop) return true;
+  }
+  for (const u of c.units) {
+    if (u === self || u.count <= 0) continue;
+    if (u.x === x && u.y === y) return true;
+  }
+  return false;
+}
+
+function tileStepCost(surface: GridTileSurface): number {
+  return surface === "fire" || surface === "rubble" ? 2 : 1;
+}
+
+export function isCombatGridConnected(grid: CombatGridTile[], props?: CombatProp[]): boolean {
+  const blocked = new Set<number>();
+  for (const p of props ?? []) {
+    if (p.intact && p.x != null && p.y != null) {
+      blocked.add(gridCellIdx(p.x, p.y));
+    }
+  }
+  const visited = new Set<number>();
+  const queue: number[] = [];
+  for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
+    for (const x of [0, 1]) {
+      const k = gridCellIdx(x, y);
+      if (!blocked.has(k)) {
+        visited.add(k);
+        queue.push(k);
+      }
+    }
+  }
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    const cx = cur % COMBAT_GRID_COLS;
+    const cy = Math.floor(cur / COMBAT_GRID_COLS);
+    if (cx >= 7) return true;
+    for (const nb of getOrthogonalNeighbors(cx, cy)) {
+      if (visited.has(nb.idx) || blocked.has(nb.idx)) continue;
+      visited.add(nb.idx);
+      queue.push(nb.idx);
+    }
+  }
+  return false;
+}
+
+function ensureGridConnectivity(grid: CombatGridTile[], props: CombatProp[]) {
+  if (isCombatGridConnected(grid, props)) return;
+  // Entferne blockierende Objekte deterministisch, bis links <-> rechts verbunden ist
+  for (let i = props.length - 1; i >= 0; i--) {
+    const p = props[i];
+    if (!p.intact || p.x == null || p.y == null) continue;
+    const tile = grid[gridCellIdx(p.x, p.y)];
+    if (tile) tile.propId = null;
+    p.intact = false;
+    if (isCombatGridConnected(grid, props)) return;
+  }
+}
+
+function initCombatGrid(g: Game, c: Combat, seed: number) {
+  const grid: CombatGridTile[] = [];
+  for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
+    for (let x = 0; x < COMBAT_GRID_COLS; x++) {
+      grid.push({ x, y, surface: "none", ttl: 0, propId: null });
+    }
+  }
+
+  // Einheiten in Startzonen platzieren (Angreifer x ∈ {0,1}, Verteidiger x ∈ {7,8})
+  const rowOrder = [2, 1, 3, 0, 4];
+  const p0Tech = getTechBonuses(g, g.turn);
+  const p1Tech = c.kind === "hero" ? getTechBonuses(g, otherIndex(g.turn)) : null;
+
+  for (const side of [0, 1] as const) {
+    const sideUnits = c.units.filter((u) => u.side === side && u.count > 0);
+    const frontX = side === 0 ? 1 : 7;
+    const backX = side === 0 ? 0 : 8;
+    let frontIdx = 0;
+    let backIdx = 0;
+    for (const u of sideUnits) {
+      const isRanged = UNITS[u.unitId].ranged;
+      const useBack = isRanged && backIdx < rowOrder.length;
+      const ux = useBack ? backX : frontIdx < rowOrder.length ? frontX : backX;
+      const uy = useBack
+        ? rowOrder[backIdx++ % rowOrder.length]
+        : frontIdx < rowOrder.length
+          ? rowOrder[frontIdx++ % rowOrder.length]
+          : rowOrder[backIdx++ % rowOrder.length];
+      u.x = ux;
+      u.y = uy;
+      const baseMp = Math.max(3, Math.min(6, UNITS[u.unitId].speed));
+      const drillBonus =
+        !isRanged && c.round === 1
+          ? side === 0
+            ? p0Tech.combatMpRound1
+            : (p1Tech?.combatMpRound1 ?? 0)
+          : 0;
+      u.maxMp = baseMp + drillBonus;
+      u.mp = u.maxMp;
+    }
+  }
+
+  // Deterministische Gras-/Geländefelder in Arena-Mitte (x ∈ 2..6)
+  const rng = rng32((seed ^ 0x51f15e) >>> 0);
+  if (c.terrain === "grass" || c.terrain === "forest" || !c.terrain) {
+    for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
+      for (let x = 2; x <= 6; x++) {
+        if (rng() < 0.22) {
+          grid[gridCellIdx(x, y)].surface = "grass";
+        }
+      }
+    }
+  }
+
+  // Arena-Props in der Mitte (x ∈ 2..6) platzieren, Zeilen y=1 und y=3 nicht beide blockieren
+  const usedPropCells = new Set<number>();
+  const preferredCols = [3, 5, 4, 2, 6];
+  const preferredRows = [2, 0, 4, 1, 3];
+  for (let i = 0; i < (c.props?.length ?? 0); i++) {
+    const prop = c.props![i];
+    if (!prop.intact) continue;
+    let placed = false;
+    for (let attempt = 0; attempt < 25 && !placed; attempt++) {
+      const px = preferredCols[(i + Math.floor(rng() * preferredCols.length) + attempt) % preferredCols.length];
+      const py = preferredRows[(i * 2 + Math.floor(rng() * preferredRows.length) + attempt) % preferredRows.length];
+      const k = gridCellIdx(px, py);
+      if (usedPropCells.has(k)) continue;
+      usedPropCells.add(k);
+      prop.x = px;
+      prop.y = py;
+      grid[k].propId = prop.id;
+      if (prop.kind === "oil_barrel") grid[k].surface = "oil";
+      else if (prop.kind === "water_cask") grid[k].surface = "water";
+      placed = true;
+    }
+  }
+
+  if (c.props?.length) ensureGridConnectivity(grid, c.props);
+  c.grid = grid;
+}
+
+function computeReachableCells(c: Combat, unitIdx: number): CombatReachCell[] {
+  if (!c.grid || c.grid.length !== COMBAT_GRID_COLS * COMBAT_GRID_ROWS) return [];
+  const u = c.units[unitIdx];
+  if (!u || u.count <= 0 || u.x == null || u.y == null) return [];
+  const maxCost = Math.max(0, u.mp ?? 0);
+  if (maxCost <= 0) return [];
+
+  const startIdx = gridCellIdx(u.x, u.y);
+  const bestCost = new Map<number, number>([[startIdx, 0]]);
+  const queue: Array<{ idx: number; cost: number }> = [{ idx: startIdx, cost: 0 }];
+
+  while (queue.length > 0) {
+    // Deterministischer Tie-Break: kleinste Kosten, dann kleinster Zellen-Index
+    queue.sort((a, b) => a.cost - b.cost || a.idx - b.idx);
+    const cur = queue.shift()!;
+    if (cur.cost > (bestCost.get(cur.idx) ?? Infinity)) continue;
+    const cx = cur.idx % COMBAT_GRID_COLS;
+    const cy = Math.floor(cur.idx / COMBAT_GRID_COLS);
+    for (const nb of getOrthogonalNeighbors(cx, cy)) {
+      if (isCombatCellBlocked(c, nb.x, nb.y, u)) continue;
+      const tile = c.grid[nb.idx];
+      const nextCost = cur.cost + tileStepCost(tile.surface);
+      if (nextCost > maxCost) continue;
+      if (nextCost < (bestCost.get(nb.idx) ?? Infinity)) {
+        bestCost.set(nb.idx, nextCost);
+        queue.push({ idx: nb.idx, cost: nextCost });
+      }
+    }
+  }
+
+  const res: CombatReachCell[] = [];
+  for (const [k, cost] of bestCost.entries()) {
+    if (k === startIdx) continue;
+    const x = k % COMBAT_GRID_COLS;
+    const y = Math.floor(k / COMBAT_GRID_COLS);
+    res.push({ x, y, idx: k, cost, hazard: c.grid[k].surface === "fire" });
+  }
+  res.sort((a, b) => a.idx - b.idx);
+  return res;
+}
+
+function computeCombatPath(c: Combat, unitIdx: number, tx: number, ty: number): CombatReachCell[] | null {
+  if (!c.grid || c.grid.length !== COMBAT_GRID_COLS * COMBAT_GRID_ROWS) return null;
+  if (tx < 0 || tx >= COMBAT_GRID_COLS || ty < 0 || ty >= COMBAT_GRID_ROWS) return null;
+  const u = c.units[unitIdx];
+  if (!u || u.count <= 0 || u.x == null || u.y == null) return null;
+  if (u.x === tx && u.y === ty) return [];
+  if (isCombatCellBlocked(c, tx, ty, u)) return null;
+
+  const maxCost = Math.max(0, u.mp ?? 0);
+  const startIdx = gridCellIdx(u.x, u.y);
+  const goalIdx = gridCellIdx(tx, ty);
+  const bestCost = new Map<number, number>([[startIdx, 0]]);
+  const prev = new Map<number, number>();
+  const queue: Array<{ idx: number; cost: number }> = [{ idx: startIdx, cost: 0 }];
+
+  while (queue.length > 0) {
+    queue.sort((a, b) => a.cost - b.cost || a.idx - b.idx);
+    const cur = queue.shift()!;
+    if (cur.cost > (bestCost.get(cur.idx) ?? Infinity)) continue;
+    if (cur.idx === goalIdx) break;
+    const cx = cur.idx % COMBAT_GRID_COLS;
+    const cy = Math.floor(cur.idx / COMBAT_GRID_COLS);
+    for (const nb of getOrthogonalNeighbors(cx, cy)) {
+      if (isCombatCellBlocked(c, nb.x, nb.y, u)) continue;
+      const nextCost = cur.cost + tileStepCost(c.grid[nb.idx].surface);
+      if (nextCost > maxCost) continue;
+      const known = bestCost.get(nb.idx);
+      if (known === undefined || nextCost < known || (nextCost === known && cur.idx < (prev.get(nb.idx) ?? Infinity))) {
+        bestCost.set(nb.idx, nextCost);
+        prev.set(nb.idx, cur.idx);
+        queue.push({ idx: nb.idx, cost: nextCost });
+      }
+    }
+  }
+
+  if (!bestCost.has(goalIdx)) return null;
+  const rev: CombatReachCell[] = [];
+  let cur = goalIdx;
+  while (cur !== startIdx) {
+    const x = cur % COMBAT_GRID_COLS;
+    const y = Math.floor(cur / COMBAT_GRID_COLS);
+    rev.push({ x, y, idx: cur, cost: bestCost.get(cur)!, hazard: c.grid[cur].surface === "fire" });
+    const p = prev.get(cur);
+    if (p === undefined) return null;
+    cur = p;
+  }
+  rev.reverse();
+  return rev;
+}
+
+// Gemeinsame Anmarsch-Funktion für preview() === strike() Parität
+export function pickApproachCell(c: Combat, att: Combatant, def: Combatant): CombatReachCell | null {
+  if (!c.grid || att.x == null || att.y == null || def.x == null || def.y == null) return null;
+  if (Math.abs(att.x - def.x) + Math.abs(att.y - def.y) === 1) return null;
+  const attIdx = c.units.indexOf(att);
+  if (attIdx < 0) return null;
+  const reach = computeReachableCells(c, attIdx);
+  const reachMap = new Map(reach.map((r) => [r.idx, r]));
+  const candidates: CombatReachCell[] = [];
+  for (const nb of getOrthogonalNeighbors(def.x, def.y)) {
+    const cell = reachMap.get(nb.idx);
+    if (cell) candidates.push(cell);
+  }
+  if (!candidates.length) return null;
+  // Bevorzuge ohne Feuer-Gefahr, dann geringste Kosten, dann kleinster Zellen-Index
+  candidates.sort((a, b) => Number(a.hazard) - Number(b.hazard) || a.cost - b.cost || a.idx - b.idx);
+  return candidates[0];
+}
+
+function fireStepDamage(g: Game, u: Combatant): number {
+  const maxHp = unitHealth(u.unitId, u.upgraded, u.branch);
+  let dmg = Math.max(2, Math.min(15, Math.round(maxHp * 0.08)));
+  const pIdx = g.combat?.kind === "monster" && u.side === 1 ? null : (u.side === 0 ? g.turn : otherIndex(g.turn));
+  if (pIdx != null) {
+    const red = getTechBonuses(g, pIdx).surfaceDamageReductionPct;
+    if (red > 0) dmg = Math.max(1, Math.round(dmg * (1 - red)));
+  }
+  return dmg;
+}
+
+function applyApproachMove(
+  g: Game,
+  c: Combat,
+  att: Combatant,
+  def: Combatant,
+): { movedTo: { x: number; y: number } | null; fireDmg: number } {
+  const approach = pickApproachCell(c, att, def);
+  if (!approach) return { movedTo: null, fireDmg: 0 };
+  const attIdx = c.units.indexOf(att);
+  const path = computeCombatPath(c, attIdx, approach.x, approach.y);
+  if (!path || !path.length) return { movedTo: null, fireDmg: 0 };
+  let totalFire = 0;
+  for (const step of path) {
+    att.x = step.x;
+    att.y = step.y;
+    if (step.hazard && att.count > 0) {
+      const fd = fireStepDamage(g, att);
+      applyDamage(att, fd);
+      att.burning = Math.max(att.burning ?? 0, 1);
+      totalFire += fd;
+      if (att.count <= 0) break;
+    }
+  }
+  att.mp = Math.max(0, (att.mp ?? 0) - approach.cost);
+  return { movedTo: { x: approach.x, y: approach.y }, fireDmg: totalFire };
+}
+
+export function getCombatTile(state: Game, x: number, y: number): CombatGridTile | null {
+  if (!state.combat?.grid) return null;
+  if (x < 0 || x >= COMBAT_GRID_COLS || y < 0 || y >= COMBAT_GRID_ROWS) return null;
+  return state.combat.grid[gridCellIdx(x, y)] ?? null;
+}
+
+export function getReachableCells(state: Game, unitIdx?: number): CombatReachCell[] {
+  if (state.mode !== "combat" || !state.combat?.grid) return [];
+  const c = state.combat;
+  const idx = unitIdx ?? (activeUnit(c) ? c.units.indexOf(activeUnit(c)!) : -1);
+  if (idx < 0) return [];
+  return computeReachableCells(c, idx);
+}
+
+export function getCombatPath(state: Game, tx: number, ty: number, unitIdx?: number): CombatReachCell[] | null {
+  if (state.mode !== "combat" || !state.combat?.grid) return null;
+  const c = state.combat;
+  const idx = unitIdx ?? (activeUnit(c) ? c.units.indexOf(activeUnit(c)!) : -1);
+  if (idx < 0) return null;
+  return computeCombatPath(c, idx, tx, ty);
+}
+
+export function moveCombatUnit(state: Game, tx: number, ty: number): Game {
+  if (state.mode !== "combat" || !state.combat?.grid) return state;
+  const att0 = activeUnit(state.combat);
+  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
+  const attIdx = state.combat.units.indexOf(att0);
+  const path = computeCombatPath(state.combat, attIdx, tx, ty);
+  if (!path || path.length === 0) return noted(state, "Feld nicht erreichbar.");
+
+  const g = cloneGame(state);
+  const c = g.combat!;
+  const att = c.units[attIdx];
+  const lastStep = path[path.length - 1];
+  let fireDmg = 0;
+  for (const step of path) {
+    att.x = step.x;
+    att.y = step.y;
+    if (step.hazard && att.count > 0) {
+      const fd = fireStepDamage(g, att);
+      applyDamage(att, fd);
+      att.burning = Math.max(att.burning ?? 0, 1);
+      fireDmg += fd;
+      if (att.count <= 0) break;
+    }
+  }
+  att.mp = Math.max(0, (att.mp ?? 0) - lastStep.cost);
+  c.log = [
+    `${UNITS[att.unitId].name} zieht nach (${att.x},${att.y})${fireDmg > 0 ? ` (Feuer −${fireDmg} LP)` : ""}.`,
+    ...c.log,
+  ].slice(0, 8);
+  if (att.count <= 0) {
+    att.acted = true;
+    if (!living(c, 0)) { finishCombat(g, "lose"); return g; }
+    advance(c, g.seed, g);
+  }
+  return g;
+}
+
+// Deterministische Geländekettenreaktion auf 9×5 (max. 3 Stufen, max. 12 Kacheln, Visited-Set)
+export function resolveSurfaceChain(
+  g: Game,
+  c: Combat,
+  startIdx: number,
+  trigger: "fire" | "water" | "lightning" | "physical",
+  actorSide: Side = 0,
+): SurfaceChainResult {
+  const result: SurfaceChainResult = {
+    affectedIndices: [],
+    chainDepth: 0,
+    totalDamageByUnit: {},
+    ignitedProps: [],
+  };
+  if (!c.grid || startIdx < 0 || startIdx >= c.grid.length) return result;
+
+  const actorPlayerIdx = c.kind === "monster" && actorSide === 1 ? null : (actorSide === 0 ? g.turn : otherIndex(g.turn));
+  const actorTech = actorPlayerIdx != null ? getTechBonuses(g, actorPlayerIdx) : null;
+  const fireTtl = Math.min(3, 2 + (actorTech?.fireExtraTtl ?? 0));
+
+  const visited = new Set<number>();
+  const queue: Array<{ idx: number; depth: number; kind: "fire" | "water" | "lightning" | "physical" }> = [
+    { idx: startIdx, depth: 0, kind: trigger },
+  ];
+
+  const damageUnitOnTile = (tileIdx: number, baseDmg: number, status?: "burn" | "exposed" | "clear_burn") => {
+    const tx = tileIdx % COMBAT_GRID_COLS;
+    const ty = Math.floor(tileIdx / COMBAT_GRID_COLS);
+    for (let ui = 0; ui < c.units.length; ui++) {
+      const u = c.units[ui];
+      if (u.count <= 0 || u.x !== tx || u.y !== ty) continue;
+      if (status === "clear_burn") {
+        u.burning = 0;
+        continue;
+      }
+      let dmg = baseDmg;
+      const uPlayerIdx = c.kind === "monster" && u.side === 1 ? null : (u.side === 0 ? g.turn : otherIndex(g.turn));
+      if (uPlayerIdx != null) {
+        const red = getTechBonuses(g, uPlayerIdx).surfaceDamageReductionPct;
+        if (red > 0) dmg = Math.max(1, Math.round(dmg * (1 - red)));
+      }
+      if (dmg > 0) {
+        applyDamage(u, dmg);
+        result.totalDamageByUnit[ui] = (result.totalDamageByUnit[ui] ?? 0) + dmg;
+      }
+      if (status === "burn" && u.count > 0) {
+        u.burning = Math.max(u.burning ?? 0, Math.min(3, 2 + (actorTech?.fireExtraTtl ?? 0)));
+      }
+      if (status === "exposed" && u.count > 0) {
+        c.exposed = ui;
+      }
+    }
+  };
+
+  while (queue.length > 0 && visited.size < MAX_GRID_CHAIN_CELLS) {
+    // Deterministisch: nach Tiefe, dann aufsteigendem Zellen-Index
+    queue.sort((a, b) => a.depth - b.depth || a.idx - b.idx);
+    const cur = queue.shift()!;
+    if (visited.has(cur.idx)) continue;
+    if (cur.depth >= MAX_GRID_CHAIN_DEPTH) continue;
+
+    const tile = c.grid[cur.idx];
+    visited.add(cur.idx);
+    result.affectedIndices.push(cur.idx);
+    result.chainDepth = Math.max(result.chainDepth, cur.depth + 1);
+
+    const cx = cur.idx % COMBAT_GRID_COLS;
+    const cy = Math.floor(cur.idx / COMBAT_GRID_COLS);
+    const prop = tile.propId ? c.props?.find((p) => p.id === tile.propId && p.intact) : undefined;
+
+    if (cur.kind === "fire") {
+      if (tile.surface === "ash") continue; // Ausgebrannte Asche entzündet sich nie wieder
+      const wasOil = tile.surface === "oil" || prop?.kind === "oil_barrel";
+      const wasGrass = tile.surface === "grass";
+      if (prop && prop.kind === "oil_barrel") {
+        prop.intact = false;
+        tile.propId = null;
+        result.ignitedProps.push(prop.id);
+      }
+      if (wasOil || wasGrass || cur.depth === 0) {
+        tile.surface = "fire";
+        tile.ttl = fireTtl;
+        if (wasGrass) tile.wasGrass = true;
+        if (wasOil) {
+          let blastDmg = 18;
+          if (actorTech?.catalystAvailable && !c.catalystUsed && prop) {
+            c.catalystUsed = true;
+            blastDmg = Math.round(blastDmg * 1.2);
+            const h = heroForSide(g, actorSide);
+            if (h) h.mana = Math.min(maxManaOf(h) || 20, (h.mana ?? 0) + 2);
+          }
+          damageUnitOnTile(cur.idx, blastDmg, "burn");
+          if (cur.depth + 1 < MAX_GRID_CHAIN_DEPTH) {
+            for (const nb of getOrthogonalNeighbors(cx, cy)) {
+              if (visited.has(nb.idx)) continue;
+              const nt = c.grid[nb.idx];
+              const np = nt.propId ? c.props?.find((p) => p.id === nt.propId && p.intact) : undefined;
+              if (nt.surface === "oil" || np?.kind === "oil_barrel" || nt.surface === "grass") {
+                queue.push({ idx: nb.idx, depth: cur.depth + 1, kind: "fire" });
+              }
+            }
+          }
+        } else if (wasGrass) {
+          damageUnitOnTile(cur.idx, 6, "burn");
+        }
+      }
+    } else if (cur.kind === "water") {
+      if (prop && prop.kind === "water_cask") {
+        prop.intact = false;
+        tile.propId = null;
+        result.ignitedProps.push(prop.id);
+      }
+      if (tile.surface === "fire") {
+        tile.surface = "steam";
+        tile.ttl = 2;
+        tile.wasGrass = false;
+        damageUnitOnTile(cur.idx, 0, "clear_burn");
+      } else {
+        tile.surface = "water";
+        tile.ttl = 3;
+        tile.wasGrass = false;
+        damageUnitOnTile(cur.idx, 0, "clear_burn");
+      }
+      if (cur.depth === 0) {
+        for (const nb of getOrthogonalNeighbors(cx, cy)) {
+          if (visited.has(nb.idx)) continue;
+          const nt = c.grid[nb.idx];
+          const np = nt.propId ? c.props?.find((p) => p.id === nt.propId && p.intact) : undefined;
+          if (np?.kind === "crumbling_pillar") continue;
+          queue.push({ idx: nb.idx, depth: 1, kind: "water" });
+        }
+      }
+    } else if (cur.kind === "lightning") {
+      if (prop && prop.kind === "rune_pylon") {
+        prop.intact = false;
+        tile.propId = null;
+        result.ignitedProps.push(prop.id);
+      }
+      const isWet = tile.surface === "water" || tile.surface === "electrified";
+      if (isWet || cur.depth === 0) {
+        if (isWet) {
+          tile.surface = "electrified";
+          tile.ttl = 1;
+        }
+        const shockMult = isWet ? (actorTech && actorTech.chainLightningExtraHop > 0 ? 1.4 : 1.35) : 1;
+        const dmg = Math.round(14 * shockMult);
+        damageUnitOnTile(cur.idx, dmg);
+        if (cur.depth + 1 < MAX_GRID_CHAIN_DEPTH) {
+          for (const nb of getOrthogonalNeighbors(cx, cy)) {
+            if (visited.has(nb.idx)) continue;
+            const nt = c.grid[nb.idx];
+            if (nt.surface === "water") {
+              queue.push({ idx: nb.idx, depth: cur.depth + 1, kind: "lightning" });
+            }
+          }
+        }
+      }
+    } else if (cur.kind === "physical") {
+      if (prop && prop.kind === "crumbling_pillar") {
+        prop.intact = false;
+        tile.propId = null;
+        result.ignitedProps.push(prop.id);
+        tile.surface = "rubble";
+        tile.ttl = 99;
+        for (const nb of getOrthogonalNeighbors(cx, cy)) {
+          damageUnitOnTile(nb.idx, 10, "exposed");
+        }
+      }
+    }
+  }
+
+  return result;
+}
+
+function tickCombatGridRound(c: Combat) {
+  if (!c.grid || c.grid.length !== COMBAT_GRID_COLS * COMBAT_GRID_ROWS) return;
+  // Schritt 1: Aktive Feuerfelder mit ttl >= 2 entzünden direkt angrenzendes trockenes Gras (ohne weitere Kette)
+  const toIgnite: number[] = [];
+  for (let i = 0; i < c.grid.length; i++) {
+    const t = c.grid[i];
+    if (t.surface === "fire" && t.ttl >= 2) {
+      for (const nb of getOrthogonalNeighbors(t.x, t.y)) {
+        if (c.grid[nb.idx].surface === "grass") toIgnite.push(nb.idx);
+      }
+    }
+  }
+  for (const idx of new Set(toIgnite)) {
+    c.grid[idx].surface = "fire";
+    c.grid[idx].ttl = 1;
+    c.grid[idx].wasGrass = true;
+  }
+  // Schritt 2: TTL herunterzählen; ausgebranntes Gras wird zu nicht-entzündbarer Asche ("ash")
+  for (const t of c.grid) {
+    if (t.surface === "none" || t.surface === "grass" || t.surface === "ash" || t.surface === "rubble") continue;
+    if (t.ttl > 0) t.ttl -= 1;
+    if (t.ttl <= 0) {
+      if (t.surface === "fire" && t.wasGrass) {
+        t.surface = "ash";
+        t.wasGrass = false;
+      } else {
+        t.surface = "none";
+      }
+      t.ttl = 0;
+    }
+  }
+}
+
+export {
+  TECH_TREE,
+  TECH_IDS,
+  TECH_BRANCH_LABELS,
+  COMBAT_GRID_COLS,
+  COMBAT_GRID_ROWS,
+  GRID_SURFACE_INFO,
+  ORIGIN_DOCTRINES,
+  ORIGIN_DOCTRINE_IDS,
+  HERO_EPITHETS,
+  OCCULT_RELIC_EVENT_IDS,
+  type TechBranch,
+  type TechId,
+  type TechDef,
+  type ResearchState,
+  type GridTileSurface,
+  type CombatGridTile,
+  type DoctrineId,
+  type OriginDoctrineDef,
+  type HeroEpithetDef,
+  type OccultRelicEventId,
 } from "./content";
