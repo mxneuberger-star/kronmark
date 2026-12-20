@@ -86,6 +86,10 @@ export class ArenaPhysics25D {
   private reducedMotion = false;
   private windPhase = 0;
   private slowmoRemaining = 0;
+  private hitstopRemaining = 0;
+  private flashRemaining = 0;
+  private flashDuration = 0.06;
+  private flashColor = "#fff4e0";
   private fpsSum = 0;
   private fpsSamples = 0;
   private lowFpsWindows = 0;
@@ -311,6 +315,19 @@ export class ArenaPhysics25D {
     this.slowmoRemaining = Math.max(this.slowmoRemaining, Math.min(400, ms / 1000));
   }
 
+  /** Clair-Obscur impact beat: short freeze-frame hitstop (45–80 ms, visual only) */
+  triggerHitstop(ms = 45) {
+    if (this.reducedMotion) return;
+    this.hitstopRemaining = Math.max(this.hitstopRemaining, Math.min(0.09, ms / 1000));
+  }
+
+  /** High-contrast 1–2 frame impact flash overlay (Zero-GC) */
+  triggerImpactFlash(color = "#fff4e0", ms = 55) {
+    this.flashColor = color;
+    this.flashDuration = Math.max(0.025, Math.min(0.14, ms / 1000));
+    this.flashRemaining = this.flashDuration;
+  }
+
   /** Pass 19 (@richter): 30-frame 60-FPS budget guard */
   setPerfDropHandler(cb: ((avgFps: number) => void) | null) {
     this.onPerfDrop = cb;
@@ -338,12 +355,16 @@ export class ArenaPhysics25D {
         }
       }
     }
-    if (this.slowmoRemaining > 0) {
-      this.slowmoRemaining = Math.max(0, this.slowmoRemaining - Math.min(0.033, dtRaw));
+    const dtClamped = Math.min(0.033, Math.max(0.001, dtRaw));
+    if (this.hitstopRemaining > 0) {
+      this.hitstopRemaining = Math.max(0, this.hitstopRemaining - dtClamped);
+      dtRaw = 0;
+    } else if (this.slowmoRemaining > 0) {
+      this.slowmoRemaining = Math.max(0, this.slowmoRemaining - dtClamped);
       dtRaw *= 0.38;
     }
     if (typeof document !== "undefined" && document.hidden) return;
-    const dt = Math.min(0.033, Math.max(0.001, dtRaw));
+    const dt = dtRaw === 0 ? 0 : Math.min(0.033, Math.max(0.001, dtRaw));
     ctx.clearRect(0, 0, this.width, this.height);
     if (this.reducedMotion) return;
 
@@ -502,6 +523,13 @@ export class ArenaPhysics25D {
         ctx.fill();
       }
       ctx.restore();
+    }
+    if (this.flashRemaining > 0) {
+      const alpha = (this.flashRemaining / this.flashDuration) * 0.28;
+      this.flashRemaining = Math.max(0, this.flashRemaining - dtClamped);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = this.flashColor;
+      ctx.fillRect(0, 0, this.width, this.height);
     }
     ctx.globalAlpha = 1;
   }

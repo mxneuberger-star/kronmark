@@ -763,6 +763,11 @@ export function Kronmark() {
     const isFinisher =
       Boolean(targetAfter && targetAfter.count <= 0) ||
       Boolean(activeAnim.knockback && (activeAnim.knockback.collision === "wall" || activeAnim.knockback.collision === "prop") && activeAnim.knockback.impactDmgTarget > 0);
+    const isPsyAnim = Boolean(activeAnim.statusTag?.startsWith("psy_"));
+    const hitstopMs = isFinisher ? 80 : activeAnim.flanking || activeAnim.kind === "spell" || activeAnim.kind === "ability" ? 60 : 45;
+    const flashCol = isPsyAnim ? "#38bdf8" : activeAnim.flanking || isFinisher ? "#9f181c" : "#fff4e0";
+    engine.triggerHitstop(hitstopMs);
+    engine.triggerImpactFlash(flashCol, isFinisher ? 75 : 50);
     if (isFinisher) {
       engine.triggerFinisherSlowmo(260);
       sfxStinger("finisherHit", "e33HeavyImpact");
@@ -4033,9 +4038,17 @@ export function Kronmark() {
                     <stop offset="70%" stopColor="rgba(18, 8, 12, 0.45)" />
                     <stop offset="100%" stopColor="rgba(6, 3, 5, 0.86)" />
                   </radialGradient>
+                  <linearGradient id="arenaKeyBeam" x1="0" y1="0" x2="0.85" y2="1">
+                    <stop offset="0%" stopColor="rgba(251, 191, 36, 0.16)" />
+                    <stop offset="55%" stopColor="rgba(56, 189, 248, 0.06)" />
+                    <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+                  </linearGradient>
                 </defs>
                 <g className={activeAnim && activeAnim.kind !== "wait" ? "combat-bg-parallax" : ""}>
                   <image href="/game/combat-bg.jpg" x="-4" y="-4" width="648" height="240" preserveAspectRatio="xMidYMid slice" opacity="0.54" />
+                  {gfxQuality !== "perf" && (
+                    <polygon points="0,0 248,0 486,232 142,232" fill="url(#arenaKeyBeam)" pointerEvents="none" />
+                  )}
                   {state.combat.arenaMod && (
                     <image
                       href={`/game/combat-bg-${state.combat.arenaMod}.jpg`}
@@ -4372,13 +4385,18 @@ export function Kronmark() {
                         const actorCoord = activeAnim ? coords.get(activeAnim.actorIdx) : null;
                         const curActIdx = curAct ? state.combat!.units.indexOf(curAct) : -1;
                         const curActCoord = curActIdx >= 0 ? coords.get(curActIdx) : null;
+                        const isFloatUnit = u.unitId === "wyrm" || (u.psyPrecog ?? 0) > 0 || (u.psyAegis ?? 0) > 0;
                         const groupAnim = isAttacker
                           ? u.side === 0
                             ? "combat-lunge-right"
                             : "combat-lunge-left"
                           : isTarget
                             ? "combat-hit-shake"
-                            : "combat-idle";
+                            : isFloatUnit
+                              ? "combat-idle-hover"
+                              : "combat-idle";
+                        const rowIdx = hasGrid && u.y != null ? u.y : 2;
+                        const depthScale = Number((0.94 + rowIdx * 0.025).toFixed(3));
                         return (
                           <g
                             key={i}
@@ -4436,7 +4454,15 @@ export function Kronmark() {
                               </>
                             )}
                             <ellipse cx={cx} cy={cy + th * 0.48} rx="24" ry="8" fill="rgba(0, 0, 0, 0.56)" pointerEvents="none" />
-                            <g className={groupAnim}>
+                            <g transform={`translate(${cx},${cy + th * 0.45}) scale(${depthScale}) translate(${-cx},${-(cy + th * 0.45)})`}>
+                            <g
+                              className={groupAnim}
+                              style={
+                                !isAttacker && !isTarget
+                                  ? { animationDelay: `${((i * 0.37) % 2.4).toFixed(2)}s`, transformOrigin: `${cx}px ${cy + 20}px` }
+                                  : { transformOrigin: `${cx}px ${cy + 20}px` }
+                              }
+                            >
                               {(() => {
                               const underTile =
                                 hasGrid && u.x != null && u.y != null
@@ -4541,6 +4567,7 @@ export function Kronmark() {
                                 </>
                               );
                             })()}
+                            </g>
                             </g>
                             {hoverFlank && (
                               <g pointerEvents="none">

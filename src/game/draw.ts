@@ -824,7 +824,25 @@ export function renderWorld(
             ctx.restore();
           }
           const castle = sheet(town.owner === 0 ? "/game/castle-red.png" : "/game/castle-blue.png");
-          if (castle) blit(ctx, castle, cx, foot, th() * 2.7);
+          if (castle) {
+            if (currentGfxQuality !== "perf") {
+              // Two-stage contact shadow (soft ambient halo + crisp core) + faction backlight rim
+              ctx.fillStyle = "rgba(6, 4, 8, 0.24)";
+              ctx.beginPath();
+              ctx.ellipse(cx + 3, foot + 3, tw() * 0.48, th() * 0.34, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "rgba(6, 4, 8, 0.62)";
+              ctx.beginPath();
+              ctx.ellipse(cx, foot + 1, tw() * 0.32, th() * 0.21, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = town.owner === 0 ? "rgba(196, 154, 69, 0.48)" : "rgba(56, 189, 248, 0.48)";
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.ellipse(cx, foot - th() * 0.12, tw() * 0.34, th() * 0.22, 0, Math.PI * 1.08, Math.PI * 1.92);
+              ctx.stroke();
+            }
+            blit(ctx, castle, cx, foot, th() * 2.7);
+          }
           if (showYields) {
             const bg = town.owner === 0 ? "rgba(136, 42, 34, 0.86)" : "rgba(34, 72, 118, 0.86)";
             const tag = town.owner === game.turn ? (town.builtToday ? `${town.name} · Gebaut` : `${town.name} · Bauen frei`) : town.name;
@@ -996,6 +1014,21 @@ export function renderWorld(
               ctx.closePath();
               ctx.fill();
               ctx.restore();
+              if (currentGfxQuality !== "perf") {
+                ctx.fillStyle = "rgba(6, 4, 8, 0.24)";
+                ctx.beginPath();
+                ctx.ellipse(hcx + 2, hfoot + 3, tw() * 0.3, th() * 0.2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = "rgba(6, 4, 8, 0.62)";
+                ctx.beginPath();
+                ctx.ellipse(hcx, hfoot + 1, tw() * 0.19, th() * 0.12, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = i === 0 ? "rgba(56, 189, 248, 0.56)" : "rgba(159, 24, 28, 0.62)";
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.ellipse(hcx, hfoot - th() * 0.08, tw() * 0.21, th() * 0.14, 0, Math.PI * 1.06, Math.PI * 1.94);
+                ctx.stroke();
+              }
               blit(ctx, hero, cx, foot + bob, th() * 1.9);
               nameplate(ctx, hcx, hfoot + 2, pl.hero.name);
             }
@@ -1465,6 +1498,18 @@ export function renderWorld(
     }
     const count = currentGfxQuality === "ultra" ? 36 : 16;
     const sec = time * 0.001;
+    // Drifting diagonal cloud shadows across viewport (14 px/s, zero-allocation)
+    const cloudCount = currentGfxQuality === "ultra" ? 3 : 2;
+    ctx.fillStyle = currentGfxQuality === "ultra" ? "rgba(5, 4, 10, 0.14)" : "rgba(5, 4, 10, 0.10)";
+    const spanW = viewW + 460;
+    const spanH = viewH + 260;
+    for (let c = 0; c < cloudCount; c++) {
+      const cxCloud = (((sec * 14 + c * 390) % spanW) + spanW) % spanW - 230;
+      const cyCloud = (((sec * 5.5 + c * 230) % spanH) + spanH) % spanH - 130;
+      ctx.beginPath();
+      ctx.ellipse(cxCloud, cyCloud, 210 + c * 36, 72 + c * 14, -0.26, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (let i = 0; i < count; i++) {
       const p = WORLD_EMBER_POOL[i];
       const px = (((p.u + sec * p.speedX) % 1) + 1) % 1 * viewW;
