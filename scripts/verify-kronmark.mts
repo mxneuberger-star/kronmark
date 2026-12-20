@@ -126,7 +126,7 @@ import {
   sendCoopResources,
   AI_ABILITY_SPEC,
   aiChooseAbility,
-  aiChooseDefend,
+  aiChooseDefend, AI_WAIT_SPEC, aiChooseWait,
   AI_DEFEND_SPEC,
   explored,
   inSight,
@@ -8498,6 +8498,146 @@ function totalHp(u: Combatant) {
     "KI-Defend: 100 % Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität",
     d1 !== null && snapDef === JSON.stringify(gDef2.combat) && JSON.stringify(d1) === JSON.stringify(d2) && JSON.stringify(d1) === JSON.stringify(d3),
     JSON.stringify({ d1, d3 })
+  );
+}
+
+// ── Deterministische KI-Wait-Bewertung (AI_WAIT_SPEC & aiChooseWait) ──
+{
+  const makeWaitGrid = () =>
+    Array.from({ length: 45 }, (_, i) => ({ x: i % 9, y: Math.floor(i / 9), surface: "none" as const }));
+
+  const mkWaitCombat = (
+    units: ReturnType<typeof makeUnit>[],
+    difficulty: "relaxed" | "kronmark" | "iron" = "kronmark",
+    withGrid = true,
+  ) => {
+    const g = newGame(2601, "off", 36, difficulty);
+    g.mode = "combat";
+    g.combat = {
+      units,
+      order: units.map((_, i) => i),
+      cursor: 0,
+      round: 1,
+      log: [],
+      kind: "monster",
+      monsterIndex: null,
+      destX: 5,
+      destY: 5,
+      standX: 4,
+      standY: 5,
+      waitPhase: false,
+      prize: 10,
+      relicUsed: false,
+      guardUsed: false,
+      volley: false,
+      bannerStrike: false,
+      sureLuck: false,
+      exposed: null,
+      terrain: "grass",
+      ...(withGrid ? { grid: makeWaitGrid() } : {}),
+    };
+    return g;
+  };
+
+  // 297. faster-foe & Kill-Override: wartet bei schnellerem Feind ohne Kill, aber schlägt bei sofortigem Kill zu
+  const gFast = mkWaitCombat([
+    makeUnit(1, "pike", 5, { x: 4, y: 2, mp: 4 }),
+    makeUnit(0, "rider", 5, { x: 3, y: 2, mp: 6 }),
+  ]);
+  const wFast = aiChooseWait(gFast);
+  const gFastKill = mkWaitCombat([
+    makeUnit(1, "pike", 12, { x: 4, y: 2, mp: 4 }),
+    makeUnit(0, "rider", 1, { topHp: 2, x: 3, y: 2, mp: 6 }),
+  ]);
+  const wFastKill = aiChooseWait(gFastKill);
+  check(
+    "KI-Wait faster-foe & Kill-Override: wartet ohne Kill, verzichtet bei sofortigem Kill",
+    wFast !== null && wFast.reason === "faster-foe" && wFast.fasterFoes === 1 && wFastKill === null,
+    JSON.stringify({ wFast, wFastKill })
+  );
+
+  // 298. out-of-reach Ködern: Nahkämpfer außer Reichweite wartet auf ungezogenen Nahkampf-Feind, aber nicht auf reine Fernkämpfer
+  const gOor = mkWaitCombat([
+    makeUnit(1, "pike", 6, { x: 8, y: 2, mp: 3 }),
+    makeUnit(0, "pike", 6, { x: 0, y: 2, mp: 4 }),
+  ]);
+  const wOor = aiChooseWait(gOor);
+  const gOorRangedOnly = mkWaitCombat([
+    makeUnit(1, "pike", 6, { x: 8, y: 2, mp: 3, haste: 3 }),
+    makeUnit(0, "bow", 6, { x: 0, y: 2, mp: 4 }),
+  ]);
+  const wOorRanged = aiChooseWait(gOorRangedOnly);
+  check(
+    "KI-Wait out-of-reach: Nahkämpfer ködert ungezogenen Nahkampf-Feind, aber nicht reine Fernkämpfer",
+    wOor !== null && wOor.reason === "out-of-reach" && wOor.pendingMeleeFoes === 1 && !wOor.bestReachable && wOorRanged === null,
+    JSON.stringify({ wOor, wOorRanged })
+  );
+
+  // 299. guard-bait: wartet auf Verbündeten, wenn Ziel in Schutzstellung steht (kronmark) oder Gegenschlag zu schwer (iron)
+  const gBaitGuard = mkWaitCombat([
+    makeUnit(1, "wolf", 4, { x: 3, y: 2, mp: 5, haste: 2 }),
+    makeUnit(1, "pike", 6, { x: 5, y: 2, mp: 4 }),
+    makeUnit(0, "pike", 8, { x: 2, y: 2, mp: 4, guard: true }),
+  ], "kronmark");
+  const wBaitGuard = aiChooseWait(gBaitGuard);
+  const gBaitIron = mkWaitCombat([
+    makeUnit(1, "wolf", 2, { x: 3, y: 2, mp: 5, haste: 3 }),
+    makeUnit(1, "ogre", 4, { x: 5, y: 2, mp: 4 }),
+    makeUnit(0, "ogre", 6, { x: 2, y: 2, mp: 4 }),
+  ], "iron");
+  const wBaitIron = aiChooseWait(gBaitIron);
+  check(
+    "KI-Wait guard-bait: wartet auf Verbündeten gegen Schutzstellung (kronmark) & schweren Gegenschlag (iron)",
+    wBaitGuard !== null && wBaitGuard.reason === "guard-bait" && wBaitIron !== null && wBaitIron.reason === "guard-bait",
+    JSON.stringify({ wBaitGuard, wBaitIron })
+  );
+
+  // 300. 100 % Parität aiChooseWait() === aiStrike(): waited=true, lastAction.kind="wait", Log, keine LP-Änderung
+  const afterOor = aiStrike(gOor);
+  const attAfter = afterOor.combat!.units[0];
+  const foeAfter = afterOor.combat!.units[1];
+  check(
+    "KI-Wait 100 % Parität: aiChooseWait() === aiStrike() (waited=true, lastAction=wait, Anmarsch-Log)",
+    attAfter.waited === true &&
+      afterOor.combat!.lastAction?.kind === "wait" &&
+      afterOor.combat!.lastAction?.actorIdx === 0 &&
+      foeAfter.count === 6 &&
+      afterOor.combat!.log.some((l) => l.includes("Anmarsch")),
+    JSON.stringify({ waited: attAfter.waited, last: afterOor.combat!.lastAction, log: afterOor.combat!.log })
+  );
+
+  // 301. Schwierigkeits- & Randfall-Guards: relaxed=null, waitPhase=null, waited=null, 0-MP-Feind=null
+  const gRelaxed = mkWaitCombat([
+    makeUnit(1, "pike", 6, { x: 8, y: 2, mp: 3 }),
+    makeUnit(0, "rider", 6, { x: 0, y: 2, mp: 6 }),
+  ], "relaxed");
+  const gWaitPhase = mkWaitCombat([
+    makeUnit(1, "pike", 6, { x: 8, y: 2, mp: 3 }),
+    makeUnit(0, "pike", 6, { x: 0, y: 2, mp: 4 }),
+  ]);
+  gWaitPhase.combat!.waitPhase = true;
+  const gZeroMp = mkWaitCombat([
+    makeUnit(1, "pike", 6, { x: 8, y: 2, mp: 3 }),
+    makeUnit(0, "pike", 6, { x: 0, y: 2, mp: 0 }),
+  ]);
+  check(
+    "KI-Wait Guards: relaxed=null, waitPhase=null, 0-MP-Gegner=null & AI_WAIT_SPEC-Konstanten konsistent",
+    aiChooseWait(gRelaxed) === null &&
+      aiChooseWait(gWaitPhase) === null &&
+      aiChooseWait(gZeroMp) === null &&
+      AI_WAIT_SPEC.baitRatioIron < AI_WAIT_SPEC.baitRatioKronmark,
+    JSON.stringify({ relaxed: aiChooseWait(gRelaxed), waitPhase: aiChooseWait(gWaitPhase), zeroMp: aiChooseWait(gZeroMp) })
+  );
+
+  // 302. Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität
+  const snapWait = JSON.stringify(gOor.combat);
+  const w1 = aiChooseWait(gOor), w2 = aiChooseWait(gOor);
+  const loadedWait = importSaveJson(exportSaveJson(gOor));
+  const w3 = loadedWait ? aiChooseWait(loadedWait) : null;
+  check(
+    "KI-Wait: 100 % Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität",
+    w1 !== null && snapWait === JSON.stringify(gOor.combat) && JSON.stringify(w1) === JSON.stringify(w2) && JSON.stringify(w1) === JSON.stringify(w3),
+    JSON.stringify({ w1, w3 })
   );
 }
 

@@ -3624,6 +3624,117 @@ export function aiChooseDefend(g: Game): AiDefendChoice | null {
   };
 }
 
+export const AI_WAIT_SPEC = {
+  /** Basiswert für Abwarten auf einen schnelleren ungezogenen Gegner. */
+  fasterFoeBase: 160,
+  /** Basiswert für Nahkampf-Ködern, wenn noch kein Gegner erreichbar ist. */
+  outOfReachBase: 140,
+  /** Basiswert für Abwarten, damit ein Verbündeter Schutzstellung/Gegenschlag bricht. */
+  guardBaitBase: 120,
+  /** Bonus je weiterem relevanten ungezogenen Stapel. */
+  perUnitBonus: 25,
+  /** Gegenschlag/Treffer-Faktor für guard-bait auf Kronmark. */
+  baitRatioKronmark: 1.5,
+  /** Gegenschlag/Treffer-Faktor für guard-bait auf Eisern. */
+  baitRatioIron: 1.25,
+  /** Mindestanteil der eigenen Stack-LP am Gegenschlag für Eisern-Gegenschlag-Köder. */
+  baitSelfHpShare: 0.35,
+} as const;
+
+export type AiWaitReason = "faster-foe" | "out-of-reach" | "guard-bait";
+
+export interface AiWaitChoice {
+  reason: AiWaitReason;
+  score: number;
+  pendingUnits: number;
+  fasterFoes: number;
+  pendingMeleeFoes: number;
+  pendingAllies: number;
+  bestTargetIdx: number | null;
+  bestReachable: boolean;
+}
+
+/** Deterministische taktische Warte-Bewertung (Initiative, Nahkampf-Köder, Schutzstellungs-Abbau). Pur, kein RNG. */
+export function aiChooseWait(g: Game): AiWaitChoice | null {
+  if (g.mode !== "combat" || !g.combat) return null;
+  const c = g.combat;
+  const att = activeUnit(c);
+  const diff = g.difficulty ?? "kronmark";
+  if (!att || att.side !== 1 || att.count <= 0 || att.waited || c.waitPhase || diff === "relaxed") return null;
+
+  let pendingUnits = 0;
+  let fasterFoes = 0;
+  let pendingMeleeFoes = 0;
+  let pendingAllies = 0;
+  const attInit = initiative(att);
+  for (const u of c.units) {
+    if (u === att || u.count <= 0 || u.acted || u.waited) continue;
+    pendingUnits++;
+    if (u.side === 0) {
+      if (initiative(u) > attInit) fasterFoes++;
+      if (!UNITS[u.unitId].ranged && (u.mp == null || u.mp > 0)) pendingMeleeFoes++;
+    } else {
+      pendingAllies++;
+    }
+  }
+  if (pendingUnits === 0) return null;
+
+  let best: AiTargetScore | null = null;
+  for (let i = 0; i < c.units.length; i++) {
+    const u = c.units[i];
+    if (u.side !== 0 || u.count <= 0) continue;
+    const ev = aiEvaluateTarget(g, i);
+    if (ev && (!best || ev.score > best.score)) best = ev;
+  }
+  if (best && best.reachable && best.kill) return null;
+
+  const S = AI_WAIT_SPEC;
+  if (fasterFoes > 0) {
+    return {
+      reason: "faster-foe",
+      score: S.fasterFoeBase + fasterFoes * S.perUnitBonus,
+      pendingUnits,
+      fasterFoes,
+      pendingMeleeFoes,
+      pendingAllies,
+      bestTargetIdx: best?.targetIdx ?? null,
+      bestReachable: Boolean(best?.reachable),
+    };
+  }
+  const ranged = UNITS[att.unitId].ranged;
+  if (!ranged && c.grid && att.x != null && att.y != null && (!best || !best.reachable) && pendingMeleeFoes > 0) {
+    return {
+      reason: "out-of-reach",
+      score: S.outOfReachBase + pendingMeleeFoes * S.perUnitBonus,
+      pendingUnits,
+      fasterFoes,
+      pendingMeleeFoes,
+      pendingAllies,
+      bestTargetIdx: best?.targetIdx ?? null,
+      bestReachable: false,
+    };
+  }
+  if (!ranged && best && best.reachable && pendingAllies > 0) {
+    const target = c.units[best.targetIdx];
+    const ratio = diff === "iron" ? S.baitRatioIron : S.baitRatioKronmark;
+    const heavyRetal = !target.retaliated && best.estimatedRetaliation >= Math.max(1, best.estimatedHit) * ratio;
+    const selfHp = stackTotalHp(att);
+    if (target.guard || (diff === "iron" && heavyRetal && best.estimatedRetaliation >= selfHp * S.baitSelfHpShare)) {
+      return {
+        reason: "guard-bait",
+        score: S.guardBaitBase + pendingAllies * S.perUnitBonus,
+        pendingUnits,
+        fasterFoes,
+        pendingMeleeFoes,
+        pendingAllies,
+        bestTargetIdx: best.targetIdx,
+        bestReachable: true,
+      };
+    }
+  }
+  return null;
+}
+
 export function aiStrike(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const peek = activeUnit(state.combat);
@@ -3631,12 +3742,26 @@ export function aiStrike(state: Game): Game {
   const g = cloneGame(state);
   const c = g.combat!;
   const att = activeUnit(c)!;
-  const pending = c.units.some((u) => u !== att && u.count > 0 && !u.acted && !u.waited);
-  const fasterFoe = c.units.some((u) => u.side === 0 && u.count > 0 && !u.acted && !u.waited && initiative(u) > initiative(att));
-  if (!att.waited && pending && fasterFoe) {
+  const waitChoice = aiChooseWait(g);
+  if (waitChoice) {
     att.waited = true;
     att.acted = true;
-    pushCombatLog(c, `${UNITS[att.unitId].name} wartet die schnellere Seite ab.`);
+    c.lastAction = {
+      seq: nextActionSeq(c),
+      kind: "wait",
+      actorIdx: c.units.indexOf(att),
+      targetIdx: null,
+      dmg: 0,
+      backDmg: 0,
+      killed: 0,
+    };
+    const waitLog =
+      waitChoice.reason === "faster-foe"
+        ? `${UNITS[att.unitId].name} wartet die schnellere Seite ab.`
+        : waitChoice.reason === "out-of-reach"
+          ? `${UNITS[att.unitId].name} wartet den gegnerischen Anmarsch ab.`
+          : `${UNITS[att.unitId].name} wartet auf den Vorstoß der Verbündeten.`;
+    pushCombatLog(c, waitLog);
     advance(c, g.seed, g);
     return g;
   }
