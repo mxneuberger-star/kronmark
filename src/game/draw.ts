@@ -1245,7 +1245,36 @@ export function renderWorld(
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, viewW, viewH);
 
-  // Multi-layer 3D atmosphere: volumetric light shafts + Zero-GC ember pool + depth vignette (Ultra / High)
+  // Pass 15: Illuminated trade route arcs between connected fortresses (isometric world map)
+  if (game.tradeRoutes && game.tradeRoutes.length > 0) {
+    ctx.save();
+    for (const r of game.tradeRoutes) {
+      const a = game.towns.find((t) => t.id === r.fromTownId);
+      const b = game.towns.find((t) => t.id === r.toTownId);
+      if (!a || !b) continue;
+      const pa = iso(a.x, a.y, cam);
+      const pb = iso(b.x, b.y, cam);
+      const mx = (pa.x + pb.x) * 0.5;
+      const my = (pa.y + pb.y) * 0.5 - Math.min(54, Math.hypot(pb.x - pa.x, pb.y - pa.y) * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.quadraticCurveTo(mx, my, pb.x, pb.y);
+      const raided = r.raidedDaysLeft > 0;
+      ctx.strokeStyle = raided
+        ? "rgba(239, 68, 68, 0.58)"
+        : r.partnerSide === "coop"
+        ? "rgba(56, 189, 248, 0.56)"
+        : "rgba(212, 162, 76, 0.56)";
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash(raided ? [5, 5] : [9, 6]);
+      ctx.lineDashOffset = -(time * 0.024) % 150;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+    // Multi-layer 3D atmosphere: volumetric light shafts + Zero-GC ember pool + depth vignette (Ultra / High)
   if (currentGfxQuality !== "perf") {
     ctx.save();
     const shaftAlpha = currentGfxQuality === "ultra" ? 0.055 : 0.032;
@@ -1362,7 +1391,18 @@ export function renderWorld(
     ctx.fillStyle = "#e89844";
     ctx.fillRect(ox + game.lord.x * cw, oy + game.lord.y * ch, Math.max(3, cw + 0.5), Math.max(3, ch + 0.5));
   }
-  for (const town of game.towns) {
+  for (const r of game.tradeRoutes ?? []) {
+    const a = game.towns.find((t) => t.id === r.fromTownId);
+    const b = game.towns.find((t) => t.id === r.toTownId);
+    if (!a || !b) continue;
+    ctx.strokeStyle = r.raidedDaysLeft > 0 ? "rgba(239,68,68,0.75)" : r.partnerSide === "coop" ? "rgba(56,189,248,0.75)" : "rgba(212,162,76,0.75)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(ox + a.x * cw, oy + a.y * ch);
+    ctx.lineTo(ox + b.x * cw, oy + b.y * ch);
+    ctx.stroke();
+  }
+    for (const town of game.towns) {
     ctx.fillStyle = town.owner === 0 ? "#e07068" : "#7eb0e0";
     ctx.fillRect(ox + town.x * cw, oy + town.y * ch, Math.max(3, cw + 1), Math.max(3, ch + 1));
   }
