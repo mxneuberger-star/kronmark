@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } f
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, setAmbient, setBattleZone, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, type ArtId, type ResKey } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, MEMORY_REASON_SPEC, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -166,6 +166,12 @@ import {
   socketGnosisCore,
   transmuteArtifacts,
   toggleArtifactOvercharge,
+  getLordIntent,
+  getWorldTicker,
+  getFactionMemory,
+  getFactionTradeBonusPct,
+  evaluateRouteSafety,
+  inSight,
   ORIGIN_DOCTRINES,
   ORIGIN_DOCTRINE_IDS,
   HERO_EPITHETS,
@@ -514,6 +520,7 @@ export function Kronmark() {
 
   const [showEco, setShowEco] = useState(false);
   const [showReliquary, setShowReliquary] = useState(false);
+  const [showWorldIntel, setShowWorldIntel] = useState(false);
   const [relTab, setRelTab] = useState<"evo" | "forge">("evo");
   const [transTarget, setTransTarget] = useState<ArtId | "">("");
   const [transSac, setTransSac] = useState<ArtId | "">("");
@@ -658,6 +665,24 @@ export function Kronmark() {
         engine.spawnShockwave(tPos.x, tPos.y, "#f6c96a", 95, 220);
         sfx("debrisMetal");
         sfx("shockwave");
+      }
+    }
+    if (activeAnim.knockback) {
+      const kb = activeAnim.knockback;
+      const kx = 32 + kb.to.x * 64 + 32;
+      const ky = 34 + kb.to.y * 38 + 20;
+      if (kb.collision === "wall" || kb.collision === "unit") {
+        engine.spawnDebrisBurst(kx, ky, 22, "metal", dirX, 1.25);
+        engine.spawnDebrisBurst(kx, ky, 12, "slag", -dirX, 1.0);
+        engine.spawnShockwave(kx, ky, "#ef4444", 122, 310);
+        sfx("wallSlam");
+      } else if (kb.collision === "prop") {
+        engine.spawnDebrisBurst(kx, ky, 22, "wood", dirX, 1.2);
+        engine.spawnShockwave(kx, ky, "#f97316", 118, 280);
+        sfx("debrisWood");
+        sfx("shockwave");
+      } else if (kb.moved) {
+        engine.spawnDebrisBurst(kx, ky, 10, "slag", dirX, 0.85);
       }
     }
   }, [activeAnim]);
@@ -946,6 +971,15 @@ export function Kronmark() {
           setShowReliquary((v) => !v);
           setShowTechTree(false);
           setShowEco(false);
+          setShowWorldIntel(false);
+        }
+      }
+      if ((e.key === "d" || e.key === "D") && document.activeElement?.tagName !== "INPUT") {
+        if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
+          setShowWorldIntel((v) => !v);
+          setShowTechTree(false);
+          setShowEco(false);
+          setShowReliquary(false);
         }
       }
       if ((e.key === "t" || e.key === "T") && document.activeElement?.tagName !== "INPUT") {
@@ -1280,6 +1314,20 @@ export function Kronmark() {
             }}
           >
             🔮 Reliquiar
+          </button>
+          <button
+            className={`btn btn-tiny ${showWorldIntel ? "btn-primary" : ""}`}
+            title="Welt-KI, Fürst-Calder-Absichten, Diplomatie-Gedächtnis & Gerüchte (Taste D)"
+            disabled={state.mode !== "map" && state.mode !== "town"}
+            onClick={() => {
+              sfx("click");
+              setShowWorldIntel((v) => !v);
+              setShowTechTree(false);
+              setShowEco(false);
+              setShowReliquary(false);
+            }}
+          >
+            🕊️ Welt
           </button>
           <button className="btn btn-tiny" onClick={toggleFullscreen}>
             {isFullscreen ? "Fenster" : "Vollbild"}
@@ -1965,6 +2013,187 @@ export function Kronmark() {
                 <button className="btn btn-primary mt-5" onClick={() => { sfx("transition"); dispatch({ type: "seat" }); }}>
                   Ich bin dran
                 </button>
+              </div>
+            </div>
+          );
+        })()}
+        {state.mode === "map" && (() => {
+          const ticker = getWorldTicker(state);
+          const latest = ticker[0];
+          const lord = state.lord;
+          const lordVisible = Boolean(lord?.alive && (inSight(state, lord.x, lord.y) || lord.stance !== "foe"));
+          const lordIntent = lordVisible ? getLordIntent(state) : null;
+          if (!latest && !lordIntent) return null;
+          return (
+            <button
+              type="button"
+              onClick={() => { sfx("click"); setShowWorldIntel(true); }}
+              className="fixed bottom-2 left-1/2 z-20 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded border border-gold/40 bg-[#0d090e]/90 px-3 py-1 text-left text-[11px] text-parchment shadow-lg backdrop-blur-sm hover:border-gold"
+              title="Welt-KI, Diplomatie-Gedächtnis & Gerüchte öffnen [D]"
+            >
+              {lordIntent && (
+                <span className="shrink-0 rounded bg-amber-950/80 px-1.5 py-0.5 font-semibold text-gold">
+                  👁 {state.lord?.name ?? "Calder"}: {AI_INTENT_LABELS_DE[lordIntent.intent].badge} {AI_INTENT_LABELS_DE[lordIntent.intent].name}
+                </span>
+              )}
+              {latest && (
+                <span className="truncate opacity-90">
+                  📜 Tag {latest.day}{latest.speaker ? ` · ${latest.speaker}` : ""}: {latest.text}
+                </span>
+              )}
+            </button>
+          );
+        })()}
+        {showWorldIntel && (state.mode === "map" || state.mode === "town") && (() => {
+          const lord = state.lord;
+          const lordVisible = Boolean(lord?.alive && (inSight(state, lord.x, lord.y) || lord.stance !== "foe"));
+          const lordIntent = lordVisible ? getLordIntent(state) : null;
+          const memories = Object.values(getFactionMemory(state));
+          const ticker = getWorldTicker(state);
+          const routes = getTradeRoutes(state, state.turn);
+          const bosses = state.worldBoss ? [state.worldBoss] : [];
+          return (
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm" onClick={() => setShowWorldIntel(false)}>
+              <div
+                className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
+                  <div>
+                    <h2 className="font-display text-lg text-gold">🕊️ Lebendige Welt, Spähbericht &amp; Diplomatie-Gedächtnis</h2>
+                    <p className="text-xs text-muted">
+                      Utility-KI-Telegraphing (Fog-of-War-treu), Fraktions-Haltung (−100 bis +100), Karawanen-Sicherheit &amp; Welt-Chronik
+                    </p>
+                  </div>
+                  <button className="btn btn-tiny" onClick={() => setShowWorldIntel(false)}>
+                    Schließen [D]
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  {/* Fürst Calder Spähbericht */}
+                  <div className="km-eco-panel">
+                    <strong className="mb-1.5 block text-xs text-gold">👁️ Spähbericht: {lord?.name ?? "Fürst Calder"}</strong>
+                    {!lord?.alive ? (
+                      <div className="text-xs text-muted">Fürst Calder ist gefallen.</div>
+                    ) : !lordVisible || !lordIntent ? (
+                      <div className="text-xs text-muted">
+                        Fürst Calder operiert im unaufgeklärten Nebel — keine direkten Absichtsdaten (kein Fog-of-War-Leak).
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-1 text-xs">
+                        <div>
+                          Aktuelle Absicht:{" "}
+                          <strong className="text-gold">{AI_INTENT_LABELS_DE[lordIntent.intent].badge} {AI_INTENT_LABELS_DE[lordIntent.intent].name}</strong>
+                          {lordIntent.targetLabel ? ` → ${lordIntent.targetLabel}` : ""}
+                        </div>
+                        <div className="text-[11px] text-muted">
+                          Lageeinschätzung: {lordIntent.reason} · Bindung: noch {lordIntent.lockTurnsLeft} Tag(e)
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Weltbosse & Karawanen-Sicherheit */}
+                  <div className="km-eco-panel">
+                    <strong className="mb-1.5 block text-xs text-gold">🐉 Weltbosse &amp; Karawanen-Gefahr</strong>
+                    <div className="flex flex-col gap-1 text-xs">
+                      {bosses.length === 0 ? (
+                        <div className="text-muted">Derzeit keine aktiven Weltbosse gemeldet.</div>
+                      ) : (
+                        bosses.map((b) => {
+                          const vis = inSight(state, b.x, b.y);
+                          return (
+                            <div key={b.id} className="flex items-center justify-between text-[11px]">
+                              <span>🐉 <strong>{b.name}</strong></span>
+                              <span className={b.alive ? "text-amber-300" : "text-emerald-400"}>
+                                {b.alive ? (vis ? `Gesichtet (${b.x},${b.y})` : "Streift im Nebel") : "Bezwungen"}
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                      {routes.length > 0 && (
+                        <div className="mt-1.5 border-t border-white/10 pt-1.5">
+                          {routes.map((r) => {
+                            const rep = evaluateRouteSafety(state, r.id);
+                            if (!rep) return null;
+                            const col = rep.dangerWarning ? "#ef4444" : rep.threatScore >= 30 ? "#f97316" : "#22c55e";
+                            return (
+                              <div key={r.id} className="flex items-center justify-between text-[11px]">
+                                <span>🐪 Route #{r.fromTownId}⇄#{r.toTownId}</span>
+                                <span style={{ color: col }}>
+                                  {rep.dangerWarning ? "⚠ HOHE GEFAHR" : "Stabil"} ({Math.round(rep.threatScore)}% · Empf. Eskorte 🛡{rep.recommendedEscort})
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Diplomatie-Gedächtnis */}
+                <div className="km-eco-panel mt-3">
+                  <strong className="mb-2 block text-xs text-gold">⚖️ Diplomatie-Gedächtnis (−100 bis +100)</strong>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {memories.map((fm) => {
+                      const pct = Math.max(0, Math.min(100, ((fm.attitude + 100) / 200) * 100));
+                      const barColor = fm.attitude >= 30 ? "#22c55e" : fm.attitude >= -20 ? "#d4a24c" : "#ef4444";
+                      const tradeBonus = getFactionTradeBonusPct(state, fm.factionId);
+                      return (
+                        <div key={fm.factionId} className="km-eco-slot">
+                          <div className="flex items-center justify-between text-xs">
+                            <strong>{fm.name}</strong>
+                            <span style={{ color: barColor }} className="font-semibold">
+                              {DIPLOMACY_STANCE_LABELS_DE[fm.stance].name} ({fm.attitude > 0 ? `+${fm.attitude}` : fm.attitude})
+                            </span>
+                          </div>
+                          <div className="my-1.5 h-2 w-full overflow-hidden rounded bg-white/10">
+                            <div style={{ width: `${pct}%`, height: "100%", background: barColor }} />
+                          </div>
+                          {tradeBonus > 0 && (
+                            <div className="mb-1 text-[11px] text-emerald-300">🤝 Handelsbonus aktiv: +{tradeBonus} %</div>
+                          )}
+                          {fm.entries.length === 0 ? (
+                            <div className="text-[11px] text-muted">Noch keine prägenden Ereignisse verzeichnet.</div>
+                          ) : (
+                            <div className="flex flex-col gap-0.5 text-[11px]">
+                              {fm.entries.slice(0, 6).map((en, idx) => (
+                                <div key={`${en.reason}-${en.day}-${idx}`} className="flex items-center justify-between gap-2">
+                                  <span className="truncate opacity-85">
+                                    Tag {en.day}: {MEMORY_REASON_SPEC[en.reason]?.label ?? en.reason}
+                                  </span>
+                                  <span className={en.delta >= 0 ? "text-emerald-300 font-semibold" : "text-red-300 font-semibold"}>
+                                    {en.delta >= 0 ? `+${en.delta}` : en.delta}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Welt-Chronik & Gerüchte */}
+                <div className="km-eco-panel mt-3">
+                  <strong className="mb-1.5 block text-xs text-gold">📜 Welt-Chronik, Reaktionen &amp; Gerüchte ({ticker.length})</strong>
+                  {ticker.length === 0 ? (
+                    <div className="text-xs text-muted">Die Kronmark liegt still. Beende einen Tag, um neue Berichte zu erhalten.</div>
+                  ) : (
+                    <div className="flex max-h-48 flex-col gap-1 overflow-y-auto text-xs">
+                      {ticker.map((e) => (
+                        <div key={e.id} className="rounded bg-white/5 px-2 py-1 text-[11px]">
+                          <span className="font-semibold text-gold">Tag {e.day}</span>
+                          {e.speaker ? <span className="text-sky-300"> · {e.speaker}</span> : null}: {e.text}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -4134,6 +4363,31 @@ export function Kronmark() {
                   </div>
                 );
               })()}
+              {activeAnim?.knockback && (
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded border border-red-500/45 bg-red-950/50 px-2.5 py-1 text-xs text-parchment">
+                  {activeAnim.knockback.immuneReason ? (
+                    <span className="font-semibold text-sky-300">
+                      🛡️ Standhaft ({activeAnim.knockback.immuneReason === "automaton" ? "Relikt-Automat" : "Schutz-Haltung"}) — kein Rückstoß
+                    </span>
+                  ) : activeAnim.knockback.collision === "wall" ? (
+                    <span className="font-semibold text-red-300">
+                      💥 WANDAUFPRALL! +{activeAnim.knockback.impactDmgTarget} Aufprallschaden{activeAnim.knockback.exposedApplied ? " · Entblößt" : ""}
+                    </span>
+                  ) : activeAnim.knockback.collision === "unit" ? (
+                    <span className="font-semibold text-amber-300">
+                      💥 TRUPP-KOLLISION! +{activeAnim.knockback.impactDmgTarget} / +{activeAnim.knockback.impactDmgOther} Aufprallschaden
+                    </span>
+                  ) : activeAnim.knockback.collision === "prop" ? (
+                    <span className="font-semibold text-orange-300">
+                      💥 IN HINDERNIS GESCHLEUDERT! Kettenreaktion ausgelöst
+                    </span>
+                  ) : activeAnim.knockback.moved ? (
+                    <span className="font-semibold text-gold">
+                      💨 1 Feld zurückgestoßen{activeAnim.knockback.fireStepDmg ? ` (+${activeAnim.knockback.fireStepDmg} Feuerschaden)` : ""}
+                    </span>
+                  ) : null}
+                </div>
+              )}
               <div className="relative mt-3 overflow-hidden border border-gold-dim bg-[#140e0b]">
               <svg
                 viewBox="0 0 640 232"
