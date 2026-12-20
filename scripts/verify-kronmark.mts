@@ -28,6 +28,8 @@ import {
   aiChooseProp,
   AI_SPELL_SPEC,
   aiChooseSpell,
+  AI_REPOSITION_SPEC,
+  aiChooseReposition,
   turnQueue,
   initiative,
   invokeRelic,
@@ -7661,6 +7663,237 @@ function totalHp(u: Combatant) {
       rtMana: loadedSpellSave?.combat?.bossState?.mana,
       legacyOk: loadedLegacySpell !== null,
     })
+  );
+}
+
+
+// ── KI Taktisches Fernkampf-Positioning & Kiting (aiChooseReposition) ──
+{
+  const makeRangedRepoCombat = (
+    seed: number,
+    difficulty: "relaxed" | "kronmark" | "iron",
+    opts?: {
+      aiUnit?: UnitId;
+      aiPos?: { x: number; y: number };
+      aiMp?: number;
+      aiCount?: number;
+      playerUnit?: UnitId;
+      playerPos?: { x: number; y: number };
+      surfaces?: Array<{ x: number; y: number; surface: "none" | "fire" | "oil" | "water" | "steam" | "rubble" }>;
+      props?: Array<{ id: string; kind: "oil_barrel" | "crumbling_pillar" | "rune_pylon"; x: number; y: number; side?: 0 | 1 }>;
+      siege?: { wallCol: number; gateRow: number; gateBreached: boolean; wallCoverPct: number };
+    }
+  ): Game => {
+    const g2 = newGame(seed, "off", 36, difficulty);
+    g2.mode = "map";
+    const p0 = g2.players[0].hero;
+    p0.x = 5;
+    p0.y = 5;
+    p0.mp = 20;
+    p0.army = [{ unitId: opts?.playerUnit ?? "pike", count: 14 }];
+    const tx = 6;
+    const ty = 5;
+    g2.terrain[5 * g2.w + 5] = "grass";
+    g2.terrain[5 * g2.w + 6] = "grass";
+    g2.seen[0][5 * g2.w + 5] = true;
+    g2.seen[0][5 * g2.w + 6] = true;
+    g2.towns = g2.towns.filter((t) => (t.x !== 5 && t.x !== 6) || t.y !== 5);
+    g2.mines = g2.mines.filter((m) => (m.x !== 5 && m.x !== 6) || m.y !== 5);
+    g2.sites = g2.sites.filter((s) => (s.x !== 5 && s.x !== 6) || s.y !== 5);
+    g2.lord = null;
+    g2.players[1].hero.x = g2.w - 2;
+    g2.players[1].hero.y = g2.h - 2;
+    g2.monsters = [{ x: tx, y: ty, name: "Schützen-Wache", army: [{ unitId: opts?.aiUnit ?? "bow", count: opts?.aiCount ?? 12 }] }];
+    const inCombat = tryMove(g2, tx, ty);
+    if (!inCombat.combat?.grid) throw new Error("makeRangedRepoCombat: combat grid missing");
+    const c = inCombat.combat;
+    for (const tile of c.grid) {
+      tile.surface = "none";
+      tile.ttl = 0;
+      tile.propId = null;
+    }
+    c.props = [];
+    for (const s of opts?.surfaces ?? []) {
+      const idx = s.y * 9 + s.x;
+      c.grid[idx].surface = s.surface;
+      c.grid[idx].ttl = 3;
+    }
+    for (const p of opts?.props ?? []) {
+      c.props.push({
+        id: p.id,
+        kind: p.kind,
+        name: p.kind,
+        intact: true,
+        x: p.x,
+        y: p.y,
+        side: p.side ?? 1,
+      });
+      c.grid[p.y * 9 + p.x].propId = p.id;
+    }
+    if (opts?.siege) {
+      c.siegeState = {
+        isSiege: true,
+        wallCol: opts.siege.wallCol,
+        gateRow: opts.siege.gateRow,
+        gateBreached: opts.siege.gateBreached,
+        wallCoverPct: opts.siege.wallCoverPct,
+        towerCooldown: 0,
+      };
+    }
+    const aiIdx = c.units.findIndex((u) => u.side === 1 && u.count > 0);
+    const pIdx = c.units.findIndex((u) => u.side === 0 && u.count > 0);
+    const aiU = c.units[aiIdx];
+    const pU = c.units[pIdx];
+    aiU.x = opts?.aiPos?.x ?? 6;
+    aiU.y = opts?.aiPos?.y ?? 2;
+    aiU.mp = opts?.aiMp ?? 4;
+    aiU.maxMp = 4;
+    aiU.abilityCd = 3; // isoliert Positioning ohne Ability-Trigger
+    pU.x = opts?.playerPos?.x ?? 2;
+    pU.y = opts?.playerPos?.y ?? 2;
+    c.order = [aiIdx, pIdx];
+    c.cursor = 0;
+    return inCombat;
+  };
+
+  // 274. Guards & Determinismus: relaxed=null, Nahkämpfer=null, mp=0=null, 100 % deterministisch
+  const gRelaxedRepo = makeRangedRepoCombat(510, "relaxed", {
+    aiPos: { x: 6, y: 2 },
+    surfaces: [{ x: 6, y: 2, surface: "fire" }],
+  });
+  const gMeleeRepo = makeRangedRepoCombat(511, "kronmark", {
+    aiUnit: "pike",
+    aiPos: { x: 6, y: 2 },
+    surfaces: [{ x: 6, y: 2, surface: "fire" }],
+  });
+  const gNoMpRepo = makeRangedRepoCombat(512, "kronmark", {
+    aiPos: { x: 6, y: 2 },
+    aiMp: 0,
+    surfaces: [{ x: 6, y: 2, surface: "fire" }],
+  });
+  const gDetRepo = makeRangedRepoCombat(513, "kronmark", {
+    aiPos: { x: 6, y: 2 },
+    surfaces: [{ x: 6, y: 2, surface: "fire" }],
+  });
+  const detA = aiChooseReposition(gDetRepo);
+  const detB = aiChooseReposition(gDetRepo);
+  check(
+    "KI Positioning Guards & Determinismus: relaxed=null, melee=null, mp=0=null, Determinismus & AI_REPOSITION_SPEC",
+    AI_REPOSITION_SPEC.minGainByDifficulty.kronmark === 25 &&
+      AI_REPOSITION_SPEC.minGainByDifficulty.iron === 15 &&
+      aiChooseReposition(gRelaxedRepo) === null &&
+      aiChooseReposition(gMeleeRepo) === null &&
+      aiChooseReposition(gNoMpRepo) === null &&
+      detA !== null &&
+      JSON.stringify(detA) === JSON.stringify(detB),
+    JSON.stringify({ relaxed: aiChooseReposition(gRelaxedRepo), melee: aiChooseReposition(gMeleeRepo), detA })
+  );
+
+  // 275. Feuerfeld-Flucht & 100 % Parität: aiChooseReposition(g) === aiStrike(g) Position, MP & Folge-Schuss
+  const gFireEscape = makeRangedRepoCombat(514, "kronmark", {
+    aiPos: { x: 6, y: 2 },
+    playerPos: { x: 2, y: 2 },
+    surfaces: [{ x: 6, y: 2, surface: "fire" }],
+  });
+  const firePick = aiChooseReposition(gFireEscape)!;
+  const aiIdxFire = firePick.unitIdx;
+  const mpBeforeFire = gFireEscape.combat!.units[aiIdxFire].mp ?? 0;
+  const gAfterFireEscape = aiStrike(gFireEscape);
+  const aiAfterFire = gAfterFireEscape.combat!.units[aiIdxFire];
+  const pAfterFire = gAfterFireEscape.combat!.units.find((u) => u.side === 0)!;
+  const pHpBefore = (14 - 1) * unitHealth("pike", false) + unitHealth("pike", false);
+  const pHpAfter = pAfterFire.count > 0 ? (pAfterFire.count - 1) * unitHealth("pike", false) + pAfterFire.topHp : 0;
+  check(
+    "KI Feuerfeld-Flucht Parität: aiChooseReposition() === aiStrike() Zielzelle, MP-Abzug & regulärer Fernkampf",
+    firePick !== null &&
+      firePick.reasons.includes("Feuer meiden") &&
+      (firePick.to.x !== 6 || firePick.to.y !== 2) &&
+      aiAfterFire.x === firePick.to.x &&
+      aiAfterFire.y === firePick.to.y &&
+      (aiAfterFire.mp ?? -1) === Math.max(0, mpBeforeFire - firePick.cost) &&
+      pHpAfter < pHpBefore,
+    JSON.stringify({ pick: firePick, afterPos: { x: aiAfterFire.x, y: aiAfterFire.y, mp: aiAfterFire.mp }, pHpBefore, pHpAfter })
+  );
+
+  // 276. Kiting & Dampf-Deckung: Fernkämpfer neben Nahkämpfer weicht in Dampf-Deckung / auf Abstand aus
+  const gKiteSteam = makeRangedRepoCombat(515, "kronmark", {
+    aiPos: { x: 4, y: 2 },
+    playerPos: { x: 3, y: 2 },
+    surfaces: [{ x: 7, y: 2, surface: "steam" }],
+  });
+  const kitePick = aiChooseReposition(gKiteSteam)!;
+  check(
+    "KI Kiting & Dampf-Deckung: Fernkämpfer weicht von Nahkämpfer in Dampf-Feld (7,2) aus",
+    kitePick !== null &&
+      kitePick.to.x === 7 &&
+      kitePick.to.y === 2 &&
+      kitePick.reasons.includes("Dampf-Deckung") &&
+      kitePick.reasons.includes("Abstand gewinnen"),
+    JSON.stringify(kitePick)
+  );
+
+  // 277. Ölfass meiden, Belagerungs-Wehrgang halten & kein Selbstmord durch Feuer-Ring
+  const gPropAndSiege = makeRangedRepoCombat(516, "kronmark", {
+    aiPos: { x: 7, y: 2 },
+    playerPos: { x: 1, y: 2 },
+    props: [{ id: "pk1", kind: "oil_barrel", x: 7, y: 1 }],
+    siege: { wallCol: 6, gateRow: 2, gateBreached: false, wallCoverPct: 0.35 },
+  });
+  const siegePick = aiChooseReposition(gPropAndSiege)!;
+  const gSuicideGuard = makeRangedRepoCombat(517, "iron", {
+    aiPos: { x: 6, y: 2 },
+    aiCount: 1,
+    aiMp: 2,
+    playerPos: { x: 2, y: 2 },
+    surfaces: [
+      { x: 5, y: 2, surface: "fire" },
+      { x: 7, y: 2, surface: "fire" },
+      { x: 6, y: 1, surface: "fire" },
+      { x: 6, y: 3, surface: "fire" },
+    ],
+  });
+  gSuicideGuard.combat!.units[gSuicideGuard.combat!.order[0]].topHp = 1;
+  const suicidePick = aiChooseReposition(gSuicideGuard);
+  check(
+    "KI meidet Ölfass, bleibt hinter Belagerungs-Wehrgang & begeht keinen Feuer-Selbstmord",
+    siegePick !== null &&
+      siegePick.to.x > 6 &&
+      Math.abs(siegePick.to.x - 7) + Math.abs(siegePick.to.y - 1) > 1 &&
+      siegePick.reasons.includes("Fass meiden") &&
+      suicidePick === null,
+    JSON.stringify({ siegePick, suicidePick })
+  );
+
+  // 278. Hysterese-Grenze: kleiner Positionsgewinn (< 25, >= 15) triggert nur auf iron, nicht auf kronmark
+  const gHystKron = makeRangedRepoCombat(518, "kronmark", {
+    aiPos: { x: 4, y: 2 },
+    aiMp: 2,
+    playerPos: { x: 2, y: 2 }, // dist=2 -> max +20 Distanzgewinn (dist=4) minus 2 Move-Cost = +18 Gain
+  });
+  const gHystIron = makeRangedRepoCombat(518, "iron", {
+    aiPos: { x: 4, y: 2 },
+    aiMp: 2,
+    playerPos: { x: 2, y: 2 },
+  });
+  const hystKronPick = aiChooseReposition(gHystKron);
+  const hystIronPick = aiChooseReposition(gHystIron);
+  check(
+    "KI Positioning Hysterese: Gain ~18 bleibt auf kronmark (<25) ruhig, zieht auf iron (>=15)",
+    hystKronPick === null && hystIronPick !== null && hystIronPick.gain >= 15 && hystIronPick.gain < 25,
+    JSON.stringify({ hystKronPick, hystIronPick })
+  );
+
+  // 279. kronmark-v2 Save/Load Roundtrip nach KI-Stellungswechsel
+  const rawRepoSave = exportSaveJson(gAfterFireEscape);
+  const loadedRepoSave = importSaveJson(rawRepoSave);
+  const loadedAiUnit = loadedRepoSave?.combat?.units[aiIdxFire];
+  check(
+    "KI Positioning kronmark-v2 Save/Load Roundtrip erhält neue Zellposition & MP",
+    loadedRepoSave !== null &&
+      loadedAiUnit?.x === firePick.to.x &&
+      loadedAiUnit?.y === firePick.to.y &&
+      loadedAiUnit?.mp === aiAfterFire.mp,
+    JSON.stringify({ expected: { x: firePick.to.x, y: firePick.to.y, mp: aiAfterFire.mp }, loaded: loadedAiUnit && { x: loadedAiUnit.x, y: loadedAiUnit.y, mp: loadedAiUnit.mp } })
   );
 }
 

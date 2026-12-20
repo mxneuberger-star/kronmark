@@ -3295,6 +3295,148 @@ export function aiChooseSpell(g: Game): AiSpellChoice | null {
   return best;
 }
 
+export const AI_REPOSITION_SPEC = {
+  minGainByDifficulty: {
+    relaxed: Number.POSITIVE_INFINITY,
+    kronmark: 25,
+    iron: 15,
+  },
+  fireTilePenalty: 70,
+  oilTilePenalty: 30,
+  steamTileBonus: 28,
+  siegeCoverBonus: 35,
+  volatilePropPenalty: 45,
+  adjacentMeleePenalty: 40,
+  distancePerTileBonus: 10,
+  maxDistanceBonusTiles: 4,
+  firePathPenaltyPerHp: 3,
+  moveCostTiePenalty: 1,
+} as const;
+
+export interface AiRepositionChoice {
+  unitIdx: number;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  cost: number;
+  currentScore: number;
+  targetScore: number;
+  gain: number;
+  fireDmg: number;
+  reasons: string[];
+}
+
+function scoreAiRangedCell(
+  c: Combat,
+  att: Combatant,
+  x: number,
+  y: number,
+  foes: Combatant[],
+  volatileProps: CombatProp[],
+): { score: number; onFire: boolean; onOil: boolean; onSteam: boolean; siegeCover: boolean; nearProp: boolean; adjMelee: boolean; minDist: number } {
+  const tile = c.grid![gridCellIdx(x, y)];
+  const onFire = tile.surface === "fire";
+  const onOil = tile.surface === "oil";
+  const onSteam = tile.surface === "steam";
+  const siegeCover = Boolean(
+    c.siegeState?.isSiege && !c.siegeState.gateBreached && att.side === 1 && x >= c.siegeState.wallCol,
+  );
+  const nearProp = volatileProps.some((p) => Math.abs(x - p.x!) + Math.abs(y - p.y!) <= 1);
+  let minDist = COMBAT_GRID_COLS + COMBAT_GRID_ROWS;
+  let adjMelee = false;
+  for (const f of foes) {
+    const d = Math.abs(x - f.x!) + Math.abs(y - f.y!);
+    if (d < minDist) minDist = d;
+    if (d === 1 && !UNITS[f.unitId].ranged) adjMelee = true;
+  }
+  if (!foes.length) minDist = 0;
+  let score = 0;
+  if (onFire) score -= AI_REPOSITION_SPEC.fireTilePenalty;
+  if (onOil) score -= AI_REPOSITION_SPEC.oilTilePenalty;
+  if (onSteam) score += AI_REPOSITION_SPEC.steamTileBonus;
+  if (siegeCover) score += AI_REPOSITION_SPEC.siegeCoverBonus;
+  if (nearProp) score -= AI_REPOSITION_SPEC.volatilePropPenalty;
+  if (adjMelee) score -= AI_REPOSITION_SPEC.adjacentMeleePenalty;
+  score += Math.min(AI_REPOSITION_SPEC.maxDistanceBonusTiles, minDist) * AI_REPOSITION_SPEC.distancePerTileBonus;
+  return { score, onFire, onOil, onSteam, siegeCover, nearProp, adjMelee, minDist };
+}
+
+export function aiChooseReposition(g: Game): AiRepositionChoice | null {
+  if (g.mode !== "combat" || !g.combat?.grid) return null;
+  const c = g.combat;
+  const att = activeUnit(c);
+  if (!att || att.side !== 1 || att.count <= 0) return null;
+  if (!UNITS[att.unitId].ranged) return null;
+  if (att.x == null || att.y == null || (att.mp ?? 0) <= 0) return null;
+  const diff = g.difficulty ?? "kronmark";
+  const minGain = AI_REPOSITION_SPEC.minGainByDifficulty[diff];
+  if (!Number.isFinite(minGain)) return null;
+
+  const attIdx = c.units.indexOf(att);
+  if (attIdx < 0) return null;
+  const reach = computeReachableCells(c, attIdx);
+  if (!reach.length) return null;
+
+  const foes = c.units.filter((u) => u.side === 0 && u.count > 0 && u.x != null && u.y != null);
+  if (!foes.length) return null;
+  const volatileProps = (c.props ?? []).filter(
+    (p) => p.intact && (p.kind === "oil_barrel" || p.kind === "crumbling_pillar") && p.x != null && p.y != null,
+  );
+
+  const cur = scoreAiRangedCell(c, att, att.x, att.y, foes, volatileProps);
+  const attHp = stackTotalHp(att);
+  const stepFire = fireStepDamage(g, att);
+  let best: AiRepositionChoice | null = null;
+  let bestIdx = Number.POSITIVE_INFINITY;
+
+  for (const rc of reach) {
+    const path = computeCombatPath(c, attIdx, rc.x, rc.y);
+    if (!path || !path.length) continue;
+    let fireDmg = 0;
+    for (const step of path) {
+      if (step.hazard) fireDmg += stepFire;
+    }
+    if (fireDmg >= attHp) continue;
+    const cand = scoreAiRangedCell(c, att, rc.x, rc.y, foes, volatileProps);
+    const targetScore =
+      cand.score -
+      fireDmg * AI_REPOSITION_SPEC.firePathPenaltyPerHp -
+      rc.cost * AI_REPOSITION_SPEC.moveCostTiePenalty;
+    const gain = targetScore - cur.score;
+    if (gain < minGain) continue;
+
+    const reasons: string[] = [];
+    if (cur.onFire && !cand.onFire) reasons.push("Feuer meiden");
+    if (cur.onOil && !cand.onOil) reasons.push("Öl meiden");
+    if (cur.nearProp && !cand.nearProp) reasons.push("Fass meiden");
+    if (!cur.onSteam && cand.onSteam) reasons.push("Dampf-Deckung");
+    if (!cur.siegeCover && cand.siegeCover) reasons.push("Wehrgang-Deckung");
+    if ((cur.adjMelee && !cand.adjMelee) || cand.minDist > cur.minDist) reasons.push("Abstand gewinnen");
+
+    const better =
+      !best ||
+      gain > best.gain ||
+      (gain === best.gain &&
+        (fireDmg < best.fireDmg ||
+          (fireDmg === best.fireDmg &&
+            (rc.cost < best.cost || (rc.cost === best.cost && rc.idx < bestIdx)))));
+    if (better) {
+      bestIdx = rc.idx;
+      best = {
+        unitIdx: attIdx,
+        from: { x: att.x, y: att.y },
+        to: { x: rc.x, y: rc.y },
+        cost: rc.cost,
+        currentScore: cur.score,
+        targetScore,
+        gain,
+        fireDmg,
+        reasons,
+      };
+    }
+  }
+  return best;
+}
+
 export function aiStrike(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const peek = activeUnit(state.combat);
@@ -3361,6 +3503,39 @@ export function aiStrike(state: Game): Game {
       pushCombatLog(c, `${UNITS[att.unitId].name} rückt vor und geht in Schutzstellung.`);
       advance(c, g.seed, g);
       return g;
+    }
+  }
+  if (UNITS[att.unitId].ranged && c.grid) {
+    const repo = aiChooseReposition(g);
+    if (repo) {
+      const attIdx = c.units.indexOf(att);
+      const path = computeCombatPath(c, attIdx, repo.to.x, repo.to.y);
+      if (path && path.length > 0) {
+        let fireDmg = 0;
+        for (const step of path) {
+          att.x = step.x;
+          att.y = step.y;
+          if (step.hazard && att.count > 0) {
+            const fd = fireStepDamage(g, att);
+            applyDamage(att, fd);
+            att.burning = Math.max(att.burning ?? 0, 1);
+            fireDmg += fd;
+            if (att.count <= 0) break;
+          }
+        }
+        att.mp = Math.max(0, (att.mp ?? 0) - repo.cost);
+        const tag = repo.reasons.length ? ` (${repo.reasons.join(", ")})` : "";
+        pushCombatLog(
+          c,
+          `${UNITS[att.unitId].name} bezieht Stellung bei (${att.x},${att.y})${tag}${fireDmg > 0 ? ` · Feuer −${fireDmg} LP` : ""}.`,
+        );
+        if (att.count <= 0) {
+          att.acted = true;
+          if (!living(c, 1)) { finishCombat(g, "win"); return g; }
+          advance(c, g.seed, g);
+          return g;
+        }
+      }
     }
   }
   strike(g, att, target);
