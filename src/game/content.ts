@@ -1,7 +1,7 @@
 export const RES_KEYS = ["gold", "wood", "ore", "crystal", "gems"] as const;
 export type ResKey = (typeof RES_KEYS)[number];
 
-export type UnitId = "pike" | "bow" | "rider" | "wolf" | "bandit" | "ogre" | "wyrm";
+export type UnitId = "pike" | "bow" | "rider" | "wolf" | "bandit" | "ogre" | "wyrm" | "alchemist" | "automaton" | "inquisitor";
 export type BuildingId =
   | "hall"
   | "watch"
@@ -147,6 +147,51 @@ export const UNITS: Record<UnitId, UnitDef> = {
     growth: 0,
     ranged: false,
     cost: {},
+  },
+  alchemist: {
+    id: "alchemist",
+    faction: "crown",
+    name: "Nigredo-Alchemist",
+    upgradedName: "Meister-Destillateur",
+    attack: 5,
+    defense: 4,
+    min: 2,
+    max: 4,
+    health: 14,
+    speed: 4,
+    growth: 4,
+    ranged: true,
+    cost: { gold: 260, crystal: 1 },
+  },
+  automaton: {
+    id: "automaton",
+    faction: "crown",
+    name: "Relikt-Automat",
+    upgradedName: "Archon-Koloss",
+    attack: 9,
+    defense: 8,
+    min: 4,
+    max: 6,
+    health: 34,
+    speed: 3,
+    growth: 2,
+    ranged: false,
+    cost: { gold: 380, ore: 2 },
+  },
+  inquisitor: {
+    id: "inquisitor",
+    faction: "crown",
+    name: "Siegel-Inquisitorin",
+    upgradedName: "Pleroma-Inquisitorin",
+    attack: 8,
+    defense: 6,
+    min: 3,
+    max: 5,
+    health: 20,
+    speed: 6,
+    growth: 3,
+    ranged: false,
+    cost: { gold: 320, crystal: 1, gems: 1 },
   },
 };
 
@@ -371,6 +416,18 @@ export const UNIT_BRANCHES: Record<UnitId, Record<UnitBranch, UnitBranchDef>> = 
     bulwark: { id: "bulwark", name: "Obsidian-Drache", atk: 1, def: 3, hpMult: 1.2, dmgMult: 1, speed: 0, blurb: "+3 Vert, +20 % LP – undurchdringliche Schuppen." },
     reaper: { id: "reaper", name: "Karmesin-Verheerer", atk: 4, def: 0, hpMult: 1, dmgMult: 1.15, speed: 1, blurb: "+4 Ang, +15 % Schaden, +1 Initiative – apokalyptischer Atem." },
   },
+  alchemist: {
+    bulwark: { id: "bulwark", name: "Retorten-Wächter", atk: 1, def: 2, hpMult: 1.12, dmgMult: 1, speed: 0, blurb: "+2 Vert, +12 % LP – gehärtete Messing-Phiolen." },
+    reaper: { id: "reaper", name: "Schwefel-Destillateur", atk: 2, def: 0, hpMult: 1, dmgMult: 1.12, speed: 1, blurb: "+2 Ang, +12 % Schaden, +1 Initiative – ätzende Salven." },
+  },
+  automaton: {
+    bulwark: { id: "bulwark", name: "Demiurg-Bastion", atk: 1, def: 3, hpMult: 1.15, dmgMult: 1, speed: 0, blurb: "+3 Vert, +15 % LP – sakraler Gussstahl." },
+    reaper: { id: "reaper", name: "Schlacke-Brecher", atk: 3, def: 0, hpMult: 1, dmgMult: 1.12, speed: 0, blurb: "+3 Ang, +12 % Schaden – zerschmettert Säulen & Schilde." },
+  },
+  inquisitor: {
+    bulwark: { id: "bulwark", name: "Siegel-Richterin", atk: 1, def: 2, hpMult: 1.12, dmgMult: 1.05, speed: 0, blurb: "+2 Vert, +12 % LP – unerschütterliche Inquisitorin." },
+    reaper: { id: "reaper", name: "Pleroma-Vollstreckerin", atk: 3, def: 0, hpMult: 1, dmgMult: 1.12, speed: 1, blurb: "+3 Ang, +12 % Schaden, +1 Initiative – bricht jeden Schutz." },
+  },
 };
 
 export function unitLabel(id: UnitId, upgraded?: boolean, branch?: UnitBranch): string {
@@ -592,6 +649,38 @@ export const UNIT_ABILITIES: Record<UnitId, UnitAbilityDef> = {
     dmgMult: 1.35,
     noRetaliation: true,
     burn: 3,
+  },
+  alchemist: {
+    id: "alch_vial",
+    unitId: "alchemist",
+    name: "Nigredo-Phiole",
+    blurb: "Wirft eine alchemistische Phiole (+10 % Schaden) und tränkt Zielzelle + 2 Nachbarn deterministisch mit Öl (bzw. Wasser auf Feuer).",
+    kind: "attack",
+    cooldown: 3,
+    dmgMult: 1.1,
+    noRetaliation: true,
+  },
+  automaton: {
+    id: "demiurge_slam",
+    unitId: "automaton",
+    name: "Demiurg-Schlag",
+    blurb: "Schwerer Konstrukt-Hieb (+25 % Schaden, Rüstungsbruch) – immun gegen Blutung & Brand.",
+    kind: "attack",
+    cooldown: 2,
+    dmgMult: 1.25,
+    ignoreDefense: true,
+  },
+  inquisitor: {
+    id: "archon_seal",
+    unitId: "inquisitor",
+    name: "Archon-Siegel",
+    blurb: "Plasma-Relikt-Streich (+20 % Schaden), löst Schildwall/Schutz auf, kein Gegenschlag & legt Ziel bloß.",
+    kind: "attack",
+    cooldown: 3,
+    dmgMult: 1.2,
+    ignoreDefense: true,
+    noRetaliation: true,
+    expose: true,
   },
 };
 
@@ -1500,3 +1589,244 @@ export const COOP_TRADE_MAX_GOLD_PER_DAY = 180 as const;
 export const REBEL_ORDER_THRESHOLD = -80 as const;
 export const REBEL_ORDER_RESET = -30 as const;
 export const REBEL_COOLDOWN_DAYS = 5 as const;
+
+// ── Pass 16: Einheiten-Evolution (T1→T4), 3 Spezial-Einheiten & Reliquiar-Schmiede ──
+export type VetRank = 1 | 2 | 3 | 4;
+
+export interface VeteranRankDef {
+  rank: VetRank;
+  title: string;
+  xpThreshold: number;
+  atkBonus: number;
+  defBonus: number;
+  hpBonusPct: number;
+  blurb: string;
+}
+
+export const VETERAN_RANKS: Record<VetRank, VeteranRankDef> = {
+  1: {
+    rank: 1,
+    title: "Rekrut",
+    xpThreshold: 0,
+    atkBonus: 0,
+    defBonus: 0,
+    hpBonusPct: 0,
+    blurb: "Frisch ausgehobener Trupp der Mark ohne Kampfhärtung.",
+  },
+  2: {
+    rank: 2,
+    title: "Veteran",
+    xpThreshold: 100,
+    atkBonus: 1,
+    defBonus: 0,
+    hpBonusPct: 0.08,
+    blurb: "+1 Angriff, +8 % Max-LP – schaltet die dauerhafte Verzweigungs-Evolution frei.",
+  },
+  3: {
+    rank: 3,
+    title: "Geweiht",
+    xpThreshold: 260,
+    atkBonus: 1,
+    defBonus: 1,
+    hpBonusPct: 0.16,
+    blurb: "+1 Angriff, +1 Verteidigung, +16 % Max-LP – aktiviert die Evolutions-Fähigkeit.",
+  },
+  4: {
+    rank: 4,
+    title: "Archon-Klinge",
+    xpThreshold: 500,
+    atkBonus: 2,
+    defBonus: 2,
+    hpBonusPct: 0.24,
+    blurb: "+2 Angriff, +2 Verteidigung, +24 % Max-LP – höchste Weihe im strikten Power-Deckel.",
+  },
+};
+
+export const EVOLUTION_CAP = {
+  maxAtk: 3,
+  maxDef: 3,
+  maxHpPct: 0.25,
+  maxDmgPct: 0.25,
+  maxMp: 1,
+} as const;
+
+export const EVOLUTION_IDS = [
+  "ash_lancer",
+  "null_halberdier",
+  "phosphor_sniper",
+  "aether_arbalest",
+  "iron_cataphract",
+  "pleroma_lancer",
+] as const;
+export type EvolutionId = (typeof EVOLUTION_IDS)[number];
+
+export interface UnitEvolutionDef {
+  id: EvolutionId;
+  unitId: "pike" | "bow" | "rider";
+  path: "A" | "B";
+  name: string;
+  minRank: VetRank;
+  activeEffectRank: VetRank;
+  atkBonus: number;
+  defBonus: number;
+  hpBonusPct: number;
+  mpBonus: number;
+  blurb: string;
+  effectBlurb: string;
+}
+
+export const UNIT_EVOLUTIONS: Record<EvolutionId, UnitEvolutionDef> = {
+  ash_lancer: {
+    id: "ash_lancer",
+    unitId: "pike",
+    path: "A",
+    name: "Asche-Lanzenwächter",
+    minRank: 2,
+    activeEffectRank: 3,
+    atkBonus: 1,
+    defBonus: 0,
+    hpBonusPct: 0,
+    mpBonus: 0,
+    blurb: "+1 Angriff – immun gegen Flanken-Bonus.",
+    effectBlurb: "Ab T3: Treffer auf Öl zündet Feuer & 1 Rd. Brand.",
+  },
+  null_halberdier: {
+    id: "null_halberdier",
+    unitId: "pike",
+    path: "B",
+    name: "Null-Hellebardier",
+    minRank: 2,
+    activeEffectRank: 3,
+    atkBonus: 0,
+    defBonus: 1,
+    hpBonusPct: 0,
+    mpBonus: 0,
+    blurb: "+1 Verteidigung – bricht Schilde & Konstrukte.",
+    effectBlurb: "Ab T3: Angriffe lösen Schutz/Schild (Bloßgelegt) & +20 % Schaden gegen Konstrukte.",
+  },
+  phosphor_sniper: {
+    id: "phosphor_sniper",
+    unitId: "bow",
+    path: "A",
+    name: "Phosphor-Scharfschütze",
+    minRank: 2,
+    activeEffectRank: 3,
+    atkBonus: 1,
+    defBonus: 0,
+    hpBonusPct: 0,
+    mpBonus: 0,
+    blurb: "+1 Angriff – hermetische Brandgeschosse.",
+    effectBlurb: "Ab T3: Fernkampftreffer entzündet Gras/Öl auf dem Zielfeld (1 Rd. Brand).",
+  },
+  aether_arbalest: {
+    id: "aether_arbalest",
+    unitId: "bow",
+    path: "B",
+    name: "Äther-Arbalest",
+    minRank: 2,
+    activeEffectRank: 3,
+    atkBonus: 0,
+    defBonus: 0,
+    hpBonusPct: 0,
+    mpBonus: 0,
+    blurb: "Durchschlägt Deckung & lädt Wasser mit Äther-Blitzen.",
+    effectBlurb: "Ab T3: Ignoriert 25 % Deckung; Treffer auf Wasser/Elektrisiert +15 % Blitzschaden.",
+  },
+  iron_cataphract: {
+    id: "iron_cataphract",
+    unitId: "rider",
+    path: "A",
+    name: "Eisen-Kataphrakt",
+    minRank: 2,
+    activeEffectRank: 3,
+    atkBonus: 0,
+    defBonus: 1,
+    hpBonusPct: 0.1,
+    mpBonus: 0,
+    blurb: "+1 Verteidigung, +10 % LP (im 25-%-Gesamtdeckel) – schwerer Durchbruch.",
+    effectBlurb: "Ab T3: Ansturm zerschmettert brüchige Säulen sofort.",
+  },
+  pleroma_lancer: {
+    id: "pleroma_lancer",
+    unitId: "rider",
+    path: "B",
+    name: "Pleroma-Lanzier",
+    minRank: 2,
+    activeEffectRank: 3,
+    atkBonus: 0,
+    defBonus: 0,
+    hpBonusPct: 0,
+    mpBonus: 1,
+    blurb: "+1 Bewegungspunkt auf dem 9×5-Kampf-Grid (gedeckt).",
+    effectBlurb: "Ab T3: Flankenangriffe legen das Ziel 1 Runde bloß.",
+  },
+};
+
+export const EVOLUTION_PATHS_BY_UNIT: Partial<Record<UnitId, readonly [EvolutionId, EvolutionId]>> = {
+  pike: ["ash_lancer", "null_halberdier"],
+  bow: ["phosphor_sniper", "aether_arbalest"],
+  rider: ["iron_cataphract", "pleroma_lancer"],
+};
+
+export const SPECIAL_UNIT_UNLOCKS: Partial<Record<UnitId, { chain: ChainId; minTier: BuildingTier }>> = {
+  alchemist: { chain: "refinery", minTier: 2 },
+  automaton: { chain: "forge", minTier: 2 },
+  inquisitor: { chain: "cathedral", minTier: 2 },
+};
+
+export const GNOSIS_CORE_IDS = ["nigredo_lens", "archon_coil", "blood_sigil", "steam_veil"] as const;
+export type GnosisCoreId = (typeof GNOSIS_CORE_IDS)[number];
+
+export interface GnosisCoreDef {
+  id: GnosisCoreId;
+  name: string;
+  cost: { gold: number; crystal: number };
+  blurb: string;
+}
+
+export const GNOSIS_CORES: Record<GnosisCoreId, GnosisCoreDef> = {
+  nigredo_lens: {
+    id: "nigredo_lens",
+    name: "Nigredo-Linse",
+    cost: { gold: 150, crystal: 1 },
+    blurb: "+15 % Schaden gegen brennende Ziele; erster Treffer pro Kampf auf Öl zündet Feuer.",
+  },
+  archon_coil: {
+    id: "archon_coil",
+    name: "Archonten-Spulenkern",
+    cost: { gold: 150, crystal: 1 },
+    blurb: "+15 % Blitzschaden; Kettenblitz über Wasser springt +1 Feld weiter (max. 3 Stufen / 12 Felder).",
+  },
+  blood_sigil: {
+    id: "blood_sigil",
+    name: "Blut-Sigil",
+    cost: { gold: 150, crystal: 1 },
+    blurb: "+12 % Schaden gegen blutende/bloßgelegte Ziele; bei Kill heilt der Träger 5 % Max-LP (max. 10 %/Rd.).",
+  },
+  steam_veil: {
+    id: "steam_veil",
+    name: "Dampf-Schleier-Kern",
+    cost: { gold: 150, crystal: 1 },
+    blurb: "−15 % erlittener Fernkampfschaden; erster erlittener Treffer pro Kampf legt Dampfnebel (1 Rd.).",
+  },
+};
+
+export const MAX_GNOSIS_CORES_PER_ARTIFACT = 1;
+
+export type ArtifactTier = 1 | 2 | 3;
+
+export const TRANSMUTE_RECIPES: Record<1 | 2, { fromTier: 1 | 2; toTier: 2 | 3; cost: Partial<Record<ResKey, number>> }> = {
+  1: { fromTier: 1, toTier: 2, cost: { gold: 300, crystal: 2 } },
+  2: { fromTier: 2, toTier: 3, cost: { gold: 600, gems: 2 } },
+};
+
+export const TRANSMUTE_SELL_CAP_RATIO = 0.85;
+
+export const OVERCHARGE_SPEC = {
+  dmgBonusPct: 0.15,
+  physicalAtkBonus: 2,
+  selfBurnPct: 0.06,
+  minSelfBurnDmg: 1,
+  minSurvivingHp: 1,
+  blurb: "+15 % Fähigkeits-/Zauberschaden (+2 Angriff physisch) gegen 6 % Max-LP Rückkopplungs-Brand pro Angriff/Zauber (tötet nie die letzte Einheit).",
+} as const;

@@ -123,6 +123,30 @@ import {
   getCombatPath,
   moveCombatUnit,
   pickApproachCell,
+  fleeCombat,
+  recruit,
+  VETERAN_RANKS,
+  EVOLUTION_CAP,
+  EVOLUTION_IDS,
+  UNIT_EVOLUTIONS,
+  GNOSIS_CORE_IDS,
+  GNOSIS_CORES,
+  MAX_GNOSIS_CORES_PER_ARTIFACT,
+  TRANSMUTE_SELL_CAP_RATIO,
+  OVERCHARGE_SPEC,
+  rankForXp,
+  getStackProgression,
+  mergeStackXp,
+  evolveUnitStack,
+  townCanRecruitUnit,
+  getTownRecruitableUnits,
+  gearSellValue,
+  socketGnosisCore,
+  transmuteArtifacts,
+  toggleArtifactOvercharge,
+  heroHasCore,
+  heroHasOvercharge,
+  computeOverchargeBurn,
   resolveSurfaceChain,
   isCombatGridConnected,
   ORIGIN_DOCTRINES,
@@ -1234,8 +1258,8 @@ function totalHp(u: Combatant) {
 // ── Pass 6b / 7a: Einheiten-Aufwertungen (Elite), spellPreview, Wasser/Sand-Blitz, regionAt & DIFFICULTIES ──
 {
   const ids = Object.keys(UNITS) as (keyof typeof UNITS)[];
-  const allEliteDistinct = ids.length === 7 && ids.every((id) => unitLabel(id, false) !== unitLabel(id, true));
-  check("Pass 6b/7a Elite: unitLabel liefert Basis- & Elite-Namen für alle 7 Einheiten", allEliteDistinct, `count=${ids.length}`);
+  const allEliteDistinct = ids.length === 10 && ids.every((id) => unitLabel(id, false) !== unitLabel(id, true));
+  check("Pass 6b/7a Elite: unitLabel liefert Basis- & Elite-Namen für alle 10 Einheiten", allEliteDistinct, `count=${ids.length}`);
 
   // upgradeCost & upgradeStack (benötigt Rekrutierungsgebäude)
   const gUp = newGame(23, "foe", 60);
@@ -1768,8 +1792,8 @@ function totalHp(u: Combatant) {
     branchNames.add(unitLabel(id, true, "reaper"));
   }
   check(
-    "Pass 9a Einheiten-Baum: Alle 7 Einheiten haben je 2 einzigartige Fraktions-Pfade (14 Namen)",
-    branchNames.size === 14,
+    "Pass 9a Einheiten-Baum: Alle 10 Einheiten haben je 2 einzigartige Fraktions-Pfade (20 Namen)",
+    branchNames.size === 20,
     `distinctNames=${branchNames.size}`
   );
 
@@ -1952,11 +1976,11 @@ function totalHp(u: Combatant) {
 {
   // 121. Alle 3 spielbaren Fraktionen, 4 Herkünfte, 6 Perks & 7 Einheiten-Fähigkeiten sauber definiert
   check(
-    "Pass 10/11 Definitionen: 4 Fraktionen, 4 Herkünfte, 6 Perks & 7 aktive Einheiten-Fähigkeiten",
+    "Pass 10/11 Definitionen: 4 Fraktionen, 4 Herkünfte, 6 Perks & 10 aktive Einheiten-Fähigkeiten",
     Object.keys(PLAYABLE_FACTIONS).length === 4 &&
       Object.keys(HERO_ORIGINS).length === 4 &&
       Object.keys(HERO_TRAITS).length === 6 &&
-      Object.keys(UNIT_ABILITIES).length === 7,
+      Object.keys(UNIT_ABILITIES).length === 10,
     `factions=${Object.keys(PLAYABLE_FACTIONS).length}, origins=${Object.keys(HERO_ORIGINS).length}, traits=${Object.keys(HERO_TRAITS).length}, abilities=${Object.keys(UNIT_ABILITIES).length}`
   );
 
@@ -3638,6 +3662,351 @@ function totalHp(u: Combatant) {
       getMarketQuotes(legacyLoaded, 0, svTown.id).wood.priceIndex === 1 &&
       legacyEndTurnOk,
     `roundtrip=${roundtripOk}, legacyOk=${legacyEndTurnOk}`
+  );
+}
+
+
+// ── Pass 16: Einheiten-Evolution (T1→T4), 3 Spezial-Einheiten & Reliquiar-Schmiede (Richter E1–E4) ──
+{
+  const startTestCombat = (seed: number, myArmy: Game["players"][0]["hero"]["army"], foeArmy: Game["players"][0]["hero"]["army"]) => {
+    let g = newGame(seed, "foe", 60, "kronmark");
+    g.mode = "map";
+    const h = g.players[0].hero;
+    h.army = myArmy.map((s) => ({ ...s }));
+    h.mp = 40;
+    const adj = [
+      { x: h.x + 1, y: h.y },
+      { x: h.x - 1, y: h.y },
+      { x: h.x, y: h.y + 1 },
+      { x: h.x, y: h.y - 1 },
+    ].find((pt) => pt.x > 0 && pt.x < g.w - 1 && pt.y > 0 && pt.y < g.h - 1 && g.terrain[pt.y * g.w + pt.x] !== "water" && g.terrain[pt.y * g.w + pt.x] !== "mountain")!;
+    g.monsters = [{ x: adj.x, y: adj.y, name: "Pass16-Gegner", army: foeArmy.map((s) => ({ ...s })) }];
+    return tryMove(g, adj.x, adj.y);
+  };
+
+  // 189. Richter E1: EP nur bei echtem Kampfsieg, 0 EP bei Flucht, max. +1 Rang pro Kampf
+  let gWin = startTestCombat(189, [{ unitId: "rider", count: 25, xp: 95, rank: 1 }], [{ unitId: "wolf", count: 1 }]);
+  const inCombat = gWin.mode === "combat" && gWin.combat != null;
+  // Setze vor Sieg einen unrealistisch hohen Bonus-Power-Wert, um Max-+1-Rang-Cap zu prüfen
+  if (gWin.combat) gWin.combat.initialFoePower = 5000;
+  let guardSteps = 0;
+  while (gWin.mode === "combat" && gWin.combat && guardSteps++ < 20) {
+    const act = gWin.combat.units[gWin.combat.order[gWin.combat.cursor]];
+    if (act?.side === 0) {
+      const foeIdx = gWin.combat.units.findIndex((u) => u.side === 1 && u.count > 0);
+      gWin = attackTarget(gWin, foeIdx);
+    } else {
+      gWin = aiStrike(gWin);
+    }
+  }
+  const winStack = gWin.players[0].hero.army[0];
+  const wonClean = gWin.mode === "map" && (winStack?.xp ?? 0) > 95 && winStack?.rank === 2;
+
+  let gFlee = startTestCombat(190, [{ unitId: "pike", count: 12, xp: 50, rank: 1 }], [{ unitId: "ogre", count: 6 }]);
+  gFlee = fleeCombat(gFlee);
+  const fleeStack = gFlee.players[0].hero.army[0];
+  const fleeZeroXp = gFlee.mode === "map" && (fleeStack?.xp ?? 0) === 50 && (fleeStack?.rank ?? 1) === 1;
+
+  check(
+    "Pass 16 Veteranen-EP: Nur bei echtem Sieg, 0 EP bei Flucht & max. +1 Rang/Gefecht (Richter E1)",
+    inCombat && wonClean && fleeZeroXp,
+    `wonClean=${wonClean}, xp=${winStack?.xp}, rank=${winStack?.rank}, fleeZeroXp=${fleeZeroXp}`
+  );
+
+  // 190. Richter E1: Gewichtete EP-Mittelung bei Rekrutierung & Garnison-Merge (kein 1-Veteran + 50-Rekruten-Exploit)
+  let gMerge = newGame(191, "foe", 60, "kronmark");
+  gMerge.mode = "map";
+  const mTown = gMerge.towns.find((t) => t.owner === 0)!;
+  if (!mTown.buildings.includes("barracks")) mTown.buildings.push("barracks");
+  mTown.pool.pike = 60;
+  gMerge.players[0].resources.gold = 10000;
+  gMerge.players[0].hero.x = mTown.x;
+  gMerge.players[0].hero.y = mTown.y;
+  gMerge.players[0].hero.army = [{ unitId: "pike", count: 1, xp: 550, rank: 4 }];
+  gMerge = openTown(gMerge, mTown.id);
+  gMerge = recruit(gMerge, "pike", 50);
+  const mergedStack = gMerge.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  const expectedAvg = mergeStackXp(1, 550, 50, 0);
+  const recruitAvgOk = mergedStack.count === 51 && mergedStack.xp === expectedAvg.xp && mergedStack.xp === 10 && mergedStack.rank === 1;
+
+  // Garnison-Transfer-Merge
+  gMerge.players[0].hero.army = [{ unitId: "pike", count: 4, xp: 300, rank: 3 }];
+  gMerge.towns.find((t) => t.id === mTown.id)!.garrison = [{ unitId: "pike", count: 6, xp: 100, rank: 2 }];
+  gMerge = transferGarrison(gMerge, "pike", false, 6);
+  const garMerged = gMerge.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  const garAvgOk = garMerged.count === 10 && garMerged.xp === Math.floor((4 * 300 + 6 * 100) / 10) && garMerged.rank === 2;
+
+  check(
+    "Pass 16 Stack-Merge-Schutz: Gewichtete EP-Mittelung bei Rekrutierung & Garnison (Richter E1)",
+    recruitAvgOk && garAvgOk,
+    `recruitXp=${mergedStack.xp}, recruitRank=${mergedStack.rank}, garXp=${garMerged.xp}, garRank=${garMerged.rank}`
+  );
+
+  // 191. Richter E2: Harte additive T1-T4-Deckel (ATK<=3, DEF<=3, HP<=25%, MP<=1) & permanente Verzweigungswahl
+  const allCapsHold = EVOLUTION_IDS.every((evoId) => {
+    const def = UNIT_EVOLUTIONS[evoId];
+    const p = getStackProgression({ unitId: def.unitId, xp: 999, rank: 4, evolution: evoId });
+    return (
+      p.atkBonus <= EVOLUTION_CAP.maxAtk &&
+      p.defBonus <= EVOLUTION_CAP.maxDef &&
+      p.hpBonusPct <= EVOLUTION_CAP.maxHpPct &&
+      p.dmgBonusPct <= EVOLUTION_CAP.maxDmgPct &&
+      p.mpBonus <= EVOLUTION_CAP.maxMp &&
+      p.evolutionActive
+    );
+  });
+  // iron_cataphract T4 (0.24 + 0.10) wird exakt auf 0.25 gedeckelt
+  const cataphractProg = getStackProgression({ unitId: "rider", xp: 600, rank: 4, evolution: "iron_cataphract" });
+  const capClamped = cataphractProg.hpBonusPct === 0.25;
+
+  let gEvo = newGame(192, "foe", 60, "kronmark");
+  gEvo.mode = "map";
+  gEvo.players[0].hero.army = [{ unitId: "pike", count: 10, xp: 20, rank: 1 }];
+  const blockedT1 = evolveUnitStack(gEvo, "pike", "ash_lancer").players[0].hero.army[0].evolution == null;
+  gEvo.players[0].hero.army = [{ unitId: "pike", count: 10, xp: 120, rank: 2 }];
+  gEvo = evolveUnitStack(gEvo, "pike", "ash_lancer");
+  const chosenOk = gEvo.players[0].hero.army[0].evolution === "ash_lancer";
+  const switchBlocked = evolveUnitStack(gEvo, "pike", "null_halberdier").players[0].hero.army[0].evolution === "ash_lancer";
+
+  // Pleroma-Lanzier erhält +1 MP auf dem 9x5-Grid
+  const gPleroma = startTestCombat(193, [{ unitId: "rider", count: 5, xp: 300, rank: 3, evolution: "pleroma_lancer" }], [{ unitId: "wolf", count: 3 }]);
+  const pleromaUnit = gPleroma.combat?.units.find((u) => u.side === 0 && u.unitId === "rider");
+  const pleromaMpOk = pleromaUnit != null && (pleromaUnit.maxMp ?? 0) === Math.max(3, Math.min(6, UNITS.rider.speed)) + 1;
+
+  check(
+    "Pass 16 Evolution & Deckel: Additiv <= +3 ATK/DEF, <= +25% LP, <= +1 MP & feste Zweigwahl (Richter E2)",
+    allCapsHold && capClamped && blockedT1 && chosenOk && switchBlocked && pleromaMpOk,
+    `caps=${allCapsHold}, catHp=${cataphractProg.hpBonusPct}, blockedT1=${blockedT1}, perm=${switchBlocked}, mpOk=${pleromaMpOk}`
+  );
+
+  // 192. 3 neue Spezial-Einheiten: Rekrutierung über Pass-15 T2-Slots, preview() === strike() & Fähigkeiten-Parität
+  let gSpec = newGame(194, "foe", 60, "kronmark");
+  gSpec.mode = "map";
+  const sTown = gSpec.towns.find((t) => t.owner === 0)!;
+  gSpec.players[0].hero.x = sTown.x;
+  gSpec.players[0].hero.y = sTown.y;
+  gSpec.players[0].resources = { gold: 9000, wood: 20, ore: 20, crystal: 20, gems: 20 };
+  const lockedBefore =
+    !townCanRecruitUnit(sTown, "alchemist") &&
+    !townCanRecruitUnit(sTown, "automaton") &&
+    !townCanRecruitUnit(sTown, "inquisitor");
+  sTown.economy = {
+    slots: [
+      { chain: "refinery", tier: 2, building: null },
+      { chain: "forge", tier: 2, building: null },
+      { chain: "cathedral", tier: 2, building: null },
+      null,
+      null,
+      null,
+    ],
+    tax: "normal",
+    order: 25,
+    edict: "none",
+    edictCooldownUntilDay: 0,
+    rebelCooldown: 0,
+  };
+  sTown.pool.alchemist = 4;
+  sTown.pool.automaton = 2;
+  sTown.pool.inquisitor = 3;
+  const unlockedAfter =
+    getTownRecruitableUnits(sTown).includes("alchemist") &&
+    getTownRecruitableUnits(sTown).includes("automaton") &&
+    getTownRecruitableUnits(sTown).includes("inquisitor");
+  gSpec = openTown(gSpec, sTown.id);
+  gSpec = recruit(gSpec, "alchemist", 2);
+  gSpec = recruit(gSpec, "automaton", 1);
+  gSpec = recruit(gSpec, "inquisitor", 2);
+  const hiredAll3 =
+    gSpec.players[0].hero.army.some((s) => s.unitId === "alchemist" && s.count === 2) &&
+    gSpec.players[0].hero.army.some((s) => s.unitId === "automaton" && s.count === 1) &&
+    gSpec.players[0].hero.army.some((s) => s.unitId === "inquisitor" && s.count === 2);
+
+  // Prüfe preview() === strike() & abilityPreview() === useUnitAbility() für alle 3 neuen Einheiten
+  let specParityOk = true;
+  for (const specId of ["alchemist", "automaton", "inquisitor"] as const) {
+    const gc = startTestCombat(195, [{ unitId: specId, count: 4 }], [{ unitId: "ogre", count: 5 }]);
+    const foeIdx = gc.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+    // Stelle sicher, dass unsere Einheit am Zug ist
+    gc.combat!.cursor = 0;
+    gc.combat!.order = [0, foeIdx];
+    const p = preview(gc, foeIdx);
+    const afterAtk = attackTarget(gc, foeIdx);
+    const actDmg = afterAtk.combat?.lastAction?.dmg ?? -1;
+    if (!p || p.hit !== actDmg) specParityOk = false;
+
+    const ap = abilityPreview(gc, foeIdx);
+    const afterAb = useUnitAbility(gc, foeIdx);
+    const abDmg = afterAb.combat?.lastAction?.dmg ?? -1;
+    if (!ap || ap.hit !== abDmg) specParityOk = false;
+
+    if (specId === "inquisitor" && afterAb.combat?.exposed !== foeIdx) specParityOk = false;
+  }
+
+  // Automaton ist immun gegen Blutung & Brand
+  let gAuto = startTestCombat(196, [{ unitId: "automaton", count: 12 }], [{ unitId: "ogre", count: 12 }]);
+  gAuto.combat!.units[0].bleeding = 3;
+  gAuto.combat!.units[0].burning = 3;
+  gAuto.combat!.cursor = 0;
+  gAuto.combat!.order = [0, 1];
+  let autoSteps = 0;
+  while (gAuto.mode === "combat" && gAuto.combat && gAuto.combat.round === 1 && autoSteps++ < 6) {
+    const act = gAuto.combat.units[gAuto.combat.order[gAuto.combat.cursor]];
+    gAuto = act?.side === 0 ? attackTarget(gAuto, 1) : aiStrike(gAuto);
+  }
+  const autoUnitAfter = gAuto.combat?.units[0];
+  const autoImmuneOk = autoUnitAfter != null && gAuto.combat!.round >= 2 && (autoUnitAfter.bleeding ?? 0) === 0 && (autoUnitAfter.burning ?? 0) === 0;
+
+  check(
+    "Pass 16 Spezial-Einheiten: Alchemist, Automat & Inquisitorin (T2-Unlock, preview===strike, Fähigkeiten & Immunität)",
+    lockedBefore && unlockedAfter && hiredAll3 && specParityOk && autoImmuneOk,
+    `locked=${lockedBefore}, unlocked=${unlockedAfter}, hired=${hiredAll3}, parity=${specParityOk}, autoImm=${autoImmuneOk}`
+  );
+
+  // 193. Richter E3: Gnosis-Kerne (4 Kerne, max 1 Kern/Artefakt, kein Duplikat, Clean-Sell löscht Kern/Tier/Überladung)
+  let gCore = newGame(197, "foe", 60, "kronmark");
+  gCore.mode = "map";
+  gCore.players[0].resources = { gold: 5000, wood: 10, ore: 10, crystal: 10, gems: 10 };
+  gCore.players[0].hero.bag = ["sword"];
+  const fourCoresDefined = GNOSIS_CORE_IDS.length === 4 && MAX_GNOSIS_CORES_PER_ARTIFACT === 1;
+  gCore = socketGnosisCore(gCore, "sword", "nigredo_lens");
+  const socketed1 = gCore.players[0].hero.gearCores?.sword === "nigredo_lens";
+  const goldBeforeDup = gCore.players[0].resources.gold;
+  const dupBlocked = socketGnosisCore(gCore, "sword", "nigredo_lens").players[0].resources.gold === goldBeforeDup;
+  gCore = socketGnosisCore(gCore, "sword", "blood_sigil");
+  const replacedMax1 = gCore.players[0].hero.gearCores?.sword === "blood_sigil";
+  gCore = toggleArtifactOvercharge(gCore, "sword");
+  const overchargedSet = gCore.players[0].hero.gearOvercharged?.sword === true;
+  gCore = sellGear(gCore, "sword");
+  const cleanSellOk =
+    !gCore.players[0].hero.bag.includes("sword") &&
+    gCore.players[0].hero.gearCores?.sword === undefined &&
+    gCore.players[0].hero.gearOvercharged?.sword === undefined &&
+    gCore.players[0].hero.gearTiers?.sword === undefined &&
+    gCore.players[0].hero.gearSellCap?.sword === undefined;
+
+  check(
+    "Pass 16 Reliquiar-Kerne: 4 Gnosis-Kerne, Max-1-Limit, Duplikat-Sperre & Clean-Sell (Richter E3)",
+    fourCoresDefined && socketed1 && dupBlocked && replacedMax1 && overchargedSet && cleanSellOk,
+    `sock=${socketed1}, dupBlk=${dupBlocked}, max1=${replacedMax1}, cleanSell=${cleanSellOk}`
+  );
+
+  // 194. Richter E3: 2->1 Artefakt-Transmutation (T1+T1->T2, T2+T2->T3) & Verkaufswert <= 85 % Summe beider Ausgangsteile
+  let gTr = newGame(198, "foe", 60, "kronmark");
+  gTr.mode = "map";
+  gTr.players[0].resources = { gold: 5000, wood: 10, ore: 10, crystal: 10, gems: 10 };
+  // Asymmetrisches Paar: banner (950G) + glass (550G) -> sell(banner)=475, sell(glass)=275, Summe=750, 85%=637
+  gTr.players[0].hero.bag = ["banner", "glass"];
+  const sumBefore = gearSellValue(gTr.players[0].hero, "banner") + gearSellValue(gTr.players[0].hero, "glass");
+  const maxAllowedSell = Math.floor(sumBefore * TRANSMUTE_SELL_CAP_RATIO);
+  gTr = transmuteArtifacts(gTr, "banner", "glass");
+  const sellAfterT2 = gearSellValue(gTr.players[0].hero, "banner");
+  const t2Ok =
+    gTr.players[0].hero.gearTiers?.banner === 2 &&
+    !gTr.players[0].hero.bag.includes("glass") &&
+    sellAfterT2 <= maxAllowedSell;
+
+  // Fehlklick-Schutz: Angelegtes Artefakt darf nicht transmutiert werden
+  gTr.players[0].hero.worn = { weapon: "sword" };
+  gTr.players[0].hero.bag = ["mace"];
+  const equippedProtected = transmuteArtifacts(gTr, "sword", "mace").players[0].hero.bag.includes("mace");
+
+  // Transmutiertes T2-Schwert gibt +1 Angriff beim Tragen
+  const atkBase = attackOf(gTr.players[0].hero);
+  gTr.players[0].hero.gearTiers = { ...(gTr.players[0].hero.gearTiers ?? {}), sword: 2 };
+  const atkT2 = attackOf(gTr.players[0].hero);
+
+  check(
+    "Pass 16 Transmutation: 2->1 deterministisch, Verkaufswert <= 85 % Summe & Fehlklick-Schutz (Richter E3)",
+    t2Ok && equippedProtected && atkT2 === atkBase + 1,
+    `sellAfter=${sellAfterT2}, max85=${maxAllowedSell}, eqProt=${equippedProtected}, atkDelta=${atkT2 - atkBase}`
+  );
+
+  // 195. Richter E3: Deterministische Okkulte Überladung in preview() === strike(), abilityPreview() === useUnitAbility() & spellPreview() === castSpell()
+  let gOv = startTestCombat(199, [{ unitId: "pike", count: 10 }], [{ unitId: "ogre", count: 5 }]);
+  gOv.players[0].hero.worn = { weapon: "sword" };
+  gOv.players[0].hero.gearOvercharged = { sword: true };
+  gOv.players[0].hero.spells = ["bolt"];
+  gOv.players[0].hero.mana = 20;
+  gOv.combat!.cursor = 0;
+  gOv.combat!.order = [0, 1];
+
+  const prevOv = preview(gOv, 1)!;
+  const attHpBefore = (gOv.combat!.units[0].count - 1) * unitHealth("pike") + gOv.combat!.units[0].topHp;
+  const afterOvStrike = attackTarget(gOv, 1);
+  const strikeDmgOv = afterOvStrike.combat!.lastAction!.dmg;
+  const strikeBackOv = afterOvStrike.combat!.lastAction!.backDmg;
+  const attHpAfter = (afterOvStrike.combat!.units[0].count - 1) * unitHealth("pike") + afterOvStrike.combat!.units[0].topHp;
+  const actualSelfBurn = attHpBefore - attHpAfter - strikeBackOv;
+  const strikeOvParity =
+    heroHasOvercharge(gOv.players[0].hero) &&
+    (prevOv.overchargeBurn ?? 0) > 0 &&
+    prevOv.hit === strikeDmgOv &&
+    prevOv.overchargeBurn === actualSelfBurn;
+
+  // Spell-Überladung Parität
+  const spPrev = spellPreview(gOv, "bolt", 1)!;
+  const afterBolt = castSpell(gOv, "bolt", 1);
+  const boltParity =
+    spPrev.dmg != null &&
+    spPrev.dmg === afterBolt.combat!.lastAction!.dmg &&
+    (spPrev.overchargeBurn ?? 0) > 0;
+
+  // Nie die letzte Einheit töten (stoppt bei 1 HP)
+  const last1Hp = computeOverchargeBurn({ ...gOv.combat!.units[0], count: 1, topHp: 1 }, gOv.players[0].hero) === 0;
+
+  check(
+    "Pass 16 Okkulte Überladung: 100 % Determinismus in preview()===strike(), Zauber-Parität & 1-LP-Schutz (Richter E3)",
+    strikeOvParity && boltParity && last1Hp,
+    `strikeParity=${strikeOvParity} (prevBurn=${prevOv.overchargeBurn}, actBurn=${actualSelfBurn}), bolt=${boltParity}, last1Hp=${last1Hp}`
+  );
+
+  // 196. Richter E4: Save/Load-Invarianz & Legacy-Migration alter kronmark-v2-Saves ohne Pass-16-Felder
+  let gS16 = newGame(200, "foe", 60, "kronmark");
+  gS16.mode = "map";
+  gS16.players[0].resources = { gold: 5000, wood: 10, ore: 10, crystal: 10, gems: 10 };
+  gS16.players[0].hero.army = [{ unitId: "pike", count: 8, xp: 280, rank: 3, evolution: "ash_lancer" }];
+  gS16.players[0].hero.bag = ["sword", "mace"];
+  gS16 = socketGnosisCore(gS16, "sword", "archon_coil");
+  gS16 = transmuteArtifacts(gS16, "sword", "mace");
+  gS16 = toggleArtifactOvercharge(gS16, "sword");
+  saveGame(gS16);
+  const loaded16 = loadGame()!;
+  const rt16Ok =
+    loaded16 != null &&
+    loaded16.players[0].hero.army[0].xp === 280 &&
+    loaded16.players[0].hero.army[0].rank === 3 &&
+    loaded16.players[0].hero.army[0].evolution === "ash_lancer" &&
+    loaded16.players[0].hero.gearCores?.sword === "archon_coil" &&
+    loaded16.players[0].hero.gearTiers?.sword === 2 &&
+    loaded16.players[0].hero.gearOvercharged?.sword === true;
+
+  const raw16 = JSON.parse(localStorage.getItem(SAVE_KEY)!);
+  for (const p of raw16.players) {
+    for (const s of p.hero.army) {
+      delete s.xp;
+      delete s.rank;
+      delete s.evolution;
+    }
+    delete p.hero.gearTiers;
+    delete p.hero.gearCores;
+    delete p.hero.gearOvercharged;
+    delete p.hero.gearSellCap;
+  }
+  localStorage.setItem(SAVE_KEY, JSON.stringify(raw16));
+  const legacy16 = loadGame()!;
+  const legacyProg = getStackProgression(legacy16?.players[0].hero.army[0]);
+  const legacy16Ok =
+    legacy16 != null &&
+    legacyProg.rank === 1 &&
+    legacyProg.xp === 0 &&
+    legacyProg.evolution === null &&
+    !heroHasOvercharge(legacy16.players[0].hero) &&
+    !heroHasCore(legacy16.players[0].hero, "archon_coil");
+
+  check(
+    "Pass 16 Save/Load-Invarianz & Abwärtskompatibilität alter kronmark-v2-Saves (Richter E4)",
+    rt16Ok && legacy16Ok,
+    `rt16=${rt16Ok}, legacy16=${legacy16Ok}`
   );
 }
 
