@@ -24,6 +24,8 @@ import {
   waitTurn,
   aiStrike,
   aiEvaluateTarget,
+  AI_PROP_SPEC,
+  aiChooseProp,
   turnQueue,
   initiative,
   invokeRelic,
@@ -7211,5 +7213,233 @@ function totalHp(u: Combatant) {
     );
   }
 }
+
+// ── Taktik-KI Arena-Objekte (aiChooseProp & aiStrike-Integration) ──
+{
+  const makeAiPropCombat = (
+    seed: number,
+    difficulty: "relaxed" | "kronmark" | "iron",
+    props: Array<{ id: string; kind: "oil_barrel" | "water_cask" | "rune_pylon" | "crumbling_pillar" | "siege_gate"; side: 0 | 1; intact: boolean; allyAura?: boolean }>,
+    opts?: {
+      playerArmy?: Array<{ unitId: "pike" | "bow" | "rider" | "wolf" | "ogre" | "wyrm"; count: number }>;
+      enemyArmy?: Array<{ unitId: "pike" | "bow" | "rider" | "wolf" | "ogre" | "wyrm"; count: number }>;
+      surfaces?: { 0: "none" | "fire" | "water" | "oil" | "steam" | "electrified"; 1: "none" | "fire" | "water" | "oil" | "steam" | "electrified" };
+      enemyBurning?: boolean;
+      asBoss?: boolean;
+    }
+  ) => {
+    let g = newGame(seed, "foe", 60, difficulty);
+    g.mode = "map";
+    const h = g.players[0].hero;
+    const pArmy = opts?.playerArmy ?? [{ unitId: "pike", count: 14 }];
+    const eArmy = opts?.enemyArmy ?? [{ unitId: "pike", count: 6 }];
+    h.army = pArmy.map((s) => ({ ...s }));
+    let tx: number;
+    let ty: number;
+    if (opts?.asBoss && g.lord) {
+      g.lord.alive = true;
+      g.lord.army = eArmy.map((s) => ({ ...s }));
+      tx = g.lord.x;
+      ty = g.lord.y;
+    } else {
+      const m = g.monsters[0]!;
+      m.army = eArmy.map((s) => ({ ...s }));
+      tx = m.x;
+      ty = m.y;
+    }
+    const hx = tx > 0 ? tx - 1 : tx + 1;
+    const hy = ty;
+    h.x = hx;
+    h.y = hy;
+    h.mp = Math.max(12, h.maxMp);
+    g.terrain[hy * g.w + hx] = "grass";
+    g.terrain[ty * g.w + tx] = "grass";
+    g.monsters = g.monsters.filter((mo) => !(mo.x === hx && mo.y === hy) && (opts?.asBoss ? !(mo.x === tx && mo.y === ty) : true));
+    g.seen[0][hy * g.w + hx] = true;
+    g.seen[0][ty * g.w + tx] = true;
+    g = tryMove(g, tx, ty);
+    const c = g.combat!;
+    const aiIdx = c.units.findIndex((u) => u.side === 1 && u.count > 0);
+    const plIdx = c.units.findIndex((u) => u.side === 0 && u.count > 0);
+    c.order = [aiIdx, plIdx];
+    c.cursor = 0;
+    c.units[aiIdx].acted = false;
+    c.units[aiIdx].waited = true; // verhindert Abwarten-Zug
+    c.units[aiIdx].abilityCd = 2; // verhindert Fähigkeits-Vorrang
+    if (opts?.enemyBurning) c.units[aiIdx].burning = 2;
+    if (props.length > 0) c.props = props.map((p) => ({ ...p }));
+    c.surfaces = opts?.surfaces ? { ...opts.surfaces } : { 0: "none", 1: "none" };
+    return g;
+  };
+
+  // 263. Determinismus, Tie-Break & Schwierigkeits-Guard (relaxed => null, kronmark/iron => wählt bestes Prop)
+  const gRelaxed = makeAiPropCombat(401, "relaxed", [
+    { id: "oil-a", kind: "oil_barrel", side: 0, intact: true },
+  ]);
+  const gKron = makeAiPropCombat(401, "kronmark", [
+    { id: "oil-b", kind: "oil_barrel", side: 0, intact: true },
+    { id: "oil-a", kind: "oil_barrel", side: 0, intact: true },
+  ]);
+  const gIron = makeAiPropCombat(401, "iron", [
+    { id: "oil-b", kind: "oil_barrel", side: 0, intact: true },
+    { id: "oil-a", kind: "oil_barrel", side: 0, intact: true },
+  ]);
+  const cRelaxed = aiChooseProp(gRelaxed);
+  const cKron1 = aiChooseProp(gKron);
+  const cKron2 = aiChooseProp(gKron);
+  const cIron = aiChooseProp(gIron);
+  check(
+    "KI Arena-Props Determinismus & Schwierigkeits-Guard: relaxed=null, kronmark/iron wählt & Tie-Break über prop.id",
+    cRelaxed === null &&
+      cKron1 !== null &&
+      cKron1.propId === "oil-a" &&
+      cKron1.score >= AI_PROP_SPEC.minScore &&
+      JSON.stringify(cKron1) === JSON.stringify(cKron2) &&
+      cIron !== null &&
+      cIron.propId === "oil-a" &&
+      cIron.score > cKron1.score,
+    JSON.stringify({ cRelaxed, cKron1, cIron })
+  );
+
+  // 264. Friendly-Fire-Schutz, Festungstor-/Aura-Schutz & taktisches Wasserfass-Löschen
+  const gFf = makeAiPropCombat(403, "kronmark", [
+    { id: "self-oil", kind: "oil_barrel", side: 1, intact: true },
+    { id: "own-gate", kind: "siege_gate", side: 1, intact: true },
+    { id: "own-aura-pylon", kind: "rune_pylon", side: 1, intact: true, allyAura: true },
+  ]);
+  const cFf = aiChooseProp(gFf);
+  const gExtinguish = makeAiPropCombat(
+    405,
+    "kronmark",
+    [{ id: "self-water", kind: "water_cask", side: 1, intact: true }],
+    { surfaces: { 0: "none", 1: "fire" }, enemyBurning: true }
+  );
+  const cExt = aiChooseProp(gExtinguish);
+  check(
+    "KI Arena-Props Friendly-Fire-, Tor- & Aura-Schutz (Eigenbeschuss abgelehnt, Brand-Löschen genutzt)",
+    cFf === null &&
+      cExt !== null &&
+      cExt.propId === "self-water" &&
+      cExt.propKind === "water_cask" &&
+      cExt.surface === "steam" &&
+      cExt.friendlyDmg === 0,
+    JSON.stringify({ cFf, cExt })
+  );
+
+  // 265. 100 % Parität zwischen aiChooseProp(g) und tatsächlicher Ausführung durch aiStrike(g)
+  const gPar = makeAiPropCombat(
+    409,
+    "kronmark",
+    [
+      { id: "chain-oil-1", kind: "oil_barrel", side: 0, intact: true },
+      { id: "chain-oil-2", kind: "oil_barrel", side: 0, intact: true },
+    ],
+    {
+      playerArmy: [{ unitId: "pike", count: 16 }],
+      enemyArmy: [{ unitId: "pike", count: 4 }],
+    }
+  );
+  const propPick = aiChooseProp(gPar);
+  const gAfterAiProp = aiStrike(gPar);
+  const laProp = gAfterAiProp.combat?.lastAction;
+  const pAfter1 = gAfterAiProp.combat?.props?.find((p) => p.id === propPick?.propId);
+  check(
+    "KI Arena-Props 100 % Parität: aiChooseProp() === aiStrike() (dmg, killed, surface, chainIds, intact=false)",
+    propPick !== null &&
+      laProp !== undefined &&
+      laProp.kind === "prop" &&
+      laProp.ranged === true &&
+      laProp.backDmg === 0 &&
+      laProp.dmg === propPick.dmg &&
+      laProp.killed === propPick.killed &&
+      laProp.killedAll === propPick.killedAll &&
+      laProp.propKind === propPick.propKind &&
+      laProp.surface === propPick.surface &&
+      JSON.stringify(laProp.chainIds) === JSON.stringify(propPick.chainIds) &&
+      pAfter1?.intact === false,
+    JSON.stringify({ propPick, laProp, intact: pAfter1?.intact })
+  );
+
+  // 266. Calder-Bosskampf mit rune_pylon auf Calders Seite + bestehende Spieler-Parität propPreview()===triggerArenaProp()
+  const gBossProp = makeAiPropCombat(419, "kronmark", [], {
+    asBoss: true,
+    playerArmy: [
+      { unitId: "pike", count: 18 },
+      { unitId: "bow", count: 8 },
+    ],
+    enemyArmy: [{ unitId: "pike", count: 5 }],
+  });
+  const bossPylon = gBossProp.combat!.props!.find((p) => p.id === "boss-pylon-0" && p.kind === "rune_pylon" && p.side === 1);
+  // 266a: Spieler-Parität unverändert (att.side === 0)
+  const gPlayerTurn = structuredClone(gBossProp);
+  const plUnitIdx = gPlayerTurn.combat!.units.findIndex((u) => u.side === 0 && u.count > 0);
+  const calderUnitIdx = gPlayerTurn.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+  gPlayerTurn.combat!.order = [plUnitIdx, calderUnitIdx];
+  gPlayerTurn.combat!.cursor = 0;
+  const pvPlayerPylon = propPreview(gPlayerTurn, "boss-pylon-0");
+  const afterPlayerPylon = triggerArenaProp(gPlayerTurn, "boss-pylon-0");
+  const laPlayerPylon = afterPlayerPylon.combat?.lastAction;
+  // 266b: Calder-KI kanalisiert boss-pylon-0 auf Spielerseite (side 0) mit 0 Eigenbeschuss
+  const gCalderTurn = structuredClone(gBossProp);
+  gCalderTurn.combat!.order = [calderUnitIdx, plUnitIdx];
+  gCalderTurn.combat!.cursor = 0;
+  gCalderTurn.combat!.units[calderUnitIdx].acted = false;
+  gCalderTurn.combat!.units[calderUnitIdx].waited = true;
+  gCalderTurn.combat!.units[calderUnitIdx].abilityCd = 2;
+  gCalderTurn.combat!.surfaces = { 0: "water", 1: "none" };
+  gCalderTurn.combat!.props = [structuredClone(bossPylon!)];
+  const calderPick = aiChooseProp(gCalderTurn);
+  const calderCountBefore = gCalderTurn.combat!.units[calderUnitIdx].count;
+  const gAfterCalderPylon = aiStrike(gCalderTurn);
+  const laCalderPylon = gAfterCalderPylon.combat?.lastAction;
+  check(
+    "Calder-Bosskampf rune_pylon (side=1): Spieler-Parität propPreview===triggerArenaProp & Calder kanalisiert Archonten-Blitz auf side=0",
+    bossPylon !== undefined &&
+      pvPlayerPylon !== null &&
+      laPlayerPylon?.kind === "prop" &&
+      laPlayerPylon.dmg === pvPlayerPylon.dmg &&
+      laPlayerPylon.killed === pvPlayerPylon.killed &&
+      calderPick !== null &&
+      calderPick.propId === "boss-pylon-0" &&
+      calderPick.friendlyDmg === 0 &&
+      calderPick.surface === "electrified" &&
+      laCalderPylon?.kind === "prop" &&
+      laCalderPylon.dmg === calderPick.dmg &&
+      laCalderPylon.killed === calderPick.killed &&
+      gAfterCalderPylon.combat?.surfaces?.[0] === "electrified" &&
+      gAfterCalderPylon.combat?.units[calderUnitIdx].count === calderCountBefore,
+    JSON.stringify({
+      playerParity: [pvPlayerPylon?.dmg, laPlayerPylon?.dmg, pvPlayerPylon?.killed, laPlayerPylon?.killed],
+      calderPick,
+      laCalderPylon,
+      surf0: gAfterCalderPylon.combat?.surfaces?.[0],
+    })
+  );
+
+  // 267. Abwärtskompatibilität kronmark-v2 Save/Load Roundtrip nach KI-Prop-Zug & Alt-Save ohne props
+  const rawAiPropSave = exportSaveJson(gAfterAiProp);
+  const loadedAiProp = importSaveJson(rawAiPropSave);
+  const legacyNoPropsObj = JSON.parse(rawAiPropSave);
+  if (legacyNoPropsObj.combat) {
+    delete legacyNoPropsObj.combat.props;
+    delete legacyNoPropsObj.combat.surfaces;
+  }
+  const loadedLegacyNoProps = importSaveJson(JSON.stringify(legacyNoPropsObj));
+  check(
+    "KI Arena-Props kronmark-v2 Abwärtskompatibilität: Save/Load Roundtrip & Alt-Save ohne props/surfaces sicher",
+    loadedAiProp !== null &&
+      loadedAiProp.combat?.lastAction?.kind === "prop" &&
+      loadedAiProp.combat?.lastAction?.dmg === laProp?.dmg &&
+      loadedAiProp.combat?.props?.find((p) => p.id === propPick?.propId)?.intact === false &&
+      loadedLegacyNoProps !== null &&
+      aiChooseProp(loadedLegacyNoProps) === null,
+    JSON.stringify({
+      rtKind: loadedAiProp?.combat?.lastAction?.kind,
+      rtDmg: loadedAiProp?.combat?.lastAction?.dmg,
+      legacyOk: loadedLegacyNoProps !== null,
+    })
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

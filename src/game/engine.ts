@@ -1364,7 +1364,7 @@ export function diagnoseTileReach(state: Game, x: number, y: number): TileReachD
 
 function nearTown(g: Game, town: Town) {
   const h = g.players[town.owner].hero;
-  return Math.abs(h.x - town.x) + Math.abs(h.y - town.y) <= 1 && g.turn === town.owner;
+  return manhattan(h, town) <= 1 && g.turn === town.owner;
 }
 
 export function canPay(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>) {
@@ -1491,7 +1491,7 @@ function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
       side,
       unitId: s.unitId,
       count: s.count,
-      topHp: unitHealth(s.unitId, s.upgraded, s.branch, s),
+      topHp: unitMaxHp(s),
       acted: false,
       retaliated: false,
       waited: false,
@@ -1717,7 +1717,7 @@ function living(c: Combat, side: 0 | 1) {
 
 function applyDamage(target: Combatant, amount: number) {
   let left = amount;
-  const max = unitHealth(target.unitId, target.upgraded, target.branch, target);
+  const max = unitMaxHp(target);
   if (target.topHp <= 0) target.topHp = max;
   while (left > 0 && target.count > 0) {
     if (left >= target.topHp) {
@@ -1860,7 +1860,7 @@ export function heroHasOvercharge(h: Hero | null | undefined): boolean {
 
 export function computeOverchargeBurn(u: Combatant, h: Hero | null | undefined): number {
   if (!heroHasOvercharge(h) || u.count <= 0) return 0;
-  const maxUnitHp = unitHealth(u.unitId, u.upgraded, u.branch, u);
+  const maxUnitHp = unitMaxHp(u);
   const totalHp = (u.count - 1) * maxUnitHp + Math.max(1, u.topHp);
   if (totalHp <= OVERCHARGE_SPEC.minSurvivingHp) return 0;
   const raw = Math.max(OVERCHARGE_SPEC.minSelfBurnDmg, Math.round(totalHp * OVERCHARGE_SPEC.selfBurnPct));
@@ -1974,7 +1974,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   let day1DmgBonus = 0;
   if (owner?.traits?.includes("bloodblade") && !A.ranged) day1DmgBonus += 0.1;
   if (owner?.traits?.includes("deadeye") && A.ranged) day1DmgBonus += 0.15;
-  const defMaxUnitHp = unitHealth(def.unitId, def.upgraded, def.branch, def);
+  const defMaxUnitHp = unitMaxHp(def);
   const defWounded = def.topHp < defMaxUnitHp;
   if (owner?.doctrine === "ash_inquisitor" && defWounded) day1DmgBonus += 0.1;
   heroPct += Math.min(0.15, day1DmgBonus);
@@ -2118,7 +2118,7 @@ function advance(c: Combat, seed?: number, g?: Game) {
           if (m < 0 && moraleRoll(seed, c.round, u.unitId, u.side, m) === "low") {
             u.moraleDone = true;
             u.acted = true;
-            c.log = [`Schlechte Moral: ${UNITS[u.unitId].name} setzt aus.`, ...c.log].slice(0, 8);
+            pushCombatLog(c, `Schlechte Moral: ${UNITS[u.unitId].name} setzt aus.`);
             c.cursor += 1;
             continue;
           }
@@ -2151,22 +2151,22 @@ function advance(c: Combat, seed?: number, g?: Game) {
         u.burning = 0;
       }
       if (!immuneDoT && (u.bleeding ?? 0) > 0) {
-        const bd = Math.max(1, Math.round(unitHealth(u.unitId, u.upgraded, u.branch, u) * 0.08));
+        const bd = Math.max(1, Math.round(unitMaxHp(u) * 0.08));
         applyDamage(u, bd);
         u.bleeding = Math.max(0, (u.bleeding ?? 0) - 1);
-        c.log = [`Blutung: ${unitLabel(u.unitId, u.upgraded)} verliert ${bd} LP.`, ...c.log].slice(0, 8);
+        pushCombatLog(c, `Blutung: ${unitLabel(u.unitId, u.upgraded)} verliert ${bd} LP.`);
       }
       const onFire = surfaceOf(c, u.side) === "fire";
       if (!immuneDoT && u.count > 0 && (u.burning ?? 0) > 0) {
-        const fd = Math.max(1, Math.round(unitHealth(u.unitId, u.upgraded, u.branch, u) * 0.1 * (onFire ? 1.1 : 1)));
+        const fd = Math.max(1, Math.round(unitMaxHp(u) * 0.1 * (onFire ? 1.1 : 1)));
         applyDamage(u, fd);
         u.burning = Math.max(0, (u.burning ?? 0) - 1);
-        c.log = [`Brand: ${unitLabel(u.unitId, u.upgraded)} verliert ${fd} LP.`, ...c.log].slice(0, 8);
+        pushCombatLog(c, `Brand: ${unitLabel(u.unitId, u.upgraded)} verliert ${fd} LP.`);
       }
       if (!immuneDoT && u.count > 0 && onFire) {
-        const sd = Math.max(1, Math.round(unitHealth(u.unitId, u.upgraded, u.branch, u) * 0.05));
+        const sd = Math.max(1, Math.round(unitMaxHp(u) * 0.05));
         applyDamage(u, sd);
-        c.log = [`Feuerfläche: ${unitLabel(u.unitId, u.upgraded)} verliert ${sd} LP.`, ...c.log].slice(0, 8);
+        pushCombatLog(c, `Feuerfläche: ${unitLabel(u.unitId, u.upgraded)} verliert ${sd} LP.`);
       }
     }
     if (u.count > 0) {
@@ -2196,7 +2196,7 @@ function advance(c: Combat, seed?: number, g?: Game) {
   c.order = orderOf(c.units);
   park();
   const first = activeUnit(c);
-  if (first) c.log = [`Runde ${c.round}: ${UNITS[first.unitId].name} (Initiative ${initiative(first)}).`, ...c.log].slice(0, 8);
+  if (first) pushCombatLog(c, `Runde ${c.round}: ${UNITS[first.unitId].name} (Initiative ${initiative(first)}).`);
 }
 
 function ownTown(g: Game, player: 0 | 1) {
@@ -2577,10 +2577,7 @@ function syncCalderBossPhase(c: Combat): boolean {
       u.haste = (u.haste ?? 0) + CALDER_BOSS_SPEC.enrageInitBonus;
     }
   }
-  c.log = [
-    `Phase II — Archonten-Zorn: ${c.bossState.lordName} entfesselt die Reserve-Siegel (+${CALDER_BOSS_SPEC.enrageAttackBonus} ANG, +${CALDER_BOSS_SPEC.enrageInitBonus} Init).`,
-    ...c.log,
-  ].slice(0, 8);
+  pushCombatLog(c, `Phase II — Archonten-Zorn: ${c.bossState.lordName} entfesselt die Reserve-Siegel (+${CALDER_BOSS_SPEC.enrageAttackBonus} ANG, +${CALDER_BOSS_SPEC.enrageInitBonus} Init).`);
   return true;
 }
 
@@ -2610,6 +2607,20 @@ function sideBonus(g: Game, side: 0 | 1, stat: "attack" | "defense") {
   return val;
 }
 
+function canMeleeKnockback(c: Combat, att: Combatant, def: Combatant, ranged: boolean, steps: number): boolean {
+  return !ranged && def.count > 0 && Boolean(c.grid) && att.x != null && att.y != null && def.x != null && def.y != null &&
+    (att.unitId === "automaton" || (att.unitId === "rider" && steps >= 2));
+}
+
+function knockbackTag(kb: KnockbackResult | undefined, movedLabel = "Rückstoß"): string {
+  if (!kb) return "";
+  if (kb.immuneReason) return "Standhaft";
+  if (kb.collision === "wall") return `Wand −${kb.impactDmgTarget}`;
+  if (kb.collision === "unit") return `Kollision −${kb.impactDmgTarget}`;
+  if (kb.collision === "prop") return "Fass-Aufprall";
+  return kb.moved ? movedLabel : "";
+}
+
 function strike(g: Game, att: Combatant, def: Combatant) {
   const c = g.combat!;
   const ranged = UNITS[att.unitId].ranged;
@@ -2629,7 +2640,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       return;
     }
     if (ap.fireDmg > 0) {
-      c.log = [`Feuerfeld: ${UNITS[att.unitId].name} nimmt ${ap.fireDmg} Anmarsch-Schaden.`, ...c.log].slice(0, 8);
+      pushCombatLog(c, `Feuerfeld: ${UNITS[att.unitId].name} nimmt ${ap.fireDmg} Anmarsch-Schaden.`);
     }
   }
   const volley = c.volley && att.side === 0 && ranged;
@@ -2698,7 +2709,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       att.bloodHealPctThisRound = 0;
     }
     if ((att.bloodHealPctThisRound ?? 0) < 0.1) {
-      const maxAttHp = unitHealth(att.unitId, att.upgraded, att.branch, att);
+      const maxAttHp = unitMaxHp(att);
       const healAmt = Math.max(1, Math.round(maxAttHp * 0.05));
       att.topHp = Math.min(maxAttHp, att.topHp + healAmt);
       att.bloodHealPctThisRound = Number(((att.bloodHealPctThisRound ?? 0) + 0.05).toFixed(2));
@@ -2707,26 +2718,26 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const overchargeBurn = computeOverchargeBurn(att, attOwner);
   if (overchargeBurn > 0) {
     applyDamage(att, overchargeBurn);
-    c.log = [`Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${overchargeBurn} Rückkopplungs-Brand.`);
   }
   let knockback: KnockbackResult | undefined;
-  const shouldKnockback = !ranged && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null && (att.unitId === "automaton" || (att.unitId === "rider" && approachSteps >= 2));
+  const shouldKnockback = canMeleeKnockback(c, att, def, ranged, approachSteps);
   if (shouldKnockback) {
     knockback = resolveKnockback(g, c, c.units.indexOf(def), { x: att.x!, y: att.y! }, att.side);
     if (knockback.collision === "wall") {
-      c.log = [`Wand-Aufprall: ${UNITS[def.unitId].name} erleidet ${knockback.impactDmgTarget} Schaden (Bloßgelegt).`, ...c.log].slice(0, 8);
+      pushCombatLog(c, `Wand-Aufprall: ${UNITS[def.unitId].name} erleidet ${knockback.impactDmgTarget} Schaden (Bloßgelegt).`);
     } else if (knockback.collision === "unit") {
-      c.log = [`Kollision: ${UNITS[def.unitId].name} (−${knockback.impactDmgTarget}) prallt auf Verbündete (−${knockback.impactDmgOther}).`, ...c.log].slice(0, 8);
+      pushCombatLog(c, `Kollision: ${UNITS[def.unitId].name} (−${knockback.impactDmgTarget}) prallt auf Verbündete (−${knockback.impactDmgOther}).`);
     } else if (knockback.collision === "prop" && knockback.triggeredPropId) {
-      c.log = [`Rückstoß sprengt Hindernis (${knockback.triggeredPropId})!`, ...c.log].slice(0, 8);
+      pushCombatLog(c, `Rückstoß sprengt Hindernis (${knockback.triggeredPropId})!`);
     } else if (knockback.moved) {
-      c.log = [`Rückstoß: ${UNITS[def.unitId].name} wird 1 Feld zurückgeworfen.`, ...c.log].slice(0, 8);
+      pushCombatLog(c, `Rückstoß: ${UNITS[def.unitId].name} wird 1 Feld zurückgeworfen.`);
     }
   }
-  const tags = [combo ? combo.label : "", flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "", (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "", (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß" : "") : ""].filter(Boolean).join(", ");
+  const tags = [combo ? combo.label : "", flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "", (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "", (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockbackTag(knockback)].filter(Boolean).join(", ");
   let backDmg = 0;
   const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
-  c.log = [line, ...c.log].slice(0, 8);
+  pushCombatLog(c, line);
   if (!ranged && !charge && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated) {
     def.retaliated = true;
     const attWarded = !!att.warded;
@@ -2734,7 +2745,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     if (attWarded) att.warded = false;
     backDmg = back;
     applyDamage(att, back);
-    c.log = [`Gegenschlag ${back}${attWarded ? " (Schild)" : ""}.`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Gegenschlag ${back}${attWarded ? " (Schild)" : ""}.`);
   }
   c.lastAction = {
     seq: (c.lastAction?.seq ?? 0) + 1,
@@ -2767,7 +2778,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     if (m > 0 && moraleRoll(g.seed, c.round, att.unitId, att.side, m) === "high") {
       att.moraleDone = true;
       att.acted = false;
-      c.log = [`Gute Moral! ${UNITS[att.unitId].name} zieht noch einmal.`, ...c.log].slice(0, 8);
+      pushCombatLog(c, `Gute Moral! ${UNITS[att.unitId].name} zieht noch einmal.`);
       return;
     }
   }
@@ -2846,7 +2857,7 @@ export function preview(
     notes.push(`Überladung −${overchargeBurn} LP`);
   }
   let knockback: KnockbackResult | undefined;
-  const shouldKnockback = !ranged && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null && (att.unitId === "automaton" || (att.unitId === "rider" && approachSteps >= 2));
+  const shouldKnockback = canMeleeKnockback(c, att, def, ranged, approachSteps);
   if (shouldKnockback) {
     knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
     if (knockback.immuneReason) notes.push("Standhaft");
@@ -2877,7 +2888,7 @@ export function waitTurn(state: Game): Game {
   att.waited = true;
   att.acted = true;
   c.lastAction = { seq: (c.lastAction?.seq ?? 0) + 1, kind: "wait", actorIdx: c.units.indexOf(att), targetIdx: null, dmg: 0, backDmg: 0, killed: 0 };
-  c.log = [`${UNITS[att.unitId].name} wartet.`, ...c.log].slice(0, 8);
+  pushCombatLog(c, `${UNITS[att.unitId].name} wartet.`);
   advance(c, g.seed, g);
   return g;
 }
@@ -2904,7 +2915,7 @@ export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number |
   const ab = UNIT_ABILITIES[att.unitId];
   if (!ab) return null;
   const unitIdx = c.units.indexOf(att);
-  const maxUnitHp = unitHealth(att.unitId, att.upgraded, att.branch, att);
+  const maxUnitHp = unitMaxHp(att);
   const diff = g.difficulty ?? "kronmark";
   // Difficulty scaling: on "relaxed", never in round 1 and only when weakened (<40% topHp or single unit left)
   if (diff === "relaxed") {
@@ -2935,7 +2946,7 @@ export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number |
   let bestScore = -1e9;
   for (const f of foes) {
     const u = f.u;
-    const totalHp = (u.count - 1) * unitHealth(u.unitId, u.upgraded, u.branch, u) + u.topHp;
+    const totalHp = stackTotalHp(u);
     const isRanged = UNITS[u.unitId].ranged;
     const flankBonus = diff === "iron" && isFlanking(c, att, u, heroForSide(g, 0)) ? 180 : 0;
     const combo = evaluateCombatCombo(c, u, ab.id);
@@ -3012,7 +3023,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
 
   const ranged = UNITS[att.unitId].ranged;
   const diff = g.difficulty ?? "kronmark";
-  const maxDefHp = unitHealth(def.unitId, def.upgraded, def.branch, def);
+  const maxDefHp = unitMaxHp(def);
   const hpBefore = (def.count - 1) * maxDefHp + def.topHp;
 
   let reachable = true;
@@ -3021,7 +3032,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
   if (!ranged && c.grid && att.x != null && att.y != null && def.x != null && def.y != null) {
     const attStartX = att.x;
     const attStartY = att.y;
-    const adjNow = Math.abs(att.x - def.x) + Math.abs(att.y - def.y) === 1;
+    const adjNow = manhattan(att, def) === 1;
     if (!adjNow) {
       const ap = applyApproachMove(sim, c, att, def);
       reachable = ap.movedTo !== null;
@@ -3054,14 +3065,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
   let knockbackBonus = 0;
   let extraTargetDmg = 0;
   const shouldKnockback =
-    !ranged &&
-    def.count > 0 &&
-    c.grid &&
-    att.x != null &&
-    att.y != null &&
-    def.x != null &&
-    def.y != null &&
-    (att.unitId === "automaton" || (att.unitId === "rider" && approachSteps >= 2));
+    canMeleeKnockback(c, att, def, ranged, approachSteps);
 
   if (shouldKnockback) {
     const hpAfterHit = (def.count - 1) * maxDefHp + def.topHp;
@@ -3134,6 +3138,116 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
   };
 }
 
+export const AI_PROP_SPEC = {
+  minScore: AI_SCORE_REACHABLE + 45,
+  overStrikeMargin: 40,
+  dmgWeight: 3.5,
+  killWeight: 28,
+  chainBonus: 55,
+  statusBonus: 60,
+  surfaceBonus: 50,
+  cleanseBonus: 60,
+  ironBonus: 35,
+  ffPenalty: 12,
+} as const;
+
+export interface AiPropChoice {
+  propId: string;
+  propKind: CombatPropKind;
+  score: number;
+  netScore: number;
+  dmg: number;
+  killed: number;
+  killedAll: boolean;
+  targetIdx: number | null;
+  surface: SurfaceId;
+  chainIds: string[];
+  friendlyDmg: number;
+  friendlyKilled: number;
+  statusTag?: string;
+}
+
+function sidePropStats(c: Combat, side: Side): [number, number, number, number, number] {
+  let hp = 0, cnt = 0, st = 0, brn = 0;
+  for (const u of c.units) {
+    if (u.side !== side || u.count <= 0) continue;
+    hp += stackTotalHp(u);
+    cnt += u.count;
+    st++;
+    if ((u.burning ?? 0) > 0) brn++;
+  }
+  const auras = (c.props ?? []).filter((p) => p.intact && p.allyAura && p.side === side).length;
+  return [hp, cnt, st, brn, auras];
+}
+
+export function aiChooseProp(g: Game): AiPropChoice | null {
+  if (g.mode !== "combat" || !g.combat) return null;
+  const c = g.combat;
+  const att = activeUnit(c);
+  const diff = g.difficulty ?? "kronmark";
+  if (!att || att.side !== 1 || att.count <= 0 || !c.props?.length || !living(c, 0) || diff === "relaxed") return null;
+
+  const f0 = sidePropStats(c, 0);
+  const s0 = sidePropStats(c, 1);
+  const fSurf0 = surfaceOf(c, 0);
+  const sSurf0 = surfaceOf(c, 1);
+  const sp = AI_PROP_SPEC;
+  const out: AiPropChoice[] = [];
+
+  for (const prop of c.props) {
+    if (!prop.intact || prop.kind === "siege_gate" || (prop.allyAura && prop.side === 1)) continue;
+    const sim = cloneCombatState(g);
+    const sc = sim.combat!;
+    const res = resolveArenaProp(sim, prop.id);
+    if (!res) continue;
+
+    const f1 = sidePropStats(sc, 0);
+    const s1 = sidePropStats(sc, 1);
+    const foeDmg = Math.max(0, f0[0] - f1[0]);
+    const foeKilled = Math.max(0, f0[1] - f1[1]);
+    const friendlyDmg = Math.max(0, s0[0] - s1[0]);
+    const friendlyKilled = Math.max(0, s0[1] - s1[1]);
+    if (friendlyKilled > 0 || s0[4] > s1[4] || (friendlyDmg > 0 && foeDmg <= friendlyDmg)) continue;
+
+    const cleanse = Math.max(0, s0[3] - s1[3]);
+    const fSurf1 = surfaceOf(sc, 0);
+    const sSurf1 = surfaceOf(sc, 1);
+    let net = foeDmg * sp.dmgWeight + foeKilled * sp.killWeight - friendlyDmg * sp.ffPenalty;
+    if (res.chainIds.length > 1) net += (res.chainIds.length - 1) * sp.chainBonus;
+    if (foeDmg > 0 && (res.statusTag === "burn" || res.statusTag === "exposed")) net += sp.statusBonus;
+    if ((fSurf1 === "fire" && fSurf0 !== "fire") || (fSurf1 === "electrified" && fSurf0 !== "electrified")) net += sp.surfaceBonus;
+    if (cleanse > 0) net += cleanse * sp.cleanseBonus;
+    if (sSurf0 === "fire" && sSurf1 === "steam") net += sp.surfaceBonus;
+    if (res.knockback && res.knockback.collision !== "none" && friendlyDmg === 0) net += sp.surfaceBonus;
+    if (diff === "iron" && (res.chainIds.length > 1 || res.statusTag || fSurf1 === "electrified" || cleanse > 0)) {
+      net += sp.ironBonus;
+    }
+
+    const netScore = Math.round(net);
+    if (netScore < sp.minScore - AI_SCORE_REACHABLE) continue;
+    const score = AI_SCORE_REACHABLE + (f1[2] < f0[2] ? AI_SCORE_KILL : 0) + netScore;
+    if (score < sp.minScore) continue;
+    out.push({
+      propId: prop.id,
+      propKind: res.propKind,
+      score,
+      netScore,
+      dmg: res.dmg,
+      killed: res.killed,
+      killedAll: res.killedAll,
+      targetIdx: res.targetIdx,
+      surface: res.surface,
+      chainIds: res.chainIds,
+      friendlyDmg,
+      friendlyKilled,
+      ...(res.statusTag ? { statusTag: res.statusTag } : {}),
+    });
+  }
+  if (!out.length) return null;
+  out.sort((a, b) => b.score - a.score || a.propId.localeCompare(b.propId));
+  return out[0];
+}
+
 export function aiStrike(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const peek = activeUnit(state.combat);
@@ -3147,7 +3261,7 @@ export function aiStrike(state: Game): Game {
   if (!att.waited && pending && fasterFoe) {
     att.waited = true;
     att.acted = true;
-    c.log = [`${UNITS[att.unitId].name} wartet die schnellere Seite ab.`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `${UNITS[att.unitId].name} wartet die schnellere Seite ab.`);
     advance(c, g.seed, g);
     return g;
   }
@@ -3166,9 +3280,17 @@ export function aiStrike(state: Game): Game {
   }
   if (!ranked.length) return state;
   ranked.sort((a, b) => b.score - a.score || a.targetIdx - b.targetIdx);
+  const propChoice = aiChooseProp(g);
+  if (
+    propChoice &&
+    propChoice.score >= Math.max(AI_PROP_SPEC.minScore, (ranked[0]?.score ?? 0) + AI_PROP_SPEC.overStrikeMargin)
+  ) {
+    const afterProp = commitArenaPropAction(g, c, att, propChoice.propId);
+    if (afterProp) return afterProp;
+  }
   const target = c.units[ranked[0].targetIdx];
   if (!UNITS[att.unitId].ranged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
-    const adjNow = Math.abs(att.x - target.x) + Math.abs(att.y - target.y) === 1;
+    const adjNow = manhattan(att, target) === 1;
     const approach = adjNow ? null : pickApproachCell(c, att, target);
     const anyFreeAdj = getOrthogonalNeighbors(target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
     if (!adjNow && !approach && !anyFreeAdj) {
@@ -3185,7 +3307,7 @@ export function aiStrike(state: Game): Game {
       }
       att.guard = true;
       att.acted = true;
-      c.log = [`${UNITS[att.unitId].name} rückt vor und geht in Schutzstellung.`, ...c.log].slice(0, 8);
+      pushCombatLog(c, `${UNITS[att.unitId].name} rückt vor und geht in Schutzstellung.`);
       advance(c, g.seed, g);
       return g;
     }
@@ -3327,7 +3449,7 @@ export function invokeRelic(state: Game): Game {
     if (!UNITS[att.unitId].ranged) return noted(state, "Salve nur aus einem Fernhaufen.");
     c.volley = true;
     c.relicUsed = true;
-    c.log = ["Salve liegt auf der Sehne.", ...c.log].slice(0, 8);
+    pushCombatLog(c, "Salve liegt auf der Sehne.");
     return g;
   }
   if (relic === "banner") {
@@ -3335,14 +3457,14 @@ export function invokeRelic(state: Game): Game {
     if (att.unitId !== "pike") return noted(state, "Ansturm nur mit Piken.");
     c.bannerStrike = true;
     c.relicUsed = true;
-    c.log = ["Das Banner geht vor.", ...c.log].slice(0, 8);
+    pushCombatLog(c, "Das Banner geht vor.");
     return g;
   }
   if (relic === "clover") {
     if (rank(h, "luck") < 1) return noted(state, "Erzwingen braucht Glück.");
     c.sureLuck = true;
     c.relicUsed = true;
-    c.log = ["Der Klee liegt auf dem nächsten Hieb.", ...c.log].slice(0, 8);
+    pushCombatLog(c, "Der Klee liegt auf dem nächsten Hieb.");
     return g;
   }
   return noted(state, "Diese Reliquie wirkt auf der Karte.");
@@ -3364,7 +3486,7 @@ export function brace(state: Game): Game {
   att.guard = true;
   att.acted = true;
   c.guardUsed = true;
-  c.log = [`${UNITS[att.unitId].name} hält.` , ...c.log].slice(0, 8);
+  pushCombatLog(c, `${UNITS[att.unitId].name} hält.` );
   advance(c, g.seed, g);
   return g;
 }
@@ -3387,165 +3509,93 @@ function hasMentalWard(c: Combat, side: Side): boolean {
   return c.units.some((u) => u.side === side && u.count > 0 && (u.psyAegis ?? 0) > 0);
 }
 
-export function resolveTelekinesisPush(
+type GridPushTuple = readonly [number, number, number, number, number, number, number, number, number, number, number, number];
+
+function resolveGridPush(
   g: Game,
   c: Combat,
   targetIdx: number,
   sourcePos: { x: number; y: number } | null,
-  actorSide: Side = 0,
-  resonanceTriggered = false,
+  actorSide: Side,
+  sp: GridPushTuple,
 ): KnockbackResult {
+  const [maxSteps, fallbackDx, wMin, wMax, wPct, uMin, uMax, uPct, oMin, oMax, oPct, bonus] = sp;
   const target = c.units[targetIdx];
-  const startX = target?.x ?? 0;
-  const startY = target?.y ?? 0;
-  const base: KnockbackResult = {
-    moved: false,
-    from: { x: startX, y: startY },
-    to: { x: startX, y: startY },
-    collision: "none",
-    impactDmgTarget: 0,
-    impactDmgOther: 0,
-  };
-  if (!c.grid || !target || target.count <= 0 || target.x == null || target.y == null) {
-    return base;
-  }
-  const vx = sourcePos ? startX - sourcePos.x : (target.side === 1 ? 1 : -1);
-  const vy = sourcePos ? startY - sourcePos.y : 0;
-  const [dx, dy]: [number, number] =
-    Math.abs(vx) >= Math.abs(vy)
-      ? [Math.sign(vx) || (target.side === 1 ? 1 : -1), 0]
-      : [0, Math.sign(vy) || 1];
-  const maxSteps =
-    target.unitId === "automaton" ? PSY_SPEC.telekinesisAutomatonPush : PSY_SPEC.telekinesisMaxPush;
-  const targetMaxHp = unitHealth(target.unitId, target.upgraded, target.branch, target);
-  const resBonusDmg = resonanceTriggered ? PSY_SPEC.resonanceTelekinesisBonusDmg : 0;
-
-  let curX = startX;
-  let curY = startY;
-  let moved = false;
+  const sx = target?.x ?? 0, sy = target?.y ?? 0;
+  const base: KnockbackResult = { moved: false, from: { x: sx, y: sy }, to: { x: sx, y: sy }, collision: "none", impactDmgTarget: 0, impactDmgOther: 0 };
+  if (!c.grid || !target || target.count <= 0 || target.x == null || target.y == null) return base;
+  const vx = sourcePos ? sx - sourcePos.x : fallbackDx;
+  const vy = sourcePos ? sy - sourcePos.y : 0;
+  const [dx, dy]: [number, number] = Math.abs(vx) >= Math.abs(vy) ? [Math.sign(vx) || fallbackDx, 0] : [0, Math.sign(vy) || 1];
+  const tMaxHp = unitMaxHp(target);
+  let cx = sx, cy = sy, moved = false, impactDmgTarget = 0, impactDmgOther = 0, fireStepDmg = 0, exposedApplied = false;
   let collision: KnockbackResult["collision"] = "none";
-  let impactDmgTarget = 0;
-  let impactDmgOther = 0;
   let otherUnitIdx: number | undefined;
   let triggeredPropId: string | undefined;
-  let exposedApplied = false;
-  let fireStepDmg = 0;
+
+  const wallHit = () => {
+    const d = Math.max(wMin, Math.min(wMax, Math.round(tMaxHp * wPct))) + bonus;
+    applyDamage(target, d);
+    impactDmgTarget += d;
+    if (target.count > 0) { c.exposed = targetIdx; exposedApplied = true; }
+  };
 
   for (let step = 0; step < maxSteps && target.count > 0; step++) {
-    const nx = curX + dx;
-    const ny = curY + dy;
-
-    // 1. Arena-Rand / Wand / Belagerungsmauer
+    const nx = cx + dx, ny = cy + dy;
     if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
-      const wallDmg =
-        Math.max(
-          PSY_SPEC.telekinesisWallMinDmg,
-          Math.min(PSY_SPEC.telekinesisWallMaxDmg, Math.round(targetMaxHp * PSY_SPEC.telekinesisWallDmgPct))
-        ) + resBonusDmg;
-      applyDamage(target, wallDmg);
-      impactDmgTarget += wallDmg;
-      collision = "wall";
-      if (target.count > 0) {
-        c.exposed = targetIdx;
-        exposedApplied = true;
-      }
-      break;
+      wallHit(); collision = "wall"; break;
     }
-
-    // 2. Kollision mit anderer lebender Einheit
-    const otherIdx = c.units.findIndex(
-      (u, idxU) => idxU !== targetIdx && u.count > 0 && u.x === nx && u.y === ny
-    );
-    if (otherIdx >= 0) {
-      const other = c.units[otherIdx];
-      const otherMaxHp = unitHealth(other.unitId, other.upgraded, other.branch, other);
-      const dmgTarget =
-        Math.max(
-          PSY_SPEC.telekinesisUnitTargetMinDmg,
-          Math.min(PSY_SPEC.telekinesisUnitTargetMaxDmg, Math.round(targetMaxHp * PSY_SPEC.telekinesisUnitTargetDmgPct))
-        ) + resBonusDmg;
-      const dmgOther = Math.max(
-        PSY_SPEC.telekinesisUnitOtherMinDmg,
-        Math.min(PSY_SPEC.telekinesisUnitOtherMaxDmg, Math.round(otherMaxHp * PSY_SPEC.telekinesisUnitOtherDmgPct))
-      );
-      applyDamage(target, dmgTarget);
-      applyDamage(other, dmgOther);
-      impactDmgTarget += dmgTarget;
-      impactDmgOther += dmgOther;
-      otherUnitIdx = otherIdx;
-      collision = "unit";
-      break;
+    const oi = c.units.findIndex((u, i) => i !== targetIdx && u.count > 0 && u.x === nx && u.y === ny);
+    if (oi >= 0) {
+      const other = c.units[oi];
+      const dT = Math.max(uMin, Math.min(uMax, Math.round(tMaxHp * uPct))) + bonus;
+      const dO = Math.max(oMin, Math.min(oMax, Math.round(unitMaxHp(other) * oPct)));
+      applyDamage(target, dT); applyDamage(other, dO);
+      impactDmgTarget += dT; impactDmgOther += dO; otherUnitIdx = oi; collision = "unit"; break;
     }
-
-    // 3. Kollision mit intaktem Hindernis / Prop
-    const tileIdx = ny * COMBAT_GRID_COLS + nx;
-    const tile = c.grid[tileIdx];
-    const prop = c.props?.find(
-      (p) => p.intact && ((tile?.propId && p.id === tile.propId) || (p.x === nx && p.y === ny))
-    );
+    const ti = ny * COMBAT_GRID_COLS + nx;
+    const tile = c.grid[ti];
+    const prop = c.props?.find((p) => p.intact && ((tile?.propId && p.id === tile.propId) || (p.x === nx && p.y === ny)));
     if (prop) {
-      const hpLeft = (prop.hp ?? 1) - 1;
-      prop.hp = hpLeft;
-      triggeredPropId = prop.id;
-      collision = "prop";
-      if (hpLeft <= 0) {
+      prop.hp = (prop.hp ?? 1) - 1;
+      triggeredPropId = prop.id; collision = "prop";
+      if (prop.hp <= 0) {
         prop.intact = false;
         if (tile) tile.propId = null;
-        const trig: "fire" | "water" | "lightning" | "physical" =
-          prop.kind === "oil_barrel"
-            ? "fire"
-            : prop.kind === "water_cask"
-              ? "water"
-              : prop.kind === "rune_pylon"
-                ? "lightning"
-                : "physical";
-        const chainRes = resolveSurfaceChain(g, c, tileIdx, trig, actorSide);
-        impactDmgTarget += chainRes.totalDamageByUnit[targetIdx] ?? 0;
-      } else {
-        const pillarDmg =
-          Math.max(
-            PSY_SPEC.telekinesisWallMinDmg,
-            Math.min(PSY_SPEC.telekinesisWallMaxDmg, Math.round(targetMaxHp * PSY_SPEC.telekinesisWallDmgPct))
-          ) + resBonusDmg;
-        applyDamage(target, pillarDmg);
-        impactDmgTarget += pillarDmg;
-        if (target.count > 0) {
-          c.exposed = targetIdx;
-          exposedApplied = true;
-        }
-      }
+        const trig = prop.kind === "oil_barrel" ? "fire" : prop.kind === "water_cask" ? "water" : prop.kind === "rune_pylon" ? "lightning" : "physical";
+        impactDmgTarget += resolveSurfaceChain(g, c, ti, trig, actorSide).totalDamageByUnit[targetIdx] ?? 0;
+      } else wallHit();
       break;
     }
-
-    // 4. Freie Zelle: 1 Feld verschieben
-    target.x = nx;
-    target.y = ny;
-    curX = nx;
-    curY = ny;
-    moved = true;
+    target.x = cx = nx; target.y = cy = ny; moved = true;
     if (tile?.surface === "fire" && target.count > 0) {
       const fd = fireStepDamage(g, target);
       applyDamage(target, fd);
-      fireStepDmg += fd;
-      impactDmgTarget += fd;
-      if (target.count > 0) {
-        target.burning = Math.max(target.burning ?? 0, 1);
-      }
+      fireStepDmg += fd; impactDmgTarget += fd;
+      if (target.count > 0) target.burning = Math.max(target.burning ?? 0, 1);
     }
   }
-
   return {
-    moved,
-    from: { x: startX, y: startY },
-    to: { x: curX, y: curY },
-    collision,
-    impactDmgTarget,
-    impactDmgOther,
+    moved, from: { x: sx, y: sy }, to: { x: cx, y: cy }, collision, impactDmgTarget, impactDmgOther,
     ...(otherUnitIdx !== undefined ? { otherUnitIdx } : {}),
     ...(triggeredPropId !== undefined ? { triggeredPropId } : {}),
     ...(exposedApplied ? { exposedApplied } : {}),
     ...(fireStepDmg > 0 ? { fireStepDmg } : {}),
   };
+}
+
+export function resolveTelekinesisPush(
+  g: Game, c: Combat, targetIdx: number, sourcePos: { x: number; y: number } | null, actorSide: Side = 0, resonanceTriggered = false,
+): KnockbackResult {
+  const t = c.units[targetIdx];
+  return resolveGridPush(g, c, targetIdx, sourcePos, actorSide, [
+    t?.unitId === "automaton" ? PSY_SPEC.telekinesisAutomatonPush : PSY_SPEC.telekinesisMaxPush,
+    t?.side === 1 ? 1 : -1,
+    PSY_SPEC.telekinesisWallMinDmg, PSY_SPEC.telekinesisWallMaxDmg, PSY_SPEC.telekinesisWallDmgPct,
+    PSY_SPEC.telekinesisUnitTargetMinDmg, PSY_SPEC.telekinesisUnitTargetMaxDmg, PSY_SPEC.telekinesisUnitTargetDmgPct,
+    PSY_SPEC.telekinesisUnitOtherMinDmg, PSY_SPEC.telekinesisUnitOtherMaxDmg, PSY_SPEC.telekinesisUnitOtherDmgPct,
+    resonanceTriggered ? PSY_SPEC.resonanceTelekinesisBonusDmg : 0,
+  ]);
 }
 
 export interface SpellPreviewResult {
@@ -3768,12 +3818,12 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     tgt.haste += 2;
     reorderRemaining(c);
     spellStatus = "haste";
-    c.log = [`Eile: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Eile: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`);
   } else if (spellId === "slow") {
     tgt.haste -= 2;
     reorderRemaining(c);
     spellStatus = "slow";
-    c.log = [`Langsam: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Langsam: ${UNITS[tgt.unitId].name} (Initiative ${initiative(tgt)}).`);
   } else if (spellId === "bless") {
     tgt.blessed = true;
     let cleansed = false;
@@ -3783,17 +3833,17 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
       cleansed = true;
     }
     spellStatus = "bless";
-    c.log = [`Segen liegt auf ${UNITS[tgt.unitId].name}${cleansed ? " (Langsam gelöst)" : ""}.`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Segen liegt auf ${UNITS[tgt.unitId].name}${cleansed ? " (Langsam gelöst)" : ""}.`);
   } else if (spellId === "ward") {
     tgt.warded = true;
     spellStatus = "guard";
-    c.log = [`Schutzschild umgibt ${UNITS[tgt.unitId].name}.`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Schutzschild umgibt ${UNITS[tgt.unitId].name}.`);
   } else if (spellId === "shatter") {
     c.exposed = targetIndex;
     tgt.guard = false;
     tgt.warded = false;
     spellStatus = "exposed";
-    c.log = [`Rüstungsbruch macht ${UNITS[tgt.unitId].name} bloß (Schild & Deckung gelöst).`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Rüstungsbruch macht ${UNITS[tgt.unitId].name} bloß (Schild & Deckung gelöst).`);
   } else if (spellId === "bolt") {
     const prev = spellPreview(g, "bolt", targetIndex)!;
     const dmg = prev.dmg ?? 24;
@@ -3808,11 +3858,8 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
       tgt.burning = Math.max(tgt.burning ?? 0, 2);
       spellStatus = "burn";
     }
-    if (actorNow && actorNow.side === 0 && (prev.overchargeBurn ?? 0) > 0) {
-      applyDamage(actorNow, prev.overchargeBurn!);
-      c.log = [`Okkulte Überladung: ${UNITS[actorNow.unitId].name} erleidet ${prev.overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
-    }
-    c.log = [`Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`, ...c.log].slice(0, 8);
+    applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
+    pushCombatLog(c, `Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`);
   } else if (spellId === "psy_mind_rend") {
     const prev = spellPreview(g, "psy_mind_rend", targetIndex)!;
     const dmg = prev.dmg ?? PSY_SPEC.mindRendBaseDmg;
@@ -3822,24 +3869,18 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
       if (!c.psyMoraleDelta) c.psyMoraleDelta = { 0: 0, 1: 0 };
       c.psyMoraleDelta[tgt.side] = Math.max(PSY_SPEC.minPsyMoraleDelta, (c.psyMoraleDelta[tgt.side] ?? 0) + prev.moraleDelta!);
     }
-    if (actorNow && actorNow.side === 0 && (prev.overchargeBurn ?? 0) > 0) {
-      applyDamage(actorNow, prev.overchargeBurn!);
-      c.log = [`Okkulte Überladung: ${UNITS[actorNow.unitId].name} erleidet ${prev.overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
-    }
+    applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
     spellStatus = "psy_mind_rend";
-    c.log = [`Gedankenriss trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg} (${prev.note}).`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Gedankenriss trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg} (${prev.note}).`);
   } else if (spellId === "psy_telekinesis") {
     const prev = spellPreview(g, "psy_telekinesis", targetIndex)!;
     const srcPos = actorNow && actorNow.x != null && actorNow.y != null ? { x: actorNow.x, y: actorNow.y } : null;
     const kb = resolveTelekinesisPush(g, c, targetIndex, srcPos, 0, Boolean(prev.resonanceTriggered));
     spellKnockback = kb;
     spellDmg = kb.impactDmgTarget;
-    if (actorNow && actorNow.side === 0 && (prev.overchargeBurn ?? 0) > 0) {
-      applyDamage(actorNow, prev.overchargeBurn!);
-      c.log = [`Okkulte Überladung: ${UNITS[actorNow.unitId].name} erleidet ${prev.overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
-    }
+    applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
     spellStatus = "psy_telekinesis";
-    c.log = [`Telekinese-Stoß auf ${unitLabel(tgt.unitId, tgt.upgraded)}: ${prev.note}.`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Telekinese-Stoß auf ${unitLabel(tgt.unitId, tgt.upgraded)}: ${prev.note}.`);
   } else if (spellId === "psy_aegis") {
     const prev = spellPreview(g, "psy_aegis", targetIndex)!;
     const rounds = PSY_SPEC.aegisRounds + (prev.resonanceTriggered ? 1 : 0);
@@ -3851,7 +3892,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
       cleansed = true;
     }
     spellStatus = "psy_aegis";
-    c.log = [`Geistbarriere umhüllt ${unitLabel(tgt.unitId, tgt.upgraded)} (${rounds} Rd.${cleansed ? ", Langsam gelöst" : ""}).`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Geistbarriere umhüllt ${unitLabel(tgt.unitId, tgt.upgraded)} (${rounds} Rd.${cleansed ? ", Langsam gelöst" : ""}).`);
   } else if (spellId === "psy_shatter_will") {
     const prev = spellPreview(g, "psy_shatter_will", targetIndex)!;
     const initDelta = prev.initDelta ?? -PSY_SPEC.shatterWillInitPenalty;
@@ -3863,7 +3904,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     }
     reorderRemaining(c);
     spellStatus = "psy_shatter_will";
-    c.log = [`Willensbruch trifft ${unitLabel(tgt.unitId, tgt.upgraded)} (${prev.note}).`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Willensbruch trifft ${unitLabel(tgt.unitId, tgt.upgraded)} (${prev.note}).`);
   } else if (spellId === "psy_precognition") {
     const prev = spellPreview(g, "psy_precognition", targetIndex)!;
     const rounds = PSY_SPEC.precognitionRounds + (prev.resonanceTriggered ? 1 : 0);
@@ -3871,7 +3912,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     tgt.psyPrecog = Math.max(tgt.psyPrecog ?? 0, rounds);
     reorderRemaining(c);
     spellStatus = "psy_precognition";
-    c.log = [`Präkognition stärkt ${unitLabel(tgt.unitId, tgt.upgraded)} (${rounds} Rd., Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Präkognition stärkt ${unitLabel(tgt.unitId, tgt.upgraded)} (${rounds} Rd., Initiative ${initiative(tgt)}).`);
   }
 
   if (isPsySpell(spellId)) {
@@ -4506,7 +4547,7 @@ export function openTown(state: Game): Game {
   const g = cloneGame(state);
   const hero = g.players[g.turn].hero;
   const town =
-    g.towns.find((t) => t.owner === g.turn && Math.abs(t.x - hero.x) + Math.abs(t.y - hero.y) <= 1) ?? null;
+    g.towns.find((t) => t.owner === g.turn && manhattan(t, hero) <= 1) ?? null;
   if (!town) {
     g.note = "Keine eigene Stadt in Reichweite.";
     return g;
@@ -4940,7 +4981,7 @@ export function syncSupplyRoutes(g: Game): SupplyRoute[] {
     let bestDist = Infinity;
     for (const town of g.towns) {
       if (town.owner !== owner || town.lordHold) continue;
-      const d = Math.abs(town.x - mine.x) + Math.abs(town.y - mine.y);
+      const d = manhattan(town, mine);
       if (d < bestDist || (d === bestDist && (!bestTown || town.id < bestTown.id))) {
         bestDist = d;
         bestTown = town;
@@ -5010,7 +5051,7 @@ function isRouteEscorted(g: Game, route: SupplyRoute, pos: { x: number; y: numbe
   for (const town of g.towns) {
     if (town.owner !== route.owner || town.lordHold) continue;
     if (!town.buildings.includes("watch") && !town.buildings.includes("citadel")) continue;
-    if (Math.abs(town.x - pos.x) + Math.abs(town.y - pos.y) <= FORTRESS_BATTLEFIELD_RADIUS) return true;
+    if (manhattan(town, pos) <= FORTRESS_BATTLEFIELD_RADIUS) return true;
   }
   return false;
 }
@@ -5048,7 +5089,7 @@ export function raidSupplyConvoy(state: Game, routeId: string, raider?: 0 | 1 | 
   } else {
     if (actor === route.owner || g.coop) return state;
     const h = g.players[actor].hero;
-    if (Math.abs(h.x - pos.x) + Math.abs(h.y - pos.y) > 1) return state;
+    if (manhattan(h, pos) > 1) return state;
   }
   applySupplyPlunder(g, route, pos, actor);
   return g;
@@ -5087,12 +5128,12 @@ function stepSupplyRoutes(g: Game): void {
     }
     if (!blocked && !g.coop) {
       const foe = g.players[r.owner === 0 ? 1 : 0].hero;
-      if (Math.abs(foe.x - pos.x) + Math.abs(foe.y - pos.y) <= 1) blocked = true;
+      if (manhattan(foe, pos) <= 1) blocked = true;
     }
     if (!blocked) {
       for (let mi = 0; mi < g.monsters.length; mi++) {
         const m = g.monsters[mi];
-        if (Math.abs(m.x - pos.x) + Math.abs(m.y - pos.y) <= 1) {
+        if (manhattan(m, pos) <= 1) {
           blocked = true;
           break;
         }
@@ -5257,12 +5298,12 @@ export function evaluateSupplyRouteStatus(g: Game, routeId: string): SupplyRoute
       blockadeReason = "lord";
     } else if (!g.coop) {
       const foe = g.players[route.owner === 0 ? 1 : 0].hero;
-      if (Math.abs(foe.x - pos.x) + Math.abs(foe.y - pos.y) <= 1) blockadeReason = "enemy_hero";
+      if (manhattan(foe, pos) <= 1) blockadeReason = "enemy_hero";
     }
     if (blockadeReason === "none") {
       for (let mi = 0; mi < g.monsters.length; mi++) {
         const m = g.monsters[mi];
-        if (Math.abs(m.x - pos.x) + Math.abs(m.y - pos.y) <= 1) {
+        if (manhattan(m, pos) <= 1) {
           blockadeReason = "monster";
           break;
         }
@@ -5281,13 +5322,13 @@ export function evaluateSupplyRouteStatus(g: Game, routeId: string): SupplyRoute
     }
     if (!g.coop) {
       const foe = g.players[route.owner === 0 ? 1 : 0].hero;
-      const dFoe = Math.abs(foe.x - pos.x) + Math.abs(foe.y - pos.y);
+      const dFoe = manhattan(foe, pos);
       if (dFoe <= 8) threat += Math.max(6, (9 - dFoe) * 5);
     }
     let minMon = Infinity;
     for (let mi = 0; mi < g.monsters.length; mi++) {
       const m = g.monsters[mi];
-      const dm = Math.abs(m.x - pos.x) + Math.abs(m.y - pos.y);
+      const dm = manhattan(m, pos);
       if (dm < minMon) minMon = dm;
     }
     if (minMon <= 6) threat += Math.max(5, (7 - minMon) * 5);
@@ -5295,8 +5336,8 @@ export function evaluateSupplyRouteStatus(g: Game, routeId: string): SupplyRoute
     const ownHero = g.players[route.owner].hero;
     const partnerHero = g.coop ? g.players[route.owner === 0 ? 1 : 0].hero : null;
     const heroNear =
-      Math.abs(ownHero.x - pos.x) + Math.abs(ownHero.y - pos.y) <= 2 ||
-      (partnerHero != null && Math.abs(partnerHero.x - pos.x) + Math.abs(partnerHero.y - pos.y) <= 2);
+      manhattan(ownHero, pos) <= 2 ||
+      (partnerHero != null && manhattan(partnerHero, pos) <= 2);
     if (heroNear) threat -= 15;
   }
   if (escorted) threat -= 20;
@@ -5800,7 +5841,7 @@ function actLord(g: Game): number {
     if (lord.stance === "red" && preyIdx === 0) continue;
     if (lord.stance === "blue" && preyIdx === 1) continue;
     const foe = g.players[preyIdx].hero;
-    const distFoe = Math.abs(lord.x - foe.x) + Math.abs(lord.y - foe.y);
+    const distFoe = manhattan(lord, foe);
     const truceActive = preyIdx === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
     if (!truceActive && distFoe === 1 && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 0.9) {
       const ap = Math.max(1, power(lord.army));
@@ -6681,172 +6722,40 @@ export function newGame(
     return null;
   };
   const sites: Site[] = [];
-  const shrineA = openNear(red, 3, Math.max(6, sc(6)));
-  if (shrineA) {
-    sites.push({
-      id: "shrine-a",
-      x: shrineA.x,
-      y: shrineA.y,
-      kind: "shrine",
-      title: "Wegschrein",
-      text: "Ein steinerner Schrein. Gold oder ein weiter Marsch.",
-      used: false,
-    });
-  }
-  const shrineB = openNear(blue, 3, Math.max(6, sc(6)));
-  if (shrineB) {
-    sites.push({
-      id: "shrine-b",
-      x: shrineB.x,
-      y: shrineB.y,
-      kind: "shrine",
-      title: "Wegschrein",
-      text: "Ein steinerner Schrein. Gold oder ein weiter Marsch.",
-      used: false,
-    });
-  }
-  const hermit = openNear({ x: cx, y: cy }, 2, Math.max(7, sc(7)));
-  if (hermit) {
-    sites.push({
-      id: "hermit",
-      x: hermit.x,
-      y: hermit.y,
-      kind: "hermit",
-      title: "Eremit",
-      text: "Er kennt den Wyrm. Ein Auftrag, oder nur eine Geschichte.",
-      used: false,
-    });
-  }
-  const camp = openNear({ x: Math.round(w / 3), y: Math.round((h * 5) / 9) }, 2, Math.max(8, sc(8)));
-  if (camp) {
-    sites.push({
-      id: "camp",
-      x: camp.x,
-      y: camp.y,
-      kind: "camp",
-      title: "Söldnerlager",
-      text: "Wölfe gegen Gold, oder eine Rast.",
-      used: false,
-    });
-  }
+  const addSite = (id: string, p: { x: number; y: number } | null, kind: Site["kind"], title: string, text: string) => {
+    if (p) sites.push({ id, x: p.x, y: p.y, kind, title, text, used: false });
+  };
+  const SHRINE_TXT = "Ein steinerner Schrein. Gold oder ein weiter Marsch.";
+  const CAMP_TXT = "Wölfe gegen Gold, oder eine Rast.";
+  const WONDER_TXT = "Ein uraltes Naturwunder. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?";
+  addSite("shrine-a", openNear(red, 3, Math.max(6, sc(6))), "shrine", "Wegschrein", SHRINE_TXT);
+  addSite("shrine-b", openNear(blue, 3, Math.max(6, sc(6))), "shrine", "Wegschrein", SHRINE_TXT);
+  addSite("hermit", openNear({ x: cx, y: cy }, 2, Math.max(7, sc(7))), "hermit", "Eremit", "Er kennt den Wyrm. Ein Auftrag, oder nur eine Geschichte.");
+  addSite("camp", openNear({ x: Math.round(w / 3), y: Math.round((h * 5) / 9) }, 2, Math.max(8, sc(8))), "camp", "Söldnerlager", CAMP_TXT);
   if (w >= 54) {
-    const campB = openNear({ x: Math.round((w * 2) / 3), y: Math.round((h * 4) / 9) }, 2, 10);
-    if (campB) {
-      sites.push({
-        id: "camp-b",
-        x: campB.x,
-        y: campB.y,
-        kind: "camp",
-        title: "Söldnerlager",
-        text: "Wölfe gegen Gold, oder eine Rast.",
-        used: false,
-      });
-    }
+    addSite("camp-b", openNear({ x: Math.round((w * 2) / 3), y: Math.round((h * 4) / 9) }, 2, 10), "camp", "Söldnerlager", CAMP_TXT);
     const shrineMid = pairAround({ x: Math.round(w * 0.28), y: Math.round(h * 0.3) }, 2, 10);
     if (shrineMid) {
-      sites.push(
-        {
-          id: "shrine-c",
-          x: shrineMid[0].x,
-          y: shrineMid[0].y,
-          kind: "shrine",
-          title: "Wegschrein",
-          text: "Ein steinerner Schrein. Gold oder ein weiter Marsch.",
-          used: false,
-        },
-        {
-          id: "shrine-d",
-          x: shrineMid[1].x,
-          y: shrineMid[1].y,
-          kind: "shrine",
-          title: "Wegschrein",
-          text: "Ein steinerner Schrein. Gold oder ein weiter Marsch.",
-          used: false,
-        },
-      );
+      addSite("shrine-c", shrineMid[0], "shrine", "Wegschrein", SHRINE_TXT);
+      addSite("shrine-d", shrineMid[1], "shrine", "Wegschrein", SHRINE_TXT);
     }
     const towers = pairAround({ x: Math.round(w * 0.34), y: Math.round(h * 0.24) }, 2, 12);
     if (towers) {
-      sites.push(
-        {
-          id: "watch-a",
-          x: towers[0].x,
-          y: towers[0].y,
-          kind: "watchtower",
-          title: "Aussichtsturm",
-          text: "Weite Sicht über die Mark, oder alte Karten studieren.",
-          used: false,
-        },
-        {
-          id: "watch-b",
-          x: towers[1].x,
-          y: towers[1].y,
-          kind: "watchtower",
-          title: "Aussichtsturm",
-          text: "Weite Sicht über die Mark, oder alte Karten studieren.",
-          used: false,
-        },
-      );
+      addSite("watch-a", towers[0], "watchtower", "Aussichtsturm", "Weite Sicht über die Mark, oder alte Karten studieren.");
+      addSite("watch-b", towers[1], "watchtower", "Aussichtsturm", "Weite Sicht über die Mark, oder alte Karten studieren.");
     }
     const wells = pairAround({ x: Math.round(w * 0.28), y: Math.round(h * 0.72) }, 2, 12);
     if (wells) {
-      sites.push(
-        {
-          id: "well-a",
-          x: wells[0].x,
-          y: wells[0].y,
-          kind: "well",
-          title: "Heilquelle",
-          text: "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.",
-          used: false,
-        },
-        {
-          id: "well-b",
-          x: wells[1].x,
-          y: wells[1].y,
-          kind: "well",
-          title: "Heilquelle",
-          text: "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.",
-          used: false,
-        },
-      );
+      addSite("well-a", wells[0], "well", "Heilquelle", "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.");
+      addSite("well-b", wells[1], "well", "Heilquelle", "Klares Quellwasser. Marsch & Mana auffüllen oder Kristallwasser schöpfen.");
     }
     const wonders = pairAround({ x: Math.round(w * 0.38), y: Math.round(h * 0.22) }, 2, 14);
     if (wonders) {
-      sites.push(
-        {
-          id: "wonder-a",
-          x: wonders[0].x,
-          y: wonders[0].y,
-          kind: "wonder",
-          title: "Pleroma-Krater",
-          text: "Ein uraltes Naturwunder. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?",
-          used: false,
-        },
-        {
-          id: "wonder-b",
-          x: wonders[1].x,
-          y: wonders[1].y,
-          kind: "wonder",
-          title: "Obelisk der Kalten Sonne",
-          text: "Ein uraltes Naturwunder. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?",
-          used: false,
-        },
-      );
+      addSite("wonder-a", wonders[0], "wonder", "Pleroma-Krater", WONDER_TXT);
+      addSite("wonder-b", wonders[1], "wonder", "Obelisk der Kalten Sonne", WONDER_TXT);
     }
     if (w >= 160) {
-      const midW = openNear({ x: cx, y: cy }, 3, 18);
-      if (midW) {
-        sites.push({
-          id: "wonder-c",
-          x: midW.x,
-          y: midW.y,
-          kind: "wonder",
-          title: "Weltenbaum",
-          text: "Das Herz der Riesenkarte. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?",
-          used: false,
-        });
-      }
+      addSite("wonder-c", openNear({ x: cx, y: cy }, 3, 18), "wonder", "Weltenbaum", "Das Herz der Riesenkarte. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?");
     }
   }
   const den = openNear({ x: cx, y: Math.max(4, Math.round(h * 0.28)) }, 1, Math.max(8, sc(8)));
@@ -7619,7 +7528,7 @@ export function importSaveFileJson(raw: string): SaveVerifyResult {
 export function adjacentOwnTown(g: Game) {
   if (g.mode !== "map") return false;
   const h = current(g).hero;
-  return g.towns.some((t) => t.owner === g.turn && Math.abs(t.x - h.x) + Math.abs(t.y - h.y) <= 1);
+  return g.towns.some((t) => t.owner === g.turn && manhattan(t, h) <= 1);
 }
 
 export type SeasonId = "thaw" | "harvest" | "bloodfrost" | "ashstorm";
@@ -8338,7 +8247,7 @@ export function abilityPreview(
     getSiegeCoverReduction(c, def, ranged) > 0 ? `Wehrgang −${Math.round(getSiegeCoverReduction(c, def, ranged) * 100)} %` : "",
     att.side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, g.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
     overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "",
-    knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß 1 Feld" : "") : "",
+    knockbackTag(knockback, "Rückstoß 1 Feld"),
   ].filter(Boolean);
   return { ability: ab, hit, back, note: tags.join(" · "), overchargeBurn, ...(knockback ? { knockback } : {}), ...(combo ? { combo } : {}) };
 }
@@ -8369,7 +8278,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
       statusTag: "guard",
       killedAll: false,
     };
-    c.log = [`${UNITS[att.unitId].name} nutzt ${ab.name} (Schutz + Schild).`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `${UNITS[att.unitId].name} nutzt ${ab.name} (Schutz + Schild).`);
     advance(c, g.seed, g);
     return g;
   }
@@ -8425,7 +8334,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   const overchargeBurn = computeOverchargeBurn(att, attOwner);
   if (overchargeBurn > 0) {
     applyDamage(att, overchargeBurn);
-    c.log = [`Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${overchargeBurn} Rückkopplungs-Brand.`);
   }
   const defOwnerAb = heroForSide(g, def.side);
   if (heroHasCore(defOwnerAb, "steam_veil") && !def.steamVeilUsed && def.count > 0) {
@@ -8446,7 +8355,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
       att.bloodHealPctThisRound = 0;
     }
     if ((att.bloodHealPctThisRound ?? 0) < 0.1) {
-      const maxAttHp = unitHealth(att.unitId, att.upgraded, att.branch, att);
+      const maxAttHp = unitMaxHp(att);
       att.topHp = Math.min(maxAttHp, att.topHp + Math.max(1, Math.round(maxAttHp * 0.05)));
       att.bloodHealPctThisRound = Number(((att.bloodHealPctThisRound ?? 0) + 0.05).toFixed(2));
     }
@@ -8457,7 +8366,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
   }
   att.abilityCd = ab.cooldown;
-  c.log = [`${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!${combo ? ` (${combo.label})` : ""}`, ...c.log].slice(0, 8);
+  pushCombatLog(c, `${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!${combo ? ` (${combo.label})` : ""}`);
   let backDmg = 0;
   const ranged = UNITS[att.unitId].ranged;
   if (!ranged && !ab.noRetaliation && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated) {
@@ -8466,7 +8375,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     backDmg = blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true });
     if (attWarded) att.warded = false;
     applyDamage(att, backDmg);
-    c.log = [`Gegenschlag ${backDmg}${attWarded ? " (Schild)" : ""}.`, ...c.log].slice(0, 8);
+    pushCombatLog(c, `Gegenschlag ${backDmg}${attWarded ? " (Schild)" : ""}.`);
   }
   const statusTag = totalBleed > 0 ? "bleed" : ab.burn ? "burn" : ab.stun ? "stun" : ab.expose ? "exposed" : undefined;
   c.lastAction = {
@@ -8487,17 +8396,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     killedAll: def.count <= 0,
   };
   att.acted = true;
-  if (!living(c, 0)) {
-    finishCombat(g, "lose");
-    return g;
-  }
-  if (!living(c, 1)) {
-    finishCombat(g, "win");
-    return g;
-  }
-  syncCalderBossPhase(c);
-  advance(c, g.seed, g);
-  return g;
+  return finishOrAdvanceCombat(g, c);
 }
 
 export function useUnitAbility(state: Game, target?: number): Game {
@@ -8703,7 +8602,7 @@ export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: M
   const m0 = state.merchants?.find((m) => m.id === merchantId);
   if (!m0) return noted(state, "Händler-Karawane nicht gefunden.");
   const h0 = state.players[state.turn].hero;
-  const dist = Math.abs(h0.x - m0.x) + Math.abs(h0.y - m0.y);
+  const dist = manhattan(h0, m0);
   if (dist > 1 && state.activeMerchantId !== merchantId) {
     return noted(state, "Zu weit entfernt — reite zuerst zur Händler-Karawane.");
   }
@@ -8866,13 +8765,25 @@ function frontLivingIdx(c: Combat, side: Side): number {
   return -1;
 }
 
+function manhattan(a: { x?: number; y?: number }, b: { x?: number; y?: number }): number {
+  return Math.abs((a.x ?? 0) - (b.x ?? 0)) + Math.abs((a.y ?? 0) - (b.y ?? 0));
+}
+
+function unitMaxHp(u: Stack | Combatant): number {
+  return unitHealth(u.unitId, u.upgraded, u.branch, u);
+}
+
+function stackTotalHp(u: Combatant): number {
+  return (u.count - 1) * unitMaxHp(u) + u.topHp;
+}
+
 function strongestLivingIdx(c: Combat, side: Side): number {
   let best = -1;
   let bestHp = -1;
   for (let i = 0; i < c.units.length; i++) {
     const u = c.units[i];
     if (u.side !== side || u.count <= 0) continue;
-    const hp = (u.count - 1) * unitHealth(u.unitId, u.upgraded, u.branch) + u.topHp;
+    const hp = stackTotalHp(u);
     if (hp > bestHp) {
       bestHp = hp;
       best = i;
@@ -8887,6 +8798,13 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
   const root = c.props.find((p) => p.id === propId && p.intact);
   if (!root) return null;
   if (!c.surfaces) c.surfaces = { 0: "none", 1: "none" };
+  const attActor = activeUnit(c);
+  const actorSide: Side = attActor ? attActor.side : (root.side === 0 ? 1 : 0);
+  const foeSide: Side = actorSide === 0 ? 1 : 0;
+  const rootTargetSide: Side =
+    root.kind === "rune_pylon" && attActor !== null && attActor.side === root.side && !root.allyAura
+      ? foeSide
+      : root.side;
 
   const visited = new Set<string>();
   const queue: CombatProp[] = [root];
@@ -8900,6 +8818,24 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
   let gateBreachedNow = false;
   let gateHpRemaining: number | undefined;
 
+  const applyHit = (tIdx: number, dmg: number): Combatant | null => {
+    if (tIdx < 0) return null;
+    if (primaryTargetIdx === null) primaryTargetIdx = tIdx;
+    const tgt = c.units[tIdx];
+    const before = tgt.count;
+    applyDamage(tgt, dmg);
+    totalDmg += dmg;
+    totalKilled += Math.max(0, before - tgt.count);
+    return tgt;
+  };
+  const enqueueChain = (targetSide: Side, k1: CombatPropKind, k2: CombatPropKind) => {
+    if (chainIds.length >= MAX_PROP_CHAIN_STEPS) return;
+    const nextChain = c.props!.find(
+      (p) => p.intact && !visited.has(p.id) && p.side === targetSide && (p.kind === k1 || p.kind === k2)
+    );
+    if (nextChain) queue.push(nextChain);
+  };
+
   while (queue.length > 0 && chainIds.length < MAX_PROP_CHAIN_STEPS) {
     const prop = queue.shift()!;
     if (!prop.intact || visited.has(prop.id)) continue;
@@ -8909,19 +8845,14 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
     if (prop.kind === "siege_gate") {
       const att = activeUnit(c);
       const attUnit = att ? UNITS[att.unitId] : null;
-      const base =
-        att && attUnit
-          ? Math.max(12, Math.round(((attUnit.min + attUnit.max) / 2) * att.count))
-          : 28;
-      const isHeavySiege = att
-        ? att.unitId === "ogre" || att.unitId === "automaton" || att.unitId === "wyrm" || att.unitId === "rider"
-        : false;
-      const attPlayerIdx = att && att.side === 0 ? g.turn : otherIndex(g.turn);
-      const techSiegeBonus = getTechBonuses(g, attPlayerIdx).siegePropBonusPct ?? 0;
-      const rangedFactor = attUnit?.ranged && techSiegeBonus <= 0 ? 0.75 : 1;
-      const heavyFactor = isHeavySiege ? 1.5 : 1;
-      const gateDmg = Math.max(10, Math.round(base * heavyFactor * rangedFactor * (1 + techSiegeBonus)));
-      if (c.siegeState && c.siegeState.isSiege && !c.siegeState.gateBreached) {
+      const base = att && attUnit ? Math.max(12, Math.round(((attUnit.min + attUnit.max) / 2) * att.count)) : 28;
+      const isHeavySiege = Boolean(att && (att.unitId === "ogre" || att.unitId === "automaton" || att.unitId === "wyrm" || att.unitId === "rider"));
+      const techSiegeBonus = getTechBonuses(g, att && att.side === 0 ? g.turn : otherIndex(g.turn)).siegePropBonusPct ?? 0;
+      const gateDmg = Math.max(
+        10,
+        Math.round(base * (isHeavySiege ? 1.5 : 1) * (attUnit?.ranged && techSiegeBonus <= 0 ? 0.75 : 1) * (1 + techSiegeBonus))
+      );
+      if (c.siegeState?.isSiege && !c.siegeState.gateBreached) {
         c.siegeState.gateHp = Math.max(0, c.siegeState.gateHp - gateDmg);
         prop.hp = c.siegeState.gateHp;
         gateHpRemaining = c.siegeState.gateHp;
@@ -8936,19 +8867,11 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
           gateBreachedNow = true;
           lastStatus = "breach";
           notes.push(`Torhaus zerstört (−${gateDmg} LP) · Bresche offen!`);
-          c.log = [
-            `Bresche! Das Festungstor von ${c.siegeState.fortressName} zerbirst (−${gateDmg} LP) — der Durchmarsch ist offen!`,
-            ...c.log,
-          ].slice(0, 8);
+          pushCombatLog(c, `Bresche! Das Festungstor von ${c.siegeState.fortressName} zerbirst (−${gateDmg} LP) — der Durchmarsch ist offen!`);
         } else {
           prop.intact = true;
-          notes.push(
-            `Torhaus −${gateDmg} LP (${c.siegeState.gateHp}/${c.siegeState.gateMaxHp}${isHeavySiege ? " · Belagerungs-Bonus" : ""})`
-          );
-          c.log = [
-            `${attUnit ? attUnit.name : "Angreifer"} rammt das Festungstor (−${gateDmg} LP, Rest ${c.siegeState.gateHp}/${c.siegeState.gateMaxHp}).`,
-            ...c.log,
-          ].slice(0, 8);
+          notes.push(`Torhaus −${gateDmg} LP (${c.siegeState.gateHp}/${c.siegeState.gateMaxHp}${isHeavySiege ? " · Belagerungs-Bonus" : ""})`);
+          pushCombatLog(c, `${attUnit ? attUnit.name : "Angreifer"} rammt das Festungstor (−${gateDmg} LP, Rest ${c.siegeState.gateHp}/${c.siegeState.gateMaxHp}).`);
         }
       } else {
         prop.intact = false;
@@ -8957,166 +8880,85 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
     }
 
     prop.intact = false;
-
     const side = prop.side;
     const curSurface = surfaceOf(c, side);
 
     if (prop.kind === "oil_barrel") {
       let dmg = 25;
-      if (curSurface === "oil") {
-        dmg = Math.round(dmg * 1.4);
-        notes.push("Öl-Explosion +40 %");
-      } else if (curSurface === "fire") {
-        dmg = Math.round(dmg * 1.1);
-        notes.push("Feuer-Verstärkung +10 %");
-      }
+      if (curSurface === "oil") { dmg = Math.round(dmg * 1.4); notes.push("Öl-Explosion +40 %"); }
+      else if (curSurface === "fire") { dmg = Math.round(dmg * 1.1); notes.push("Feuer-Verstärkung +10 %"); }
       const nextSurface: SurfaceId = curSurface === "water" ? "steam" : "fire";
       c.surfaces[side] = nextSurface;
-
-      const tIdx = frontLivingIdx(c, side);
-      if (tIdx >= 0) {
-        if (primaryTargetIdx === null) primaryTargetIdx = tIdx;
-        const tgt = c.units[tIdx];
-        const before = tgt.count;
-        applyDamage(tgt, dmg);
-        totalDmg += dmg;
-        totalKilled += Math.max(0, before - tgt.count);
+      const tgt = applyHit(frontLivingIdx(c, side), dmg);
+      if (tgt) {
         if (nextSurface === "fire" && tgt.count > 0) {
           tgt.burning = Math.max(tgt.burning ?? 0, 2);
           lastStatus = "burn";
         }
-        c.log = [
-          `${COMBAT_PROPS.oil_barrel.name} explodiert (${dmg} Schaden → ${SURFACE_INFO[nextSurface].name}).`,
-          ...c.log,
-        ].slice(0, 8);
+        pushCombatLog(c, `${COMBAT_PROPS.oil_barrel.name} explodiert (${dmg} Schaden → ${SURFACE_INFO[nextSurface].name}).`);
       } else {
-        c.log = [`${COMBAT_PROPS.oil_barrel.name} explodiert → ${SURFACE_INFO[nextSurface].name}.`, ...c.log].slice(0, 8);
+        pushCombatLog(c, `${COMBAT_PROPS.oil_barrel.name} explodiert → ${SURFACE_INFO[nextSurface].name}.`);
       }
       notes.push(SURFACE_INFO[nextSurface].name);
       if (c.grid && prop.x != null && prop.y != null) {
-        const adjKb = applyBlastKnockbackAdjacent(g, c, prop.x, prop.y, prop.side === 0 ? 1 : 0);
+        const adjKb = applyBlastKnockbackAdjacent(g, c, prop.x, prop.y, actorSide);
         if (!firstKnockback && adjKb) firstKnockback = adjKb;
       }
-
-      if (chainIds.length < MAX_PROP_CHAIN_STEPS) {
-        const nextChain = c.props.find(
-          (p) =>
-            p.intact &&
-            !visited.has(p.id) &&
-            p.side === side &&
-            (p.kind === "oil_barrel" || p.kind === "rune_pylon")
-        );
-        if (nextChain) queue.push(nextChain);
-      }
+      enqueueChain(side, "oil_barrel", "rune_pylon");
     } else if (prop.kind === "water_cask") {
       const nextSurface: SurfaceId = curSurface === "fire" ? "steam" : "water";
       c.surfaces[side] = nextSurface;
-      for (const u of c.units) {
-        if (u.side === side && u.count > 0 && (u.burning ?? 0) > 0) {
-          u.burning = 0;
-        }
-      }
+      for (const u of c.units) if (u.side === side && u.count > 0 && (u.burning ?? 0) > 0) u.burning = 0;
       const tIdx = frontLivingIdx(c, side);
       if (primaryTargetIdx === null && tIdx >= 0) primaryTargetIdx = tIdx;
       notes.push(nextSurface === "steam" ? "Dampfnebel (−15 % Fernkampf)" : "Wasserfläche");
-      c.log = [
-        `${COMBAT_PROPS.water_cask.name} zerbirst → ${SURFACE_INFO[nextSurface].name} (Brand gelöscht).`,
-        ...c.log,
-      ].slice(0, 8);
+      pushCombatLog(c, `${COMBAT_PROPS.water_cask.name} zerbirst → ${SURFACE_INFO[nextSurface].name} (Brand gelöscht).`);
     } else if (prop.kind === "rune_pylon") {
+      const isChanneledAlliedPylon = prop === root && attActor !== null && attActor.side === prop.side && !prop.allyAura;
+      const targetSide: Side = isChanneledAlliedPylon ? foeSide : side;
+      const pylonSurface = surfaceOf(c, targetSide);
       let dmg = 28;
-      let nextSurface: SurfaceId = curSurface;
-      if (curSurface === "water") {
-        dmg = Math.round(dmg * 1.35);
-        nextSurface = "electrified";
-        notes.push("Schock-Kette +35 % → Elektrisiert");
-      } else if (curSurface === "electrified") {
-        dmg = Math.round(dmg * 1.2);
-        nextSurface = "electrified";
-        notes.push("Elektrisiert +20 %");
-      } else {
-        notes.push("Blitzschlag");
-      }
-      c.surfaces[side] = nextSurface;
-
-      const tIdx = frontLivingIdx(c, side);
-      if (tIdx >= 0) {
-        if (primaryTargetIdx === null) primaryTargetIdx = tIdx;
-        const tgt = c.units[tIdx];
-        const before = tgt.count;
-        applyDamage(tgt, dmg);
-        totalDmg += dmg;
-        totalKilled += Math.max(0, before - tgt.count);
-        c.log = [
-          `${COMBAT_PROPS.rune_pylon.name} entlädt Blitz (${dmg} Schaden${nextSurface === "electrified" ? " → Elektrisiert" : ""}).`,
-          ...c.log,
-        ].slice(0, 8);
-      } else {
-        c.log = [`${COMBAT_PROPS.rune_pylon.name} entlädt sich.`, ...c.log].slice(0, 8);
-      }
-
-      if (c.grid && prop.x != null && prop.y != null) {
-        const adjKb = applyBlastKnockbackAdjacent(g, c, prop.x, prop.y, prop.side === 0 ? 1 : 0);
+      let nextSurface: SurfaceId = pylonSurface;
+      if (pylonSurface === "water") { dmg = Math.round(dmg * 1.35); nextSurface = "electrified"; notes.push("Schock-Kette +35 % → Elektrisiert"); }
+      else if (pylonSurface === "electrified") { dmg = Math.round(dmg * 1.2); nextSurface = "electrified"; notes.push("Elektrisiert +20 %"); }
+      else { notes.push(isChanneledAlliedPylon ? "Archonten-Blitz" : "Blitzschlag"); }
+      c.surfaces[targetSide] = nextSurface;
+      const tgt = applyHit(frontLivingIdx(c, targetSide), dmg);
+      pushCombatLog(
+        c,
+        tgt
+          ? `${COMBAT_PROPS.rune_pylon.name} ${isChanneledAlliedPylon ? "kanalisiert Archonten-Blitz" : "entlädt Blitz"} (${dmg} Schaden${nextSurface === "electrified" ? " → Elektrisiert" : ""}).`
+          : `${COMBAT_PROPS.rune_pylon.name} entlädt sich.`
+      );
+      if (!isChanneledAlliedPylon && c.grid && prop.x != null && prop.y != null) {
+        const adjKb = applyBlastKnockbackAdjacent(g, c, prop.x, prop.y, actorSide);
         if (!firstKnockback && adjKb) firstKnockback = adjKb;
       }
-
-      if (chainIds.length < MAX_PROP_CHAIN_STEPS && (curSurface === "water" || nextSurface === "electrified")) {
-        const nextChain = c.props.find(
-          (p) =>
-            p.intact &&
-            !visited.has(p.id) &&
-            p.side === side &&
-            (p.kind === "oil_barrel" || p.kind === "rune_pylon")
-        );
-        if (nextChain) queue.push(nextChain);
-      }
+      if (pylonSurface === "water" || nextSurface === "electrified") enqueueChain(targetSide, "oil_barrel", "rune_pylon");
     } else if (prop.kind === "crumbling_pillar") {
       const dmg = 30;
       const tIdx = strongestLivingIdx(c, side);
-      if (tIdx >= 0) {
-        if (primaryTargetIdx === null) primaryTargetIdx = tIdx;
-        const tgt = c.units[tIdx];
-        const before = tgt.count;
-        applyDamage(tgt, dmg);
-        totalDmg += dmg;
-        totalKilled += Math.max(0, before - tgt.count);
-        if (tgt.count > 0) {
-          c.exposed = tIdx;
-          lastStatus = "exposed";
-        }
-        c.log = [
-          `${COMBAT_PROPS.crumbling_pillar.name} stürzt ein (${dmg} rüstungsbrechender Schaden, Bloßgelegt).`,
-          ...c.log,
-        ].slice(0, 8);
+      const tgt = applyHit(tIdx, dmg);
+      if (tgt) {
+        if (tgt.count > 0) { c.exposed = tIdx; lastStatus = "exposed"; }
+        pushCombatLog(c, `${COMBAT_PROPS.crumbling_pillar.name} stürzt ein (${dmg} rüstungsbrechender Schaden, Bloßgelegt).`);
       } else {
-        c.log = [`${COMBAT_PROPS.crumbling_pillar.name} stürzt ein.`, ...c.log].slice(0, 8);
+        pushCombatLog(c, `${COMBAT_PROPS.crumbling_pillar.name} stürzt ein.`);
       }
       notes.push("Rüstungsbrechend · Bloßgelegt");
-
-      if (chainIds.length < MAX_PROP_CHAIN_STEPS) {
-        const nextChain = c.props.find(
-          (p) =>
-            p.intact &&
-            !visited.has(p.id) &&
-            p.side === side &&
-            (p.kind === "oil_barrel" || p.kind === "water_cask")
-        );
-        if (nextChain) queue.push(nextChain);
-      }
+      enqueueChain(side, "oil_barrel", "water_cask");
     }
   }
 
-  const finalSurface = surfaceOf(c, root.side);
-  const killedAll = primaryTargetIdx !== null ? c.units[primaryTargetIdx].count <= 0 : false;
   return {
     propId: root.id,
     propKind: root.kind,
     side: root.side,
     dmg: totalDmg,
     killed: totalKilled,
-    killedAll,
+    killedAll: primaryTargetIdx !== null ? c.units[primaryTargetIdx].count <= 0 : false,
     targetIdx: primaryTargetIdx,
-    surface: finalSurface,
+    surface: surfaceOf(c, rootTargetSide),
     chainIds,
     ...(lastStatus ? { statusTag: lastStatus } : {}),
     ...(firstKnockback ? { knockback: firstKnockback } : {}),
@@ -9135,21 +8977,29 @@ export function propPreview(state: Game, propId: string): PropPreviewResult | nu
   return resolveArenaProp(g, propId);
 }
 
-export function triggerArenaProp(state: Game, propId: string): Game {
-  if (state.mode !== "combat" || !state.combat) return state;
-  const att0 = activeUnit(state.combat);
-  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
-  if (!state.combat.props?.some((p) => p.id === propId && p.intact)) {
-    return noted(state, "Dieses Arena-Objekt wurde bereits ausgelöst.");
+function applyOverchargeBurn(c: Combat, actor: Combatant | null, burn?: number) {
+  if (actor && actor.side === 0 && (burn ?? 0) > 0) {
+    applyDamage(actor, burn!);
+    pushCombatLog(c, `Okkulte Überladung: ${UNITS[actor.unitId].name} erleidet ${burn} Rückkopplungs-Brand.`);
   }
-  const g = cloneGame(state);
-  const c = g.combat!;
-  const att = activeUnit(c);
-  if (!att || att.side !== 0) return state;
+}
+
+function finishOrAdvanceCombat(g: Game, c: Combat): Game {
+  if (!living(c, 0)) { finishCombat(g, "lose"); return g; }
+  if (!living(c, 1)) { finishCombat(g, "win"); return g; }
+  syncCalderBossPhase(c);
+  advance(c, g.seed, g);
+  return g;
+}
+
+function pushCombatLog(c: Combat, msg: string) {
+  c.log = [msg, ...c.log].slice(0, 8);
+}
+
+function commitArenaPropAction(g: Game, c: Combat, att: Combatant, propId: string): Game | null {
   const actorIdx = c.units.indexOf(att);
   const res = resolveArenaProp(g, propId);
-  if (!res) return state;
-
+  if (!res) return null;
   c.lastAction = {
     seq: (c.lastAction?.seq ?? 0) + 1,
     kind: "prop",
@@ -9168,17 +9018,21 @@ export function triggerArenaProp(state: Game, propId: string): Game {
     killedAll: res.killedAll,
   };
   att.acted = true;
-  if (!living(c, 0)) {
-    finishCombat(g, "lose");
-    return g;
+  return finishOrAdvanceCombat(g, c);
+}
+
+export function triggerArenaProp(state: Game, propId: string): Game {
+  if (state.mode !== "combat" || !state.combat) return state;
+  const att0 = activeUnit(state.combat);
+  if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
+  if (!state.combat.props?.some((p) => p.id === propId && p.intact)) {
+    return noted(state, "Dieses Arena-Objekt wurde bereits ausgelöst.");
   }
-  if (!living(c, 1)) {
-    finishCombat(g, "win");
-    return g;
-  }
-  syncCalderBossPhase(c);
-  advance(c, g.seed, g);
-  return g;
+  const g = cloneGame(state);
+  const c = g.combat!;
+  const att = activeUnit(c);
+  if (!att || att.side !== 0) return state;
+  return commitArenaPropAction(g, c, att, propId) ?? state;
 }
 
 export {
@@ -9789,7 +9643,7 @@ function computeCombatPath(c: Combat, unitIdx: number, tx: number, ty: number): 
 // Gemeinsame Anmarsch-Funktion für preview() === strike() Parität
 export function pickApproachCell(c: Combat, att: Combatant, def: Combatant): CombatReachCell | null {
   if (!c.grid || att.x == null || att.y == null || def.x == null || def.y == null) return null;
-  if (Math.abs(att.x - def.x) + Math.abs(att.y - def.y) === 1) return null;
+  if (manhattan(att, def) === 1) return null;
   const attIdx = c.units.indexOf(att);
   if (attIdx < 0) return null;
   const reach = computeReachableCells(c, attIdx);
@@ -9890,10 +9744,7 @@ export function moveCombatUnit(state: Game, tx: number, ty: number): Game {
     }
   }
   att.mp = Math.max(0, (att.mp ?? 0) - lastStep.cost);
-  c.log = [
-    `${UNITS[att.unitId].name} zieht nach (${att.x},${att.y})${fireDmg > 0 ? ` (Feuer −${fireDmg} LP)` : ""}.`,
-    ...c.log,
-  ].slice(0, 8);
+  pushCombatLog(c, `${UNITS[att.unitId].name} zieht nach (${att.x},${att.y})${fireDmg > 0 ? ` (Feuer −${fireDmg} LP)` : ""}.`);
   if (att.count <= 0) {
     att.acted = true;
     if (!living(c, 0)) { finishCombat(g, "lose"); return g; }
@@ -10492,8 +10343,8 @@ function computeRouteThreat(g: Game, fromTown: Town, toTown: Town, escortLevel: 
   const midY = Math.round((fromTown.y + toTown.y) / 2);
   let threat = 0;
   for (const m of g.monsters) {
-    const dFrom = Math.abs(m.x - fromTown.x) + Math.abs(m.y - fromTown.y);
-    const dTo = Math.abs(m.x - toTown.x) + Math.abs(m.y - toTown.y);
+    const dFrom = manhattan(m, fromTown);
+    const dTo = manhattan(m, toTown);
     const dMid = Math.abs(m.x - midX) + Math.abs(m.y - midY);
     if (Math.min(dFrom, dTo, dMid) <= 6) threat += 25;
   }
@@ -10656,7 +10507,7 @@ export function establishTradeRoute(
     return g;
   }
 
-  const dist = Math.min(28, Math.abs(from.x - to.x) + Math.abs(from.y - to.y));
+  const dist = Math.min(28, manhattan(from, to));
   const compBonus =
     (from.buildings.includes("sawmill") !== to.buildings.includes("sawmill") ? 15 : 0) +
     (from.buildings.includes("foundry") !== to.buildings.includes("foundry") ? 15 : 0);
@@ -11033,137 +10884,15 @@ export {
 // ── Pass 17: Deterministische Taktik-Rückstoß- & Kollisions-Physik (Abschnitt 6, 100 % preview === strike) ──
 
 export function resolveKnockback(
-  g: Game,
-  c: Combat,
-  targetIdx: number,
-  sourcePos: { x: number; y: number },
-  actorSide: Side = 0,
+  g: Game, c: Combat, targetIdx: number, sourcePos: { x: number; y: number }, actorSide: Side = 0,
 ): KnockbackResult {
-  const target = c.units[targetIdx];
-  const tx = target?.x ?? 0;
-  const ty = target?.y ?? 0;
-  const base: KnockbackResult = {
-    moved: false,
-    from: { x: tx, y: ty },
-    to: { x: tx, y: ty },
-    collision: "none",
-    impactDmgTarget: 0,
-    impactDmgOther: 0,
-  };
-  if (!c.grid || !target || target.count <= 0 || target.x == null || target.y == null) {
-    return base;
-  }
-  if (target.guard) {
-    return { ...base, immuneReason: "guard" };
-  }
-  if (target.unitId === "automaton") {
-    return { ...base, immuneReason: "automaton" };
-  }
-
-  const vx = tx - sourcePos.x;
-  const vy = ty - sourcePos.y;
-  const [dx, dy]: [number, number] =
-    Math.abs(vx) >= Math.abs(vy) ? [Math.sign(vx) || 1, 0] : [0, Math.sign(vy) || 1];
-  const nx = tx + dx;
-  const ny = ty + dy;
-  const targetMaxHp = unitHealth(target.unitId, target.upgraded, target.branch, target);
-
-  // Fall 2: Arena-Rand / Wand / Belagerungsmauer
-  if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
-    const wallDmg = Math.max(4, Math.min(22, Math.round(targetMaxHp * 0.12)));
-    applyDamage(target, wallDmg);
-    const exposedApplied = target.count > 0;
-    if (exposedApplied) c.exposed = targetIdx;
-    return {
-      ...base,
-      collision: "wall",
-      impactDmgTarget: wallDmg,
-      exposedApplied,
-    };
-  }
-
-  // Fall 3: Kollision mit anderer lebender Einheit (hartes Bounce-Cap = 1, keine Domino-Kette)
-  const otherIdx = c.units.findIndex(
-    (u, idxU) => idxU !== targetIdx && u.count > 0 && u.x === nx && u.y === ny
-  );
-  if (otherIdx >= 0) {
-    const other = c.units[otherIdx];
-    const otherMaxHp = unitHealth(other.unitId, other.upgraded, other.branch, other);
-    const dmgTarget = Math.max(3, Math.min(18, Math.round(targetMaxHp * 0.1)));
-    const dmgOther = Math.max(3, Math.min(15, Math.round(otherMaxHp * 0.08)));
-    applyDamage(target, dmgTarget);
-    applyDamage(other, dmgOther);
-    return {
-      ...base,
-      collision: "unit",
-      impactDmgTarget: dmgTarget,
-      impactDmgOther: dmgOther,
-      otherUnitIdx: otherIdx,
-    };
-  }
-
-  // Fall 4: Kollision mit intaktem zerstörbaren Objekt
-  const tileIdx = ny * COMBAT_GRID_COLS + nx;
-  const tile = c.grid[tileIdx];
-  const prop = c.props?.find(
-    (p) => p.intact && ((tile?.propId && p.id === tile.propId) || (p.x === nx && p.y === ny))
-  );
-  if (prop) {
-    const hpLeft = (prop.hp ?? 1) - 1;
-    prop.hp = hpLeft;
-    if (hpLeft <= 0) {
-      prop.intact = false;
-      if (tile) tile.propId = null;
-      const trig: "fire" | "water" | "lightning" | "physical" =
-        prop.kind === "oil_barrel"
-          ? "fire"
-          : prop.kind === "water_cask"
-            ? "water"
-            : prop.kind === "rune_pylon"
-              ? "lightning"
-              : "physical";
-      const chainRes = resolveSurfaceChain(g, c, tileIdx, trig, actorSide);
-      const chainDmgOnTarget = chainRes.totalDamageByUnit[targetIdx] ?? 0;
-      return {
-        ...base,
-        collision: "prop",
-        impactDmgTarget: chainDmgOnTarget,
-        triggeredPropId: prop.id,
-      };
-    }
-    const pillarWallDmg = Math.max(4, Math.min(22, Math.round(targetMaxHp * 0.12)));
-    applyDamage(target, pillarWallDmg);
-    const exposedApplied = target.count > 0;
-    if (exposedApplied) c.exposed = targetIdx;
-    return {
-      ...base,
-      collision: "prop",
-      impactDmgTarget: pillarWallDmg,
-      triggeredPropId: prop.id,
-      exposedApplied,
-    };
-  }
-
-  // Fall 1: Freie begehbare Zelle
-  target.x = nx;
-  target.y = ny;
-  let fireStepDmg = 0;
-  if (tile?.surface === "fire" && target.count > 0) {
-    fireStepDmg = fireStepDamage(g, target);
-    applyDamage(target, fireStepDmg);
-    if (target.count > 0) {
-      target.burning = Math.max(target.burning ?? 0, 1);
-    }
-  }
-  return {
-    moved: true,
-    from: { x: tx, y: ty },
-    to: { x: nx, y: ny },
-    collision: "none",
-    impactDmgTarget: fireStepDmg,
-    impactDmgOther: 0,
-    ...(fireStepDmg > 0 ? { fireStepDmg } : {}),
-  };
+  const t = c.units[targetIdx];
+  const tx = t?.x ?? 0, ty = t?.y ?? 0;
+  const base: KnockbackResult = { moved: false, from: { x: tx, y: ty }, to: { x: tx, y: ty }, collision: "none", impactDmgTarget: 0, impactDmgOther: 0 };
+  if (!c.grid || !t || t.count <= 0 || t.x == null || t.y == null) return base;
+  if (t.guard) return { ...base, immuneReason: "guard" };
+  if (t.unitId === "automaton") return { ...base, immuneReason: "automaton" };
+  return resolveGridPush(g, c, targetIdx, sourcePos, actorSide, [1, 1, 4, 22, 0.12, 3, 18, 0.1, 3, 15, 0.08, 0]);
 }
 
 function applyBlastKnockbackAdjacent(
@@ -11219,39 +10948,7 @@ function defaultFactionName(factionId: string): string {
 }
 
 export function ensureFactionMemory(g: Game): Record<string, FactionMemory> {
-  if (!g.factionMemory) {
-    g.factionMemory = {
-      calder: {
-        factionId: "calder",
-        name: defaultFactionName("calder"),
-        attitude: g.lord?.stance === "red" ? 20 : -30,
-        stance: stanceForAttitude(g.lord?.stance === "red" ? 20 : -30),
-        entries: [],
-      },
-      rival: {
-        factionId: "rival",
-        name: defaultFactionName("rival"),
-        attitude: g.coop ? 45 : 0,
-        stance: stanceForAttitude(g.coop ? 45 : 0),
-        entries: [],
-      },
-      guild: {
-        factionId: "guild",
-        name: defaultFactionName("guild"),
-        attitude: 10,
-        stance: "neutral",
-        entries: [],
-      },
-      order: {
-        factionId: "order",
-        name: defaultFactionName("order"),
-        attitude: 5,
-        stance: "neutral",
-        entries: [],
-      },
-    };
-  }
-  return g.factionMemory;
+  return g.factionMemory ?? (g.factionMemory = getFactionMemory(g));
 }
 
 export function getFactionMemory(g: Game): Record<string, FactionMemory> {
@@ -11385,9 +11082,9 @@ function updateLordVision(g: Game, lord: Lord): void {
   const r = PASS17_AI_LIMITS.LORD_VISION_RADIUS;
   for (const side of [0, 1] as const) {
     const h = g.players[side].hero;
-    const nearLord = Math.abs(lord.x - h.x) + Math.abs(lord.y - h.y) <= r;
+    const nearLord = manhattan(lord, h) <= r;
     const nearCamp = Math.abs(lord.campX - h.x) + Math.abs(lord.campY - h.y) <= 6;
-    const nearHold = g.mines.some((m) => m.lordHold && Math.abs(m.x - h.x) + Math.abs(m.y - h.y) <= 5);
+    const nearHold = g.mines.some((m) => m.lordHold && manhattan(m, h) <= 5);
     if (nearLord || nearCamp || nearHold) {
       lord.lastSeenHeroPos[side] = { x: h.x, y: h.y, day: g.day };
     }
@@ -11438,7 +11135,7 @@ export function evaluateCommanderIntent(
   const distTo = (pos: { x: number; y: number }) => {
     const fDist = field?.dist.get(pos.y * g.w + pos.x);
     if (fDist != null) return fDist;
-    return Math.abs(lord.x - pos.x) + Math.abs(lord.y - pos.y);
+    return manhattan(lord, pos);
   };
 
   interface Candidate {
@@ -11464,10 +11161,10 @@ export function evaluateCommanderIntent(
     const seen = lord.lastSeenHeroPos?.[s];
     const h = g.players[s].hero;
     const isVisible =
-      Math.abs(lord.x - h.x) + Math.abs(lord.y - h.y) <= PASS17_AI_LIMITS.LORD_VISION_RADIUS ||
+      manhattan(lord, h) <= PASS17_AI_LIMITS.LORD_VISION_RADIUS ||
       (seen != null && g.day - seen.day <= 1);
     if (!isVisible) continue;
-    const d = Math.abs(lord.x - h.x) + Math.abs(lord.y - h.y);
+    const d = manhattan(lord, h);
     if (d <= 6) {
       const ratio = myPower / Math.max(1, power(h.army));
       if (ratio < worstNearRatio) worstNearRatio = ratio;
@@ -11494,7 +11191,7 @@ export function evaluateCommanderIntent(
     if (!mine.lordHold) continue;
     const threatened = hostileSides.some((s) => {
       const h = g.players[s].hero;
-      return Math.abs(mine.x - h.x) + Math.abs(mine.y - h.y) <= 5;
+      return manhattan(mine, h) <= 5;
     });
     if (!threatened) continue;
     const d = distTo(mine);
@@ -11514,7 +11211,7 @@ export function evaluateCommanderIntent(
       const order = town.economy?.order ?? 25;
       const threatened = hostileSides.some((s) => {
         const h = g.players[s].hero;
-        return Math.abs(town.x - h.x) + Math.abs(town.y - h.y) <= 5;
+        return manhattan(town, h) <= 5;
       });
       if (!threatened && order >= -40) continue;
       const d = distTo(town);
@@ -11535,7 +11232,7 @@ export function evaluateCommanderIntent(
     if (town.owner == null || !hostileSides.includes(town.owner)) continue;
     const truceActive = town.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
     if (truceActive) continue;
-    const mDist = Math.abs(lord.x - town.x) + Math.abs(lord.y - town.y);
+    const mDist = manhattan(lord, town);
     if (mDist > 26 && field?.dist.get(town.y * g.w + town.x) == null) continue;
     const garPow = Math.max(20, power(town.garrison ?? []));
     const ratio = myPower / garPow;
@@ -11558,7 +11255,7 @@ export function evaluateCommanderIntent(
     const truceActive = s === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
     if (truceActive) continue;
     const h = g.players[s].hero;
-    const directDist = Math.abs(lord.x - h.x) + Math.abs(lord.y - h.y);
+    const directDist = manhattan(lord, h);
     const seen = lord.lastSeenHeroPos?.[s];
     const targetPos =
       directDist <= PASS17_AI_LIMITS.LORD_VISION_RADIUS
@@ -11590,16 +11287,16 @@ export function evaluateCommanderIntent(
     if (truceActive) continue;
     const cPos = getSupplyConvoyPos(sr);
     if (!cPos) continue;
-    const mDist = Math.abs(lord.x - cPos.x) + Math.abs(lord.y - cPos.y);
+    const mDist = manhattan(lord, cPos);
     if (mDist > 18 && field?.dist.get(cPos.y * g.w + cPos.x) == null) continue;
     const d = distTo(cPos);
     const escorted = isRouteEscorted(g, sr, cPos);
     const ownerHero = g.players[sr.owner].hero;
     const partnerHero = g.coop ? g.players[sr.owner === 0 ? 1 : 0].hero : null;
     const heroGuarded =
-      (Math.abs(ownerHero.x - cPos.x) + Math.abs(ownerHero.y - cPos.y) <= 2 && power(ownerHero.army) >= myPower * 0.75) ||
+      (manhattan(ownerHero, cPos) <= 2 && power(ownerHero.army) >= myPower * 0.75) ||
       (partnerHero != null &&
-        Math.abs(partnerHero.x - cPos.x) + Math.abs(partnerHero.y - cPos.y) <= 2 &&
+        manhattan(partnerHero, cPos) <= 2 &&
         power(partnerHero.army) >= myPower * 0.75);
     const tierBonus = (sr.tier - 1) * 8;
     const resBonus = sr.resource === "crystal" || sr.resource === "gems" ? 8 : sr.resource === "gold" ? 6 : 0;
@@ -11639,7 +11336,7 @@ export function evaluateCommanderIntent(
   for (const mine of g.mines) {
     if (mine.lordHold) continue;
     if (friendSide != null && mine.owner === friendSide) continue;
-    const mDist = Math.abs(lord.x - mine.x) + Math.abs(lord.y - mine.y);
+    const mDist = manhattan(lord, mine);
     if (mDist > 18 && field?.dist.get(mine.y * g.w + mine.x) == null) continue;
     const d = distTo(mine);
     const isHostileMine = mine.owner != null && hostileSides.includes(mine.owner);
@@ -11866,7 +11563,7 @@ function tickWorldBoss(g: Game): void {
     if (cand.x < 2 || cand.y < 2 || cand.x >= g.w - 2 || cand.y >= g.h - 2) continue;
     const ter = g.terrain[cand.y * g.w + cand.x];
     if (ter === "water" || ter === "mountain") continue;
-    if (g.towns.some((t) => Math.abs(t.x - cand.x) + Math.abs(t.y - cand.y) <= 1)) continue;
+    if (g.towns.some((t) => manhattan(t, cand) <= 1)) continue;
     let passableNeighbors = 0;
     for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const nt = g.terrain[(cand.y + oy) * g.w + (cand.x + ox)];
