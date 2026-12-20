@@ -126,6 +126,8 @@ import {
   sendCoopResources,
   AI_ABILITY_SPEC,
   aiChooseAbility,
+  aiChooseDefend,
+  AI_DEFEND_SPEC,
   explored,
   inSight,
   TECH_TREE,
@@ -8436,6 +8438,66 @@ function totalHp(u: Combatant) {
       JSON.stringify(detAb1) === JSON.stringify(detAb2) &&
       JSON.stringify(detAb1) === JSON.stringify(detAbLoaded),
     JSON.stringify({ pure: snapBefore === snapAfter, same: JSON.stringify(detAb1) === JSON.stringify(detAb2), loadedSame: JSON.stringify(detAb1) === JSON.stringify(detAbLoaded) })
+  );
+  // 292. KI-Defend: Schutzstellung statt Selbstmord-Angriff (tödlicher Gegenschlag)
+  const mkDef = (diff: "relaxed" | "kronmark" | "iron", acted = false) => makeAbCombat([
+    makeUnit(1, "wolf", 1, { haste: 8, topHp: 2, x: 3, y: 2, mp: 5 }),
+    makeUnit(0, "ogre", 10, { x: 2, y: 2, mp: 4, acted }),
+    makeUnit(0, "pike", 10, { x: 2, y: 3, mp: 4, acted }),
+  ], makeAbGrid(), diff);
+  const gDef = mkDef("kronmark");
+  const defPick = aiChooseDefend(gDef);
+  check(
+    "KI-Defend: tödlicher Gegenschlag -> Schutzstellung (reason=suicide, Retaliation >= eigene LP)",
+    defPick !== null && defPick.reason === "suicide" && defPick.estimatedRetaliation >= defPick.selfHp && defPick.threats === 2 && defPick.bestScore <= AI_DEFEND_SPEC.maxBestScore,
+    JSON.stringify(defPick)
+  );
+
+  // 293. 100 % Parität aiChooseDefend() === aiStrike() (guard, acted, keine Verluste auf beiden Seiten)
+  const hpBeforeDef = gDef.combat!.units.map((u) => u.count * 1000 + u.topHp);
+  const gDefAfter = aiStrike(gDef);
+  const wolfAfter = gDefAfter.combat?.units[0];
+  check(
+    "KI-Defend 100 % Parität: aiChooseDefend() === aiStrike() (Schutzstellung geloggt, kein Angriff, keine LP-Änderung)",
+    !!wolfAfter && wolfAfter.count === 1 &&
+      (gDefAfter.combat!.log ?? []).some((l) => String(l).includes("meidet den Verlusttausch")) &&
+      ((wolfAfter.guard === true && wolfAfter.acted === true) || gDefAfter.combat!.round > gDef.combat!.round) &&
+      JSON.stringify(gDefAfter.combat!.units.slice(1).map((u) => u.count * 1000 + u.topHp)) === JSON.stringify(hpBeforeDef.slice(1)),
+    JSON.stringify({ wolfAfter, round: gDefAfter.combat?.round, log: gDefAfter.combat?.log?.slice(-3) })
+  );
+
+  // 294. Schwierigkeits-Guard: relaxed verteidigt nie; iron verteidigt ebenfalls
+  const defRelaxed = aiChooseDefend(mkDef("relaxed"));
+  const defIron = aiChooseDefend(mkDef("iron"));
+  check(
+    "KI-Defend Schwierigkeits-Guard: relaxed=null, iron verteidigt",
+    defRelaxed === null && defIron !== null && AI_DEFEND_SPEC.tradeRatioIron < AI_DEFEND_SPEC.tradeRatioKronmark,
+    JSON.stringify({ defRelaxed, defIron })
+  );
+
+  // 295. Randfälle: keine handelnden Gegner mehr -> kein Defend; überlegener Stack greift an
+  const defNoThreat = aiChooseDefend(mkDef("kronmark", true));
+  const gStrong = makeAbCombat([
+    makeUnit(1, "ogre", 10, { x: 3, y: 2, mp: 4 }),
+    makeUnit(0, "wolf", 1, { topHp: 2, x: 2, y: 2, mp: 5 }),
+  ], makeAbGrid(), "kronmark");
+  const defStrong = aiChooseDefend(gStrong);
+  check(
+    "KI-Defend Randfälle: alle Gegner gehandelt -> null; Kill/guter Tausch -> null",
+    defNoThreat === null && defStrong === null,
+    JSON.stringify({ defNoThreat, defStrong })
+  );
+
+  // 296. Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität
+  const gDef2 = mkDef("kronmark");
+  const snapDef = JSON.stringify(gDef2.combat);
+  const d1 = aiChooseDefend(gDef2), d2 = aiChooseDefend(gDef2);
+  const loadedDef = importSaveJson(exportSaveJson(gDef2));
+  const d3 = loadedDef ? aiChooseDefend(loadedDef) : null;
+  check(
+    "KI-Defend: 100 % Determinismus, Purity & kronmark-v2 Save/Load-Kompatibilität",
+    d1 !== null && snapDef === JSON.stringify(gDef2.combat) && JSON.stringify(d1) === JSON.stringify(d2) && JSON.stringify(d1) === JSON.stringify(d3),
+    JSON.stringify({ d1, d3 })
   );
 }
 

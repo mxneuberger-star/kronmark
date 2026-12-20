@@ -3568,6 +3568,62 @@ export function aiChooseReposition(g: Game): AiRepositionChoice | null {
   return best;
 }
 
+export const AI_DEFEND_SPEC = {
+  /** Gegenschlag muss den eigenen Treffer um diesen Faktor übersteigen (Standard). */
+  tradeRatioKronmark: 2,
+  /** Eiserne KI liest schlechte Tauschgeschäfte früher. */
+  tradeRatioIron: 1.5,
+  /** Nur verteidigen, wenn der beste erreichbare Angriff netto nicht positiv ist (Basis = Erreichbarkeits-Bonus). */
+  maxBestScore: AI_SCORE_REACHABLE,
+  /** Anteil des Schadens, den Schutzstellung abfängt (def.guard: raw *= 0.6). */
+  guardMitigation: 0.4,
+} as const;
+
+export interface AiDefendChoice {
+  reason: "suicide" | "bad-trade";
+  score: number;
+  bestTargetIdx: number;
+  bestScore: number;
+  estimatedHit: number;
+  estimatedRetaliation: number;
+  selfHp: number;
+  threats: number;
+}
+
+/** Deterministische Defend-Bewertung: Schutzstellung statt Selbstmord-/Verlust-Angriff. Pur, kein RNG. */
+export function aiChooseDefend(g: Game): AiDefendChoice | null {
+  if (g.mode !== "combat" || !g.combat) return null;
+  const c = g.combat;
+  const att = activeUnit(c);
+  const diff = g.difficulty ?? "kronmark";
+  if (!att || att.side !== 1 || att.count <= 0 || att.guard || diff === "relaxed") return null;
+  const threats = c.units.filter((u) => u.side === 0 && u.count > 0 && !u.acted).length;
+  if (threats === 0) return null;
+  const S = AI_DEFEND_SPEC;
+  let best: AiTargetScore | null = null;
+  for (let i = 0; i < c.units.length; i++) {
+    const u = c.units[i];
+    if (u.side !== 0 || u.count <= 0) continue;
+    const ev = aiEvaluateTarget(g, i);
+    if (ev && (!best || ev.score > best.score)) best = ev;
+  }
+  if (!best || !best.reachable || best.kill || best.score > S.maxBestScore) return null;
+  const selfHp = stackTotalHp(att);
+  const ratio = diff === "iron" ? S.tradeRatioIron : S.tradeRatioKronmark;
+  const suicide = best.estimatedRetaliation >= selfHp;
+  if (!suicide && best.estimatedRetaliation < Math.max(1, best.estimatedHit) * ratio) return null;
+  return {
+    reason: suicide ? "suicide" : "bad-trade",
+    score: Math.round(best.estimatedRetaliation * S.guardMitigation) + S.maxBestScore - best.score,
+    bestTargetIdx: best.targetIdx,
+    bestScore: best.score,
+    estimatedHit: best.estimatedHit,
+    estimatedRetaliation: best.estimatedRetaliation,
+    selfHp,
+    threats,
+  };
+}
+
 export function aiStrike(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const peek = activeUnit(state.combat);
@@ -3611,6 +3667,13 @@ export function aiStrike(state: Game): Game {
   if (propQualifies) {
     const afterProp = commitArenaPropAction(g, c, att, propChoice!.propId);
     if (afterProp) return afterProp;
+  }
+  if (aiChooseDefend(g)) {
+    att.guard = true;
+    att.acted = true;
+    pushCombatLog(c, `${UNITS[att.unitId].name} meidet den Verlusttausch und geht in Schutzstellung.`);
+    advance(c, g.seed, g);
+    return g;
   }
   const target = c.units[ranked[0].targetIdx];
   if (!UNITS[att.unitId].ranged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
