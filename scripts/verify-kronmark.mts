@@ -253,8 +253,9 @@ import {
   WORLD_RUMORS_DE,
   AI_INTENT_LABELS_DE,
   PASS17_AI_LIMITS,
+  isPsySpell,
 } from "../src/game/engine.ts";
-import { UNITS, SPELLS, unitLabel } from "../src/game/content.ts";
+import { UNITS, SPELLS, SPELL_IDS, PSY_SPELL_IDS, PSY_SPEC, unitLabel } from "../src/game/content.ts";
 import { SOUND_KINDS } from "../src/game/sound.ts";
 
 let passed = 0;
@@ -5520,6 +5521,394 @@ function totalHp(u: Combatant) {
       capLegacyLoaded !== null &&
       capLegacyLoaded.coopCapitalCountdown == null,
     JSON.stringify({ startedAt3, day2Left, day3Left, stillAliveAt1, liberatedOk, noDefeatAfterLiberate, expiredDefeat })
+  );
+}
+
+
+// ── Pass 22: Psionik / Psy-Fähigkeiten (100 % Determinismus, Parität & kronmark-v2-Kompatibilität) ──
+{
+  const makePsyCombat = (
+    pUnits: Array<{ unitId: "pike" | "bow" | "rider" | "wolf" | "ogre" | "automaton"; count: number; x: number; y: number }>,
+    eUnits: Array<{ unitId: "pike" | "bow" | "rider" | "wolf" | "ogre" | "automaton"; count: number; x: number; y: number }>,
+    props: Array<{ id: string; kind: "oil_barrel" | "water_cask" | "rune_pylon" | "stone_pillar"; x: number; y: number; hp?: number }> = []
+  ): Game => {
+    const g = startMapGame(77, "foe");
+    g.players[0].hero.spells = [...SPELL_IDS];
+    g.players[0].hero.maxMana = 30;
+    g.players[0].hero.mana = 30;
+    g.players[0].hero.level = 3;
+    g.mode = "combat";
+    const grid = Array.from({ length: 45 }, () => ({ surface: "none" as const, ttl: 0, propId: null as string | null }));
+    const combatProps = props.map((pr) => {
+      grid[pr.y * 9 + pr.x].propId = pr.id;
+      return { id: pr.id, kind: pr.kind, side: 1 as const, intact: true, x: pr.x, y: pr.y, hp: pr.hp ?? 1 };
+    });
+    const units = [
+      ...pUnits.map((u) => ({
+        side: 0 as const,
+        unitId: u.unitId,
+        count: u.count,
+        topHp: UNITS[u.unitId].health,
+        acted: false,
+        retaliated: false,
+        waited: false,
+        haste: 0,
+        guard: false,
+        x: u.x,
+        y: u.y,
+        mp: 4,
+        maxMp: 4,
+      })),
+      ...eUnits.map((u) => ({
+        side: 1 as const,
+        unitId: u.unitId,
+        count: u.count,
+        topHp: UNITS[u.unitId].health,
+        acted: false,
+        retaliated: false,
+        waited: false,
+        haste: 0,
+        guard: false,
+        x: u.x,
+        y: u.y,
+        mp: 4,
+        maxMp: 4,
+      })),
+    ];
+    g.combat = {
+      units,
+      order: units.map((_, i) => i),
+      cursor: 0,
+      round: 1,
+      log: [],
+      kind: "monster",
+      monsterIndex: null,
+      destX: g.players[0].hero.x,
+      destY: g.players[0].hero.y,
+      standX: g.players[0].hero.x,
+      standY: g.players[0].hero.y,
+      waitPhase: false,
+      prize: 0,
+      relicUsed: false,
+      guardUsed: false,
+      volley: false,
+      bannerStrike: false,
+      sureLuck: false,
+      exposed: null,
+      spellUsed: false,
+      terrain: "grass",
+      props: combatProps,
+      grid,
+      surfaces: { 0: "none", 1: "none" },
+    };
+    return g;
+  };
+
+  const totalHpOf = (u: { unitId: keyof typeof UNITS; count: number; topHp: number }) =>
+    u.count <= 0 ? 0 : (u.count - 1) * UNITS[u.unitId].health + u.topHp;
+
+  // 1. Zugang & Zauberbuch
+  const gAsh = newGame(42, "foe", 36, "kronmark", { faction: "ash" });
+  const gRune = newGame(42, "foe", 36, "kronmark", { faction: "crown", origin: "runemage" });
+  const allPsyMarked = PSY_SPELL_IDS.every((id) => SPELLS[id].school === "psionic" && isPsySpell(id));
+  check(
+    "Pass 22 Psionik-Zugang: 5 Psy-Sprüche registriert, Aschezirkel & Runenmagier starten direkt mit Psy-Zaubern",
+    PSY_SPELL_IDS.length === 5 &&
+      allPsyMarked &&
+      Boolean(gAsh.players[0].hero.spells?.includes("psy_mind_rend") && gAsh.players[0].hero.spells?.includes("psy_telekinesis")) &&
+      Boolean(gRune.players[0].hero.spells?.includes("psy_mind_rend") && gRune.players[0].hero.spells?.includes("psy_aegis")),
+    JSON.stringify({ ash: gAsh.players[0].hero.spells, rune: gRune.players[0].hero.spells })
+  );
+
+  // 2. Gedankenriss (psy_mind_rend): Parität, Moral-Abzug & Sieg bei letztem Gegner
+  const gMr = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [{ unitId: "pike", count: 12, x: 6, y: 2 }]
+  );
+  const mrPrev = spellPreview(gMr, "psy_mind_rend", 1)!;
+  const moraleBefore = combatMoraleOf(gMr, gMr.combat!, 1);
+  const hpBefore = totalHpOf(gMr.combat!.units[1]);
+  const manaBefore = gMr.players[0].hero.mana!;
+  const gMrAfter = castSpell(gMr, "psy_mind_rend", 1);
+  const hpAfter = totalHpOf(gMrAfter.combat!.units[1]);
+  const moraleAfter = combatMoraleOf(gMrAfter, gMrAfter.combat!, 1);
+  // Letzter Gegner mit 1 Pike -> Gedankenriss beendet Kampf mit Sieg
+  const gMrKill = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [{ unitId: "pike", count: 1, x: 6, y: 2 }]
+  );
+  const gMrWon = castSpell(gMrKill, "psy_mind_rend", 1);
+  check(
+    "Pass 22 Gedankenriss (psy_mind_rend): 100 % spellPreview === castSpell, −1 Moral, Resonanz +1 & Sieg bei Kill",
+    mrPrev.dmg !== null &&
+      hpBefore - hpAfter === mrPrev.dmg &&
+      manaBefore - gMrAfter.players[0].hero.mana! === (mrPrev.manaCost ?? SPELLS.psy_mind_rend.cost) &&
+      mrPrev.moraleDelta === -1 &&
+      moraleAfter === moraleBefore - 1 &&
+      gMrAfter.combat!.psyResonance?.[0] === 1 &&
+      gMrWon.mode === "map",
+    JSON.stringify({ dmgPrev: mrPrev.dmg, dmgActual: hpBefore - hpAfter, moraleBefore, moraleAfter, wonMode: gMrWon.mode })
+  );
+
+  // 3. Telekinese-Stoß (psy_telekinesis): Offener 2-Feld-Stoß, rechter Rand (x=8), linker Rand (x=0) & Automaton (1 Feld)
+  const gTkOpen = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [{ unitId: "pike", count: 10, x: 4, y: 2 }]
+  );
+  const tkOpenPrev = spellPreview(gTkOpen, "psy_telekinesis", 1)!;
+  const gTkOpenAfter = castSpell(gTkOpen, "psy_telekinesis", 1);
+  const tkOpenOk =
+    tkOpenPrev.knockback?.moved === true &&
+    tkOpenPrev.knockback.to.x === 6 &&
+    gTkOpenAfter.combat!.units[1].x === 6 &&
+    gTkOpenAfter.combat!.units[1].y === 2 &&
+    tkOpenPrev.dmg === null;
+
+  const gTkRight = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [{ unitId: "pike", count: 10, x: 8, y: 2 }]
+  );
+  const tkRightPrev = spellPreview(gTkRight, "psy_telekinesis", 1)!;
+  const hpRightBefore = totalHpOf(gTkRight.combat!.units[1]);
+  const gTkRightAfter = castSpell(gTkRight, "psy_telekinesis", 1);
+  const tkRightDmg = hpRightBefore - totalHpOf(gTkRightAfter.combat!.units[1]);
+  const tkRightOk =
+    tkRightPrev.knockback?.collision === "wall" &&
+    tkRightPrev.dmg === tkRightDmg &&
+    tkRightDmg > 0 &&
+    gTkRightAfter.combat!.exposed === 1;
+
+  const gTkLeft = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 4, y: 2 }],
+    [{ unitId: "pike", count: 10, x: 0, y: 2 }]
+  );
+  const tkLeftPrev = spellPreview(gTkLeft, "psy_telekinesis", 1)!;
+  const hpLeftBefore = totalHpOf(gTkLeft.combat!.units[1]);
+  const gTkLeftAfter = castSpell(gTkLeft, "psy_telekinesis", 1);
+  const tkLeftDmg = hpLeftBefore - totalHpOf(gTkLeftAfter.combat!.units[1]);
+  const tkLeftOk =
+    tkLeftPrev.knockback?.collision === "wall" &&
+    tkLeftPrev.dmg === tkLeftDmg &&
+    tkLeftDmg > 0 &&
+    gTkLeftAfter.combat!.units[1].x === 0;
+
+  const gTkAuto = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [{ unitId: "automaton", count: 4, x: 4, y: 2 }]
+  );
+  const tkAutoPrev = spellPreview(gTkAuto, "psy_telekinesis", 1)!;
+  const gTkAutoAfter = castSpell(gTkAuto, "psy_telekinesis", 1);
+  const tkAutoOk = tkAutoPrev.knockback?.to.x === 5 && gTkAutoAfter.combat!.units[1].x === 5;
+
+  check(
+    "Pass 22 Telekinese-Stoß (psy_telekinesis): 2-Feld-Stoß, x=8 & x=0 Wand-Kollision, Automaton 1-Feld & 100 % Parität",
+    tkOpenOk && tkRightOk && tkLeftOk && tkAutoOk,
+    JSON.stringify({ tkOpenOk, tkRightOk, tkLeftOk, tkAutoOk, tkRightDmg, tkLeftDmg })
+  );
+
+  // 4. Telekinese-Stoß Kollision mit besetztem Feld & Hindernis (Prop)
+  const gTkUnit = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [
+      { unitId: "pike", count: 10, x: 5, y: 2 },
+      { unitId: "ogre", count: 5, x: 7, y: 2 },
+    ]
+  );
+  const tkUnitPrev = spellPreview(gTkUnit, "psy_telekinesis", 1)!;
+  const hpTgtBefore = totalHpOf(gTkUnit.combat!.units[1]);
+  const hpOthBefore = totalHpOf(gTkUnit.combat!.units[2]);
+  const gTkUnitAfter = castSpell(gTkUnit, "psy_telekinesis", 1);
+  const dmgTgt = hpTgtBefore - totalHpOf(gTkUnitAfter.combat!.units[1]);
+  const dmgOth = hpOthBefore - totalHpOf(gTkUnitAfter.combat!.units[2]);
+  const tkUnitOk =
+    tkUnitPrev.knockback?.collision === "unit" &&
+    tkUnitPrev.knockback.to.x === 6 &&
+    gTkUnitAfter.combat!.units[1].x === 6 &&
+    dmgTgt === tkUnitPrev.knockback.impactDmgTarget &&
+    dmgOth === tkUnitPrev.knockback.impactDmgOther &&
+    dmgTgt > 0 &&
+    dmgOth > 0;
+
+  const gTkProp = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [{ unitId: "pike", count: 10, x: 4, y: 2 }],
+    [{ id: "pillar_psy", kind: "stone_pillar", x: 5, y: 2, hp: 2 }]
+  );
+  const tkPropPrev = spellPreview(gTkProp, "psy_telekinesis", 1)!;
+  const hpPropBefore = totalHpOf(gTkProp.combat!.units[1]);
+  const gTkPropAfter = castSpell(gTkProp, "psy_telekinesis", 1);
+  const dmgProp = hpPropBefore - totalHpOf(gTkPropAfter.combat!.units[1]);
+  const tkPropOk =
+    tkPropPrev.knockback?.collision === "prop" &&
+    tkPropPrev.knockback.triggeredPropId === "pillar_psy" &&
+    dmgProp === tkPropPrev.dmg &&
+    dmgProp > 0;
+
+  check(
+    "Pass 22 Telekinese-Kollisionen: Einheit-auf-Einheit (beide LP exakt) & Hindernis-Aufprall 100 % Parität",
+    tkUnitOk && tkPropOk,
+    JSON.stringify({ tkUnitOk, tkPropOk, dmgTgt, dmgOth, dmgProp })
+  );
+
+  // 5. Geistbarriere (psy_aegis): −30 % Schaden, Langsam-Reinigung, Mentalschutz & Ablauf nach 2 Runden
+  const gAe = makePsyCombat(
+    [{ unitId: "pike", count: 15, x: 2, y: 2 }],
+    [{ unitId: "pike", count: 15, x: 3, y: 2 }]
+  );
+  gAe.combat!.units[0].haste = -2;
+  const gAeCast = castSpell(gAe, "psy_aegis", 0);
+  const aegisSetOk = gAeCast.combat!.units[0].psyAegis === PSY_SPEC.aegisRounds && gAeCast.combat!.units[0].haste === 0;
+  // Prüfe −30 % Schaden: Gegner schlägt auf Geistbarriere vs ohne
+  const gNoAe = makePsyCombat(
+    [{ unitId: "pike", count: 15, x: 2, y: 2 }],
+    [{ unitId: "pike", count: 15, x: 3, y: 2 }]
+  );
+  // Vergleiche Gegenschlag-Schaden in preview === strike wenn Ziel Geistbarriere hat
+  const gAeDef = makePsyCombat(
+    [{ unitId: "pike", count: 15, x: 2, y: 2 }],
+    [{ unitId: "pike", count: 15, x: 3, y: 2 }]
+  );
+  const hitNoAe = preview(gNoAe, 1)!.hit;
+  gAeDef.combat!.units[1].psyAegis = 2;
+  const pvAe = preview(gAeDef, 1)!;
+  const hpDefBefore = totalHpOf(gAeDef.combat!.units[1]);
+  const gAeHit = attackTarget(gAeDef, 1);
+  const hitWithAeActual = hpDefBefore - totalHpOf(gAeHit.combat!.units[1]);
+  // Mentalschutz: Gegner mit Geistbarriere ignoriert psy_mind_rend Moral-Abzug
+  const mrBlockedPrev = spellPreview(gAeDef, "psy_mind_rend", 1)!;
+  const gMrBlocked = castSpell(gAeDef, "psy_mind_rend", 1);
+  const mentalWardOk = mrBlockedPrev.moraleDelta === 0 && (gMrBlocked.combat!.psyMoraleDelta?.[1] ?? 0) === 0;
+  // Ablauf nach 2 Runden (Runde 1 -> 2 -> 3)
+  let gExp = gAeCast;
+  gExp = attackTarget(gExp, 1); // P0 zieht
+  if (gExp.mode === "combat" && gExp.combat!.units[gExp.combat!.order[gExp.combat!.cursor]]?.side === 1) gExp = aiStrike(gExp);
+  const afterR1 = gExp.combat!.units[0].psyAegis;
+  gExp = attackTarget(gExp, 1); // P0 zieht R2
+  if (gExp.mode === "combat" && gExp.combat!.units[gExp.combat!.order[gExp.combat!.cursor]]?.side === 1) gExp = aiStrike(gExp);
+  const afterR2 = gExp.combat!.units[0].psyAegis;
+
+  check(
+    "Pass 22 Geistbarriere (psy_aegis): −30 % Schaden (preview===strike), Langsam-Reinigung, Mentalschutz & 2-Rd.-Ablauf",
+    aegisSetOk &&
+      pvAe.hit < hitNoAe &&
+      pvAe.hit === hitWithAeActual &&
+      mentalWardOk &&
+      afterR1 === 1 &&
+      afterR2 === 0,
+    JSON.stringify({ aegisSetOk, hitNoAe, pvHit: pvAe.hit, hitWithAeActual, mentalWardOk, afterR1, afterR2 })
+  );
+
+  // 6. Willensbruch (psy_shatter_will): −3 Initiative, −2 Angriff (preview===strike) & Moral-Clamp
+  const gSw = makePsyCombat(
+    [{ unitId: "pike", count: 15, x: 2, y: 2 }],
+    [{ unitId: "rider", count: 8, x: 3, y: 2 }]
+  );
+  const initBeforeSw = initiative(gSw.combat!.units[1]);
+  const swPrev = spellPreview(gSw, "psy_shatter_will", 1)!;
+  const gSwAfter = castSpell(gSw, "psy_shatter_will", 1);
+  const initAfterSw = initiative(gSwAfter.combat!.units[1]);
+  // Willensbruch senkt Gegenschlag-Angriff exakt gleich in preview & strike
+  const pvSw = preview(gSwAfter, 1)!;
+  const hpP0Before = totalHpOf(gSwAfter.combat!.units[0]);
+  const gSwAttack = attackTarget(gSwAfter, 1);
+  const backActual = hpP0Before - totalHpOf(gSwAttack.combat!.units[0]);
+  const pvNoSw = preview(gSw, 1)!;
+  // Moral-Clamp bei -3
+  const gSwFloor = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [{ unitId: "pike", count: 10, x: 6, y: 2 }]
+  );
+  gSwFloor.combat!.psyMoraleDelta = { 0: 0, 1: PSY_SPEC.minPsyMoraleDelta };
+  const swFloorPrev = spellPreview(gSwFloor, "psy_shatter_will", 1)!;
+  const gSwFloorAfter = castSpell(gSwFloor, "psy_shatter_will", 1);
+
+  check(
+    "Pass 22 Willensbruch (psy_shatter_will): −3 Init, −2 Ang (preview===strike) & Moral-Clamp (−3)",
+    swPrev.initDelta === -PSY_SPEC.shatterWillInitPenalty &&
+      initAfterSw === initBeforeSw - PSY_SPEC.shatterWillInitPenalty &&
+      gSwAfter.combat!.units[1].psyWillBroken === PSY_SPEC.shatterWillRounds &&
+      pvSw.back !== null &&
+      pvSw.back < (pvNoSw.back ?? 9999) &&
+      pvSw.back === backActual &&
+      swFloorPrev.moraleDelta === 0 &&
+      gSwFloorAfter.combat!.psyMoraleDelta?.[1] === PSY_SPEC.minPsyMoraleDelta,
+    JSON.stringify({ initBeforeSw, initAfterSw, pvBack: pvSw.back, backActual, pvNoSwBack: pvNoSw.back })
+  );
+
+  // 7. Präkognition (psy_precognition): +3 Initiative, −20 % erlitten & +25 % Gegenschlag (preview===strike) & Ablauf
+  const gPr = makePsyCombat(
+    [{ unitId: "pike", count: 15, x: 2, y: 2 }],
+    [{ unitId: "pike", count: 15, x: 3, y: 2 }]
+  );
+  const initBeforePr = initiative(gPr.combat!.units[0]);
+  const prPrev = spellPreview(gPr, "psy_precognition", 0)!;
+  const gPrAfter = castSpell(gPr, "psy_precognition", 0);
+  const initAfterPr = initiative(gPrAfter.combat!.units[0]);
+  // Vergleiche Schaden gegen Präkognition + Gegenschlag von Präkognition (beide über preview===strike)
+  const gPrTarget = makePsyCombat(
+    [{ unitId: "pike", count: 15, x: 2, y: 2 }],
+    [{ unitId: "pike", count: 15, x: 3, y: 2 }]
+  );
+  const pvBasePr = preview(gPrTarget, 1)!;
+  gPrTarget.combat!.units[1].psyPrecog = 1;
+  const pvWithPr = preview(gPrTarget, 1)!;
+  const hpEBefore = totalHpOf(gPrTarget.combat!.units[1]);
+  const hpPBefore = totalHpOf(gPrTarget.combat!.units[0]);
+  const gPrHit = attackTarget(gPrTarget, 1);
+  const hitActualPr = hpEBefore - totalHpOf(gPrHit.combat!.units[1]);
+  const backActualPr = hpPBefore - totalHpOf(gPrHit.combat!.units[0]);
+
+  check(
+    "Pass 22 Präkognition (psy_precognition): +3 Init, −20 % erlitten & +25 % Gegenschlag (preview===strike)",
+    prPrev.initDelta === PSY_SPEC.precognitionInitBonus &&
+      initAfterPr === initBeforePr + PSY_SPEC.precognitionInitBonus &&
+      gPrAfter.combat!.units[0].psyPrecog === PSY_SPEC.precognitionRounds &&
+      pvWithPr.hit < pvBasePr.hit &&
+      pvWithPr.hit === hitActualPr &&
+      (pvWithPr.back ?? 0) > (pvBasePr.back ?? 0) &&
+      pvWithPr.back === backActualPr,
+    JSON.stringify({ initBeforePr, initAfterPr, baseHit: pvBasePr.hit, prHit: pvWithPr.hit, hitActualPr, baseBack: pvBasePr.back, prBack: pvWithPr.back, backActualPr })
+  );
+
+  // 8. Psionische Resonanz (+20 % bei Schwelle 2 + Reset) & kronmark-v2 Alt-Save-Kompatibilität
+  const gRes = makePsyCombat(
+    [{ unitId: "bow", count: 10, x: 1, y: 2 }],
+    [{ unitId: "ogre", count: 10, x: 6, y: 2 }]
+  );
+  const baseMrDmg = spellPreview(gRes, "psy_mind_rend", 1)!.dmg!;
+  gRes.combat!.psyResonance = { 0: PSY_SPEC.resonanceThreshold, 1: 0 };
+  const resPrev = spellPreview(gRes, "psy_mind_rend", 1)!;
+  const hpResBefore = totalHpOf(gRes.combat!.units[1]);
+  const gResAfter = castSpell(gRes, "psy_mind_rend", 1);
+  const resActualDmg = hpResBefore - totalHpOf(gResAfter.combat!.units[1]);
+  const resOk =
+    resPrev.resonanceTriggered === true &&
+    resPrev.dmg! > baseMrDmg &&
+    resActualDmg === resPrev.dmg &&
+    gResAfter.combat!.psyResonance?.[0] === 0;
+
+  // Save/Load-Roundtrip mit aktiven Psy-Feldern + Legacy-Save ohne Psy-Felder
+  gResAfter.combat!.units[0].psyAegis = 2;
+  gResAfter.combat!.units[1].psyWillBroken = 1;
+  const serPsy = serializeSave(gResAfter);
+  const loadedPsy = deserializeSave(serPsy);
+  const legacyObj = JSON.parse(serPsy);
+  delete legacyObj.combat.psyResonance;
+  delete legacyObj.combat.psyMoraleDelta;
+  delete legacyObj.combat.units[0].psyAegis;
+  delete legacyObj.combat.units[1].psyWillBroken;
+  const loadedLegacy = deserializeSave(JSON.stringify(legacyObj));
+
+  check(
+    "Pass 22 Psionische Resonanz (+20 % & Reset) & kronmark-v2 Save/Load- & Alt-Save-Kompatibilität",
+    resOk &&
+      loadedPsy !== null &&
+      loadedPsy.combat?.units[0].psyAegis === 2 &&
+      loadedPsy.combat?.units[1].psyWillBroken === 1 &&
+      loadedLegacy !== null &&
+      loadedLegacy.combat?.psyResonance === undefined &&
+      combatMoraleOf(loadedLegacy, loadedLegacy.combat!, 1) === moraleOf(loadedLegacy.combat!.units.filter((u) => u.side === 1 && u.count > 0).map((u) => ({ unitId: u.unitId, count: u.count }))),
+    JSON.stringify({ baseMrDmg, resDmg: resPrev.dmg, resActualDmg, resReset: gResAfter.combat!.psyResonance?.[0] })
   );
 }
 

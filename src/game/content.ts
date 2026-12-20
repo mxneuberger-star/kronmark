@@ -354,7 +354,26 @@ export function buildingById(id: BuildingId): BuildingDef {
   return BUILDINGS.find((b) => b.id === id)!;
 }
 
-export const SPELL_IDS = ["haste", "slow", "bolt", "bless", "ward", "shatter"] as const;
+export type SpellSchool = "arcane" | "psionic";
+
+export const PSY_SPELL_IDS = [
+  "psy_mind_rend",
+  "psy_telekinesis",
+  "psy_aegis",
+  "psy_shatter_will",
+  "psy_precognition",
+] as const;
+export type PsySpellId = (typeof PSY_SPELL_IDS)[number];
+
+export const SPELL_IDS = [
+  "haste",
+  "slow",
+  "bolt",
+  "bless",
+  "ward",
+  "shatter",
+  ...PSY_SPELL_IDS,
+] as const;
 export type SpellId = (typeof SPELL_IDS)[number];
 
 export interface SpellDef {
@@ -362,16 +381,91 @@ export interface SpellDef {
   name: string;
   cost: number;
   target: "ally" | "enemy";
+  school: SpellSchool;
   blurb: string;
 }
 
+export const PSY_SPEC = {
+  mindRendBaseDmg: 20,
+  mindRendArcane3Dmg: 26,
+  mindRendLevelBonus: 2,
+  mindRendLevelCap: 12,
+  mindRendMoralePenalty: -1,
+  mindRendCoverBypassPct: 0.5,
+  telekinesisMaxPush: 2,
+  telekinesisAutomatonPush: 1,
+  telekinesisWallDmgPct: 0.14,
+  telekinesisWallMinDmg: 5,
+  telekinesisWallMaxDmg: 24,
+  telekinesisUnitTargetDmgPct: 0.12,
+  telekinesisUnitTargetMinDmg: 4,
+  telekinesisUnitTargetMaxDmg: 20,
+  telekinesisUnitOtherDmgPct: 0.09,
+  telekinesisUnitOtherMinDmg: 3,
+  telekinesisUnitOtherMaxDmg: 16,
+  aegisRounds: 2,
+  aegisDmgReduction: 0.3,
+  shatterWillInitPenalty: 3,
+  shatterWillRounds: 2,
+  shatterWillAtkPenalty: 2,
+  shatterWillMoralePenalty: -1,
+  precognitionInitBonus: 3,
+  precognitionRounds: 1,
+  precognitionRetalBonus: 0.25,
+  precognitionEvasionReduction: 0.2,
+  resonanceThreshold: 2,
+  resonanceDmgBonusPct: 0.2,
+  resonanceTelekinesisBonusDmg: 4,
+  minPsyMoraleDelta: -3,
+} as const;
+
 export const SPELLS: Record<SpellId, SpellDef> = {
-  haste: { id: "haste", name: "Eile", cost: 3, target: "ally", blurb: "+2 Initiative für einen eigenen Haufen." },
-  slow: { id: "slow", name: "Langsam", cost: 3, target: "enemy", blurb: "−2 Initiative für einen feindlichen Haufen." },
-  bolt: { id: "bolt", name: "Blitz", cost: 4, target: "enemy", blurb: "24 direkter Schaden auf einen feindlichen Haufen." },
-  bless: { id: "bless", name: "Segen", cost: 3, target: "ally", blurb: "+25% Schaden auf den nächsten Hieb." },
-  ward: { id: "ward", name: "Schutzschild", cost: 3, target: "ally", blurb: "−25% erlittener Schaden beim nächsten Treffer." },
-  shatter: { id: "shatter", name: "Rüstungsbruch", cost: 3, target: "enemy", blurb: "Macht Ziel bloß und löst Schild & Deckung." },
+  haste: { id: "haste", name: "Eile", cost: 3, target: "ally", school: "arcane", blurb: "+2 Initiative für einen eigenen Haufen." },
+  slow: { id: "slow", name: "Langsam", cost: 3, target: "enemy", school: "arcane", blurb: "−2 Initiative für einen feindlichen Haufen." },
+  bolt: { id: "bolt", name: "Blitz", cost: 4, target: "enemy", school: "arcane", blurb: "24 direkter Schaden auf einen feindlichen Haufen." },
+  bless: { id: "bless", name: "Segen", cost: 3, target: "ally", school: "arcane", blurb: "+25% Schaden auf den nächsten Hieb." },
+  ward: { id: "ward", name: "Schutzschild", cost: 3, target: "ally", school: "arcane", blurb: "−25% erlittener Schaden beim nächsten Treffer." },
+  shatter: { id: "shatter", name: "Rüstungsbruch", cost: 3, target: "enemy", school: "arcane", blurb: "Macht Ziel bloß und löst Schild & Deckung." },
+  psy_mind_rend: {
+    id: "psy_mind_rend",
+    name: "Gedankenriss",
+    cost: 4,
+    target: "enemy",
+    school: "psionic",
+    blurb: "Psionischer Schock (ignoriert Schild/Deckung teilweise) & −1 Moral auf das Ziel.",
+  },
+  psy_telekinesis: {
+    id: "psy_telekinesis",
+    name: "Telekinese-Stoß",
+    cost: 4,
+    target: "enemy",
+    school: "psionic",
+    blurb: "Stößt einen feindlichen Haufen bis zu 2 Felder zurück; Aufprall verursacht Kollisionsschaden.",
+  },
+  psy_aegis: {
+    id: "psy_aegis",
+    name: "Geistbarriere",
+    cost: 3,
+    target: "ally",
+    school: "psionic",
+    blurb: "Psionischer Schild (−30 % Schaden, 2 Rd.), löst Langsam & schützt vor Moralbruch.",
+  },
+  psy_shatter_will: {
+    id: "psy_shatter_will",
+    name: "Willensbruch",
+    cost: 3,
+    target: "enemy",
+    school: "psionic",
+    blurb: "−3 Initiative, −2 Angriff (2 Rd.) & −1 Moral auf einen feindlichen Haufen.",
+  },
+  psy_precognition: {
+    id: "psy_precognition",
+    name: "Präkognition",
+    cost: 3,
+    target: "ally",
+    school: "psionic",
+    blurb: "Taktische Voraussicht (1 Rd.): +3 Initiative, −20 % erlittener Schaden & +25 % Gegenschlag.",
+  },
 };
 
 export type UnitBranch = "bulwark" | "reaper";
@@ -474,7 +568,7 @@ export const PLAYABLE_FACTIONS: Record<PlayableFactionId, PlayableFactionDef> = 
     id: "ash",
     name: "Aschezirkel",
     title: "Runenmagier & Blut-Alchemisten",
-    blurb: "+1 Angriff, +10 Mana & volles Start-Zauberbuch (Eile, Blitz, Segen, Lähmung).",
+    blurb: "+1 Angriff, +10 Mana & Start-Zauberbuch inkl. Psionik (Eile, Blitz, Segen, Langsam, Gedankenriss, Telekinese).",
     color: "#a855f7",
     attackBonus: 1,
     defenseBonus: 0,
@@ -484,7 +578,7 @@ export const PLAYABLE_FACTIONS: Record<PlayableFactionId, PlayableFactionDef> = 
       { unitId: "bow", count: 10 },
       { unitId: "pike", count: 10 },
     ],
-    startSpells: ["haste", "bolt", "bless", "slow"],
+    startSpells: ["haste", "bolt", "bless", "slow", "psy_mind_rend", "psy_telekinesis"],
   },
   wild: {
     id: "wild",
@@ -530,7 +624,7 @@ export const HERO_ORIGIN_IDS: readonly HeroOriginId[] = ["warlord", "runemage", 
 
 export const HERO_ORIGINS: Record<HeroOriginId, HeroOriginDef> = {
   warlord: { id: "warlord", name: "Kriegsherr", blurb: "+2 Angriff ab Tag 1 für wuchtige Erstschläge." },
-  runemage: { id: "runemage", name: "Runenmagier", blurb: "+10 Max-Mana & startet sofort mit Blitz und Segen." },
+  runemage: { id: "runemage", name: "Runenmagier", blurb: "+10 Max-Mana & startet sofort mit Blitz, Segen, Gedankenriss und Geistbarriere." },
   treasurer: { id: "treasurer", name: "Schatzmeister", blurb: "+1.000 Gold, +4 Holz & +4 Erz für schnellen Stadtausbau." },
   pathfinder: { id: "pathfinder", name: "Späher", blurb: "+3 Bewegung & Kundschaften I ab dem ersten Zug." },
 };

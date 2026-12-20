@@ -6,8 +6,11 @@ import {
   RES_LABEL,
   SKILL_IDS,
   SKILLS,
+  PSY_SPELL_IDS,
+  PSY_SPEC,
   SPELL_IDS,
   SPELLS,
+  type PsySpellId,
   UNITS,
   unitLabel,
   UNIT_BRANCHES,
@@ -613,6 +616,9 @@ export interface Combatant {
   nigredoOilUsed?: boolean;
   bloodHealRound?: number;
   bloodHealPctThisRound?: number;
+  psyAegis?: number;
+  psyWillBroken?: number;
+  psyPrecog?: number;
 }
 
 export type Side = 0 | 1;
@@ -692,6 +698,8 @@ export interface Combat {
   initialPlayerArmy?: Stack[];
   initialEnemyArmy?: Stack[];
   coopFlankingBonus?: boolean;
+  psyResonance?: Record<Side, number>;
+  psyMoraleDelta?: Record<Side, number>;
 }
 
 export interface CombatAction {
@@ -1531,6 +1539,8 @@ export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
     }
   }
   if (currentWeekEvent(g).id === "bloodmoon") m -= 1;
+  const psyDelta = c.psyMoraleDelta?.[side] ?? 0;
+  if (psyDelta !== 0) m += psyDelta;
   return m;
 }
 
@@ -1829,7 +1839,8 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const defB = def.branch ? UNIT_BRANCHES[def.unitId][def.branch] : null;
   const owner = heroForSide(g, att.side);
   const overchargedPhysAtk = !opts?.isRetaliation && heroHasOvercharge(owner) && !(opts?.abilityMult && opts.abilityMult !== 1) ? OVERCHARGE_SPEC.physicalAtkBonus : 0;
-  const a = A.attack + (att.upgraded ? 2 : 0) + (attB?.atk ?? 0) + attProg.atkBonus + atkBonus + weekAtk + overchargedPhysAtk;
+  const psyWillPenalty = (att.psyWillBroken ?? 0) > 0 ? PSY_SPEC.shatterWillAtkPenalty : 0;
+  const a = Math.max(0, A.attack + (att.upgraded ? 2 : 0) + (attB?.atk ?? 0) + attProg.atkBonus + atkBonus + weekAtk + overchargedPhysAtk - psyWillPenalty);
   const d = Math.max(0, D.defense + (def.upgraded ? 2 : 0) + (defB?.def ?? 0) + defProg.defBonus + defBonus + terrainDef + weekDef);
   let factor = a >= d ? 1 + 0.05 * (a - d) : 1 / (1 + 0.05 * (d - a));
   factor = Math.max(0.3, Math.min(5, factor));
@@ -1895,12 +1906,17 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (!opts?.isRetaliation && heroHasOvercharge(owner) && opts?.abilityMult && opts.abilityMult !== 1) {
     heroPct += OVERCHARGE_SPEC.dmgBonusPct;
   }
+  if (opts?.isRetaliation && (att.psyPrecog ?? 0) > 0) {
+    heroPct += PSY_SPEC.precognitionRetalBonus;
+  }
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
   raw *= factor;
   const wall = heroForSide(g, def.side);
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
   if (def.guard && !opts?.ignoreDefense) raw *= 0.6;
   if (def.warded) raw *= 0.75;
+  if ((def.psyAegis ?? 0) > 0) raw *= 1 - PSY_SPEC.aegisDmgReduction;
+  if ((def.psyPrecog ?? 0) > 0) raw *= 1 - PSY_SPEC.precognitionEvasionReduction;
   if (heroHasRune(wall, "bastion")) raw *= 0.9;
   if (gearRuneSet(wall).bloodbond) raw *= 0.95;
   if (heroHasCore(wall, "steam_veil") && A.ranged) raw *= 0.85;
@@ -2050,6 +2066,9 @@ function advance(c: Combat, seed?: number, g?: Game) {
       u.waited = false;
       u.guard = false;
       if ((u.abilityCd ?? 0) > 0) u.abilityCd = Math.max(0, (u.abilityCd ?? 0) - 1);
+      if ((u.psyAegis ?? 0) > 0) u.psyAegis = Math.max(0, (u.psyAegis ?? 0) - 1);
+      if ((u.psyWillBroken ?? 0) > 0) u.psyWillBroken = Math.max(0, (u.psyWillBroken ?? 0) - 1);
+      if ((u.psyPrecog ?? 0) > 0) u.psyPrecog = Math.max(0, (u.psyPrecog ?? 0) - 1);
       u.moraleDone = false;
     }
   }
@@ -2510,7 +2529,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       c.log = [`Rückstoß: ${UNITS[def.unitId].name} wird 1 Feld zurückgeworfen.`, ...c.log].slice(0, 8);
     }
   }
-  const tags = [flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß" : "") : ""].filter(Boolean).join(", ");
+  const tags = [flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "", (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "", (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß" : "") : ""].filter(Boolean).join(", ");
   let backDmg = 0;
   const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
   c.log = [line, ...c.log].slice(0, 8);
@@ -2598,6 +2617,9 @@ export function preview(
     att.upgraded ? "Aufgewertet" : "",
     att.blessed ? "Segen" : "",
     def.warded ? "Schild" : "",
+    (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "",
+    (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "",
+    (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "",
     c.terrain === "forest" ? "Wald-Deckung" : "",
     c.arenaMod ? ARENA_MODIFIERS[c.arenaMod].name : "",
     ranged && surfaceOf(c, def.side) === "steam" ? "Dampfnebel −15 %" : "",
@@ -3004,7 +3026,188 @@ function reorderRemaining(c: Combat) {
   c.order = [...before, ...rest];
 }
 
-export function spellPreview(state: Game, spellId: SpellId, targetIndex: number): { dmg: number | null; note: string; overchargeBurn?: number } | null {
+export function isPsySpell(spellId: SpellId): spellId is PsySpellId {
+  return SPELLS[spellId].school === "psionic";
+}
+
+function hasMentalWard(c: Combat, side: Side): boolean {
+  return c.units.some((u) => u.side === side && u.count > 0 && (u.psyAegis ?? 0) > 0);
+}
+
+export function resolveTelekinesisPush(
+  g: Game,
+  c: Combat,
+  targetIdx: number,
+  sourcePos: { x: number; y: number } | null,
+  actorSide: Side = 0,
+  resonanceTriggered = false,
+): KnockbackResult {
+  const target = c.units[targetIdx];
+  const startX = target?.x ?? 0;
+  const startY = target?.y ?? 0;
+  const base: KnockbackResult = {
+    moved: false,
+    from: { x: startX, y: startY },
+    to: { x: startX, y: startY },
+    collision: "none",
+    impactDmgTarget: 0,
+    impactDmgOther: 0,
+  };
+  if (!c.grid || !target || target.count <= 0 || target.x == null || target.y == null) {
+    return base;
+  }
+  const vx = sourcePos ? startX - sourcePos.x : (target.side === 1 ? 1 : -1);
+  const vy = sourcePos ? startY - sourcePos.y : 0;
+  const [dx, dy]: [number, number] =
+    Math.abs(vx) >= Math.abs(vy)
+      ? [Math.sign(vx) || (target.side === 1 ? 1 : -1), 0]
+      : [0, Math.sign(vy) || 1];
+  const maxSteps =
+    target.unitId === "automaton" ? PSY_SPEC.telekinesisAutomatonPush : PSY_SPEC.telekinesisMaxPush;
+  const targetMaxHp = unitHealth(target.unitId, target.upgraded, target.branch, target);
+  const resBonusDmg = resonanceTriggered ? PSY_SPEC.resonanceTelekinesisBonusDmg : 0;
+
+  let curX = startX;
+  let curY = startY;
+  let moved = false;
+  let collision: KnockbackResult["collision"] = "none";
+  let impactDmgTarget = 0;
+  let impactDmgOther = 0;
+  let otherUnitIdx: number | undefined;
+  let triggeredPropId: string | undefined;
+  let exposedApplied = false;
+  let fireStepDmg = 0;
+
+  for (let step = 0; step < maxSteps && target.count > 0; step++) {
+    const nx = curX + dx;
+    const ny = curY + dy;
+
+    // 1. Arena-Rand / Wand / Belagerungsmauer
+    if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
+      const wallDmg =
+        Math.max(
+          PSY_SPEC.telekinesisWallMinDmg,
+          Math.min(PSY_SPEC.telekinesisWallMaxDmg, Math.round(targetMaxHp * PSY_SPEC.telekinesisWallDmgPct))
+        ) + resBonusDmg;
+      applyDamage(target, wallDmg);
+      impactDmgTarget += wallDmg;
+      collision = "wall";
+      if (target.count > 0) {
+        c.exposed = targetIdx;
+        exposedApplied = true;
+      }
+      break;
+    }
+
+    // 2. Kollision mit anderer lebender Einheit
+    const otherIdx = c.units.findIndex(
+      (u, idxU) => idxU !== targetIdx && u.count > 0 && u.x === nx && u.y === ny
+    );
+    if (otherIdx >= 0) {
+      const other = c.units[otherIdx];
+      const otherMaxHp = unitHealth(other.unitId, other.upgraded, other.branch, other);
+      const dmgTarget =
+        Math.max(
+          PSY_SPEC.telekinesisUnitTargetMinDmg,
+          Math.min(PSY_SPEC.telekinesisUnitTargetMaxDmg, Math.round(targetMaxHp * PSY_SPEC.telekinesisUnitTargetDmgPct))
+        ) + resBonusDmg;
+      const dmgOther = Math.max(
+        PSY_SPEC.telekinesisUnitOtherMinDmg,
+        Math.min(PSY_SPEC.telekinesisUnitOtherMaxDmg, Math.round(otherMaxHp * PSY_SPEC.telekinesisUnitOtherDmgPct))
+      );
+      applyDamage(target, dmgTarget);
+      applyDamage(other, dmgOther);
+      impactDmgTarget += dmgTarget;
+      impactDmgOther += dmgOther;
+      otherUnitIdx = otherIdx;
+      collision = "unit";
+      break;
+    }
+
+    // 3. Kollision mit intaktem Hindernis / Prop
+    const tileIdx = ny * COMBAT_GRID_COLS + nx;
+    const tile = c.grid[tileIdx];
+    const prop = c.props?.find(
+      (p) => p.intact && ((tile?.propId && p.id === tile.propId) || (p.x === nx && p.y === ny))
+    );
+    if (prop) {
+      const hpLeft = (prop.hp ?? 1) - 1;
+      prop.hp = hpLeft;
+      triggeredPropId = prop.id;
+      collision = "prop";
+      if (hpLeft <= 0) {
+        prop.intact = false;
+        if (tile) tile.propId = null;
+        const trig: "fire" | "water" | "lightning" | "physical" =
+          prop.kind === "oil_barrel"
+            ? "fire"
+            : prop.kind === "water_cask"
+              ? "water"
+              : prop.kind === "rune_pylon"
+                ? "lightning"
+                : "physical";
+        const chainRes = resolveSurfaceChain(g, c, tileIdx, trig, actorSide);
+        impactDmgTarget += chainRes.totalDamageByUnit[targetIdx] ?? 0;
+      } else {
+        const pillarDmg =
+          Math.max(
+            PSY_SPEC.telekinesisWallMinDmg,
+            Math.min(PSY_SPEC.telekinesisWallMaxDmg, Math.round(targetMaxHp * PSY_SPEC.telekinesisWallDmgPct))
+          ) + resBonusDmg;
+        applyDamage(target, pillarDmg);
+        impactDmgTarget += pillarDmg;
+        if (target.count > 0) {
+          c.exposed = targetIdx;
+          exposedApplied = true;
+        }
+      }
+      break;
+    }
+
+    // 4. Freie Zelle: 1 Feld verschieben
+    target.x = nx;
+    target.y = ny;
+    curX = nx;
+    curY = ny;
+    moved = true;
+    if (tile?.surface === "fire" && target.count > 0) {
+      const fd = fireStepDamage(g, target);
+      applyDamage(target, fd);
+      fireStepDmg += fd;
+      impactDmgTarget += fd;
+      if (target.count > 0) {
+        target.burning = Math.max(target.burning ?? 0, 1);
+      }
+    }
+  }
+
+  return {
+    moved,
+    from: { x: startX, y: startY },
+    to: { x: curX, y: curY },
+    collision,
+    impactDmgTarget,
+    impactDmgOther,
+    ...(otherUnitIdx !== undefined ? { otherUnitIdx } : {}),
+    ...(triggeredPropId !== undefined ? { triggeredPropId } : {}),
+    ...(exposedApplied ? { exposedApplied } : {}),
+    ...(fireStepDmg > 0 ? { fireStepDmg } : {}),
+  };
+}
+
+export interface SpellPreviewResult {
+  dmg: number | null;
+  note: string;
+  overchargeBurn?: number;
+  knockback?: KnockbackResult;
+  moraleDelta?: number;
+  initDelta?: number;
+  manaCost?: number;
+  psyResonance?: number;
+  resonanceTriggered?: boolean;
+}
+
+export function spellPreview(state: Game, spellId: SpellId, targetIndex: number): SpellPreviewResult | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const c = state.combat;
   const tgt = c.units[targetIndex];
@@ -3012,6 +3215,11 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
   const caster = state.players[state.turn].hero;
   const actorNow = activeUnit(c);
   const overchargeBurn = actorNow && actorNow.side === 0 ? computeOverchargeBurn(actorNow, caster) : 0;
+  const def = SPELLS[spellId];
+  const manaCost = c.arenaMod === "runestone" ? Math.max(1, def.cost - 2) : def.cost;
+  const curRes = c.psyResonance?.[0] ?? 0;
+  const resonanceTriggered = isPsySpell(spellId) && curRes >= PSY_SPEC.resonanceThreshold;
+
   if (spellId === "bolt") {
     const combo = c.exposed === targetIndex;
     const arcane = !!state.players[state.turn].council?.includes("arcane3");
@@ -3045,13 +3253,130 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
       hasCoopFlankingBonus(state, c.destX, c.destY, state.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
       isOvercharged ? `Überladung +15 % (−${overchargeBurn} LP)` : "",
     ].filter(Boolean);
-    return { dmg, note: tags.length ? tags.join(", ") : "Direktschaden", overchargeBurn };
+    return { dmg, note: tags.length ? tags.join(", ") : "Direktschaden", overchargeBurn, manaCost };
   }
-  if (spellId === "shatter") return { dmg: null, note: "Löst Schild/Deckung & setzt bloß" };
-  if (spellId === "bless") return { dmg: null, note: "+25 % Schaden & löst Langsam" };
-  if (spellId === "ward") return { dmg: null, note: "−25 % nächster Treffer" };
-  if (spellId === "haste") return { dmg: null, note: "+2 Initiative" };
-  return { dmg: null, note: "−2 Initiative" };
+
+  if (spellId === "psy_mind_rend") {
+    const arcane = !!state.players[state.turn].council?.includes("arcane3");
+    const lvlBonus = Math.min(PSY_SPEC.mindRendLevelCap, Math.max(0, (caster.level ?? 1) - 1) * PSY_SPEC.mindRendLevelBonus);
+    let dmg = (arcane ? PSY_SPEC.mindRendArcane3Dmg : PSY_SPEC.mindRendBaseDmg) + lvlBonus;
+    const combo = c.exposed === targetIndex;
+    if (combo) dmg = Math.round(dmg * 1.15);
+    const arch = caster.spec === "archmage";
+    if (arch) dmg = Math.round(dmg * 1.15);
+    if (resonanceTriggered) dmg = Math.round(dmg * (1 + PSY_SPEC.resonanceDmgBonusPct));
+    const isOvercharged = heroHasOvercharge(caster);
+    if (isOvercharged) dmg = Math.round(dmg * (1 + OVERCHARGE_SPEC.dmgBonusPct));
+    // Psionik durchdringt 50 % der Belagerungsdeckung und ignoriert physischen Schild/Deckung
+    const rawCover = getSiegeCoverReduction(c, tgt, true);
+    const effCover = rawCover * (1 - PSY_SPEC.mindRendCoverBypassPct);
+    if (effCover > 0) dmg = Math.max(1, Math.round(dmg * (1 - effCover)));
+    const wardBlocked = hasMentalWard(c, tgt.side);
+    const curPsyMorale = c.psyMoraleDelta?.[tgt.side] ?? 0;
+    const nextPsyMorale = wardBlocked
+      ? curPsyMorale
+      : Math.max(PSY_SPEC.minPsyMoraleDelta, curPsyMorale + PSY_SPEC.mindRendMoralePenalty);
+    const moraleDelta = nextPsyMorale - curPsyMorale;
+    const tags = [
+      "Psionik",
+      lvlBonus > 0 ? `Stufe +${lvlBonus}` : "",
+      combo ? "bloß +15 %" : "",
+      arcane ? "Erzmagie" : "",
+      arch ? "Erzmagier +15 %" : "",
+      resonanceTriggered ? "Psy-Resonanz +20 %" : "",
+      moraleDelta < 0 ? `Moral ${moraleDelta}` : wardBlocked ? "Geistbarriere schützt Moral" : "",
+      isOvercharged ? `Überladung +15 % (−${overchargeBurn} LP)` : "",
+    ].filter(Boolean);
+    return {
+      dmg,
+      note: tags.join(", "),
+      overchargeBurn,
+      moraleDelta,
+      manaCost,
+      psyResonance: curRes,
+      resonanceTriggered,
+    };
+  }
+
+  if (spellId === "psy_telekinesis") {
+    const sim = cloneCombatState(state);
+    const simC = sim.combat!;
+    const simActor = activeUnit(simC);
+    const srcPos = simActor && simActor.x != null && simActor.y != null ? { x: simActor.x, y: simActor.y } : null;
+    const kb = resolveTelekinesisPush(sim, simC, targetIndex, srcPos, 0, resonanceTriggered);
+    const tags = [
+      kb.moved ? `Stoß (${kb.from.x},${kb.from.y})→(${kb.to.x},${kb.to.y})` : "",
+      kb.collision === "wall" ? `Wand-Aufprall −${kb.impactDmgTarget} LP (bloß)` : "",
+      kb.collision === "unit" ? `Kollision −${kb.impactDmgTarget}/−${kb.impactDmgOther} LP` : "",
+      kb.collision === "prop" ? `Hindernis-Aufprall −${kb.impactDmgTarget} LP` : "",
+      kb.fireStepDmg ? `Feuerfeld −${kb.fireStepDmg} LP` : "",
+      resonanceTriggered ? `Psy-Resonanz (+${PSY_SPEC.resonanceTelekinesisBonusDmg} Aufprall)` : "",
+      heroHasOvercharge(caster) && overchargeBurn > 0 ? `Überladung (−${overchargeBurn} LP)` : "",
+    ].filter(Boolean);
+    return {
+      dmg: kb.impactDmgTarget > 0 ? kb.impactDmgTarget : null,
+      note: tags.length ? tags.join(", ") : "Telekinese (kein Ziel-Effekt)",
+      overchargeBurn,
+      knockback: kb,
+      manaCost,
+      psyResonance: curRes,
+      resonanceTriggered,
+    };
+  }
+
+  if (spellId === "psy_aegis") {
+    const rounds = PSY_SPEC.aegisRounds + (resonanceTriggered ? 1 : 0);
+    return {
+      dmg: null,
+      note: `−${Math.round(PSY_SPEC.aegisDmgReduction * 100)} % Schaden (${rounds} Rd.), Mentalschutz & löst Langsam${resonanceTriggered ? " · Psy-Resonanz" : ""}`,
+      manaCost,
+      psyResonance: curRes,
+      resonanceTriggered,
+    };
+  }
+
+  if (spellId === "psy_shatter_will") {
+    const initDelta = -(PSY_SPEC.shatterWillInitPenalty + (resonanceTriggered ? 1 : 0));
+    const wardBlocked = hasMentalWard(c, tgt.side);
+    const curPsyMorale = c.psyMoraleDelta?.[tgt.side] ?? 0;
+    const nextPsyMorale = wardBlocked
+      ? curPsyMorale
+      : Math.max(PSY_SPEC.minPsyMoraleDelta, curPsyMorale + PSY_SPEC.shatterWillMoralePenalty);
+    const moraleDelta = nextPsyMorale - curPsyMorale;
+    const tags = [
+      `${initDelta} Initiative`,
+      `−${PSY_SPEC.shatterWillAtkPenalty} Angriff (${PSY_SPEC.shatterWillRounds} Rd.)`,
+      moraleDelta < 0 ? `Moral ${moraleDelta}` : wardBlocked ? "Geistbarriere schützt Moral" : "",
+      resonanceTriggered ? "Psy-Resonanz" : "",
+    ].filter(Boolean);
+    return {
+      dmg: null,
+      note: tags.join(", "),
+      initDelta,
+      moraleDelta,
+      manaCost,
+      psyResonance: curRes,
+      resonanceTriggered,
+    };
+  }
+
+  if (spellId === "psy_precognition") {
+    const rounds = PSY_SPEC.precognitionRounds + (resonanceTriggered ? 1 : 0);
+    return {
+      dmg: null,
+      note: `+${PSY_SPEC.precognitionInitBonus} Initiative, −${Math.round(PSY_SPEC.precognitionEvasionReduction * 100)} % erlitten & +${Math.round(PSY_SPEC.precognitionRetalBonus * 100)} % Gegenschlag (${rounds} Rd.)${resonanceTriggered ? " · Psy-Resonanz" : ""}`,
+      initDelta: PSY_SPEC.precognitionInitBonus,
+      manaCost,
+      psyResonance: curRes,
+      resonanceTriggered,
+    };
+  }
+
+  if (spellId === "shatter") return { dmg: null, note: "Löst Schild/Deckung & setzt bloß", manaCost };
+  if (spellId === "bless") return { dmg: null, note: "+25 % Schaden & löst Langsam", manaCost };
+  if (spellId === "ward") return { dmg: null, note: "−25 % nächster Treffer", manaCost };
+  if (spellId === "haste") return { dmg: null, note: "+2 Initiative", initDelta: 2, manaCost };
+  return { dmg: null, note: "−2 Initiative", initDelta: -2, manaCost };
 }
 
 export function castSpell(state: Game, spellId: SpellId, targetIndex: number): Game {
@@ -3084,6 +3409,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   const tgtBefore = tgt.count;
   let spellDmg = 0;
   let spellStatus: string | undefined;
+  let spellKnockback: KnockbackResult | undefined;
 
   if (spellId === "haste") {
     tgt.haste += 2;
@@ -3134,7 +3460,73 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
       c.log = [`Okkulte Überladung: ${UNITS[actorNow.unitId].name} erleidet ${prev.overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
     }
     c.log = [`Blitz trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`, ...c.log].slice(0, 8);
+  } else if (spellId === "psy_mind_rend") {
+    const prev = spellPreview(g, "psy_mind_rend", targetIndex)!;
+    const dmg = prev.dmg ?? PSY_SPEC.mindRendBaseDmg;
+    spellDmg = dmg;
+    applyDamage(tgt, dmg);
+    if ((prev.moraleDelta ?? 0) < 0) {
+      if (!c.psyMoraleDelta) c.psyMoraleDelta = { 0: 0, 1: 0 };
+      c.psyMoraleDelta[tgt.side] = Math.max(PSY_SPEC.minPsyMoraleDelta, (c.psyMoraleDelta[tgt.side] ?? 0) + prev.moraleDelta!);
+    }
+    if (actorNow && actorNow.side === 0 && (prev.overchargeBurn ?? 0) > 0) {
+      applyDamage(actorNow, prev.overchargeBurn!);
+      c.log = [`Okkulte Überladung: ${UNITS[actorNow.unitId].name} erleidet ${prev.overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
+    }
+    spellStatus = "psy_mind_rend";
+    c.log = [`Gedankenriss trifft ${unitLabel(tgt.unitId, tgt.upgraded)} für ${dmg} (${prev.note}).`, ...c.log].slice(0, 8);
+  } else if (spellId === "psy_telekinesis") {
+    const prev = spellPreview(g, "psy_telekinesis", targetIndex)!;
+    const srcPos = actorNow && actorNow.x != null && actorNow.y != null ? { x: actorNow.x, y: actorNow.y } : null;
+    const kb = resolveTelekinesisPush(g, c, targetIndex, srcPos, 0, Boolean(prev.resonanceTriggered));
+    spellKnockback = kb;
+    spellDmg = kb.impactDmgTarget;
+    if (actorNow && actorNow.side === 0 && (prev.overchargeBurn ?? 0) > 0) {
+      applyDamage(actorNow, prev.overchargeBurn!);
+      c.log = [`Okkulte Überladung: ${UNITS[actorNow.unitId].name} erleidet ${prev.overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
+    }
+    spellStatus = "psy_telekinesis";
+    c.log = [`Telekinese-Stoß auf ${unitLabel(tgt.unitId, tgt.upgraded)}: ${prev.note}.`, ...c.log].slice(0, 8);
+  } else if (spellId === "psy_aegis") {
+    const prev = spellPreview(g, "psy_aegis", targetIndex)!;
+    const rounds = PSY_SPEC.aegisRounds + (prev.resonanceTriggered ? 1 : 0);
+    tgt.psyAegis = Math.max(tgt.psyAegis ?? 0, rounds);
+    let cleansed = false;
+    if (tgt.haste < 0) {
+      tgt.haste = 0;
+      reorderRemaining(c);
+      cleansed = true;
+    }
+    spellStatus = "psy_aegis";
+    c.log = [`Geistbarriere umhüllt ${unitLabel(tgt.unitId, tgt.upgraded)} (${rounds} Rd.${cleansed ? ", Langsam gelöst" : ""}).`, ...c.log].slice(0, 8);
+  } else if (spellId === "psy_shatter_will") {
+    const prev = spellPreview(g, "psy_shatter_will", targetIndex)!;
+    const initDelta = prev.initDelta ?? -PSY_SPEC.shatterWillInitPenalty;
+    tgt.haste += initDelta;
+    tgt.psyWillBroken = Math.max(tgt.psyWillBroken ?? 0, PSY_SPEC.shatterWillRounds);
+    if ((prev.moraleDelta ?? 0) < 0) {
+      if (!c.psyMoraleDelta) c.psyMoraleDelta = { 0: 0, 1: 0 };
+      c.psyMoraleDelta[tgt.side] = Math.max(PSY_SPEC.minPsyMoraleDelta, (c.psyMoraleDelta[tgt.side] ?? 0) + prev.moraleDelta!);
+    }
+    reorderRemaining(c);
+    spellStatus = "psy_shatter_will";
+    c.log = [`Willensbruch trifft ${unitLabel(tgt.unitId, tgt.upgraded)} (${prev.note}).`, ...c.log].slice(0, 8);
+  } else if (spellId === "psy_precognition") {
+    const prev = spellPreview(g, "psy_precognition", targetIndex)!;
+    const rounds = PSY_SPEC.precognitionRounds + (prev.resonanceTriggered ? 1 : 0);
+    tgt.haste += PSY_SPEC.precognitionInitBonus;
+    tgt.psyPrecog = Math.max(tgt.psyPrecog ?? 0, rounds);
+    reorderRemaining(c);
+    spellStatus = "psy_precognition";
+    c.log = [`Präkognition stärkt ${unitLabel(tgt.unitId, tgt.upgraded)} (${rounds} Rd., Initiative ${initiative(tgt)}).`, ...c.log].slice(0, 8);
   }
+
+  if (isPsySpell(spellId)) {
+    if (!c.psyResonance) c.psyResonance = { 0: 0, 1: 0 };
+    const curRes = c.psyResonance[0] ?? 0;
+    c.psyResonance[0] = curRes >= PSY_SPEC.resonanceThreshold ? 0 : Math.min(PSY_SPEC.resonanceThreshold, curRes + 1);
+  }
+
   c.lastAction = {
     seq: (c.lastAction?.seq ?? 0) + 1,
     kind: "spell",
@@ -3146,9 +3538,10 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     spellId,
     ranged: true,
     ...(spellStatus ? { statusTag: spellStatus } : {}),
+    ...(spellKnockback ? { knockback: spellKnockback } : {}),
     killedAll: tgt.count <= 0,
   };
-  if (spellId === "bolt" && !living(c, 1)) {
+  if ((spellId === "bolt" || spellId === "psy_mind_rend" || spellId === "psy_telekinesis") && !living(c, 1)) {
     finishCombat(g, "win");
     return g;
   }
@@ -7340,7 +7733,7 @@ function applyHeroConfig(game: Game, playerIdx: 0 | 1, cfg: HeroConfig, isCoopMo
     } else if (cfg.origin === "runemage") {
       h.maxMana = (h.maxMana ?? 20) + 10;
       h.mana = h.maxMana;
-      h.spells = Array.from(new Set([...(h.spells ?? []), "bolt", "bless"])) as SpellId[];
+      h.spells = Array.from(new Set([...(h.spells ?? []), "bolt", "bless", "psy_mind_rend", "psy_aegis"])) as SpellId[];
     } else if (cfg.origin === "treasurer") {
       // Koop-Schutz gegen Tag-1-Gold-Pooling: Schatzmeister auf +600 Gold im Koop deckeln
       goldDelta += isCoopMode ? 600 : 1000;
