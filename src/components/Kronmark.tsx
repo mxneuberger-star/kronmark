@@ -131,6 +131,27 @@ import {
   SURFACE_INFO,
   propPreview,
   triggerArenaProp,
+  TECH_TREE,
+  TECH_IDS,
+  TECH_BRANCH_LABELS,
+  getResearchState,
+  getAvailableTechs,
+  researchRateOf,
+  startResearch,
+  cancelResearch,
+  COMBAT_GRID_COLS,
+  COMBAT_GRID_ROWS,
+  GRID_SURFACE_INFO,
+  getReachableCells,
+  getCombatPath,
+  moveCombatUnit,
+  ORIGIN_DOCTRINES,
+  ORIGIN_DOCTRINE_IDS,
+  HERO_EPITHETS,
+  type TechBranch,
+  type TechId,
+  type DoctrineId,
+  type GridTileSurface,
   type SurfaceId,
   type CombatPropKind,
   type Game,
@@ -165,7 +186,10 @@ type Action =
   | { type: "title" }
   | { type: "debug" }
   | { type: "grant" }
-  | { type: "boot"; heroCfg?: HeroConfig; stance?: Stance; size?: number; difficulty?: Difficulty }
+  | { type: "boot"; heroCfg?: HeroConfig; heroCfgP2?: HeroConfig; stance?: Stance; size?: number; difficulty?: Difficulty }
+  | { type: "startTech"; techId: TechId }
+  | { type: "cancelTech" }
+  | { type: "combatMove"; x: number; y: number }
   | { type: "load" }
   | { type: "replace"; game: Game }
   | { type: "heroStance"; stance: HeroStance }
@@ -258,6 +282,8 @@ function reducer(state: Game, action: Action): Game {
             action.size ?? state.w,
             action.difficulty ?? state.difficulty ?? "kronmark",
             action.heroCfg,
+            Boolean(action.heroCfg.coop),
+            action.heroCfgP2,
           )
         : (structuredClone(state) as Game);
       g.mode = "handoff";
@@ -310,6 +336,12 @@ function reducer(state: Game, action: Action): Game {
       return sendCoopResources(state, state.turn, action.transfer);
     case "prop":
       return triggerArenaProp(state, action.propId);
+    case "startTech":
+      return startResearch(state, action.techId);
+    case "cancelTech":
+      return cancelResearch(state);
+    case "combatMove":
+      return moveCombatUnit(state, action.x, action.y);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg);
       if (action.play) g.mode = "handoff";
@@ -425,6 +457,18 @@ const SURFACE_STYLE: Record<SurfaceId, { fill: string; stroke: string; badge: st
   electrified: { fill: "rgba(124, 58, 237, 0.26)", stroke: "rgba(56, 189, 248, 0.85)", badge: "border-violet-400/80 bg-violet-950/80 text-sky-200" },
 };
 
+const GRID_TILE_STYLE: Record<GridTileSurface, { fill: string; stroke: string }> = {
+  none: { fill: "rgba(18, 12, 16, 0.14)", stroke: "rgba(236, 226, 204, 0.13)" },
+  grass: { fill: "rgba(132, 108, 46, 0.20)", stroke: "rgba(180, 148, 72, 0.34)" },
+  fire: { fill: "rgba(220, 38, 38, 0.34)", stroke: "rgba(249, 115, 22, 0.85)" },
+  ash: { fill: "rgba(24, 20, 22, 0.42)", stroke: "rgba(120, 113, 108, 0.32)" },
+  oil: { fill: "rgba(28, 22, 24, 0.56)", stroke: "rgba(180, 120, 24, 0.65)" },
+  water: { fill: "rgba(2, 132, 199, 0.32)", stroke: "rgba(56, 189, 248, 0.72)" },
+  steam: { fill: "rgba(203, 213, 225, 0.24)", stroke: "rgba(226, 232, 240, 0.55)" },
+  electrified: { fill: "rgba(124, 58, 237, 0.36)", stroke: "rgba(56, 189, 248, 0.92)" },
+  rubble: { fill: "rgba(87, 83, 78, 0.42)", stroke: "rgba(168, 162, 158, 0.55)" },
+};
+
 function propSfxOf(kind: CombatPropKind): SoundKind {
   if (kind === "oil_barrel") return "oilbarrel";
   if (kind === "water_cask") return "waterbarrel";
@@ -444,6 +488,8 @@ export function Kronmark() {
   const [showSet, setShowSet] = useState(false);
   const [showMainMenu, setShowMainMenu] = useState(false);
   const [showCouncil, setShowCouncil] = useState(false);
+  const [showTechTree, setShowTechTree] = useState(false);
+  const [hoverGridCell, setHoverGridCell] = useState<{ x: number; y: number } | null>(null);
   const [menuTab, setMenuTab] = useState<"game" | "audio" | "chronicle" | "help">("game");
   const [slots, setSlots] = useState<(SaveSlotMeta | null)[]>(() => listSaveSlots());
   const [autoMeta, setAutoMeta] = useState<AutosaveMeta | null>(() => getAutosaveMeta());
@@ -477,6 +523,11 @@ export function Kronmark() {
   const [startFaction, setStartFaction] = useState<PlayableFactionId>("crown");
   const [startOrigin, setStartOrigin] = useState<HeroOriginId>("warlord");
   const [startTraits, setStartTraits] = useState<HeroTraitId[]>(["tactician", "bloodblade"]);
+  const [startDoctrine, setStartDoctrine] = useState<DoctrineId>("ash_inquisitor");
+  const [startEpithet, setStartEpithet] = useState<string>(HERO_EPITHETS[0].id);
+  const [p2NameInput, setP2NameInput] = useState("Seraphina Aschevogt");
+  const [p2Doctrine, setP2Doctrine] = useState<DoctrineId>("iron_technocrat");
+  const [editorPlayerTab, setEditorPlayerTab] = useState<0 | 1>(0);
   const [combatPopups, setCombatPopups] = useState<{ id: number; idx: number; text: string; tone: "hit" | "spell" }[]>([]);
   const pushPopup = (idx: number, text: string, tone: "hit" | "spell") => {
     const id = Date.now() + Math.random();
@@ -1031,6 +1082,23 @@ export function Kronmark() {
           >
             Kronrat{COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id)) ? " · Neu!" : ""}
           </button>
+          {(() => {
+            const rs = getResearchState(state);
+            const avail = getAvailableTechs(state).length;
+            return (
+              <button
+                className={`btn btn-tiny ${!rs.active && avail > 0 ? "btn-primary" : ""}`}
+                title="3×4-Forschungsbaum & Gnosis öffnen (Taste T)"
+                disabled={state.mode !== "map" && state.mode !== "town"}
+                onClick={() => {
+                  sfx("click");
+                  setShowTechTree((v) => !v);
+                }}
+              >
+                ⚗️ {rs.active ? `${TECH_TREE[rs.active.id].name} (${rs.active.daysLeft}T)` : avail > 0 ? "Forschung · Frei!" : "Forschung"}
+              </button>
+            );
+          })()}
           <button className="btn btn-tiny" onClick={toggleFullscreen}>
             {isFullscreen ? "Fenster" : "Vollbild"}
           </button>
@@ -1528,6 +1596,85 @@ export function Kronmark() {
                       </div>
                     </div>
                   </div>
+                  <div className="mt-2 space-y-2 rounded border border-gold-dim/35 bg-black/40 p-2.5 text-left">
+                    {coopMode && (
+                      <div className="flex gap-1.5 pb-1">
+                        <button
+                          className={`btn btn-tiny ${editorPlayerTab === 0 ? "btn-primary" : ""}`}
+                          onClick={() => { sfx("edselect"); setEditorPlayerTab(0); }}
+                        >
+                          Spieler 1 · Kommando
+                        </button>
+                        <button
+                          className={`btn btn-tiny ${editorPlayerTab === 1 ? "btn-primary" : ""}`}
+                          onClick={() => { sfx("edselect"); setEditorPlayerTab(1); }}
+                        >
+                          Spieler 2 · Verbündeter
+                        </button>
+                      </div>
+                    )}
+                    {coopMode && editorPlayerTab === 1 ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] uppercase tracking-wider text-sky-300">P2 Name</span>
+                          <input
+                            className="flex-1 rounded border border-sky-400/50 bg-ink/90 px-2 py-1 text-xs text-parchment"
+                            value={p2NameInput}
+                            onChange={(e) => setP2NameInput(e.target.value)}
+                          />
+                        </div>
+                        <div className="grid gap-1.5 sm:grid-cols-2">
+                          {ORIGIN_DOCTRINE_IDS.map((did) => {
+                            const d = ORIGIN_DOCTRINES[did];
+                            const active = p2Doctrine === did;
+                            return (
+                              <button
+                                key={`p2-doc-${did}`}
+                                className={`rounded border p-2 text-left text-[11px] transition ${active ? "border-sky-400 bg-sky-950/45 text-parchment" : "border-gold-dim/30 bg-black/40 text-muted hover:border-sky-400/50"}`}
+                                onClick={() => { sfx("edselect"); setP2Doctrine(did); }}
+                              >
+                                <div className="font-semibold text-sky-300">{d.name}</div>
+                                <div className="mt-0.5 text-[10px] leading-snug text-parchment/80">{d.effectText}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] uppercase tracking-wider text-gold">Grimdark-Doktrin (P1)</span>
+                          <select
+                            className="rounded border border-gold-dim/50 bg-ink/90 px-2 py-0.5 text-[11px] text-parchment"
+                            value={startEpithet}
+                            onChange={(e) => { sfx("edselect"); setStartEpithet(e.target.value); }}
+                          >
+                            {HERO_EPITHETS.map((ep) => (
+                              <option key={ep.id} value={ep.id}>
+                                Beiname: {ep.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="grid gap-1.5 sm:grid-cols-2">
+                          {ORIGIN_DOCTRINE_IDS.map((did) => {
+                            const d = ORIGIN_DOCTRINES[did];
+                            const active = startDoctrine === did;
+                            return (
+                              <button
+                                key={`doc-${did}`}
+                                className={`rounded border p-2 text-left text-[11px] transition ${active ? "border-gold bg-gold/15 text-parchment" : "border-gold-dim/30 bg-black/40 text-muted hover:border-gold/50"}`}
+                                onClick={() => { sfx("edselect"); setStartDoctrine(did); }}
+                              >
+                                <div className="font-semibold text-gold">{d.name}</div>
+                                <div className="mt-0.5 text-[10px] leading-snug text-parchment/80">{d.effectText}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
                   <div className="mt-2 flex items-center gap-3 rounded border border-gold-dim/45 bg-black/55 p-2.5">
                     <img
                       src={`/game/faction-${startFaction}.jpg`}
@@ -1562,8 +1709,19 @@ export function Kronmark() {
                             faction: startFaction,
                             origin: startOrigin,
                             traits: startTraits,
+                            doctrine: startDoctrine,
+                            crest: heroSigil,
+                            epithet: HERO_EPITHETS.find((e) => e.id === startEpithet)?.title,
                             coop: coopMode,
                           },
+                          heroCfgP2: coopMode
+                            ? {
+                                name: p2NameInput.trim() || "Seraphina Aschevogt",
+                                doctrine: p2Doctrine,
+                                crest: "⚜",
+                                coop: true,
+                              }
+                            : undefined,
                         });
                       }}
                     >
@@ -1615,6 +1773,118 @@ export function Kronmark() {
                 <button className="btn btn-primary mt-5" onClick={() => { sfx("transition"); dispatch({ type: "seat" }); }}>
                   Ich bin dran
                 </button>
+              </div>
+            </div>
+          );
+        })()}
+        {showTechTree && (state.mode === "map" || state.mode === "town") && (() => {
+          const rs = getResearchState(state);
+          const availSet = new Set(getAvailableTechs(state));
+          const rate = researchRateOf(state);
+          const partnerRs = isCoop(state) ? getResearchState(state, state.turn === 0 ? 1 : 0) : null;
+          const branches: TechBranch[] = ["economy", "warfare", "elemental"];
+          return (
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
+              <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
+                  <div>
+                    <h2 className="font-display text-lg text-gold">⚗️ Forschungsbaum & Hermetische Gnosis (3×4)</h2>
+                    <p className="text-xs text-muted">
+                      Forschungsrate: <span className="text-sky-300 font-semibold">{rate}× / Tag</span> (Magierturm verdoppelt Tempo) · Abgeschlossen: {rs.completed.length}/{TECH_IDS.length}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {rs.active && (
+                      <button
+                        className="btn btn-tiny border-red-500/60 text-red-200"
+                        onClick={() => { sfx("click"); dispatch({ type: "cancelTech" }); }}
+                      >
+                        ✕ {TECH_TREE[rs.active.id].name} abbrechen
+                      </button>
+                    )}
+                    <button className="btn btn-tiny" onClick={() => setShowTechTree(false)}>
+                      Schließen [T]
+                    </button>
+                  </div>
+                </div>
+                {rs.active && (
+                  <div className="mt-2.5 rounded border border-sky-400/60 bg-sky-950/35 px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-sky-200">
+                        Aktive Forschung: {TECH_TREE[rs.active.id].name}
+                      </span>
+                      <span className="text-sky-300">Noch {rs.active.daysLeft} / {rs.active.totalDays} Tage</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded bg-black/60">
+                      <div
+                        className="h-full bg-sky-400 transition-all"
+                        style={{ width: `${Math.max(8, Math.round(((rs.active.totalDays - rs.active.daysLeft) / Math.max(1, rs.active.totalDays)) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+                <div className="mt-3 grid gap-3 md:grid-cols-3">
+                  {branches.map((br) => {
+                    const items = TECH_IDS.map((id) => TECH_TREE[id]).filter((t) => t.branch === br).sort((a, b) => a.tier - b.tier);
+                    return (
+                      <div key={br} className="space-y-2 rounded border border-gold-dim/35 bg-black/45 p-2.5">
+                        <h3 className="border-b border-gold-dim/30 pb-1 font-display text-xs uppercase tracking-wider text-gold">
+                          {TECH_BRANCH_LABELS[br]}
+                        </h3>
+                        {items.map((t) => {
+                          const done = rs.completed.includes(t.id);
+                          const active = rs.active?.id === t.id;
+                          const avail = availSet.has(t.id);
+                          const partnerHas = partnerRs?.completed.includes(t.id) || partnerRs?.active?.id === t.id;
+                          const costStr = Object.entries(t.cost)
+                            .map(([k, v]) => `${v} ${RES_LABEL[k as ResKey] ?? k}`)
+                            .join(" · ");
+                          return (
+                            <div
+                              key={t.id}
+                              className={`rounded border p-2 text-xs transition ${
+                                done
+                                  ? "border-gold/80 bg-gold/15"
+                                  : active
+                                    ? "border-sky-400 bg-sky-950/45 shadow-[0_0_12px_rgba(56,189,248,0.25)]"
+                                    : avail
+                                      ? "border-gold-dim/65 bg-ink/85 hover:border-gold"
+                                      : "border-white/10 bg-black/40 opacity-55"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-semibold text-parchment">
+                                  T{t.tier} · {t.name}
+                                </span>
+                                {done ? (
+                                  <span className="text-[10px] font-bold text-gold">✓ Erforscht</span>
+                                ) : active ? (
+                                  <span className="text-[10px] font-bold text-sky-300">{rs.active!.daysLeft}T</span>
+                                ) : (
+                                  <span className="text-[10px] text-muted">{t.days}T</span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-[11px] leading-snug text-parchment/85">{t.summary}</p>
+                              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted">
+                                <span>{costStr}</span>
+                                {partnerHas && <span className="text-sky-300">🤝 Koop</span>}
+                              </div>
+                              {!done && !active && (
+                                <button
+                                  className={`btn btn-tiny mt-1.5 w-full ${avail ? "btn-primary" : ""}`}
+                                  disabled={!avail}
+                                  onClick={() => { sfx("spec"); dispatch({ type: "startTech", techId: t.id }); }}
+                                >
+                                  {avail ? "Forschen" : t.requires.length ? `Benötigt: ${t.requires.map((r) => TECH_TREE[r].name).join(", ")}` : "Ressourcen fehlen"}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           );
@@ -3106,18 +3376,109 @@ export function Kronmark() {
                   </g>
                 )}
                 {(() => {
+                  const hasGrid = Boolean(state.combat!.grid && state.combat!.grid.length === COMBAT_GRID_COLS * COMBAT_GRID_ROWS);
+                  const gx = (x: number) => 32 + x * 64;
+                  const gy = (y: number) => 38 + y * 36;
                   const coords = new Map<number, { cx: number; cy: number }>();
                   state.combat!.units.forEach((u, i) => {
                     if (u.count <= 0) return;
-                    const slot = state.combat!.units.slice(0, i).filter((o) => o.side === u.side && o.count > 0).length;
-                    const left = u.side === 0;
-                    const cx = left ? 130 + slot * 34 : 510 - slot * 34;
-                    const cy = 54 + slot * 20;
-                    coords.set(i, { cx, cy });
+                    if (hasGrid && u.x != null && u.y != null) {
+                      coords.set(i, { cx: gx(u.x) + 32, cy: gy(u.y) + 6 });
+                    } else {
+                      const slot = state.combat!.units.slice(0, i).filter((o) => o.side === u.side && o.count > 0).length;
+                      const left = u.side === 0;
+                      const cx = left ? 130 + slot * 34 : 510 - slot * 34;
+                      const cy = 54 + slot * 20;
+                      coords.set(i, { cx, cy });
+                    }
                   });
                   const curAct = activeUnit(state.combat!);
+                  const reachCells = hasGrid && curAct?.side === 0 ? getReachableCells(state) : [];
+                  const reachMap = new Map<string, (typeof reachCells)[number]>();
+                  for (const rc of reachCells) reachMap.set(`${rc.x},${rc.y}`, rc);
+                  const hoverPath =
+                    hasGrid && hoverGridCell && reachMap.has(`${hoverGridCell.x},${hoverGridCell.y}`)
+                      ? getCombatPath(state, hoverGridCell.x, hoverGridCell.y)
+                      : null;
                   return (
                     <>
+                      {hasGrid && (
+                        <g>
+                          {state.combat!.grid!.map((tile) => {
+                            const key = `${tile.x},${tile.y}`;
+                            const rc = reachMap.get(key);
+                            const st = GRID_TILE_STYLE[tile.surface];
+                            const hazard = tile.surface === "fire" || tile.surface === "oil" || tile.surface === "electrified";
+                            const x0 = gx(tile.x);
+                            const y0 = gy(tile.y);
+                            return (
+                              <g
+                                key={`gt-${key}`}
+                                className={rc ? "cursor-pointer" : ""}
+                                onMouseEnter={() => { if (rc) setHoverGridCell({ x: tile.x, y: tile.y }); }}
+                                onMouseLeave={() => setHoverGridCell((cur) => (cur?.x === tile.x && cur?.y === tile.y ? null : cur))}
+                                onClick={() => {
+                                  if (!rc) return;
+                                  sfx("step");
+                                  setHoverGridCell(null);
+                                  dispatch({ type: "combatMove", x: tile.x, y: tile.y });
+                                }}
+                              >
+                                <rect
+                                  x={x0 + 1}
+                                  y={y0 + 1}
+                                  width={62}
+                                  height={34}
+                                  rx={3}
+                                  fill={rc ? (hazard ? "rgba(249, 115, 22, 0.24)" : "rgba(56, 189, 248, 0.16)") : st.fill}
+                                  stroke={
+                                    hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y
+                                      ? "#fbbf24"
+                                      : rc
+                                        ? hazard
+                                          ? "#f97316"
+                                          : "#38bdf8"
+                                        : st.stroke
+                                  }
+                                  strokeWidth={rc ? 1.35 : 0.75}
+                                />
+                                {tile.surface !== "none" && (
+                                  <text x={x0 + 9} y={y0 + 13} fontSize="9" opacity="0.88" pointerEvents="none">
+                                    {GRID_SURFACE_INFO[tile.surface].icon}
+                                  </text>
+                                )}
+                              </g>
+                            );
+                          })}
+                          {hoverPath && hoverPath.length > 0 && curAct && curAct.x != null && curAct.y != null && (
+                            <g pointerEvents="none">
+                              <polyline
+                                fill="none"
+                                stroke="#38bdf8"
+                                strokeWidth="2.2"
+                                strokeDasharray="5 3"
+                                points={[
+                                  `${gx(curAct.x) + 32},${gy(curAct.y) + 18}`,
+                                  ...hoverPath.map((c) => `${gx(c.x) + 32},${gy(c.y) + 18}`),
+                                ].join(" ")}
+                              />
+                              {(() => {
+                                const last = hoverPath[hoverPath.length - 1];
+                                const mpNow = curAct.mp ?? 0;
+                                const mpLeft = Math.max(0, mpNow - last.cost);
+                                return (
+                                  <g transform={`translate(${gx(last.x) + 32}, ${gy(last.y) + 18})`}>
+                                    <rect x="-24" y="-10" width="48" height="16" rx="3" fill="rgba(9,6,12,0.92)" stroke="#38bdf8" strokeWidth="1" />
+                                    <text x="0" y="1" textAnchor="middle" fontSize="9" fontWeight="700" fill="#e0f2fe">
+                                      MP {mpNow}→{mpLeft}
+                                    </text>
+                                  </g>
+                                );
+                              })()}
+                            </g>
+                          )}
+                        </g>
+                      )}
                       {state.combat!.units.map((u, i) => {
                         if (u.count <= 0) {
                           const deadSlot = state.combat!.units.slice(0, i).filter((o) => o.side === u.side).length;
@@ -3387,8 +3748,12 @@ export function Kronmark() {
                         let leftN = 0;
                         let rightN = 0;
                         for (const p of props) {
-                          const idxS = p.side === 0 ? leftN++ : rightN++;
-                          propPos.set(p.id, { x: p.side === 0 ? 256 : 384, y: 66 + idxS * 54 });
+                          if (hasGrid && p.x != null && p.y != null) {
+                            propPos.set(p.id, { x: gx(p.x) + 32, y: gy(p.y) + 18 });
+                          } else {
+                            const idxS = p.side === 0 ? leftN++ : rightN++;
+                            propPos.set(p.id, { x: p.side === 0 ? 256 : 384, y: 66 + idxS * 54 });
+                          }
                         }
                         const pv = hoverPropId ? propPreview(state, hoverPropId) : null;
                         const canAct = curAct?.side === 0;
