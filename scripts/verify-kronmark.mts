@@ -211,6 +211,21 @@ import {
   getSiegeCoverReduction,
   CAMPAIGN_CHAPTERS_DE,
   getCampaignState,
+  getGameMode,
+  startGame,
+  diagnoseTileReach,
+  dismissCombatSummary,
+  hasCoopFlankingBonus,
+  getCoopCalderStartArmyMul,
+  getCoopCalderGrowthMul,
+  syncCoopCapitalCountdown,
+  COOP_CALDER_START_ARMY_MUL,
+  COOP_CALDER_WEEKLY_GROWTH_MUL,
+  COOP_CALDER_IRON_START_ARMY_MUL,
+  COOP_CALDER_IRON_WEEKLY_GROWTH_MUL,
+  COOP_FLANKING_MAX_DIST,
+  COOP_FLANKING_MORALE_BONUS,
+  COOP_CAPITAL_RECAPTURE_DAYS,
   tickCampaignChapter,
   chooseCampaignBranch,
   SIEGE_WALL_COL,
@@ -5176,6 +5191,335 @@ function totalHp(u: Combatant) {
       legacyCampFallback?.currentAct === 1 &&
       legacyWallFallback === false,
     "roundtrip=" + Boolean(loaded20?.campaign && loaded20?.combat?.siegeState) + ", legacyOk=" + Boolean(loadedLegacy20 && legacyCampFallback && !legacyWallFallback)
+  );
+}
+
+
+// ── Pass 21: Solo-Modus, Tile-Reach-Diagnose, Post-Combat-Summary & Koop-Balance ──
+{
+  // 219. Pass 21 Solo-Modus: 1P ohne P2-Handoff, kein Doppel-Day-Increment, Alt-Save-Kompatibilität
+  let gSolo = newGame(2101, "foe", 36, "kronmark", { gameMode: "solo" });
+  const modeSolo = getGameMode(gSolo);
+  gSolo = startGame(gSolo);
+  const startedInMap = gSolo.mode === "map" && gSolo.turn === 0;
+  const daysSeen: number[] = [gSolo.day];
+  let everHandoff = false;
+  let everTurn1 = false;
+  for (let i = 0; i < 5; i++) {
+    gSolo = endTurn(gSolo);
+    if (gSolo.mode === "handoff") everHandoff = true;
+    if (gSolo.turn !== 0) everTurn1 = true;
+    daysSeen.push(gSolo.day);
+  }
+  const soloSer = serializeSave(gSolo);
+  const soloLoaded = deserializeSave(soloSer);
+  const legacyObj = JSON.parse(soloSer);
+  delete legacyObj.solo;
+  const legacyLoaded = deserializeSave(JSON.stringify(legacyObj));
+  check(
+    "Pass 21 Solo-Modus: Direktstart in Map, 5 Tage ohne P2-Handoff/Doppel-Inkrement & Alt-Save-Kompatibilität",
+    modeSolo === "solo" &&
+      gSolo.solo === true &&
+      !gSolo.coop &&
+      startedInMap &&
+      !everHandoff &&
+      !everTurn1 &&
+      daysSeen.join(",") === "1,2,3,4,5,6" &&
+      soloLoaded !== null &&
+      getGameMode(soloLoaded) === "solo" &&
+      legacyLoaded !== null &&
+      getGameMode(legacyLoaded) === "hotseat",
+    JSON.stringify({ modeSolo, startedInMap, everHandoff, everTurn1, daysSeen })
+  );
+
+  // 220. Pass 21 Tile-Reach-Diagnose (diagnoseTileReach): ok / low_mp / blocked / water / oob / same_tile
+  const gDiag = startMapGame(2102, "off");
+  const dh = gDiag.players[0].hero;
+  const dSame = diagnoseTileReach(gDiag, dh.x, dh.y);
+  const dOob = diagnoseTileReach(gDiag, -1, 0);
+  // Stelle sicher, dass (dh.x + 1, dh.y) begehbares Gras ist und (dh.x + 2, dh.y) Wasser, (dh.x + 3, dh.y) Gebirge
+  const gx = Math.min(gDiag.w - 4, dh.x + 1);
+  const gy = dh.y;
+  gDiag.terrain[gy * gDiag.w + gx] = "grass";
+  gDiag.terrain[gy * gDiag.w + (gx + 1)] = "grass";
+  gDiag.terrain[gy * gDiag.w + (gx + 2)] = "water";
+  gDiag.terrain[gy * gDiag.w + (gx + 3)] = "mountain";
+  gDiag.monsters = gDiag.monsters.filter((m) => m.y !== gy || m.x < gx || m.x > gx + 3);
+  gDiag.towns = gDiag.towns.filter((t) => t.y !== gy || t.x < gx || t.x > gx + 3);
+  gDiag.seen[0][gy * gDiag.w + gx] = true;
+  gDiag.seen[0][gy * gDiag.w + (gx + 1)] = true;
+  gDiag.seen[0][gy * gDiag.w + (gx + 2)] = true;
+  gDiag.seen[0][gy * gDiag.w + (gx + 3)] = true;
+  dh.mp = 10;
+  const dOk = diagnoseTileReach(gDiag, gx, gy);
+  const dWater = diagnoseTileReach(gDiag, gx + 2, gy);
+  const dMountain = diagnoseTileReach(gDiag, gx + 3, gy);
+  dh.mp = 1;
+  const dLowMp = diagnoseTileReach(gDiag, gx + 1, gy);
+  const gAfterBlockedMove = tryMove(gDiag, gx + 1, gy);
+  check(
+    "Pass 21 diagnoseTileReach: same_tile, oob, ok, low_mp (mit MP & Tagen), water & blocked",
+    dSame.reachable &&
+      dSame.reason === "same_tile" &&
+      !dOob.reachable &&
+      dOob.reason === "oob" &&
+      dOk.reachable &&
+      dOk.reason === "ok" &&
+      dOk.mpNeeded === 1 &&
+      !dWater.reachable &&
+      dWater.reason === "water" &&
+      !dMountain.reachable &&
+      dMountain.reason === "blocked" &&
+      !dLowMp.reachable &&
+      dLowMp.reason === "low_mp" &&
+      dLowMp.mpNeeded === 2 &&
+      dLowMp.mpLeft === 1 &&
+      dLowMp.daysNeeded >= 1 &&
+      dLowMp.labelDe.includes("Zu wenig Marsch") &&
+      gAfterBlockedMove.note === dLowMp.labelDe,
+    JSON.stringify({ dSame: dSame.reason, dOob: dOob.reason, dOk: dOk.reason, dWater: dWater.reason, dMountain: dMountain.reason, dLowMp })
+  );
+
+  // 221. Pass 21 Post-Combat-Summary: Taktik-Sieg, Quick-Combat, eindeutige battleId, dismissCombatSummary & Save/Load
+  let gSum = startMapGame(2103, "off");
+  const sh = gSum.players[0].hero;
+  sh.army = [{ unitId: "rider", count: 12 }, { unitId: "bow", count: 10 }];
+  const tx1 = Math.min(gSum.w - 3, sh.x + 1);
+  const ty1 = sh.y;
+  gSum.terrain[ty1 * gSum.w + tx1] = "grass";
+  gSum.seen[0][ty1 * gSum.w + tx1] = true;
+  gSum.monsters = [{ x: tx1, y: ty1, name: "Strauchdiebe", army: [{ unitId: "wolf", count: 2 }] }];
+  sh.mp = 12;
+  gSum = tryMove(gSum, tx1, ty1);
+  // Taktischer Sieg Schritt für Schritt
+  for (let i = 0; i < 40 && gSum.mode === "combat" && gSum.combat; i++) {
+    const act = gSum.combat.units[gSum.combat.order[gSum.combat.cursor]];
+    if (act.side === 1) {
+      gSum = aiStrike(gSum);
+    } else {
+      const foeIdx = gSum.combat.units.findIndex((u) => u.side === 1 && u.count > 0);
+      if (foeIdx < 0) break;
+      gSum = attackTarget(gSum, foeIdx);
+    }
+  }
+  const tacSummary = gSum.lastCombatSummary;
+  const gDismissed = dismissCombatSummary(gSum);
+  // Zweiter Kampf per Schnellkampf (autoResolveCombat)
+  const tx2 = Math.min(gSum.w - 2, gDismissed.players[0].hero.x + 1);
+  const ty2 = gDismissed.players[0].hero.y;
+  gDismissed.terrain[ty2 * gDismissed.w + tx2] = "grass";
+  gDismissed.seen[0][ty2 * gDismissed.w + tx2] = true;
+  gDismissed.monsters = [{ x: tx2, y: ty2, name: "Moor-Plünderer", army: [{ unitId: "bandit", count: 3 }] }];
+  gDismissed.players[0].hero.mp = 12;
+  let gQuick = tryMove(gDismissed, tx2, ty2);
+  gQuick = autoResolveCombat(gQuick);
+  const quickSummary = gQuick.lastCombatSummary;
+  const sumSer = serializeSave(gQuick);
+  const sumLoaded = deserializeSave(sumSer);
+  const sumLegacyObj = JSON.parse(sumSer);
+  delete sumLegacyObj.lastCombatSummary;
+  delete sumLegacyObj.combatSeq;
+  const sumLegacyLoaded = deserializeSave(JSON.stringify(sumLegacyObj));
+  check(
+    "Pass 21 Post-Combat-Summary: Taktik & Quick-Combat, eindeutige battleId, Loot/Verluste, dismiss & Save/Load",
+    tacSummary != null &&
+      tacSummary.victor === "player" &&
+      tacSummary.enemyName === "Strauchdiebe" &&
+      tacSummary.enemyLosses.some((l) => l.id === "wolf" && l.lost === 2) &&
+      tacSummary.xpGained > 0 &&
+      tacSummary.turnCount >= 1 &&
+      !tacSummary.quickCombat &&
+      gDismissed.lastCombatSummary === null &&
+      quickSummary != null &&
+      quickSummary.victor === "player" &&
+      quickSummary.enemyName === "Moor-Plünderer" &&
+      quickSummary.quickCombat === true &&
+      quickSummary.battleId !== tacSummary.battleId &&
+      sumLoaded?.lastCombatSummary?.battleId === quickSummary.battleId &&
+      sumLegacyLoaded !== null &&
+      sumLegacyLoaded.lastCombatSummary == null,
+    JSON.stringify({ tacId: tacSummary?.battleId, quickId: quickSummary?.battleId, quickFlag: quickSummary?.quickCombat, loot: tacSummary?.loot })
+  );
+
+  // 222. Pass 21 Koop-Balance: Fürst Calder Startarmee (+40 % / Eisern +55 %) & Wochenwachstum (+35 % / Eisern +45 %)
+  const gBaseK = newGame(2104, "foe", 36, "kronmark", undefined, false);
+  const gCoopK = newGame(2104, "foe", 36, "kronmark", undefined, true);
+  const gCoopIron = newGame(2104, "foe", 36, "iron", undefined, true);
+  const baseCounts = gBaseK.lord!.army.map((s) => s.count);
+  const coopKCounts = gCoopK.lord!.army.map((s) => s.count);
+  const coopIronCounts = gCoopIron.lord!.army.map((s) => s.count);
+  const startKOk = baseCounts.every((c, i) => coopKCounts[i] === Math.round(c * COOP_CALDER_START_ARMY_MUL));
+  const startIronOk = baseCounts.every((c, i) => coopIronCounts[i] === Math.round(c * COOP_CALDER_IRON_START_ARMY_MUL));
+  // Wochenwachstum an Tag 8 (von Tag 7 -> 8) testen
+  let gGrowK = takeSeat({ ...gCoopK, mode: "handoff" });
+  gGrowK.day = 7;
+  gGrowK.turn = 1;
+  // Calder weit weg von Helden/Monstern halten damit kein Kampf verfälscht
+  gGrowK.lord!.x = gGrowK.lord!.campX;
+  gGrowK.lord!.y = gGrowK.lord!.campY;
+  gGrowK.monsters = [];
+  const beforeGrowK = gGrowK.lord!.army.map((s) => s.count);
+  gGrowK = endTurn(gGrowK);
+  const afterGrowK = gGrowK.lord!.army.map((s) => s.count);
+  const growKOk = beforeGrowK.every((c, i) => afterGrowK[i] === Math.max(c + 1, Math.round(c * COOP_CALDER_WEEKLY_GROWTH_MUL)));
+
+  let gGrowIron = takeSeat({ ...gCoopIron, mode: "handoff" });
+  gGrowIron.day = 7;
+  gGrowIron.turn = 1;
+  gGrowIron.lord!.x = gGrowIron.lord!.campX;
+  gGrowIron.lord!.y = gGrowIron.lord!.campY;
+  gGrowIron.monsters = [];
+  const beforeGrowIron = gGrowIron.lord!.army.map((s) => s.count);
+  gGrowIron = endTurn(gGrowIron);
+  const afterGrowIron = gGrowIron.lord!.army.map((s) => s.count);
+  const growIronOk = beforeGrowIron.every((c, i) => afterGrowIron[i] === Math.max(c + 1, Math.round(c * COOP_CALDER_IRON_WEEKLY_GROWTH_MUL)));
+
+  check(
+    "Pass 21 Koop-Balance: Fürst Calder Startarmee (+40 % / Eisern +55 %) & Wochenwachstum (+35 % / Eisern +45 %)",
+    getCoopCalderStartArmyMul(gCoopK) === COOP_CALDER_START_ARMY_MUL &&
+      getCoopCalderStartArmyMul(gCoopIron) === COOP_CALDER_IRON_START_ARMY_MUL &&
+      getCoopCalderGrowthMul(gCoopK) === COOP_CALDER_WEEKLY_GROWTH_MUL &&
+      getCoopCalderGrowthMul(gCoopIron) === COOP_CALDER_IRON_WEEKLY_GROWTH_MUL &&
+      startKOk &&
+      startIronOk &&
+      growKOk &&
+      growIronOk,
+    JSON.stringify({ baseCounts, coopKCounts, coopIronCounts, beforeGrowK, afterGrowK, beforeGrowIron, afterGrowIron })
+  );
+
+  // 223. Pass 21 Koop-Flankierung (+1 Moral <= 3 Felder, lebende Truppen-Check & 100 % Parität)
+  let gFlank = newGame(2105, "foe", 36, "kronmark", undefined, true);
+  gFlank.mode = "map";
+  gFlank.turn = 0;
+  const fh0 = gFlank.players[0].hero;
+  const fh1 = gFlank.players[1].hero;
+  fh0.army = [{ unitId: "bow", count: 10 }, { unitId: "pike", count: 12 }];
+  fh0.mana = 20;
+  fh0.spells = ["bolt"];
+  const ftx = Math.min(gFlank.w - 4, fh0.x + 1);
+  const fty = fh0.y;
+  gFlank.terrain[fty * gFlank.w + ftx] = "grass";
+  gFlank.seen[0][fty * gFlank.w + ftx] = true;
+  gFlank.monsters = [{ x: ftx, y: fty, name: "Flank-Test-Bande", army: [{ unitId: "bandit", count: 12 }] }];
+  // Partner nah (<=3 Felder) mit lebenden Truppen
+  fh1.x = Math.min(gFlank.w - 2, ftx + COOP_FLANKING_MAX_DIST);
+  fh1.y = fty;
+  fh1.army = [{ unitId: "pike", count: 5 }];
+  const flankNearAlive = hasCoopFlankingBonus(gFlank, ftx, fty, 0);
+  // Partner nah, aber 0 lebende Truppen -> darf KEINEN Bonus geben!
+  fh1.army = [{ unitId: "pike", count: 0 }];
+  const flankNearDead = hasCoopFlankingBonus(gFlank, ftx, fty, 0);
+  // Partner >3 Felder entfernt mit lebenden Truppen -> kein Bonus
+  fh1.army = [{ unitId: "pike", count: 5 }];
+  fh1.x = Math.min(gFlank.w - 1, ftx + COOP_FLANKING_MAX_DIST + 2);
+  const flankFar = hasCoopFlankingBonus(gFlank, ftx, fty, 0);
+  // Zurück in Reichweite und Kampf starten
+  fh1.x = Math.min(gFlank.w - 2, ftx + 2);
+  fh0.mp = 12;
+  const gFlankBattle = tryMove(gFlank, ftx, fty);
+  const moraleWithFlank = combatMoraleOf(gFlankBattle, gFlankBattle.combat!, 0);
+  // Vergleichsmoral ohne Partner in Nähe
+  const gNoFlankClone = JSON.parse(JSON.stringify(gFlankBattle)) as Game;
+  gNoFlankClone.players[1].hero.x = gNoFlankClone.w - 1;
+  gNoFlankClone.players[1].hero.y = gNoFlankClone.h - 1;
+  const moraleWithoutFlank = combatMoraleOf(gNoFlankClone, gNoFlankClone.combat!, 0);
+  // Parität für preview/strike, abilityPreview/useUnitAbility & spellPreview/castSpell
+  const cF = gFlankBattle.combat!;
+  const bowI = cF.units.findIndex((u) => u.side === 0 && u.unitId === "bow");
+  const foeI = cF.units.findIndex((u) => u.side === 1 && u.count > 0);
+  cF.order = [bowI, ...cF.order.filter((i) => i !== bowI)];
+  cF.cursor = 0;
+  const hpFoe0 = totalHp(cF.units[foeI]);
+  const pvF = preview(gFlankBattle, foeI)!;
+  const gFAfterAtk = attackTarget(gFlankBattle, foeI);
+  const dealtAtkF = gFAfterAtk.combat ? hpFoe0 - totalHp(gFAfterAtk.combat.units[foeI]) : hpFoe0;
+  const abF = abilityPreview(gFlankBattle, foeI)!;
+  const gFAfterAb = useUnitAbility(gFlankBattle, foeI);
+  const dealtAbF = gFAfterAb.combat ? hpFoe0 - totalHp(gFAfterAb.combat.units[foeI]) : hpFoe0;
+  const spF = spellPreview(gFlankBattle, "bolt", foeI)!;
+  const gFAfterSp = castSpell(gFlankBattle, "bolt", foeI);
+  const dealtSpF = gFAfterSp.combat ? hpFoe0 - totalHp(gFAfterSp.combat.units[foeI]) : hpFoe0;
+  const gFlankFinished = autoResolveCombat(gFlankBattle);
+  check(
+    "Pass 21 Koop-Flankierung (+1 Moral <= 3 Felder): Truppen-Check, +1 Moral & 100 % preview/ability/spell Parität",
+    flankNearAlive &&
+      !flankNearDead &&
+      !flankFar &&
+      moraleWithFlank === moraleWithoutFlank + COOP_FLANKING_MORALE_BONUS &&
+      Boolean(pvF.note?.includes("Flankierende Verbündete")) &&
+      Boolean(abF.note.includes("Flankierende Verbündete")) &&
+      Boolean(spF.note.includes("Flankierende Verbündete")) &&
+      pvF.hit === dealtAtkF &&
+      abF.hit === dealtAbF &&
+      spF.dmg === dealtSpF &&
+      gFlankFinished.lastCombatSummary?.flankingBonus === true,
+    JSON.stringify({ flankNearAlive, flankNearDead, flankFar, moraleWithFlank, moraleWithoutFlank, pv: pvF.hit + "/" + dealtAtkF, ab: abF.hit + "/" + dealtAbF, sp: spF.dmg + "/" + dealtSpF })
+  );
+
+  // 224. Pass 21 Koop 3-Tage-Rückeroberungstimer: Countdown, Befreiung durch Partner (kein Game Over) & Ablauf-Niederlage
+  let gCap = newGame(2106, "foe", 36, "kronmark", undefined, true);
+  gCap.mode = "map";
+  gCap.turn = 0;
+  gCap.monsters = [];
+  // Hauptstadt von P0 fällt an Calder -> 3-Tage-Countdown startet, KEIN sofortiges Game Over
+  const cap0 = gCap.towns[0];
+  cap0.lordHold = true;
+  syncCoopCapitalCountdown(gCap, false);
+  const startedAt3 = gCap.coopCapitalCountdown?.playerId === 0 && gCap.coopCapitalCountdown.daysLeft === COOP_CAPITAL_RECAPTURE_DAYS && gCap.winner === null;
+  // 2 Tage verstreichen lassen (3 -> 2 -> 1)
+  gCap.turn = 1;
+  gCap = endTurn(gCap); // Tag 2, daysLeft = 2
+  const day2Left = gCap.coopCapitalCountdown?.daysLeft;
+  gCap.mode = "map";
+  gCap.turn = 1;
+  gCap = endTurn(gCap); // Tag 3, daysLeft = 1
+  const day3Left = gCap.coopCapitalCountdown?.daysLeft;
+  const stillAliveAt1 = gCap.winner === null;
+  // Save/Load Roundtrip mit aktivem Countdown
+  const capSer = serializeSave(gCap);
+  const capLoaded = deserializeSave(capSer);
+  // Fall A: Partner P1 befreit Hauptstadt 0 rechtzeitig -> Countdown sofort gelöscht, KEIN Game Over am selben Tick!
+  let gSaveCase = JSON.parse(JSON.stringify(gCap)) as Game;
+  gSaveCase.mode = "map";
+  gSaveCase.turn = 1;
+  const p1h = gSaveCase.players[1].hero;
+  const capA = gSaveCase.towns[0];
+  gSaveCase.players[0].hero.x = Math.min(gSaveCase.w - 2, capA.x + 3);
+  gSaveCase.players[0].hero.y = capA.y;
+  const adjX = Math.max(1, capA.x - 1);
+  p1h.x = adjX;
+  p1h.y = capA.y;
+  p1h.mp = 10;
+  gSaveCase.terrain[capA.y * gSaveCase.w + capA.x] = "grass";
+  gSaveCase.seen[1][capA.y * gSaveCase.w + capA.x] = true;
+  gSaveCase = tryMove(gSaveCase, capA.x, capA.y);
+  const liberatedOk = !gSaveCase.towns[0].lordHold && gSaveCase.coopCapitalCountdown === null && gSaveCase.winner === null;
+  gSaveCase.turn = 1;
+  gSaveCase = endTurn(gSaveCase); // Nächster Tag -> weiterhin kein Game Over!
+  const noDefeatAfterLiberate = gSaveCase.winner === null && gSaveCase.coopCapitalCountdown === null;
+  // Fall B: Nicht befreit -> Tag 4 (daysLeft 1 -> 0) löst Koop-Niederlage aus
+  let gExpireCase = JSON.parse(JSON.stringify(gCap)) as Game;
+  gExpireCase.mode = "map";
+  gExpireCase.turn = 1;
+  gExpireCase = endTurn(gExpireCase);
+  const expiredDefeat = gExpireCase.winner === 1 && gExpireCase.coopOutcome === "defeat" && gExpireCase.mode === "victory";
+  // Legacy-Save ohne coopCapitalCountdown
+  const capLegacyObj = JSON.parse(capSer);
+  delete capLegacyObj.coopCapitalCountdown;
+  const capLegacyLoaded = deserializeSave(JSON.stringify(capLegacyObj));
+  check(
+    "Pass 21 Koop 3-Tage-Rückeroberungstimer: Start(3), Tick(2->1), Partner-Befreiung, Ablauf-Niederlage & Save/Load",
+    startedAt3 &&
+      day2Left === 2 &&
+      day3Left === 1 &&
+      stillAliveAt1 &&
+      capLoaded?.coopCapitalCountdown?.daysLeft === 1 &&
+      liberatedOk &&
+      noDefeatAfterLiberate &&
+      expiredDefeat &&
+      capLegacyLoaded !== null &&
+      capLegacyLoaded.coopCapitalCountdown == null,
+    JSON.stringify({ startedAt3, day2Left, day3Left, stillAliveAt1, liberatedOk, noDefeatAfterLiberate, expiredDefeat })
   );
 }
 

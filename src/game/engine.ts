@@ -173,6 +173,65 @@ export const SAVE_KEY = "kronmark-v2";
 
 export type Terrain = "grass" | "forest" | "water" | "mountain" | "road" | "sand";
 export type Mode = "title" | "handoff" | "map" | "town" | "combat" | "victory";
+export type GameMode = "solo" | "hotseat" | "coop";
+
+// ── Pass 21: Coop Balance, Tile Reach Diagnosis & Post-Combat Summary Constants ──
+export const COOP_CALDER_START_ARMY_MUL = 1.4;
+export const COOP_CALDER_WEEKLY_GROWTH_MUL = 1.35;
+export const COOP_CALDER_IRON_START_ARMY_MUL = 1.55;
+export const COOP_CALDER_IRON_WEEKLY_GROWTH_MUL = 1.45;
+export const COOP_CALDER_MAX_STACK_GROWTH = 250;
+export const COOP_FLANKING_MAX_DIST = 3;
+export const COOP_FLANKING_MORALE_BONUS = 1;
+export const COOP_CAPITAL_RECAPTURE_DAYS = 3;
+export const PATH_DIAGNOSE_MAX_MP = 500;
+
+export type TileReachReason = "ok" | "low_mp" | "blocked" | "water" | "oob" | "same_tile";
+
+export interface TileReachDiagnosis {
+  reachable: boolean;
+  reason: TileReachReason;
+  mpNeeded: number;
+  mpLeft: number;
+  daysNeeded: number;
+  labelDe: string;
+}
+
+export interface CombatSummaryLoss {
+  id: string;
+  name: string;
+  lost: number;
+}
+
+export interface CombatSummaryLoot {
+  gold?: number;
+  wood?: number;
+  ore?: number;
+  gems?: number;
+  crystals?: number;
+  artifactName?: string;
+}
+
+export interface CombatSummary {
+  battleId: string;
+  victor: "player" | "enemy" | "retreat";
+  enemyName: string;
+  playerLosses: CombatSummaryLoss[];
+  enemyLosses: CombatSummaryLoss[];
+  xpGained: number;
+  leveledUp: boolean;
+  loot: CombatSummaryLoot;
+  gateBreached?: boolean;
+  flankingBonus?: boolean;
+  turnCount: number;
+  quickCombat?: boolean;
+}
+
+export interface CoopCapitalCountdown {
+  playerId: 0 | 1;
+  townId: number;
+  daysLeft: number;
+}
 
 export interface Stack {
   unitId: UnitId;
@@ -473,6 +532,7 @@ export interface Town {
   garrison?: Stack[];
   soldGear?: ArtId[];
   economy?: TownEconomy;
+  lordHold?: boolean;
 }
 
 export interface Hero {
@@ -628,6 +688,10 @@ export interface Combat {
   vanguardBlockUsed?: Record<Side, boolean>;
   initialFoePower?: number;
   fortressContext?: FortressBattlefieldContext | null;
+  enemyName?: string;
+  initialPlayerArmy?: Stack[];
+  initialEnemyArmy?: Stack[];
+  coopFlankingBonus?: boolean;
 }
 
 export interface CombatAction {
@@ -703,8 +767,12 @@ export interface Game {
   sites: Site[];
   quests: Quest[];
   event: string | null;
+  solo?: boolean;
   coop?: boolean;
   coopOutcome?: "victory" | "defeat";
+  coopCapitalCountdown?: CoopCapitalCountdown | null;
+  lastCombatSummary?: CombatSummary | null;
+  combatSeq?: number;
   lastMove?: HeroMoveTelemetry;
   tradeRoutes?: TradeRoute[];
   marketState?: DynamicMarketState;
@@ -960,7 +1028,8 @@ function blocked(g: Game, x: number, y: number, dest: { x: number; y: number }, 
   const hid = heroAt(g, x, y, mover);
   if (hid != null && (g.coop || !isDest)) return true;
   const town = townAt(g, x, y);
-  if (town && town.owner !== mover && (g.coop || !isDest)) return true;
+  if (town && town.owner !== mover && !town.lordHold && (g.coop || !isDest)) return true;
+  if (town && town.lordHold && !isDest) return true;
   const lord = g.lord;
   if (lord?.alive && lord.x === x && lord.y === y) {
     const friend = (lord.stance === "red" && mover === 0) || (lord.stance === "blue" && mover === 1);
@@ -977,13 +1046,13 @@ export interface PathNode {
 
 const PATH_INF = 0x3fffffff;
 
-function spread(g: Game, goal: { x: number; y: number } | null) {
+function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: number) {
   const w = g.w;
   const h = g.h;
   const n = w * h;
   const mover = g.turn;
   const hero = g.players[mover].hero;
-  const maxMp = Math.max(0, Math.floor(hero.mp));
+  const maxMp = mpCapOverride != null ? Math.max(0, Math.floor(mpCapOverride)) : Math.max(0, Math.floor(hero.mp));
   const seen = g.seen?.[mover];
   // 0 = open, 1 = stop (enemy/monster/hostile town), 2 = impassable (ally/friend lord)
   const cellMask = new Uint8Array(n);
@@ -991,7 +1060,8 @@ function spread(g: Game, goal: { x: number; y: number } | null) {
   const other = g.players[mover === 0 ? 1 : 0].hero;
   cellMask[other.y * w + other.x] = g.coop ? 2 : 1;
   for (const t of g.towns) {
-    if (t.owner !== mover) cellMask[t.y * w + t.x] = g.coop ? 2 : 1;
+    if (t.lordHold) cellMask[t.y * w + t.x] = 1;
+    else if (t.owner !== mover) cellMask[t.y * w + t.x] = g.coop ? 2 : 1;
   }
   if (g.lord?.alive) {
     const lc = g.lord.y * w + g.lord.x;
@@ -1179,6 +1249,61 @@ export function reachable(g: Game): Map<string, number> {
   return map;
 }
 
+export function diagnoseTileReach(state: Game, x: number, y: number): TileReachDiagnosis {
+  const hero = current(state).hero;
+  const mpLeft = Math.max(0, Math.floor(hero.mp));
+  if (!inMap(x, y, state.w, state.h)) {
+    return { reachable: false, reason: "oob", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Außerhalb der Karte" };
+  }
+  if (hero.x === x && hero.y === y) {
+    return { reachable: true, reason: "same_tile", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Aktuelle Position" };
+  }
+  const terrain = terrainAt(state, x, y);
+  if (terrain === "water") {
+    return { reachable: false, reason: "water", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Wasser · unpassierbar" };
+  }
+  if (state.seen && !state.seen[state.turn][idx(x, y, state.w)]) {
+    return { reachable: false, reason: "blocked", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Im Nebel verborgen" };
+  }
+  if (terrain === "mountain") {
+    return { reachable: false, reason: "blocked", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Gebirge · unpassierbar" };
+  }
+  const dest = { x, y };
+  if (blocked(state, x, y, dest, state.turn)) {
+    return { reachable: false, reason: "blocked", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Blockiert (Verbündeter)" };
+  }
+  const path = findPath(state, x, y);
+  if (path && path.length > 0) {
+    const mpNeeded = path[path.length - 1].cost;
+    return {
+      reachable: true,
+      reason: "ok",
+      mpNeeded,
+      mpLeft,
+      daysNeeded: 0,
+      labelDe: `Marsch ${mpNeeded} (übrig ${Math.max(0, mpLeft - mpNeeded)})`,
+    };
+  }
+  const { dist, w } = spread(state, dest, PATH_DIAGNOSE_MAX_MP);
+  const endCell = y * w + x;
+  if (dist[endCell] < PATH_INF) {
+    const mpNeeded = dist[endCell];
+    const dailyMp = Math.max(1, moveOf(hero));
+    const remaining = Math.max(1, mpNeeded - mpLeft);
+    const daysNeeded = Math.max(1, Math.ceil(remaining / dailyMp));
+    const dayStr = daysNeeded === 1 ? "ca. 1 Tag" : `ca. ${daysNeeded} Tage`;
+    return {
+      reachable: false,
+      reason: "low_mp",
+      mpNeeded,
+      mpLeft,
+      daysNeeded,
+      labelDe: `Zu wenig Marsch (benötigt ${mpNeeded}, übrig ${mpLeft} · ${dayStr})`,
+    };
+  }
+  return { reachable: false, reason: "blocked", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Blockiert · kein Weg frei" };
+}
+
 function nearTown(g: Game, town: Town) {
   const h = g.players[town.owner].hero;
   return Math.abs(h.x - town.x) + Math.abs(h.y - town.y) <= 1 && g.turn === town.owner;
@@ -1342,6 +1467,57 @@ export function provinceControl(g: Game, player: 0 | 1): { held: number; needed:
   return { held, needed, active: held >= needed };
 }
 
+export function getGameMode(g: Pick<Game, "coop" | "solo">): GameMode {
+  if (g.coop) return "coop";
+  if (g.solo) return "solo";
+  return "hotseat";
+}
+
+export function getCoopCalderStartArmyMul(g: Pick<Game, "coop" | "difficulty">): number {
+  if (!g.coop) return 1;
+  return g.difficulty === "iron" ? COOP_CALDER_IRON_START_ARMY_MUL : COOP_CALDER_START_ARMY_MUL;
+}
+
+export function getCoopCalderGrowthMul(g: Pick<Game, "coop" | "difficulty">): number {
+  if (!g.coop) return 1;
+  return g.difficulty === "iron" ? COOP_CALDER_IRON_WEEKLY_GROWTH_MUL : COOP_CALDER_WEEKLY_GROWTH_MUL;
+}
+
+export function hasCoopFlankingBonus(
+  g: Pick<Game, "coop" | "players">,
+  battleX: number,
+  battleY: number,
+  attackerSide: 0 | 1,
+): boolean {
+  if (!g.coop) return false;
+  const ally = g.players[otherIndex(attackerSide)]?.hero;
+  if (!ally) return false;
+  if (!ally.army.some((s) => s.count > 0)) return false;
+  const dist = Math.max(Math.abs(ally.x - battleX), Math.abs(ally.y - battleY));
+  return dist <= COOP_FLANKING_MAX_DIST;
+}
+
+export function dismissCombatSummary(state: Game): Game {
+  if (!state.lastCombatSummary) return state;
+  const g = cloneGame(state);
+  g.lastCombatSummary = null;
+  return g;
+}
+
+export function startGame(state: Game): Game {
+  if (state.mode !== "title") return state;
+  const g = cloneGame(state);
+  if (g.solo && !g.coop) {
+    g.turn = 0;
+    g.mode = "map";
+    reveal(g, 0);
+    settleQuests(g);
+  } else {
+    g.mode = "handoff";
+  }
+  return g;
+}
+
 export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
   let m = moraleOf(armyOf(c.units, side));
   const ownerSide: 0 | 1 | null = side === 0 ? g.turn : c.kind === "hero" ? (g.turn === 0 ? 1 : 0) : null;
@@ -1350,6 +1526,9 @@ export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
     if (provinceControl(g, ownerSide).active) m += 1;
     if (g.players[ownerSide].council?.includes("war3")) m += 1;
     if (g.players[ownerSide].hero.traits?.includes("ironwill")) m += 1;
+    if (side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, ownerSide)) {
+      m += COOP_FLANKING_MORALE_BONUS;
+    }
   }
   if (currentWeekEvent(g).id === "bloodmoon") m -= 1;
   return m;
@@ -1909,9 +2088,70 @@ function wipeHero(g: Game, player: 0 | 1) {
   }
 }
 
+function playerHoldsCapital(g: Game, playerId: 0 | 1): boolean {
+  return g.towns.some((t) => t.owner === playerId && !t.lordHold);
+}
+
+export function syncCoopCapitalCountdown(g: Game, advanceDay: boolean): void {
+  if (!g.coop || g.winner != null) return;
+  const p0Held = playerHoldsCapital(g, 0);
+  const p1Held = playerHoldsCapital(g, 1);
+  if (p0Held && p1Held) {
+    if (g.coopCapitalCountdown) {
+      const savedPlayer = g.players[g.coopCapitalCountdown.playerId]?.name ?? "Verbündeter";
+      g.coopCapitalCountdown = null;
+      pushLog(g, `Hauptstadt von ${savedPlayer} zurückerobert! Der ${COOP_CAPITAL_RECAPTURE_DAYS}-Tage-Countdown ist abgewendet.`);
+    }
+    return;
+  }
+  if (!p0Held && !p1Held) {
+    g.coopCapitalCountdown = null;
+    g.winner = 1;
+    g.coopOutcome = "defeat";
+    g.mode = "victory";
+    g.combat = null;
+    pushLog(g, "Gemeinsame Niederlage! Beide Koop-Hauptstädte sind gefallen.");
+    return;
+  }
+  const fallenPlayerId: 0 | 1 = !p0Held ? 0 : 1;
+  if (!g.coopCapitalCountdown || g.coopCapitalCountdown.playerId !== fallenPlayerId) {
+    const fallenTown = g.towns.find((t) => t.id === fallenPlayerId) ?? g.towns[fallenPlayerId];
+    g.coopCapitalCountdown = {
+      playerId: fallenPlayerId,
+      townId: fallenTown?.id ?? fallenPlayerId,
+      daysLeft: COOP_CAPITAL_RECAPTURE_DAYS,
+    };
+    pushLog(
+      g,
+      `${g.players[fallenPlayerId].name} hat die Hauptstadt verloren! ${COOP_CAPITAL_RECAPTURE_DAYS} Tage zur Rückeroberung.`,
+    );
+    return;
+  }
+  if (advanceDay) {
+    g.coopCapitalCountdown.daysLeft = Math.max(0, g.coopCapitalCountdown.daysLeft - 1);
+    if (g.coopCapitalCountdown.daysLeft <= 0) {
+      g.winner = 1;
+      g.coopOutcome = "defeat";
+      g.mode = "victory";
+      g.combat = null;
+      pushLog(
+        g,
+        `Rückeroberungs-Frist abgelaufen! ${g.players[fallenPlayerId].name} konnte die Hauptstadt nicht rechtzeitig befreien — gemeinsame Niederlage.`,
+      );
+    } else {
+      const d = g.coopCapitalCountdown.daysLeft;
+      pushLog(
+        g,
+        `Rückeroberung: noch ${d} ${d === 1 ? "Tag" : "Tage"} für ${g.players[fallenPlayerId].name}.`,
+      );
+    }
+  }
+}
+
 function checkWinner(g: Game) {
   if (g.coop) {
     if (g.lord && !g.lord.alive) {
+      g.coopCapitalCountdown = null;
       g.winner = 0;
       g.coopOutcome = "victory";
       g.mode = "victory";
@@ -1919,9 +2159,12 @@ function checkWinner(g: Game) {
       pushLog(g, `Gemeinsamer Koop-Sieg! ${g.lord.name} ist bezwungen — die Mark ist frei!`);
       return;
     }
-    const p0Alive = g.players[0].hero.army.some((s) => s.count > 0) || g.towns.some((t) => t.owner === 0);
-    const p1Alive = g.players[1].hero.army.some((s) => s.count > 0) || g.towns.some((t) => t.owner === 1);
+    syncCoopCapitalCountdown(g, false);
+    if (g.winner != null) return;
+    const p0Alive = g.players[0].hero.army.some((s) => s.count > 0) || playerHoldsCapital(g, 0);
+    const p1Alive = g.players[1].hero.army.some((s) => s.count > 0) || playerHoldsCapital(g, 1);
     if (!p0Alive && !p1Alive) {
+      g.coopCapitalCountdown = null;
       g.winner = 1;
       g.coopOutcome = "defeat";
       g.mode = "victory";
@@ -1939,11 +2182,56 @@ function checkWinner(g: Game) {
   }
 }
 
+function diffArmyLosses(before: Stack[], after: Stack[]): CombatSummaryLoss[] {
+  const beforeMap = new Map<UnitId, number>();
+  const order: UnitId[] = [];
+  for (const st of before) {
+    if (st.count <= 0) continue;
+    if (!beforeMap.has(st.unitId)) order.push(st.unitId);
+    beforeMap.set(st.unitId, (beforeMap.get(st.unitId) ?? 0) + st.count);
+  }
+  const afterMap = new Map<UnitId, number>();
+  for (const st of after) {
+    if (st.count <= 0) continue;
+    afterMap.set(st.unitId, (afterMap.get(st.unitId) ?? 0) + st.count);
+  }
+  const out: CombatSummaryLoss[] = [];
+  for (const uid of order) {
+    const lost = Math.max(0, (beforeMap.get(uid) ?? 0) - (afterMap.get(uid) ?? 0));
+    if (lost > 0) out.push({ id: uid, name: UNITS[uid].name, lost });
+  }
+  return out;
+}
+
+function nextBattleId(g: Game): string {
+  const seq = (g.combatSeq ?? 0) + 1;
+  g.combatSeq = seq;
+  return `b-${g.seed}-${g.day}-${seq}`;
+}
+
 function finishCombat(g: Game, result: "win" | "lose" | "flee") {
   const c = g.combat;
   if (!c) return;
   const me = g.turn;
   const foe = otherIndex(me);
+  const initialPlayerArmy: Stack[] = c.initialPlayerArmy ?? g.players[me].hero.army.map((s) => ({ ...s }));
+  const initialEnemyArmy: Stack[] =
+    c.initialEnemyArmy ??
+    (c.kind === "hero"
+      ? g.players[foe].hero.army.map((s) => ({ ...s }))
+      : c.monsterIndex != null && g.monsters[c.monsterIndex]
+        ? g.monsters[c.monsterIndex].army.map((s) => ({ ...s }))
+        : []);
+  const summaryEnemyName =
+    c.enemyName ??
+    (c.kind === "monster" && c.monsterIndex != null
+      ? (g.monsters[c.monsterIndex]?.name ?? "Gegner")
+      : c.kind === "siege"
+        ? (c.siegeState?.fortressName ?? townAt(g, c.destX, c.destY)?.name ?? "Festung")
+        : g.players[foe].hero.name);
+  const summaryFlanking = Boolean(c.coopFlankingBonus ?? hasCoopFlankingBonus(g, c.destX, c.destY, me));
+  const summaryGateBreached = c.siegeState ? Boolean(c.siegeState.gateBreached) : undefined;
+  const summaryTurnCount = Math.max(1, c.round);
   if (result !== "flee") {
     const survivors = c.units.reduce((sum, u) => sum + Math.max(0, u.count), 0);
     const beforeMe = g.players[me].hero.army.reduce((sum, st) => sum + st.count, 0);
@@ -1981,11 +2269,14 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     });
     g.players[me].hero.x = c.destX;
     g.players[me].hero.y = c.destY;
+    let lootGold = 0;
+    let lootArtifactName: string | undefined;
     if (c.kind === "monster" && c.monsterIndex != null) {
       const name = g.monsters[c.monsterIndex]?.name ?? "Gegner";
       g.monsters.splice(c.monsterIndex, 1);
       pushLog(g, `${name} ist geschlagen.`);
-      grantTrophy(g, name, c.destX, c.destY);
+      const art = grantTrophy(g, name, c.destX, c.destY);
+      if (art) lootArtifactName = ARTS[art].name;
     } else if (c.kind === "siege") {
       const town = townAt(g, c.destX, c.destY);
       if (town && town.owner !== me) {
@@ -2010,46 +2301,81 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     g.players[me].hero.xp += xpGain;
     if (g.players[me].hero.doctrine === "blood_mercenary") {
       g.players[me].resources.gold += 120;
+      lootGold += 120;
       pushLog(g, `Blut-Söldner: +120 Gold Beute nach dem Sieg.`);
     }
     pushLog(g, `${g.players[me].hero.name} gewinnt ${xpGain} Erfahrung.`);
     if (g.players[me].hero.traits?.includes("raider") && c.prize > 0) {
       const bonusGold = Math.max(50, Math.round(c.prize * 0.25) * 4);
       g.players[me].resources.gold += bonusGold;
+      lootGold += bonusGold;
       pushLog(g, `Plünderer-Beute: +${bonusGold} Gold.`);
     }
     if (hasExpeditionOath(g, "burning_march") && c.prize > 0) {
       const oathGold = Math.max(30, Math.round(c.prize * 0.25) * 4);
       g.players[me].resources.gold += oathGold;
+      lootGold += oathGold;
       pushLog(g, `Brennende Mark: +${oathGold} Gold Kampf-Beute.`);
     }
+    const levelBefore = g.players[me].hero.level;
     reveal(g, me);
     g.combat = null;
     g.mode = "map";
     checkWinner(g);
     if (!g.winner) tryLevel(g);
     settleQuests(g);
+    g.lastCombatSummary = {
+      battleId: nextBattleId(g),
+      victor: "player",
+      enemyName: summaryEnemyName,
+      playerLosses: diffArmyLosses(initialPlayerArmy, g.players[me].hero.army),
+      enemyLosses: diffArmyLosses(initialEnemyArmy, []),
+      xpGained: xpGain,
+      leveledUp: g.players[me].hero.level > levelBefore,
+      loot: {
+        ...(lootGold > 0 ? { gold: lootGold } : {}),
+        ...(lootArtifactName ? { artifactName: lootArtifactName } : {}),
+      },
+      ...(summaryGateBreached !== undefined ? { gateBreached: summaryGateBreached } : {}),
+      flankingBonus: summaryFlanking,
+      turnCount: summaryTurnCount,
+    };
     return;
   }
   if (c.kind === "siege") {
     const town = townAt(g, c.destX, c.destY);
     if (town) town.garrison = armyOf(c.units, 1);
   }
+  let afterPlayerArmy: Stack[] = [];
   if (result === "lose") {
     wipeHero(g, me);
+    afterPlayerArmy = [];
   } else {
-    g.players[me].hero.army = armyOf(c.units, 0)
+    const retreated = armyOf(c.units, 0)
       .map((s) => ({ ...s, count: Math.floor(s.count * 0.7) }))
       .filter((s) => s.count > 0);
-    if (g.players[me].hero.army.length === 0) {
-      g.players[me].hero.army = [{ unitId: "pike", count: 4 }];
-    }
+    afterPlayerArmy = retreated;
+    g.players[me].hero.army = retreated.length > 0 ? retreated : [{ unitId: "pike", count: 4 }];
     g.players[me].hero.x = c.standX;
     g.players[me].hero.y = c.standY;
     pushLog(g, `${g.players[me].hero.name} bricht den Kampf ab.`);
   }
+  const afterEnemyArmy = armyOf(c.units, 1);
   g.combat = null;
   g.mode = "map";
+  g.lastCombatSummary = {
+    battleId: nextBattleId(g),
+    victor: result === "lose" ? "enemy" : "retreat",
+    enemyName: summaryEnemyName,
+    playerLosses: diffArmyLosses(initialPlayerArmy, afterPlayerArmy),
+    enemyLosses: diffArmyLosses(initialEnemyArmy, afterEnemyArmy),
+    xpGained: 0,
+    leveledUp: false,
+    loot: {},
+    ...(summaryGateBreached !== undefined ? { gateBreached: summaryGateBreached } : {}),
+    flankingBonus: summaryFlanking,
+    turnCount: summaryTurnCount,
+  };
 }
 
 function sideBonus(g: Game, side: 0 | 1, stat: "attack" | "defense") {
@@ -2277,6 +2603,7 @@ export function preview(
     ranged && surfaceOf(c, def.side) === "steam" ? "Dampfnebel −15 %" : "",
     getSiegeCoverReduction(c, def, ranged) > 0 ? `Wehrgang −${Math.round(getSiegeCoverReduction(c, def, ranged) * 100)} %` : "",
     isFlanking(c, att, def, heroForSide(g, def.side)) ? "Flanke" : "",
+    att.side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, g.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
     c.exposed === target ? "bloß" : "",
     c.props?.some((p) => p.intact && p.allyAura && p.side === att.side) ? "Archonten-Pylon (+1)" : "",
     c.fortressContext?.unrestMoralePenalty && c.fortressContext.owner === g.turn ? "Provinz-Unruhe (−1 ANG)" : "",
@@ -2715,6 +3042,7 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number)
       frost ? "Blutfrost +10 %" : "",
       hasCoil ? "Archonten-Spule +15 %" : "",
       siegeCover > 0 ? `Wehrgang −${Math.round(siegeCover * 100)} %` : "",
+      hasCoopFlankingBonus(state, c.destX, c.destY, state.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
       isOvercharged ? `Überladung +15 % (−${overchargeBurn} LP)` : "",
     ].filter(Boolean);
     return { dmg, note: tags.length ? tags.join(", ") : "Direktschaden", overchargeBurn };
@@ -2877,6 +3205,9 @@ export function autoResolveCombat(state: Game): Game {
     }
     g = attackTarget(g, best);
   }
+  if (!g.combat && g.lastCombatSummary && g.lastCombatSummary.battleId !== state.lastCombatSummary?.battleId) {
+    g.lastCombatSummary = { ...g.lastCombatSummary, quickCombat: true };
+  }
   return g;
 }
 
@@ -2954,14 +3285,25 @@ function beginCombat(
       hp: gateMaxHp,
     });
   }
+  const coopFlankingBonus = hasCoopFlankingBonus(g, destX, destY, g.turn);
+  const enemyName =
+    kind === "monster" && monsterIndex != null
+      ? (g.monsters[monsterIndex]?.name ?? "Gegner")
+      : kind === "siege"
+        ? (siegeState?.fortressName ?? townAt(g, destX, destY)?.name ?? "Festung")
+        : g.players[otherIndex(g.turn)].hero.name;
   const startLogLine = siegeState
     ? `Belagerung von ${siegeState.fortressName}: Festungsmauer (Spalte ${siegeState.wallCol + 1}) & Torhaus (${siegeState.gateMaxHp} LP).`
     : terrainNote
       ? `Das Feld ist offen (${terrainNote}).`
       : "Das Feld ist offen.";
-  const combatLog = fortressContext?.summaryLabels.length
-    ? [`Festungs-Einfluss (${fortressContext.townName}): ${fortressContext.summaryLabels.join(" · ")}`, startLogLine]
-    : [startLogLine];
+  const combatLog = [
+    ...(coopFlankingBonus ? ["Flankierende Verbündete (+1 Moral): Partner steht in Gefechtsnähe."] : []),
+    ...(fortressContext?.summaryLabels.length
+      ? [`Festungs-Einfluss (${fortressContext.townName}): ${fortressContext.summaryLabels.join(" · ")}`]
+      : []),
+    startLogLine,
+  ];
   g.combat = {
     units,
     order: orderOf(units),
@@ -2990,6 +3332,10 @@ function beginCombat(
     vanguardBlockUsed: { 0: false, 1: false },
     initialFoePower: power(enemy),
     fortressContext,
+    enemyName,
+    initialPlayerArmy: g.players[g.turn].hero.army.map((s) => ({ ...s })),
+    initialEnemyArmy: enemy.map((s) => ({ ...s })),
+    coopFlankingBonus,
   };
   initCombatGrid(g, g.combat, propSeed);
   g.mode = "combat";
@@ -3018,7 +3364,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   }
   const path = findPath(g, tx, ty);
   if (!path || path.length === 0) {
-    g.note = "Dorthin reicht der Marsch nicht.";
+    g.note = diagnoseTileReach(g, tx, ty).labelDe;
     return g;
   }
   const fromX = hero.x;
@@ -3071,6 +3417,16 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     hero.y = prev.y;
     recordMove();
     meetLord(g, g.turn);
+    return g;
+  }
+  if (town && town.lordHold) {
+    hero.x = dest.x;
+    hero.y = dest.y;
+    recordMove();
+    town.lordHold = false;
+    pushLog(g, `${hero.name} befreit ${town.name}!`);
+    syncCoopCapitalCountdown(g, false);
+    reveal(g, g.turn);
     return g;
   }
   if (town && town.owner !== g.turn && g.coop) {
@@ -3246,14 +3602,15 @@ function trophyOf(name: string, x: number): ArtId | null {
   return null;
 }
 
-function grantTrophy(g: Game, name: string, x: number, y: number) {
+function grantTrophy(g: Game, name: string, x: number, y: number): ArtId | null {
   const art = trophyOf(name, x);
-  if (!art) return;
-  if (takeArt(g, art)) return;
+  if (!art) return null;
+  if (takeArt(g, art)) return art;
   if (!g.chests.some((c) => c.x === x && c.y === y)) {
     g.chests.push({ x, y, gold: 0, art });
     g.note = `Beutel voll. ${ARTS[art].name} bleibt liegen.`;
   }
+  return art;
 }
 
 function retune(g: Game, before: number, sight: boolean) {
@@ -3751,11 +4108,15 @@ function meetLord(g: Game, player: 0 | 1) {
   const lord = g.lord;
   if (!lord?.alive) return;
   const hero = g.players[player].hero;
+  const beforeHeroArmy = hero.army.map((s) => ({ ...s }));
+  const beforeLordArmy = lord.army.map((s) => ({ ...s }));
+  const flanking = hasCoopFlankingBonus(g, lord.x, lord.y, player);
   const ap = Math.max(1, power(hero.army));
   const dp = Math.max(1, power(lord.army));
   if (ap >= dp) {
-    hero.army = thin(hero.army, Math.max(0.45, 1 - (dp / ap) * 0.5));
-    if (hero.army.length === 0) hero.army = [{ unitId: "pike", count: 4 }];
+    const levelBefore = hero.level;
+    const survivors = thin(hero.army, Math.max(0.45, 1 - (dp / ap) * 0.5));
+    hero.army = survivors.length > 0 ? survivors : [{ unitId: "pike", count: 4 }];
     hero.x = lord.x;
     hero.y = lord.y;
     hero.xp += 36;
@@ -3764,11 +4125,37 @@ function meetLord(g: Game, player: 0 | 1) {
     pushLog(g, `${hero.name} schlägt ${lord.name}. Der Fürst weicht ins Lager.`);
     if (g.coop) checkWinner(g);
     if (!g.winner) tryLevel(g);
+    g.lastCombatSummary = {
+      battleId: nextBattleId(g),
+      victor: "player",
+      enemyName: lord.name,
+      playerLosses: diffArmyLosses(beforeHeroArmy, survivors),
+      enemyLosses: diffArmyLosses(beforeLordArmy, []),
+      xpGained: 36,
+      leveledUp: hero.level > levelBefore,
+      loot: {},
+      flankingBonus: flanking,
+      turnCount: 1,
+      quickCombat: true,
+    };
     return;
   }
   lord.army = thin(lord.army, Math.max(0.4, 1 - (ap / dp) * 0.45));
   pushLog(g, `${lord.name} wirft ${hero.name} zurück.`);
   wipeHero(g, player);
+  g.lastCombatSummary = {
+    battleId: nextBattleId(g),
+    victor: "enemy",
+    enemyName: lord.name,
+    playerLosses: diffArmyLosses(beforeHeroArmy, []),
+    enemyLosses: diffArmyLosses(beforeLordArmy, lord.army),
+    xpGained: 0,
+    leveledUp: false,
+    loot: {},
+    flankingBonus: flanking,
+    turnCount: 1,
+    quickCombat: true,
+  };
 }
 
 function lordField(g: Game, lord: Lord, stub: Hero) {
@@ -3879,9 +4266,22 @@ function actLord(g: Game): number {
     return 0;
   }
 
+  // Pass 21 Koop-Skalierung: deterministisches Wochenwachstum für Fürst Calder (+35 %, Eisern +45 %)
+  if (g.coop && g.day > 1 && (g.day - 1) % 7 === 0 && lord.army.length > 0) {
+    const growthMul = getCoopCalderGrowthMul(g);
+    lord.army = lord.army.map((st) => ({
+      ...st,
+      count: Math.min(COOP_CALDER_MAX_STACK_GROWTH, Math.max(st.count + 1, Math.round(st.count * growthMul))),
+    }));
+    pushLog(
+      g,
+      `${lord.name} zieht wöchentliche Koop-Verstärkung heran (+${Math.round((growthMul - 1) * 100)} %).`,
+    );
+  }
+
   // Transparente Wochen-Rekrutierung im Lager (nur aus eigenem Goldpool, kein Gratis-Spawn)
   const atCamp = Math.abs(lord.x - lord.campX) + Math.abs(lord.y - lord.campY) <= 2;
-  if (g.day > 1 && (g.day - 1) % 7 === 0 && atCamp && lord.gold >= 180) {
+  if (!g.coop && g.day > 1 && (g.day - 1) % 7 === 0 && atCamp && lord.gold >= 180) {
     const buyWolves = Math.min(4, Math.floor(lord.gold / 90));
     if (buyWolves > 0) {
       lord.gold -= buyWolves * 60;
@@ -4111,7 +4511,7 @@ export function endTurn(state: Game): Game {
     return held;
   }
   const g = cloneGame(state);
-  if (g.turn === 0) {
+  if (g.turn === 0 && !(g.solo && !g.coop)) {
     g.turn = 1;
     g.mode = "handoff";
     g.note = `${g.players[1].name} übernimmt.`;
@@ -4242,6 +4642,7 @@ export function endTurn(state: Game): Game {
     tickFactionMemoryWeekly(g);
   }
   const fieldsComputed = actLord(g);
+  syncCoopCapitalCountdown(g, true);
   const roamersMoved = evaluateRoamerBehavior(g);
   tickWorldBoss(g);
   tickSevenSeals(g);
@@ -4254,8 +4655,19 @@ export function endTurn(state: Game): Game {
     roamersMoved,
     day: g.day,
   };
+  if (g.winner != null) {
+    g.mode = "victory";
+    return g;
+  }
   g.turn = 0;
-  g.mode = "handoff";
+  if (g.solo && !g.coop) {
+    g.mode = "map";
+    reveal(g, 0);
+    settleQuests(g);
+    g.note = `Tag ${g.day} bricht an.`;
+  } else {
+    g.mode = "handoff";
+  }
   return g;
 }
 
@@ -4460,6 +4872,8 @@ export interface HeroConfig {
   traits?: HeroTraitId[];
   portrait?: string;
   coop?: boolean;
+  solo?: boolean;
+  gameMode?: GameMode;
   doctrine?: DoctrineId;
   crest?: string;
   epithet?: string;
@@ -4476,7 +4890,8 @@ export function newGame(
   coop = false,
   heroCfgP2?: HeroConfig,
 ): Game {
-  const isCoopMode = Boolean(coop || heroCfg?.coop);
+  const isCoopMode = Boolean(coop || heroCfg?.coop || heroCfg?.gameMode === "coop");
+  const isSoloMode = !isCoopMode && Boolean(heroCfg?.solo || heroCfg?.gameMode === "solo");
   const effectiveStance: Stance = isCoopMode ? "foe" : stance;
   const w = Math.max(24, Math.min(256, Math.floor(size)));
   const h = w;
@@ -4938,8 +5353,8 @@ export function newGame(
           mp: 16,
           maxMp: 16,
           army: [
-            { unitId: "wolf", count: isCoopMode ? 13 : 10 },
-            { unitId: "bandit", count: isCoopMode ? 8 : 6 },
+            { unitId: "wolf", count: 10 },
+            { unitId: "bandit", count: 6 },
           ],
           alive: true,
           stance: effectiveStance,
@@ -5025,6 +5440,7 @@ export function newGame(
       ? Array.from(new Set(heroCfg.oaths.filter((o): o is ExpeditionOathId => (EXPEDITION_OATH_IDS as readonly string[]).includes(o))))
       : [],
   };
+  game.difficulty = difficulty;
   if (difficulty === "relaxed") {
     for (const p of game.players) {
       p.resources.gold += 1000;
@@ -5034,15 +5450,22 @@ export function newGame(
     if (game.lord) {
       game.lord.maxMp = 10;
       game.lord.mp = 10;
-      game.lord.army = game.lord.army.map((s) => ({ ...s, count: Math.max(2, Math.round(s.count * 0.8)) }));
+      const mul = isCoopMode ? 0.8 * COOP_CALDER_START_ARMY_MUL : 0.8;
+      game.lord.army = game.lord.army.map((s) => ({ ...s, count: Math.max(2, Math.round(s.count * mul)) }));
     }
   } else if (difficulty === "iron") {
     for (const p of game.players) p.resources.gold = Math.max(500, p.resources.gold - 500);
     if (game.lord) {
       game.lord.maxMp = 14;
       game.lord.mp = 14;
-      game.lord.army = game.lord.army.map((s) => ({ ...s, count: Math.round(s.count * 1.25) }));
+      const mul = isCoopMode ? COOP_CALDER_IRON_START_ARMY_MUL : 1.25;
+      game.lord.army = game.lord.army.map((s) => ({ ...s, count: Math.round(s.count * mul) }));
     }
+  } else if (isCoopMode && game.lord) {
+    game.lord.army = game.lord.army.map((s) => ({ ...s, count: Math.round(s.count * COOP_CALDER_START_ARMY_MUL) }));
+  }
+  if (game.lord) {
+    game.lord.initialPower = Math.max(1, power(game.lord.army));
   }
   if (heroCfg) {
     applyHeroConfig(game, 0, heroCfg, isCoopMode);
@@ -5054,6 +5477,9 @@ export function newGame(
   if (isCoopMode) {
     game.coop = true;
     game.log = ["Koop-Feldzug: Rotsiegel & Blaupakt vereint gegen Fürst Calder!"];
+  } else if (isSoloMode) {
+    game.solo = true;
+    game.log = ["Solo-Feldzug: Rotsiegel zieht allein in die Kronmark."];
   }
   reveal(game, 0);
   reveal(game, 1);
@@ -5377,6 +5803,34 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     g.campaign.chronicleNotes = Array.isArray(g.campaign.chronicleNotes)
       ? g.campaign.chronicleNotes.filter((n): n is string => typeof n === "string").slice(0, 12)
       : [];
+  }
+  if (g.solo != null) g.solo = Boolean(g.solo) && !g.coop;
+  if (g.coopCapitalCountdown != null) {
+    const cc = g.coopCapitalCountdown;
+    if (
+      typeof cc !== "object" ||
+      (cc.playerId !== 0 && cc.playerId !== 1) ||
+      typeof cc.daysLeft !== "number" ||
+      Number.isNaN(cc.daysLeft)
+    ) {
+      g.coopCapitalCountdown = null;
+    } else {
+      g.coopCapitalCountdown = {
+        playerId: cc.playerId,
+        townId: typeof cc.townId === "number" ? cc.townId : cc.playerId,
+        daysLeft: Math.max(0, Math.min(COOP_CAPITAL_RECAPTURE_DAYS, Math.floor(cc.daysLeft))),
+      };
+    }
+  }
+  if (g.lastCombatSummary != null) {
+    const lcs = g.lastCombatSummary;
+    if (
+      typeof lcs !== "object" ||
+      typeof lcs.battleId !== "string" ||
+      (lcs.victor !== "player" && lcs.victor !== "enemy" && lcs.victor !== "retreat")
+    ) {
+      g.lastCombatSummary = null;
+    }
   }
   if (g.coop) {
     const merged = new Array<boolean>(cells);
@@ -5987,6 +6441,7 @@ export function abilityPreview(
     ab.id === "alch_vial" ? "Öl/Wasser-Phiole (3 Felder)" : "",
     ab.id === "archon_seal" ? "Löst Schild & Schutz" : "",
     getSiegeCoverReduction(c, def, ranged) > 0 ? `Wehrgang −${Math.round(getSiegeCoverReduction(c, def, ranged) * 100)} %` : "",
+    att.side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, g.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
     overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "",
     knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß 1 Feld" : "") : "",
   ].filter(Boolean);
