@@ -12,6 +12,8 @@ import {
   getSupplyConvoyPos,
   raidSupplyConvoy,
   nearestLivingSource,
+  evaluateSupplyRouteStatus,
+  getSupplyNetworkSummary,
   preview,
   attackTarget,
   waitTurn,
@@ -6507,6 +6509,261 @@ function totalHp(u: Combatant) {
     "Siedler-Wirtschaft: 100 % Seed-Determinismus (5 Tage) & 256x256 Tageswechsel mit 16 Routen performant",
     detMatch && getSupplyRoutes(gBigSup).length === 16 && daySupMs < 50,
     "det=" + detMatch + ", routes256=" + getSupplyRoutes(gBigSup).length + ", day256Ms=" + daySupMs.toFixed(2) + "ms"
+  );
+}
+
+
+// ── Siedler-Versorgungsrouten ↔ Welt-KI (Fürst Calder) & Konvoi-Diagnostik ──
+{
+  // 246. Welt-KI (Fürst Calder) erkennt ungeschützte Supply-Konvois als Raid-Ziel, respektiert Eskorte & Waffenruhe
+  const gAiSup = newGame(512, "foe", 36, "kronmark", { gameMode: "solo" });
+  gAiSup.mode = "map";
+  gAiSup.monsters = [];
+  gAiSup.tradeRoutes = [];
+  const t0 = gAiSup.towns.find((t) => t.owner === 0)!;
+  t0.buildings = t0.buildings.filter((b) => b !== "watch" && b !== "citadel");
+  t0.buildings.push("foundry", "market");
+  // Alle Minen außer einer Test-Mine neutral/weit weg halten
+  for (const m of gAiSup.mines) {
+    m.owner = null;
+    m.lordHold = false;
+    m.x = 2;
+    m.y = 2;
+  }
+  const mx = Math.min(gAiSup.w - 4, t0.x + 8);
+  const my = t0.y;
+  for (let x = t0.x; x <= Math.min(gAiSup.w - 2, mx + 2); x++) {
+    gAiSup.terrain[my * gAiSup.w + x] = "grass";
+  }
+  const m0 = gAiSup.mines[0];
+  m0.x = mx;
+  m0.y = my;
+  m0.resource = "ore";
+  m0.yield = 4;
+  m0.owner = 0;
+  m0.lordHold = false;
+  syncSupplyRoutes(gAiSup);
+  const sr0 = getSupplyRoutes(gAiSup)[0];
+  sr0.progress = 50; // Konvoi mitten auf dem Weg
+  const cPos = getSupplyConvoyPos(sr0)!;
+  // Held weit weg, Calder stark und direkt in Schlagweite zum Konvoi
+  gAiSup.players[0].hero.x = 2;
+  gAiSup.players[0].hero.y = 2;
+  gAiSup.lord!.alive = true;
+  gAiSup.lord!.x = cPos.x;
+  gAiSup.lord!.y = Math.min(gAiSup.h - 2, cPos.y + 3);
+  gAiSup.terrain[gAiSup.lord!.y * gAiSup.w + gAiSup.lord!.x] = "grass";
+  gAiSup.lord!.army = [{ unitId: "rider", count: 8 }, { unitId: "wolf", count: 12 }];
+  gAiSup.lord!.initialPower = 100;
+  gAiSup.lord!.aiState = undefined;
+  // Wirtschaftszweig als führend setzen -> Economy-Konter verstärkt Konvoi-Raubzüge
+  gAiSup.players[0].research = {
+    completed: ["eco_levy", "eco_guild"],
+    active: null,
+    progressDays: 0,
+  };
+  const intentOpen = evaluateCommanderIntent(gAiSup, gAiSup.lord!);
+
+  // Helden-Eskorte direkt am Konvoi mit ebenbürtiger Armee (~0.85x Calder) dämpft Raid-Score ohne Notfall-Rückzug
+  const gGuarded = JSON.parse(JSON.stringify(gAiSup)) as typeof gAiSup;
+  gGuarded.players[0].hero.x = cPos.x;
+  gGuarded.players[0].hero.y = Math.max(1, cPos.y - 1);
+  gGuarded.players[0].hero.army = [{ unitId: "rider", count: 7 }, { unitId: "wolf", count: 10 }];
+  gGuarded.lord!.aiState = undefined;
+  const intentGuarded = evaluateCommanderIntent(gGuarded, gGuarded.lord!);
+
+  // Waffenruhe schützt P0-Konvoi vollständig vor Calder-Targeting
+  const gTruce = JSON.parse(JSON.stringify(gAiSup)) as typeof gAiSup;
+  gTruce.truceUntilDay = gTruce.day + 5;
+  gTruce.lord!.aiState = undefined;
+  const intentTruce = evaluateCommanderIntent(gTruce, gTruce.lord!);
+
+  check(
+    "Welt-KI ↔ Versorgungsrouten: Calder wählt ungeschützten Konvoi als Raid-Ziel, Eskorte dämpft & Waffenruhe schützt",
+    intentOpen.intent === "raid" &&
+      intentOpen.targetId === `supply:${sr0.id}` &&
+      intentOpen.counterBranch === "economy" &&
+      intentGuarded.score < intentOpen.score &&
+      intentTruce.targetId !== `supply:${sr0.id}`,
+    JSON.stringify({
+      open: { intent: intentOpen.intent, targetId: intentOpen.targetId, score: intentOpen.score, counter: intentOpen.counterBranch },
+      guarded: { intent: intentGuarded.intent, targetId: intentGuarded.targetId, score: intentGuarded.score },
+      truce: { intent: intentTruce.intent, targetId: intentTruce.targetId },
+    })
+  );
+
+  // 247. Fürst Calder plündert Supply-Konvoi im Tageszug, verzeichnet FactionMemory & löst Reaktion aus
+  const gRaidLord = JSON.parse(JSON.stringify(gAiSup)) as typeof gAiSup;
+  for (let y = Math.min(cPos.y, gRaidLord.lord!.y); y <= Math.max(cPos.y, gRaidLord.lord!.y); y++) {
+    gRaidLord.terrain[y * gRaidLord.w + cPos.x] = "road";
+  }
+  gRaidLord.lord!.x = cPos.x;
+  gRaidLord.lord!.y = cPos.y + 1;
+  gRaidLord.lord!.maxMp = 10;
+  gRaidLord.lord!.gold = 0;
+  gRaidLord.lord!.aiState = undefined;
+  const memBefore = getFactionMemory(gRaidLord).calder?.entries.filter((e) => e.reason === "convoy_raided").length ?? 0;
+  const gAfterLord = endTurn(gRaidLord);
+  const srAfter = getSupplyRoutes(gAfterLord).find((r) => r.id === sr0.id)!;
+  const memAfter = getFactionMemory(gAfterLord).calder?.entries.filter((e) => e.reason === "convoy_raided").length ?? 0;
+  const hasTickerRaid = (gAfterLord.worldTicker ?? []).some((e) => e.speaker?.includes("Calder"));
+  check(
+    "Welt-KI ↔ Versorgungsrouten: Calder plündert Konvoi im Tagesmarsch (+Gold, 2-Tage-Cooldown, FactionMemory & Ticker)",
+    srAfter.status === "plundered" &&
+      srAfter.plunderCooldown >= 1 &&
+      (gAfterLord.lord?.gold ?? 0) > 0 &&
+      memAfter > memBefore &&
+      hasTickerRaid,
+    JSON.stringify({
+      status: srAfter.status,
+      cd: srAfter.plunderCooldown,
+      lordGold: gAfterLord.lord?.gold,
+      memBefore,
+      memAfter,
+      hasTickerRaid,
+    })
+  );
+
+  // 248. evaluateSupplyRouteStatus & getSupplyNetworkSummary: 100 % Ertrags-Parität zu incomeOf, Blockade-Ursachen & Trample-Countdown
+  const gDiag = newGame(513, "foe", 36, "kronmark", { gameMode: "solo" });
+  gDiag.mode = "map";
+  gDiag.monsters = [];
+  const dt0 = gDiag.towns.find((t) => t.owner === 0)!;
+  dt0.buildings = Array.from(new Set([...dt0.buildings, "foundry", "market", "watch"]));
+  // Alle Minen zurücksetzen, eine Erzmine auf Tier 3 (foundry + market -> armored + 50 Bonusgold)
+  for (const m of gDiag.mines) {
+    m.owner = null;
+    m.lordHold = false;
+  }
+  const dmx = Math.min(gDiag.w - 3, dt0.x + 5);
+  const dmy = dt0.y;
+  for (let x = dt0.x; x <= dmx; x++) gDiag.terrain[dmy * gDiag.w + x] = "grass";
+  const dm0 = gDiag.mines[0];
+  dm0.x = dmx;
+  dm0.y = dmy;
+  dm0.resource = "ore";
+  dm0.yield = 4;
+  dm0.owner = 0;
+  dm0.lordHold = false;
+  gDiag.lord!.alive = false;
+  gDiag.players[0].hero.x = 1;
+  gDiag.players[0].hero.y = 1;
+  gDiag.players[1].hero.x = gDiag.w - 2;
+  gDiag.players[1].hero.y = gDiag.h - 2;
+  syncSupplyRoutes(gDiag);
+  const dr0 = getSupplyRoutes(gDiag)[0];
+  const baseIncNoMine = (() => {
+    const tmp = JSON.parse(JSON.stringify(gDiag)) as typeof gDiag;
+    tmp.mines[0].owner = null;
+    tmp.supplyRoutes = [];
+    return incomeOf(tmp, 0);
+  })();
+  const incAct = incomeOf(gDiag, 0);
+  const repAct = evaluateSupplyRouteStatus(gDiag, dr0.id)!;
+  const netAct = getSupplyNetworkSummary(gDiag, 0);
+  const parityAct =
+    netAct.dailyYield.ore === incAct.ore - baseIncNoMine.ore &&
+    netAct.dailyYield.gold === incAct.gold - baseIncNoMine.gold &&
+    repAct.bonusGold === 50 &&
+    repAct.armored === true &&
+    repAct.escorted === true &&
+    repAct.blockadeReason === "none" &&
+    repAct.trampleDaysLeft === 5;
+
+  // Monster-Blockade direkt am Konvoi -> armored reduziert Verlust auf -25 % und verliert Bonusgold
+  const dPos = getSupplyConvoyPos(dr0)!;
+  gDiag.monsters.push({ x: dPos.x, y: dPos.y, name: "Asche-Hund", army: [{ unitId: "wolf", count: 2 }] });
+  dr0.blockaded = true;
+  dr0.status = "blockaded";
+  const incBlk = incomeOf(gDiag, 0);
+  const repBlk = evaluateSupplyRouteStatus(gDiag, dr0.id)!;
+  const netBlk = getSupplyNetworkSummary(gDiag, 0);
+  const parityBlk =
+    repBlk.blockadeReason === "monster" &&
+    repBlk.dangerWarning === true &&
+    netBlk.dailyYield.ore === incBlk.ore - baseIncNoMine.ore &&
+    netBlk.dailyYield.gold === incBlk.gold - baseIncNoMine.gold &&
+    netBlk.lostYield.ore === repBlk.potentialYield - repBlk.effectiveYield &&
+    netBlk.lostYield.gold === 50;
+
+  // Geplündert -> 0 Ertrag, blockadeReason === "plundered"
+  dr0.status = "plundered";
+  dr0.plunderCooldown = 2;
+  const incPlu = incomeOf(gDiag, 0);
+  const repPlu = evaluateSupplyRouteStatus(gDiag, dr0.id)!;
+  const netPlu = getSupplyNetworkSummary(gDiag, 0);
+  const parityPlu =
+    repPlu.blockadeReason === "plundered" &&
+    repPlu.effectiveYield === 0 &&
+    netPlu.dailyYield.ore === incPlu.ore - baseIncNoMine.ore &&
+    netPlu.lostYield.ore === repPlu.potentialYield;
+
+  check(
+    "Konvoi-Diagnostik: evaluateSupplyRouteStatus & getSupplyNetworkSummary 100 % Parität zu incomeOf (aktiv/blockiert/geplündert)",
+    parityAct && parityBlk && parityPlu && evaluateSupplyRouteStatus(gDiag, "does-not-exist") === null,
+    JSON.stringify({ parityAct, parityBlk, parityPlu, repAct: { eff: repAct.effectiveYield, bonusGold: repAct.bonusGold, trample: repAct.trampleDaysLeft }, repBlk: { reason: repBlk.blockadeReason, eff: repBlk.effectiveYield, lost: netBlk.lostYield } })
+  );
+
+  // 249. 100 % Determinismus & Alt-Save-Migration (kronmark-v2 ohne supplyRoutes) für Welt-KI + Konvoi-Diagnostik
+  const runDetSupplyAi = () => {
+    const g = newGame(777, "foe", 36, "kronmark", { gameMode: "solo" });
+    g.mode = "map";
+    g.monsters = [];
+    for (let i = 0; i < 3 && i < g.mines.length; i++) {
+      g.mines[i].owner = 0;
+      g.mines[i].lordHold = false;
+    }
+    syncSupplyRoutes(g);
+    let cur = g;
+    for (let d = 0; d < 3; d++) cur = endTurn(cur);
+    return {
+      intent: evaluateCommanderIntent(cur, cur.lord!),
+      net: getSupplyNetworkSummary(cur, 0),
+      routes: getSupplyRoutes(cur),
+      lord: cur.lord,
+      res: cur.players[0].resources,
+      save: serializeSave(cur),
+    };
+  };
+  const dA = runDetSupplyAi();
+  const dB = runDetSupplyAi();
+  const legacyObj = JSON.parse(dA.save);
+  delete legacyObj.supplyRoutes;
+  const loadedOld = deserializeSave(JSON.stringify(legacyObj));
+  const netOld = loadedOld ? getSupplyNetworkSummary(loadedOld, 0) : null;
+  check(
+    "Konvoi-Welt-KI: 100 % Seed-Determinismus & kronmark-v2 Alt-Save-Kompatibilität",
+    JSON.stringify(dA.intent) === JSON.stringify(dB.intent) &&
+      JSON.stringify(dA.net) === JSON.stringify(dB.net) &&
+      JSON.stringify(dA.routes) === JSON.stringify(dB.routes) &&
+      JSON.stringify(dA.lord) === JSON.stringify(dB.lord) &&
+      JSON.stringify(dA.res) === JSON.stringify(dB.res) &&
+      loadedOld !== null &&
+      netOld !== null &&
+      netOld.totalRoutes === dA.net.totalRoutes,
+    JSON.stringify({ totalOld: netOld?.totalRoutes, totalNew: dA.net.totalRoutes })
+  );
+
+  // 250. 256x256 Performance-Gate: Tages-KI mit Fürst Calder (foe) + 16 SupplyRoutes <= 5 ms Budget
+  let gPerf = newGame(42, "foe", 256, "kronmark", { gameMode: "solo" });
+  gPerf.mode = "map";
+  for (let i = 0; i < 16 && i < gPerf.mines.length; i++) {
+    gPerf.mines[i].owner = (i % 2) as 0 | 1;
+    gPerf.mines[i].lordHold = false;
+  }
+  syncSupplyRoutes(gPerf);
+  // Warmup
+  gPerf = endTurn(gPerf);
+  const tStart = performance.now();
+  gPerf = endTurn(gPerf);
+  const dayMs = performance.now() - tStart;
+  const tIntent0 = performance.now();
+  const intentPerf = evaluateCommanderIntent(gPerf, gPerf.lord!);
+  const intentMs = performance.now() - tIntent0;
+  check(
+    "Konvoi-Welt-KI Performance: 256x256 mit Fürst Calder + 16 Routen im <= 5 ms Budget",
+    Boolean(intentPerf) && intentMs <= 5 && dayMs < 25,
+    `intentMs=${intentMs.toFixed(2)}ms, day256Ms=${dayMs.toFixed(2)}ms`
   );
 }
 

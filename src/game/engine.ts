@@ -4865,12 +4865,15 @@ function stepSupplyRoutes(g: Game): void {
     }
     const pos = getSupplyConvoyPos(r);
     if (!pos) continue;
-    if (g.lord && isLordHostileTo(g.lord, r.owner) && g.lord.x === pos.x && g.lord.y === pos.y) {
+    const lordTruce = r.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+    if (g.lord && !lordTruce && isLordHostileTo(g.lord, r.owner) && g.lord.x === pos.x && g.lord.y === pos.y) {
       applySupplyPlunder(g, r, pos, "lord");
+      recordFactionMemory(g, "calder", "convoy_raided");
+      pushCalderReaction(g, "convoy_raid", pos);
       continue;
     }
     let blocked = false;
-    if (g.lord && isLordHostileTo(g.lord, r.owner)) {
+    if (g.lord && !lordTruce && isLordHostileTo(g.lord, r.owner)) {
       if (Math.abs(g.lord.x - pos.x) + Math.abs(g.lord.y - pos.y) <= 1) blocked = true;
     }
     if (!blocked && !g.coop) {
@@ -4971,6 +4974,208 @@ function supplyRouteMineYield(g: Game, mine: Mine, route: SupplyRoute | undefine
   }
   const bonusGold = route.tier === 3 && Boolean(town?.buildings.includes("market")) ? 50 : 0;
   return { res: eff, bonusGold };
+}
+
+export type SupplyBlockadeReason = "none" | "lord" | "enemy_hero" | "monster" | "plundered";
+
+export interface SupplyRouteReport {
+  routeId: string;
+  owner: 0 | 1;
+  townId: number;
+  mineX: number;
+  mineY: number;
+  resource: ResKey;
+  tier: 1 | 2 | 3;
+  status: SupplyStatus;
+  convoyPos: { x: number; y: number } | null;
+  baseYield: number;
+  effectiveYield: number;
+  potentialYield: number;
+  bonusGold: number;
+  potentialBonusGold: number;
+  escorted: boolean;
+  armored: boolean;
+  blockadeReason: SupplyBlockadeReason;
+  threatScore: number;
+  dangerWarning: boolean;
+  trampleDaysLeft: number | null;
+  plunderCooldown: number;
+}
+
+export interface SupplyNetworkSummary {
+  owner: 0 | 1;
+  totalRoutes: number;
+  activeRoutes: number;
+  blockadedRoutes: number;
+  plunderedRoutes: number;
+  escortedRoutes: number;
+  dangerRoutes: number;
+  dailyYield: Record<ResKey, number>;
+  lostYield: Record<ResKey, number>;
+  reports: SupplyRouteReport[];
+}
+
+export function evaluateSupplyRouteStatus(g: Game, routeId: string): SupplyRouteReport | null {
+  const route = g.supplyRoutes?.find((r) => r.id === routeId);
+  if (!route) return null;
+  const pos = getSupplyConvoyPos(route);
+  const mine: Mine =
+    g.mines.find((m) => m.x === route.mineX && m.y === route.mineY && m.owner === route.owner && !m.lordHold) ?? {
+      x: route.mineX,
+      y: route.mineY,
+      resource: route.resource,
+      yield: route.baseYield,
+      owner: route.owner,
+      lordHold: false,
+    };
+  const eff = supplyRouteMineYield(g, mine, route);
+  const pot = supplyRouteMineYield(g, mine, {
+    ...route,
+    status: "active",
+    blockaded: false,
+    plunderCooldown: 0,
+  });
+  const town = g.towns.find((t) => t.id === route.townId);
+  const escorted = pos ? isRouteEscorted(g, route, pos) : false;
+  const armored = route.tier === 3 && route.resource === "ore" && Boolean(town?.buildings.includes("foundry"));
+  const lordTruce = route.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+
+  let blockadeReason: SupplyBlockadeReason = "none";
+  if (route.plunderCooldown > 0 || route.status === "plundered") {
+    blockadeReason = "plundered";
+  } else if (pos) {
+    if (g.lord && !lordTruce && isLordHostileTo(g.lord, route.owner) && Math.abs(g.lord.x - pos.x) + Math.abs(g.lord.y - pos.y) <= 1) {
+      blockadeReason = "lord";
+    } else if (!g.coop) {
+      const foe = g.players[route.owner === 0 ? 1 : 0].hero;
+      if (Math.abs(foe.x - pos.x) + Math.abs(foe.y - pos.y) <= 1) blockadeReason = "enemy_hero";
+    }
+    if (blockadeReason === "none") {
+      for (let mi = 0; mi < g.monsters.length; mi++) {
+        const m = g.monsters[mi];
+        if (Math.abs(m.x - pos.x) + Math.abs(m.y - pos.y) <= 1) {
+          blockadeReason = "monster";
+          break;
+        }
+      }
+    }
+  }
+
+  let threat = 0;
+  if (route.plunderCooldown > 0 || route.status === "plundered") threat += 40;
+  else if (route.blockaded || route.status === "blockaded" || blockadeReason !== "none") threat += 25;
+
+  if (pos) {
+    if (g.lord && !lordTruce && isLordHostileTo(g.lord, route.owner)) {
+      const dLord = Math.abs(g.lord.x - pos.x) + Math.abs(g.lord.y - pos.y);
+      if (dLord <= 10) threat += Math.max(8, (11 - dLord) * 6);
+    }
+    if (!g.coop) {
+      const foe = g.players[route.owner === 0 ? 1 : 0].hero;
+      const dFoe = Math.abs(foe.x - pos.x) + Math.abs(foe.y - pos.y);
+      if (dFoe <= 8) threat += Math.max(6, (9 - dFoe) * 5);
+    }
+    let minMon = Infinity;
+    for (let mi = 0; mi < g.monsters.length; mi++) {
+      const m = g.monsters[mi];
+      const dm = Math.abs(m.x - pos.x) + Math.abs(m.y - pos.y);
+      if (dm < minMon) minMon = dm;
+    }
+    if (minMon <= 6) threat += Math.max(5, (7 - minMon) * 5);
+
+    const ownHero = g.players[route.owner].hero;
+    const partnerHero = g.coop ? g.players[route.owner === 0 ? 1 : 0].hero : null;
+    const heroNear =
+      Math.abs(ownHero.x - pos.x) + Math.abs(ownHero.y - pos.y) <= 2 ||
+      (partnerHero != null && Math.abs(partnerHero.x - pos.x) + Math.abs(partnerHero.y - pos.y) <= 2);
+    if (heroNear) threat -= 15;
+  }
+  if (escorted) threat -= 20;
+  if (armored) threat -= 10;
+  const threatScore = Math.max(0, Math.min(100, Math.round(threat)));
+  const dangerWarning = threatScore >= 60 || route.status !== "active";
+
+  let trampleDaysLeft: number | null = null;
+  if (route.tier >= 2 && route.path.length > 2) {
+    let hasGrass = false;
+    for (let pi = 1; pi < route.path.length - 1; pi++) {
+      const pt = route.path[pi];
+      if (g.terrain[pt.y * g.w + pt.x] === "grass") {
+        hasGrass = true;
+        break;
+      }
+    }
+    if (hasGrass) {
+      const trampleEvery = route.tier >= 3 ? 5 : 7;
+      trampleDaysLeft = trampleEvery - (route.unbrokenDays % trampleEvery);
+    }
+  }
+
+  return {
+    routeId: route.id,
+    owner: route.owner,
+    townId: route.townId,
+    mineX: route.mineX,
+    mineY: route.mineY,
+    resource: route.resource,
+    tier: route.tier,
+    status: route.status,
+    convoyPos: pos ? { x: pos.x, y: pos.y } : null,
+    baseYield: route.baseYield,
+    effectiveYield: eff.res,
+    potentialYield: pot.res,
+    bonusGold: eff.bonusGold,
+    potentialBonusGold: pot.bonusGold,
+    escorted,
+    armored,
+    blockadeReason,
+    threatScore,
+    dangerWarning,
+    trampleDaysLeft,
+    plunderCooldown: route.plunderCooldown,
+  };
+}
+
+export function getSupplyNetworkSummary(g: Game, player: 0 | 1): SupplyNetworkSummary {
+  const dailyYield = blankRes();
+  const lostYield = blankRes();
+  const reports: SupplyRouteReport[] = [];
+  let activeRoutes = 0;
+  let blockadedRoutes = 0;
+  let plunderedRoutes = 0;
+  let escortedRoutes = 0;
+  let dangerRoutes = 0;
+
+  for (const r of g.supplyRoutes ?? []) {
+    if (r.owner !== player) continue;
+    const rep = evaluateSupplyRouteStatus(g, r.id);
+    if (!rep) continue;
+    reports.push(rep);
+    if (rep.status === "active") activeRoutes += 1;
+    else if (rep.status === "blockaded") blockadedRoutes += 1;
+    else if (rep.status === "plundered") plunderedRoutes += 1;
+    if (rep.escorted) escortedRoutes += 1;
+    if (rep.dangerWarning) dangerRoutes += 1;
+    dailyYield[rep.resource] += rep.effectiveYield;
+    if (rep.bonusGold > 0) dailyYield.gold += rep.bonusGold;
+    const lostRes = Math.max(0, rep.potentialYield - rep.effectiveYield);
+    if (lostRes > 0) lostYield[rep.resource] += lostRes;
+    const lostGold = Math.max(0, rep.potentialBonusGold - rep.bonusGold);
+    if (lostGold > 0) lostYield.gold += lostGold;
+  }
+
+  return {
+    owner: player,
+    totalRoutes: reports.length,
+    activeRoutes,
+    blockadedRoutes,
+    plunderedRoutes,
+    escortedRoutes,
+    dangerRoutes,
+    dailyYield,
+    lostYield,
+    reports,
+  };
 }
 
 export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
@@ -5492,6 +5697,21 @@ function actLord(g: Game): number {
       lord.x = step.x;
       lord.y = step.y;
       moved = true;
+      if (g.supplyRoutes?.length) {
+        for (let si = 0; si < g.supplyRoutes.length; si++) {
+          const sr = g.supplyRoutes[si];
+          if (sr.plunderCooldown > 0 || sr.status === "plundered") continue;
+          if (!isLordHostileTo(lord, sr.owner)) continue;
+          const srTruce = sr.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+          if (srTruce) continue;
+          const cPos = getSupplyConvoyPos(sr);
+          if (cPos && cPos.x === step.x && cPos.y === step.y) {
+            applySupplyPlunder(g, sr, cPos, "lord");
+            recordFactionMemory(g, "calder", "convoy_raided");
+            pushCalderReaction(g, "convoy_raid", cPos);
+          }
+        }
+      }
       const mine = mineAt(g, step.x, step.y);
       if (mine) {
         if (lord.stance === "foe") {
@@ -11196,6 +11416,41 @@ export function evaluateCommanderIntent(
   }
 
   // 5. Plünderung (raid)
+  for (const sr of g.supplyRoutes ?? []) {
+    if (!hostileSides.includes(sr.owner)) continue;
+    if (sr.plunderCooldown > 0 || sr.status === "plundered") continue;
+    const truceActive = sr.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+    if (truceActive) continue;
+    const cPos = getSupplyConvoyPos(sr);
+    if (!cPos) continue;
+    const mDist = Math.abs(lord.x - cPos.x) + Math.abs(lord.y - cPos.y);
+    if (mDist > 18 && field?.dist.get(cPos.y * g.w + cPos.x) == null) continue;
+    const d = distTo(cPos);
+    const escorted = isRouteEscorted(g, sr, cPos);
+    const ownerHero = g.players[sr.owner].hero;
+    const partnerHero = g.coop ? g.players[sr.owner === 0 ? 1 : 0].hero : null;
+    const heroGuarded =
+      (Math.abs(ownerHero.x - cPos.x) + Math.abs(ownerHero.y - cPos.y) <= 2 && power(ownerHero.army) >= myPower * 0.75) ||
+      (partnerHero != null &&
+        Math.abs(partnerHero.x - cPos.x) + Math.abs(partnerHero.y - cPos.y) <= 2 &&
+        power(partnerHero.army) >= myPower * 0.75);
+    const tierBonus = (sr.tier - 1) * 8;
+    const resBonus = sr.resource === "crystal" || sr.resource === "gems" ? 8 : sr.resource === "gold" ? 6 : 0;
+    const score = Math.round(52 + tierBonus + resBonus + (escorted ? -12 : 10) + (heroGuarded ? -25 : 0) - d * 3);
+    candidates.push({
+      intent: "raid",
+      targetId: `supply:${sr.id}`,
+      targetPos: cPos,
+      targetLabel: `Konvoi (${labelRes(sr.resource)})`,
+      dist: d,
+      score,
+      reason: heroGuarded
+        ? `Eskortierter ${labelRes(sr.resource)}-Konvoi (St. ${sr.tier})`
+        : escorted
+          ? `Gesicherter ${labelRes(sr.resource)}-Konvoi (St. ${sr.tier})`
+          : `Ungeschützter ${labelRes(sr.resource)}-Konvoi (St. ${sr.tier})`,
+    });
+  }
   for (const r of g.tradeRoutes ?? []) {
     if (!hostileSides.includes(r.owner) || r.escortLevel > 1) continue;
     const from = g.towns.find((t) => t.id === r.fromTownId);
@@ -11472,7 +11727,9 @@ function tickWorldBoss(g: Game): void {
 }
 
 function emitDailyWorldRumors(g: Game): void {
-  const hasDangerRoute = (g.tradeRoutes ?? []).some((r) => r.threatScore >= 65 || r.raidedDaysLeft > 0);
+  const hasDangerRoute =
+    (g.tradeRoutes ?? []).some((r) => r.threatScore >= 65 || r.raidedDaysLeft > 0) ||
+    (g.supplyRoutes ?? []).some((r) => r.status !== "active" || r.blockaded || r.plunderCooldown > 0);
   const hasUnrest = g.towns.some((t) => (t.economy?.order ?? 25) < -25);
   let cat: WorldRumorCategory = "pleroma";
   if (hasDangerRoute) cat = "caravan";
