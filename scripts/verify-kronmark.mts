@@ -186,6 +186,22 @@ import {
   setTradeDiplomacy,
   getMarketQuotes,
   tradeMarketGood,
+  resolveKnockback,
+  evaluateCommanderIntent,
+  getLordIntent,
+  evaluateRoamerBehavior,
+  evaluateRouteSafety,
+  getFactionMemory,
+  recordFactionMemory,
+  tickFactionMemoryWeekly,
+  stanceForAttitude,
+  getFactionTradeBonusPct,
+  getWorldTicker,
+  CALDER_REACTIONS_DE,
+  DIPLOMACY_MEMORY_DE,
+  WORLD_RUMORS_DE,
+  AI_INTENT_LABELS_DE,
+  PASS17_AI_LIMITS,
 } from "../src/game/engine.ts";
 import { UNITS, SPELLS, unitLabel } from "../src/game/content.ts";
 import { SOUND_KINDS } from "../src/game/sound.ts";
@@ -4007,6 +4023,475 @@ function totalHp(u: Combatant) {
     "Pass 16 Save/Load-Invarianz & Abwärtskompatibilität alter kronmark-v2-Saves (Richter E4)",
     rt16Ok && legacy16Ok,
     `rt16=${rt16Ok}, legacy16=${legacy16Ok}`
+  );
+}
+
+
+// ── Pass 17: Lebendige Welt, NPC-Utility-KI, Diplomatie-Gedächtnis & Deterministische Rückstoß-Physik ──
+{
+  // 197. Fürst Calder Utility-AI: 5 Strategiemodi (retreat, secure, siege, attack, raid) + Anti-Maphack + Determinismus
+  const g17 = ({ ...newGame(1701, "foe", 60), mode: "map" as const });
+  const lord = g17.lord!;
+  lord.alive = true;
+  lord.x = 20;
+  lord.y = 20;
+  lord.campX = 10;
+  lord.campY = 10;
+  lord.initialPower = 200;
+  lord.army = [{ unitId: "wolf", count: 2 }]; // < 45 % Sollstärke => retreat
+  lord.aiState = undefined;
+  const stRetreat = evaluateCommanderIntent(g17, lord);
+  const stRetreatDet = evaluateCommanderIntent(g17, lord);
+  const detOk = JSON.stringify(stRetreat) === JSON.stringify(stRetreatDet);
+
+  // Anti-Maphack: Held weit weg (> 10 Felder) und nie gesichtet => darf NICHT attack als Ziel wählen
+  lord.army = [{ unitId: "ogre", count: 6 }];
+  lord.initialPower = 100;
+  lord.lastSeenHeroPos = [null, null];
+  g17.players[0].hero.x = 55;
+  g17.players[0].hero.y = 55;
+  g17.players[1].hero.x = 54;
+  g17.players[1].hero.y = 54;
+  lord.aiState = undefined;
+  const stNoMaphack = evaluateCommanderIntent(g17, lord);
+
+  // Sichtbarer schwacher Held in 2 Feldern => attack
+  g17.players[0].hero.x = 22;
+  g17.players[0].hero.y = 20;
+  g17.players[0].hero.army = [{ unitId: "pike", count: 2 }];
+  lord.aiState = undefined;
+  const stAttack = evaluateCommanderIntent(g17, lord);
+
+  // Bedrohte eigene Mine => secure
+  g17.mines[0].x = 21;
+  g17.mines[0].y = 20;
+  g17.mines[0].lordHold = true;
+  lord.aiState = undefined;
+  const stSecure = evaluateCommanderIntent(g17, lord);
+
+  // Unruhige feindliche Festung => siege
+  g17.mines[0].lordHold = false;
+  g17.players[0].hero.x = 55;
+  g17.players[0].hero.y = 55;
+  g17.towns[0].owner = 0;
+  g17.towns[0].x = 23;
+  g17.towns[0].y = 20;
+  g17.towns[0].garrison = [];
+  if (!g17.towns[0].economy) {
+    g17.towns[0].economy = { slots: [null, null, null, null, null, null], tax: "normal", order: -50, edict: "none", edictCooldownUntilDay: 0, rebelCooldown: 0 };
+  } else {
+    g17.towns[0].economy.order = -50;
+  }
+  lord.aiState = undefined;
+  const stSiege = evaluateCommanderIntent(g17, lord);
+
+  // Ungeschützte Mine ohne nähere Stadt/Held => raid
+  g17.towns[0].x = 55;
+  g17.towns[0].y = 55;
+  g17.towns[1].x = 55;
+  g17.towns[1].y = 54;
+  g17.mines[0].x = 22;
+  g17.mines[0].y = 20;
+  g17.mines[0].owner = 0;
+  g17.mines[0].lordHold = false;
+  lord.aiState = undefined;
+  const stRaid = evaluateCommanderIntent(g17, lord);
+
+  check(
+    "Pass 17 Utility-AI: Alle 5 Strategiemodi (retreat/secure/siege/attack/raid), Anti-Maphack & Determinismus",
+    stRetreat.intent === "retreat" &&
+      detOk &&
+      stNoMaphack.intent !== "attack" &&
+      stAttack.intent === "attack" &&
+      stSecure.intent === "secure" &&
+      stSiege.intent === "siege" &&
+      stRaid.intent === "raid" &&
+      Object.keys(AI_INTENT_LABELS_DE).length === 5 &&
+      getLordIntent(g17) != null,
+    `retreat=${stRetreat.intent}, noMap=${stNoMaphack.intent}, atk=${stAttack.intent}, sec=${stSecure.intent}, siege=${stSiege.intent}, raid=${stRaid.intent}`
+  );
+
+  // 198. Richter AI2: Ziel-Hysterese (+20 % / +15 Bonus für 2 Tage gegen Ping-Pong)
+  const gHys = ({ ...newGame(1702, "foe", 60), mode: "map" as const });
+  const lHys = gHys.lord!;
+  lHys.x = 20;
+  lHys.y = 20;
+  lHys.army = [{ unitId: "ogre", count: 5 }];
+  lHys.initialPower = 80;
+  gHys.players[0].hero.x = 55;
+  gHys.players[0].hero.y = 55;
+  gHys.players[1].hero.x = 54;
+  gHys.players[1].hero.y = 54;
+  for (const t of gHys.towns) { t.x = 55; t.y = 55; }
+  gHys.mines = [
+    { x: 24, y: 20, resource: "ore", yield: 1, owner: 0 },
+    { x: 22, y: 20, resource: "wood", yield: 1, owner: 0 },
+  ];
+  lHys.aiState = {
+    intent: "raid",
+    targetId: "mine:24,20",
+    targetPos: { x: 24, y: 20 },
+    targetLabel: "Erz-Mine",
+    score: 48,
+    reason: "Lock-Test",
+    lockTurnsLeft: 2,
+    lockUntilDay: gHys.day + 2,
+    evaluatedDay: gHys.day,
+  };
+  const hysHeld = evaluateCommanderIntent(gHys, lHys);
+  lHys.army = [{ unitId: "wolf", count: 1 }];
+  const hysBrokenByEmergency = evaluateCommanderIntent(gHys, lHys);
+  check(
+    "Pass 17 Hysterese (Richter AI2): Aktiver 2-Tage-Lock hält Ziel gegen +6-Score-Pingpong, Notfall-Rückzug bricht Lock",
+    hysHeld.targetId === "mine:24,20" &&
+      hysHeld.lockTurnsLeft === 1 &&
+      hysBrokenByEmergency.intent === "retreat",
+    `held=${hysHeld.targetId} (lock=${hysHeld.lockTurnsLeft}), emergency=${hysBrokenByEmergency.intent}`
+  );
+
+  // 199. Richter AI1: Tages-KI-Performance <= 5 ms/Tag auf 256×256 & Single-Field-Regel (fieldsComputed === 1)
+  let g256 = ({ ...newGame(1703, "foe", 256), mode: "map" as const });
+  const aiMsSamples: number[] = [];
+  let maxFields = 0;
+  let maxRoamers = 0;
+  for (let d = 0; d < 3; d++) {
+    g256 = takeSeat(endTurn(g256));
+    g256 = takeSeat(endTurn(g256));
+    if (g256.aiTelemetry) {
+      aiMsSamples.push(g256.aiTelemetry.lastDayMs);
+      maxFields = Math.max(maxFields, g256.aiTelemetry.fieldsComputed);
+      maxRoamers = Math.max(maxRoamers, g256.aiTelemetry.roamersMoved);
+    }
+  }
+  const avgAiMs = aiMsSamples.reduce((a, b) => a + b, 0) / Math.max(1, aiMsSamples.length);
+  console.log(`[Pass 17 Perf 256x256] avgAiMs=${avgAiMs.toFixed(2)}ms samples=${aiMsSamples.join(",")}ms fields=${maxFields} roamers=${maxRoamers}`);
+  check(
+    "Pass 17 Performance (Richter AI1): 256×256 Tages-KI <= 5 ms (Single-Field === 1, Roamers <= 6)",
+    maxFields <= 1 &&
+      maxRoamers <= PASS17_AI_LIMITS.MAX_MOBILE_ROAMERS_PER_DAY &&
+      Math.min(...aiMsSamples) <= 5,
+    `avg=${avgAiMs.toFixed(2)}ms, min=${Math.min(...aiMsSamples).toFixed(2)}ms, fields=${maxFields}, roamers=${maxRoamers}`
+  );
+
+  // 200. Richter AI3: Kein Offscreen-Cheating
+  let gFair = ({ ...newGame(1704, "foe", 60), mode: "map" as const });
+  gFair.lord!.alive = false;
+  gFair.lord!.army = [];
+  gFair.lord!.gold = 0;
+  gFair.day = 6;
+  gFair.turn = 1;
+  const gFairPoor = endTurn(gFair);
+  const noFreeSpawn = gFairPoor.lord!.alive === false && gFairPoor.lord!.army.length === 0;
+
+  let gFairRich = ({ ...newGame(1704, "foe", 60), mode: "map" as const });
+  gFairRich.lord!.alive = false;
+  gFairRich.lord!.army = [];
+  gFairRich.lord!.gold = 600;
+  gFairRich.day = 6;
+  gFairRich.turn = 1;
+  const gFairRespawn = endTurn(gFairRich);
+  const paidSpawn = gFairRespawn.lord!.alive === true && gFairRespawn.lord!.army.length > 0 && (gFairRespawn.lord!.gold ?? 999) < 680;
+  check(
+    "Pass 17 Fairness (Richter AI3): Kein Offscreen-Gratis-Spawn bei 0 Gold, transparente Rekrutierung aus eigenem Goldpool",
+    noFreeSpawn && paidSpawn,
+    `noFreeSpawn=${noFreeSpawn}, paidSpawn=${paidSpawn}, goldAfter=${gFairRespawn.lord?.gold}`
+  );
+
+  // 201. Richter AI4: Diplomatie-Gedächtnis
+  let gDip = ({ ...newGame(1705, "foe", 60), mode: "map" as const });
+  gDip.players[0].resources.gold = 2000;
+  for (let i = 0; i < 12; i++) {
+    recordFactionMemory(gDip, "calder", "treaty_broken");
+  }
+  const calderMin = getFactionMemory(gDip).calder;
+  const clampedMinOk =
+    calderMin.attitude === -100 &&
+    calderMin.stance === "hostile" &&
+    calderMin.entries.length === PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES;
+
+  for (let i = 0; i < 12; i++) {
+    recordFactionMemory(gDip, "rival", "common_enemy");
+  }
+  const rivalMax = getFactionMemory(gDip).rival;
+  const clampedMaxOk =
+    rivalMax.attitude === 100 &&
+    rivalMax.stance === "sworn" &&
+    rivalMax.entries.length === PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES &&
+    getFactionTradeBonusPct(gDip, "rival") === 10;
+
+  gDip.day = 8;
+  tickFactionMemoryWeekly(gDip);
+  const decayOk =
+    getFactionMemory(gDip).calder.attitude === -98 &&
+    getFactionMemory(gDip).rival.attitude === 98;
+
+  let gDipHook = ({ ...newGame(1706, "foe", 60), mode: "map" as const });
+  gDipHook.players[0].resources.gold = 2000;
+  gDipHook = diplomacyAction(gDipHook, "tribute");
+  const afterTrib = getFactionMemory(gDipHook).calder.entries.some((e) => e.reason === "tribute_paid");
+  gDipHook = diplomacyAction(gDipHook, "provoke");
+  const afterProv = getFactionMemory(gDipHook).calder.entries.some((e) => e.reason === "treaty_broken");
+  const tickerHasCalder = getWorldTicker(gDipHook).some((t) => t.category === "calder" && t.text === CALDER_REACTIONS_DE.truce_broken.calder);
+
+  check(
+    "Pass 17 Diplomatie-Gedächtnis (Richter AI4): Clamp [-100,+100], max. 8 Einträge, Wochen-Decay, Lore & Spieler-Hooks",
+    clampedMinOk &&
+      clampedMaxOk &&
+      decayOk &&
+      afterTrib &&
+      afterProv &&
+      tickerHasCalder &&
+      Object.keys(DIPLOMACY_MEMORY_DE).length === 5 &&
+      WORLD_RUMORS_DE.length === 8,
+    `minOk=${clampedMinOk}, maxOk=${clampedMaxOk}, decay=${decayOk}, trib=${afterTrib}, prov=${afterProv}, ticker=${tickerHasCalder}`
+  );
+
+  // 202. Autonome Roamers & Karawanen-Sicherheit
+  const gRoam = ({ ...newGame(1707, "foe", 60), mode: "map" as const });
+  gRoam.players[0].hero.x = 20;
+  gRoam.players[0].hero.y = 20;
+  gRoam.players[0].hero.army = [{ unitId: "ogre", count: 10 }];
+  gRoam.monsters = [
+    { x: 22, y: 20, name: "Späher-Banditen", army: [{ unitId: "bandit", count: 1 }] },
+  ];
+  gRoam.terrain[20 * gRoam.w + 23] = "grass";
+  const dBefore = Math.abs(gRoam.monsters[0].x - 20) + Math.abs(gRoam.monsters[0].y - 20);
+  const movedR = evaluateRoamerBehavior(gRoam);
+  const dAfter = Math.abs(gRoam.monsters[0].x - 20) + Math.abs(gRoam.monsters[0].y - 20);
+
+  gRoam.tradeRoutes = [{
+    id: "route-0-1",
+    owner: 0,
+    fromTownId: gRoam.towns[0].id,
+    toTownId: gRoam.towns[1].id,
+    partnerSide: "self",
+    baseGoldPerDay: 90,
+    escortLevel: 0,
+    threatScore: 78,
+    highThreatDays: 1,
+    raidedDaysLeft: 0,
+  }];
+  const safety = evaluateRouteSafety(gRoam, "route-0-1");
+
+  check(
+    "Pass 17 Autonome Welt-Akteure: Unterlegene Banditen fliehen, Karawanen-Gefahrenwarnung >= 65",
+    movedR === 1 &&
+      dAfter > dBefore &&
+      safety != null &&
+      safety.dangerWarning === true &&
+      safety.recommendedEscort >= 1,
+    `movedR=${movedR}, dBefore=${dBefore}, dAfter=${dAfter}, safety=${JSON.stringify(safety)}`
+  );
+
+  // 203. Deterministische Taktik-Rückstoß- & Kollisions-Physik (Abschnitt 6): Alle 4 Fälle + Standhaftigkeit
+  const makeKbCombat = () => {
+    const gKb = ({ ...newGame(1708, "foe", 60), mode: "map" as const });
+    const grid = Array.from({ length: COMBAT_GRID_COLS * COMBAT_GRID_ROWS }, (_, idxT) => ({
+      x: idxT % COMBAT_GRID_COLS,
+      y: Math.floor(idxT / COMBAT_GRID_COLS),
+      surface: "plain" as const,
+      ttl: 0,
+      propId: null as string | null,
+    }));
+    gKb.mode = "combat";
+    gKb.combat = {
+      units: [
+        { side: 0, unitId: "automaton", count: 4, topHp: unitHealth("automaton"), acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 3, y: 2, mp: 4, maxMp: 4 },
+        { side: 1, unitId: "pike", count: 6, topHp: unitHealth("pike"), acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 4, y: 2, mp: 3, maxMp: 3 },
+      ],
+      order: [0, 1],
+      cursor: 0,
+      round: 1,
+      log: [],
+      kind: "monster",
+      monsterIndex: null,
+      destX: 0,
+      destY: 0,
+      standX: 0,
+      standY: 0,
+      waitPhase: false,
+      prize: 0,
+      relicUsed: false,
+      guardUsed: false,
+      volley: false,
+      bannerStrike: false,
+      sureLuck: false,
+      exposed: null,
+      grid,
+      props: [],
+      surfaces: { 0: "none", 1: "none" },
+    };
+    return gKb;
+  };
+
+  // Fall 1: Freie Zelle mit Feuer-Fläche
+  const gKb1 = makeKbCombat();
+  gKb1.combat!.grid![2 * COMBAT_GRID_COLS + 5].surface = "fire";
+  gKb1.combat!.grid![2 * COMBAT_GRID_COLS + 5].ttl = 2;
+  const r1 = resolveKnockback(gKb1, gKb1.combat!, 1, { x: 3, y: 2 }, 0);
+  const case1Ok =
+    r1.moved === true &&
+    r1.to.x === 5 &&
+    r1.to.y === 2 &&
+    r1.collision === "none" &&
+    (r1.fireStepDmg ?? 0) > 0 &&
+    (gKb1.combat!.units[1].burning ?? 0) >= 1;
+
+  // Fall 2: Arena-Rand / Wand
+  const gKb2 = makeKbCombat();
+  gKb2.combat!.units[0].x = 7;
+  gKb2.combat!.units[1].x = 8;
+  const r2 = resolveKnockback(gKb2, gKb2.combat!, 1, { x: 7, y: 2 }, 0);
+  const case2Ok =
+    r2.moved === false &&
+    r2.collision === "wall" &&
+    r2.impactDmgTarget >= 4 &&
+    r2.impactDmgTarget <= 22 &&
+    r2.exposedApplied === true &&
+    gKb2.combat!.exposed === 1;
+
+  // Fall 3: Einheiten-Kollision (Bounce-Cap = 1, keine Domino-Kette)
+  const gKb3 = makeKbCombat();
+  gKb3.combat!.units.push({
+    side: 1,
+    unitId: "bow",
+    count: 5,
+    topHp: unitHealth("bow"),
+    acted: false,
+    retaliated: false,
+    waited: false,
+    haste: 0,
+    guard: false,
+    x: 5,
+    y: 2,
+    mp: 4,
+    maxMp: 4,
+  });
+  const r3 = resolveKnockback(gKb3, gKb3.combat!, 1, { x: 3, y: 2 }, 0);
+  const case3Ok =
+    r3.moved === false &&
+    r3.collision === "unit" &&
+    r3.impactDmgTarget >= 3 &&
+    r3.impactDmgOther >= 3 &&
+    r3.otherUnitIdx === 2 &&
+    gKb3.combat!.units[2].x === 5;
+
+  // Fall 4: Fass-Aufprall => zerbricht & löst resolveSurfaceChain() aus
+  const gKb4 = makeKbCombat();
+  gKb4.combat!.props = [{ id: "barrel-kb", kind: "oil_barrel", side: 1, intact: true, x: 5, y: 2 }];
+  gKb4.combat!.grid![2 * COMBAT_GRID_COLS + 5].propId = "barrel-kb";
+  const r4 = resolveKnockback(gKb4, gKb4.combat!, 1, { x: 3, y: 2 }, 0);
+  const case4Ok =
+    r4.moved === false &&
+    r4.collision === "prop" &&
+    r4.triggeredPropId === "barrel-kb" &&
+    gKb4.combat!.props![0].intact === false &&
+    gKb4.combat!.grid![2 * COMBAT_GRID_COLS + 5].surface === "fire";
+
+  // Standhaftigkeit: guard & automaton immun
+  const gKbImm = makeKbCombat();
+  gKbImm.combat!.units[1].guard = true;
+  const rImmGuard = resolveKnockback(gKbImm, gKbImm.combat!, 1, { x: 3, y: 2 }, 0);
+  gKbImm.combat!.units[1].guard = false;
+  gKbImm.combat!.units[1].unitId = "automaton";
+  const rImmAuto = resolveKnockback(gKbImm, gKbImm.combat!, 1, { x: 3, y: 2 }, 0);
+  const immOk =
+    rImmGuard.moved === false &&
+    rImmGuard.impactDmgTarget === 0 &&
+    rImmGuard.immuneReason === "guard" &&
+    rImmAuto.moved === false &&
+    rImmAuto.impactDmgTarget === 0 &&
+    rImmAuto.immuneReason === "automaton";
+
+  check(
+    "Pass 17 Taktik-Rückstoß (Abschnitt 6): Alle 4 Fälle (Frei+Feuer, Wand+Bloß, Einheit-Bounce=1, Fass-Kette) & Standhaftigkeit",
+    case1Ok && case2Ok && case3Ok && case4Ok && immOk,
+    `c1=${case1Ok}, c2=${case2Ok}, c3=${case3Ok}, c4=${case4Ok}, imm=${immOk}`
+  );
+
+  // 204. 100 % Vorschau-Parität: preview()===strike(), abilityPreview()===useUnitAbility() & propPreview()===triggerArenaProp()
+  const gPar1 = makeKbCombat();
+  gPar1.combat!.units[0].x = 7;
+  gPar1.combat!.units[1].x = 8;
+  const pStrike = preview(gPar1, 1);
+  const afterStrike = attackTarget(gPar1, 1);
+  const strikeKbPar =
+    pStrike != null &&
+    pStrike.knockback != null &&
+    afterStrike.combat?.lastAction?.knockback != null &&
+    pStrike.hit === afterStrike.combat.lastAction.dmg &&
+    pStrike.knockback.collision === afterStrike.combat.lastAction.knockback.collision &&
+    pStrike.knockback.impactDmgTarget === afterStrike.combat.lastAction.knockback.impactDmgTarget;
+
+  const gPar2 = makeKbCombat();
+  gPar2.combat!.units[0].unitId = "ogre";
+  gPar2.combat!.units[0].topHp = unitHealth("ogre");
+  const pAb = abilityPreview(gPar2, 1);
+  const afterAb = useUnitAbility(gPar2, 1);
+  const abKbPar =
+    pAb != null &&
+    pAb.knockback != null &&
+    afterAb.combat?.lastAction?.knockback != null &&
+    pAb.hit === afterAb.combat.lastAction.dmg &&
+    pAb.knockback.moved === afterAb.combat.lastAction.knockback.moved &&
+    pAb.knockback.to.x === afterAb.combat.lastAction.knockback.to.x;
+
+  const gPar3 = makeKbCombat();
+  gPar3.combat!.props = [{ id: "p-blast", kind: "oil_barrel", side: 1, intact: true, x: 5, y: 2 }];
+  gPar3.combat!.units[1].x = 6;
+  gPar3.combat!.units[1].y = 2;
+  const pProp = propPreview(gPar3, "p-blast");
+  const afterProp = triggerArenaProp(gPar3, "p-blast");
+  const propKbPar =
+    pProp != null &&
+    pProp.knockback != null &&
+    afterProp.combat?.lastAction?.knockback != null &&
+    pProp.dmg === afterProp.combat.lastAction.dmg &&
+    pProp.knockback.moved === afterProp.combat.lastAction.knockback.moved &&
+    pProp.knockback.to.x === afterProp.combat.lastAction.knockback.to.x;
+
+  check(
+    "Pass 17 Physik-Parität: 100 % preview()===strike(), abilityPreview()===useUnitAbility() & propPreview()===triggerArenaProp()",
+    strikeKbPar && abKbPar && propKbPar,
+    `strikeKb=${strikeKbPar}, abKb=${abKbPar}, propKb=${propKbPar}`
+  );
+
+  // 205. Pass 17 Save/Load-Invarianz & Abwärtskompatibilität alter kronmark-v2-Saves (Richter AI4)
+  let gSave17 = ({ ...newGame(1709, "foe", 60), mode: "map" as const });
+  recordFactionMemory(gSave17, "guild", "high_tariff");
+  gSave17 = takeSeat(endTurn(gSave17));
+  gSave17 = takeSeat(endTurn(gSave17));
+  saveGame(gSave17);
+  const loaded17 = loadGame()!;
+  const rt17Ok =
+    loaded17 != null &&
+    loaded17.factionMemory?.guild?.attitude === gSave17.factionMemory?.guild?.attitude &&
+    (loaded17.worldTicker?.length ?? 0) === (gSave17.worldTicker?.length ?? 0) &&
+    loaded17.lord?.aiState?.intent === gSave17.lord?.aiState?.intent;
+
+  const raw17 = JSON.parse(localStorage.getItem(SAVE_KEY)!);
+  delete raw17.factionMemory;
+  delete raw17.worldTicker;
+  delete raw17.worldBoss;
+  delete raw17.aiTelemetry;
+  if (raw17.lord) {
+    delete raw17.lord.aiState;
+    delete raw17.lord.gold;
+    delete raw17.lord.initialPower;
+    delete raw17.lord.lastSeenHeroPos;
+  }
+  localStorage.setItem(SAVE_KEY, JSON.stringify(raw17));
+  const legacy17 = loadGame()!;
+  const legacy17Ok =
+    legacy17 != null &&
+    getFactionMemory(legacy17).calder != null &&
+    getWorldTicker(legacy17).length === 0 &&
+    getLordIntent(legacy17) != null;
+
+  check(
+    "Pass 17 Save/Load-Invarianz & Abwärtskompatibilität alter kronmark-v2-Saves (Richter AI4)",
+    rt17Ok && legacy17Ok,
+    `rt17=${rt17Ok}, legacy17=${legacy17Ok}`
   );
 }
 

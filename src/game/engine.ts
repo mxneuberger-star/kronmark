@@ -120,6 +120,22 @@ import {
   type GnosisCoreId,
   type GnosisCoreDef,
   type ArtifactTier,
+  AI_INTENT_LABELS_DE,
+  CALDER_REACTIONS_DE,
+  DIPLOMACY_MEMORY_DE,
+  MEMORY_REASON_SPEC,
+  DIPLOMACY_STANCE_LABELS_DE,
+  WORLD_RUMORS_DE,
+  PASS17_AI_LIMITS,
+  type AiIntent,
+  type CalderReactionTrigger,
+  type CommanderReactionDe,
+  type DiplomacyMemoryKey,
+  type DiplomacyMemoryEntryDe,
+  type MemoryReason,
+  type DiplomacyStance,
+  type WorldRumorCategory,
+  type WorldRumorDe,
 } from "./content";
 
 export const MAP_W = 84;
@@ -205,6 +221,69 @@ export const COUNCIL_TECHS: readonly CouncilTechDef[] = [
   { id: "arcane3", pillar: "arcane", tier: 3, name: "Erzmagie", blurb: "Blitz macht +6 Grundschaden (30 / 37 auf bloß).", requires: "arcane2", cost: { crystal: 2, gems: 3 } },
 ];
 
+export interface CommanderAiState {
+  intent: AiIntent;
+  targetId: string | null;
+  targetPos: { x: number; y: number } | null;
+  targetLabel?: string;
+  score: number;
+  reason: string;
+  lockTurnsLeft: number;
+  lockUntilDay: number;
+  evaluatedDay: number;
+}
+
+export interface MemoryEntry {
+  reason: MemoryReason;
+  delta: number;
+  day: number;
+  decayPerWeek: number;
+}
+
+export interface FactionMemory {
+  factionId: string;
+  name: string;
+  attitude: number;
+  stance: DiplomacyStance;
+  entries: MemoryEntry[];
+  lastDecayWeek?: number;
+}
+
+export interface WorldTickerEntry {
+  id: string;
+  day: number;
+  category: WorldRumorCategory | "calder" | "diplomacy";
+  text: string;
+  speaker?: string;
+  targetPos?: { x: number; y: number } | null;
+}
+
+export interface WorldBossState {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  waypoints: Array<{ x: number; y: number }>;
+  waypointIndex: number;
+  nextSectorLabel: string;
+  telegraphedDay: number;
+  alive: boolean;
+}
+
+export interface KnockbackResult {
+  moved: boolean;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  collision: "none" | "wall" | "unit" | "prop";
+  impactDmgTarget: number;
+  impactDmgOther: number;
+  otherUnitIdx?: number;
+  triggeredPropId?: string;
+  fireStepDmg?: number;
+  exposedApplied?: boolean;
+  immuneReason?: "guard" | "automaton";
+}
+
 export interface Lord {
   name: string;
   x: number;
@@ -216,6 +295,10 @@ export interface Lord {
   army: Stack[];
   alive: boolean;
   stance: Exclude<Stance, "off">;
+  aiState?: CommanderAiState;
+  gold?: number;
+  initialPower?: number;
+  lastSeenHeroPos?: [{ x: number; y: number; day: number } | null, { x: number; y: number; day: number } | null];
 }
 
 export interface Site {
@@ -452,6 +535,7 @@ export interface CombatProp {
   intact: boolean;
   x?: number;
   y?: number;
+  hp?: number;
 }
 
 export interface Combat {
@@ -506,6 +590,7 @@ export interface CombatAction {
   propKind?: CombatPropKind;
   surface?: SurfaceId;
   chainIds?: string[];
+  knockback?: KnockbackResult;
 }
 
 export interface HeroMoveTelemetry {
@@ -565,6 +650,10 @@ export interface Game {
   tradeRoutes?: TradeRoute[];
   marketState?: DynamicMarketState;
   tradeDiplomacy?: TradeDiplomacyState;
+  factionMemory?: Record<string, FactionMemory>;
+  worldTicker?: WorldTickerEntry[];
+  worldBoss?: WorldBossState | null;
+  aiTelemetry?: { lastDayMs: number; fieldsComputed: number; roamersMoved: number; day: number };
 }
 
 function cloneGame(state: Game): Game {
@@ -1851,8 +1940,14 @@ function sideBonus(g: Game, side: 0 | 1, stat: "attack" | "defense") {
 function strike(g: Game, att: Combatant, def: Combatant) {
   const c = g.combat!;
   const ranged = UNITS[att.unitId].ranged;
+  const attStartX = att.x;
+  const attStartY = att.y;
+  let approachSteps = 0;
   if (!ranged && c.grid) {
     const ap = applyApproachMove(g, c, att, def);
+    if (ap.movedTo && attStartX != null && attStartY != null) {
+      approachSteps = Math.abs(ap.movedTo.x - attStartX) + Math.abs(ap.movedTo.y - attStartY);
+    }
     if (att.count <= 0) {
       att.acted = true;
       if (!living(c, 0)) { finishCombat(g, "lose"); return; }
@@ -1939,7 +2034,21 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     applyDamage(att, overchargeBurn);
     c.log = [`Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${overchargeBurn} Rückkopplungs-Brand.`, ...c.log].slice(0, 8);
   }
-  const tags = [flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : ""].filter(Boolean).join(", ");
+  let knockback: KnockbackResult | undefined;
+  const shouldKnockback = !ranged && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null && (att.unitId === "automaton" || (att.unitId === "rider" && approachSteps >= 2));
+  if (shouldKnockback) {
+    knockback = resolveKnockback(g, c, c.units.indexOf(def), { x: att.x!, y: att.y! }, att.side);
+    if (knockback.collision === "wall") {
+      c.log = [`Wand-Aufprall: ${UNITS[def.unitId].name} erleidet ${knockback.impactDmgTarget} Schaden (Bloßgelegt).`, ...c.log].slice(0, 8);
+    } else if (knockback.collision === "unit") {
+      c.log = [`Kollision: ${UNITS[def.unitId].name} (−${knockback.impactDmgTarget}) prallt auf Verbündete (−${knockback.impactDmgOther}).`, ...c.log].slice(0, 8);
+    } else if (knockback.collision === "prop" && knockback.triggeredPropId) {
+      c.log = [`Rückstoß sprengt Hindernis (${knockback.triggeredPropId})!`, ...c.log].slice(0, 8);
+    } else if (knockback.moved) {
+      c.log = [`Rückstoß: ${UNITS[def.unitId].name} wird 1 Feld zurückgeworfen.`, ...c.log].slice(0, 8);
+    }
+  }
+  const tags = [flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß" : "") : ""].filter(Boolean).join(", ");
   let backDmg = 0;
   const line = `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`;
   c.log = [line, ...c.log].slice(0, 8);
@@ -1964,6 +2073,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     ranged,
     ...(crit ? { crit: true } : {}),
     ...(volley ? { statusTag: "exposed" } : {}),
+    ...(knockback ? { knockback } : {}),
     killedAll: def.count <= 0,
   };
   att.acted = true;
@@ -1990,7 +2100,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
 export function preview(
   state: Game,
   target: number,
-): { hit: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number } | null {
+): { hit: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult } | null {
   if (!state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;
@@ -1998,12 +2108,18 @@ export function preview(
   const def = c.units[target];
   if (!att || att.side !== 0 || !def || def.count <= 0 || def.side === att.side) return null;
   const ranged = UNITS[att.unitId].ranged;
+  const attStartX = att.x;
+  const attStartY = att.y;
   let approachCell: { x: number; y: number } | null = null;
+  let approachSteps = 0;
   let hazardDmg = 0;
   if (!ranged && c.grid) {
     const ap = applyApproachMove(g, c, att, def);
     approachCell = ap.movedTo;
     hazardDmg = ap.fireDmg;
+    if (ap.movedTo && attStartX != null && attStartY != null) {
+      approachSteps = Math.abs(ap.movedTo.x - attStartX) + Math.abs(ap.movedTo.y - attStartY);
+    }
     if (att.count <= 0) {
       return { hit: 0, back: null, note: `Feuerfeld-Anmarsch (−${hazardDmg} LP)`, approachCell, hazardDmg };
     }
@@ -2046,12 +2162,22 @@ export function preview(
     applyDamage(att, overchargeBurn);
     notes.push(`Überladung −${overchargeBurn} LP`);
   }
+  let knockback: KnockbackResult | undefined;
+  const shouldKnockback = !ranged && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null && (att.unitId === "automaton" || (att.unitId === "rider" && approachSteps >= 2));
+  if (shouldKnockback) {
+    knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
+    if (knockback.immuneReason) notes.push("Standhaft");
+    else if (knockback.collision === "wall") notes.push(`Wand-Aufprall −${knockback.impactDmgTarget} LP`);
+    else if (knockback.collision === "unit") notes.push(`Kollision −${knockback.impactDmgTarget}/−${knockback.impactDmgOther} LP`);
+    else if (knockback.collision === "prop") notes.push("Fass-Aufprall");
+    else if (knockback.moved) notes.push(knockback.fireStepDmg ? `Rückstoß (Feuer −${knockback.fireStepDmg})` : "Rückstoß 1 Feld");
+  }
   const back =
     !ranged && !charge && def.count > 0 && att.count > 0 && !def.retaliated
       ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
       : null;
   if (hazardDmg > 0) notes.push(`Feuer-Anmarsch −${hazardDmg} LP`);
-  return { hit, back, note: notes.length ? notes.join(" · ") : null, approachCell, hazardDmg, overchargeBurn };
+  return { hit, back, note: notes.length ? notes.join(" · ") : null, approachCell, hazardDmg, overchargeBurn, ...(knockback ? { knockback } : {}) };
 }
 
 export function waitTurn(state: Game): Game {
@@ -3525,155 +3651,153 @@ function lordStepFromField(field: ReturnType<typeof lordField>, lord: Lord, goal
   return { x: k % w, y: Math.floor(k / w) };
 }
 
-function actLord(g: Game) {
+function actLord(g: Game): number {
   const lord = g.lord;
-  if (!lord) return;
+  if (!lord) return 0;
+  if (lord.gold == null) lord.gold = 400;
+  if (lord.initialPower == null) lord.initialPower = Math.max(1, power(lord.army));
+  if (!lord.lastSeenHeroPos) lord.lastSeenHeroPos = [null, null];
+
+  // Transparentes Einkommen (kein Offscreen-Cheating): Basis-Lager + gehaltene Minen
+  const heldMines = g.mines.filter((m) => m.lordHold).length;
+  lord.gold += 80 + heldMines * 60;
+
   if (!lord.alive) {
-    if (!g.coop && g.day % 7 === 0) {
-      lord.alive = true;
-      lord.x = lord.campX;
-      lord.y = lord.campY;
-      lord.army = [
-        { unitId: "wolf", count: 8 },
-        { unitId: "bandit", count: 4 },
-      ];
-      pushLog(g, `${lord.name} wirbt im Lager neu.`);
+    if (!g.coop && g.day % 7 === 0 && lord.gold >= 300) {
+      const wolves = Math.min(8, Math.floor((lord.gold * 0.6) / 60));
+      const bandits = Math.min(4, Math.floor((lord.gold - wolves * 60) / 90));
+      const spent = wolves * 60 + bandits * 90;
+      if (wolves + bandits > 0) {
+        lord.gold = Math.max(0, lord.gold - spent);
+        lord.alive = true;
+        lord.x = lord.campX;
+        lord.y = lord.campY;
+        lord.army = [
+          ...(wolves > 0 ? [{ unitId: "wolf" as UnitId, count: wolves }] : []),
+          ...(bandits > 0 ? [{ unitId: "bandit" as UnitId, count: bandits }] : []),
+        ];
+        lord.initialPower = Math.max(1, power(lord.army));
+        pushLog(g, `${lord.name} wirbt im Lager regulär für ${spent} Gold neu.`);
+      }
     }
-    return;
+    return 0;
   }
-  if (g.coop && g.day > 1 && (g.day - 1) % 7 === 0) {
-    // Coop: Fürst Calder erhält +20 % Wochenverstärkung
-    lord.army = lord.army.map((s) => ({ ...s, count: Math.max(s.count + 1, Math.round(s.count * 1.2)) }));
+
+  // Transparente Wochen-Rekrutierung im Lager (nur aus eigenem Goldpool, kein Gratis-Spawn)
+  const atCamp = Math.abs(lord.x - lord.campX) + Math.abs(lord.y - lord.campY) <= 2;
+  if (g.day > 1 && (g.day - 1) % 7 === 0 && atCamp && lord.gold >= 180) {
+    const buyWolves = Math.min(4, Math.floor(lord.gold / 90));
+    if (buyWolves > 0) {
+      lord.gold -= buyWolves * 60;
+      const existing = lord.army.find((st) => st.unitId === "wolf");
+      if (existing) existing.count += buyWolves;
+      else lord.army.push({ unitId: "wolf", count: buyWolves });
+      pushLog(g, `${lord.name} verstärkt sich im Lager (+${buyWolves} Wölfe aus eigenem Gold).`);
+    }
   }
+
+  // Anti-Maphack: Sichtprüfung für Helden (Radius 10 um Calder, 6 um Lager, 5 um eigene Minen)
+  updateLordVision(g, lord);
+
   lord.mp = lord.maxMp;
   const stub = { skills: {}, trail: false } as Hero;
+  // Richter AI1: Höchstens 1 Distanzfeld pro Tag!
+  const field = lordField(g, lord, stub);
+  const aiState = evaluateCommanderIntent(g, lord, field);
+  lord.aiState = aiState;
+
+  if (aiState.intent === "retreat") {
+    pushCalderReaction(g, "retreat", aiState.targetPos);
+  } else if (aiState.intent === "siege" && aiState.targetId?.startsWith("town:")) {
+    const tid = Number(aiState.targetId.slice(5));
+    const t = g.towns.find((tw) => tw.id === tid);
+    if (t && (t.economy?.order ?? 25) < -25) {
+      pushCalderReaction(g, "siege_unrest", aiState.targetPos);
+    }
+  }
+
   let moved = false;
-  for (let n = 0; n < 14 && lord.alive && lord.mp > 0; n++) {
-    const field = lordField(g, lord, stub);
-    const pathCost = (pos: { x: number; y: number }) => field.dist.get(pos.y * g.w + pos.x);
-    const preyIndex: 0 | 1 = (() => {
-      if (lord.stance === "red") return 1;
-      if (lord.stance === "blue") return 0;
-      const a = g.players[0].hero;
-      const b = g.players[1].hero;
-      const da = pathCost(a) ?? 1e9;
-      const db = pathCost(b) ?? 1e9;
-      if (da !== db) return da < db ? 0 : 1;
-      const ma = Math.abs(lord.x - a.x) + Math.abs(lord.y - a.y);
-      const mb = Math.abs(lord.x - b.x) + Math.abs(lord.y - b.y);
-      return ma <= mb ? 0 : 1;
-    })();
-    const foe = g.players[preyIndex].hero;
+  for (const preyIdx of [0, 1] as const) {
+    if (lord.stance === "red" && preyIdx === 0) continue;
+    if (lord.stance === "blue" && preyIdx === 1) continue;
+    const foe = g.players[preyIdx].hero;
     const distFoe = Math.abs(lord.x - foe.x) + Math.abs(lord.y - foe.y);
-    const truceActive = preyIndex === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
-    if (!truceActive && distFoe === 1 && power(lord.army) >= power(foe.army) * 0.9) {
+    const truceActive = preyIdx === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+    if (!truceActive && distFoe === 1 && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 0.9) {
       const ap = Math.max(1, power(lord.army));
       const dp = Math.max(1, power(foe.army));
       if (ap >= dp) {
         lord.army = thin(lord.army, Math.max(0.5, 1 - (dp / ap) * 0.45));
-        wipeHero(g, preyIndex);
+        wipeHero(g, preyIdx);
         pushLog(g, `${lord.name} schlägt ${foe.name}.`);
       } else {
         foe.army = thin(foe.army, Math.max(0.45, 1 - (ap / dp) * 0.4));
         lord.alive = false;
         lord.army = [];
         pushLog(g, `${foe.name} hält ${lord.name} auf.`);
+        pushCalderReaction(g, "defeat", { x: lord.x, y: lord.y });
         if (g.coop) checkWinner(g);
       }
       moved = true;
-      break;
+      return 1;
     }
-    let goal: { x: number; y: number } | null = null;
-    let best = 1e9;
-    for (const m of g.monsters) {
-      if (power(m.army) > power(lord.army) * 0.8) continue;
-      const d = pathCost(m);
-      if (d == null) continue;
-      if (d < best) {
-        best = d;
-        goal = m;
-      }
-    }
-    if (best > 12) {
-      const friend = lord.stance === "red" ? 0 : lord.stance === "blue" ? 1 : null;
-      const raidTarget: 0 | 1 | null =
-        friend != null
-          ? otherIndex(friend)
-          : provinceControl(g, preyIndex).active
-            ? preyIndex
-            : provinceControl(g, otherIndex(preyIndex)).active
-              ? otherIndex(preyIndex)
-              : null;
-      for (const mine of g.mines) {
-        if (friend != null && mine.owner === friend) continue;
-        if (mine.lordHold && lord.stance === "foe") continue;
-        const isRaid = raidTarget != null && mine.owner === raidTarget && !mine.lordHold;
-        if (mine.owner != null && !mine.lordHold && friend == null && !isRaid) continue;
-        const d = pathCost(mine);
-        if (d == null) continue;
-        const score = isRaid ? Math.max(0, d - 4) : d;
-        if (score < best) {
-          best = score;
-          goal = mine;
+  }
+
+  const goal = aiState.targetPos;
+  if (goal && lord.alive) {
+    const path = reconstructLordPath(field, goal);
+    for (const step of path) {
+      if (!lord.alive || lord.mp <= 0) break;
+      const price = stepPrice(terrainAt(g, step.x, step.y), stub);
+      if (price == null || price > lord.mp) break;
+      const mi = monsterAt(g, step.x, step.y);
+      if (mi >= 0) {
+        const m = g.monsters[mi];
+        if (power(lord.army) < power(m.army)) break;
+        const ap = Math.max(1, power(lord.army));
+        lord.army = thin(lord.army, Math.max(0.55, 1 - (power(m.army) / ap) * 0.5));
+        if (lord.army.length === 0) {
+          lord.alive = false;
+          pushLog(g, `${m.name} reibt ${lord.name} auf.`);
+          pushCalderReaction(g, "defeat", { x: lord.x, y: lord.y });
+          break;
         }
+        lord.mp -= price;
+        lord.x = step.x;
+        lord.y = step.y;
+        g.monsters.splice(mi, 1);
+        pushLog(g, `${lord.name} räumt ${m.name} weg.`);
+        moved = true;
+        continue;
       }
-    }
-    if (!goal) {
-      if (lord.stance === "foe") {
-        goal = pathCost(foe) != null ? foe : null;
-      } else {
-        const friend = g.players[lord.stance === "red" ? 0 : 1].hero;
-        const df = pathCost(friend);
-        const de = pathCost(foe);
-        if (df != null && df > 6) goal = friend;
-        else if (de != null) goal = foe;
-        else if (df != null) goal = friend;
-      }
-    }
-    if (!goal) break;
-    const step = lordStepFromField(field, lord, goal);
-    if (!step) break;
-    const price = stepPrice(terrainAt(g, step.x, step.y), stub);
-    if (price == null || price > lord.mp) break;
-    const mi = monsterAt(g, step.x, step.y);
-    if (mi >= 0) {
-      const m = g.monsters[mi];
-      if (power(lord.army) < power(m.army)) break;
-      const ap = Math.max(1, power(lord.army));
-      lord.army = thin(lord.army, Math.max(0.55, 1 - (power(m.army) / ap) * 0.5));
-      if (lord.army.length === 0) {
-        lord.alive = false;
-        pushLog(g, `${m.name} reibt ${lord.name} auf.`);
-        break;
-      }
+      if (heroAt(g, step.x, step.y) != null) break;
       lord.mp -= price;
       lord.x = step.x;
       lord.y = step.y;
-      g.monsters.splice(mi, 1);
-      pushLog(g, `${lord.name} räumt ${m.name} weg.`);
       moved = true;
-      continue;
-    }
-    if (heroAt(g, step.x, step.y) != null) break;
-    lord.mp -= price;
-    lord.x = step.x;
-    lord.y = step.y;
-    moved = true;
-    const mine = mineAt(g, step.x, step.y);
-    if (mine) {
-      if (lord.stance === "foe") {
-        mine.owner = null;
-        mine.lordHold = true;
-        pushLog(g, `${lord.name} besetzt ${labelRes(mine.resource)}.`);
-      } else {
-        const friend = lord.stance === "red" ? 0 : 1;
-        mine.owner = friend;
-        mine.lordHold = false;
-        pushLog(g, `${lord.name} sichert ${labelRes(mine.resource)} für ${g.players[friend].name}.`);
+      const mine = mineAt(g, step.x, step.y);
+      if (mine) {
+        if (lord.stance === "foe") {
+          const wasPlayerOwned = mine.owner != null;
+          mine.owner = null;
+          mine.lordHold = true;
+          lord.gold = (lord.gold ?? 0) + 120;
+          pushLog(g, `${lord.name} besetzt ${labelRes(mine.resource)}.`);
+          if (wasPlayerOwned) {
+            recordFactionMemory(g, "calder", "convoy_raided");
+            pushCalderReaction(g, "convoy_raid", { x: step.x, y: step.y });
+          }
+        } else {
+          const friend = lord.stance === "red" ? 0 : 1;
+          mine.owner = friend;
+          mine.lordHold = false;
+          pushLog(g, `${lord.name} sichert ${labelRes(mine.resource)} für ${g.players[friend].name}.`);
+        }
       }
     }
   }
-  if (lord.alive && !moved) pushLog(g, `${lord.name} hält das Lager.`);
+  if (lord.alive && !moved) pushLog(g, `${lord.name} hält Position (${AI_INTENT_LABELS_DE[aiState.intent].name}).`);
+  return 1;
 }
 
 function settleQuests(g: Game) {
@@ -3917,7 +4041,21 @@ export function endTurn(state: Game): Game {
       refillMana(g, side);
     }
   }
-  actLord(g);
+  const aiT0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (g.day > 1 && (g.day - 1) % 7 === 0) {
+    tickFactionMemoryWeekly(g);
+  }
+  const fieldsComputed = actLord(g);
+  const roamersMoved = evaluateRoamerBehavior(g);
+  tickWorldBoss(g);
+  emitDailyWorldRumors(g);
+  const aiElapsed = Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - aiT0);
+  g.aiTelemetry = {
+    lastDayMs: Number(aiElapsed.toFixed(3)),
+    fieldsComputed,
+    roamersMoved,
+    day: g.day,
+  };
   g.turn = 0;
   g.mode = "handoff";
   return g;
@@ -4896,6 +5034,22 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       g.marketState.dailyUsed = [blankMarketUsage(), blankMarketUsage()];
     }
   }
+  if (g.factionMemory && typeof g.factionMemory === "object") {
+    for (const [fid, fm] of Object.entries(g.factionMemory)) {
+      if (!fm || typeof fm !== "object") {
+        delete g.factionMemory[fid];
+        continue;
+      }
+      fm.attitude = clampFactionAttitude(typeof fm.attitude === "number" ? fm.attitude : 0);
+      fm.stance = stanceForAttitude(fm.attitude);
+      fm.entries = Array.isArray(fm.entries) ? fm.entries.slice(-PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES) : [];
+    }
+  }
+  if (g.worldTicker && !Array.isArray(g.worldTicker)) {
+    g.worldTicker = [];
+  } else if (Array.isArray(g.worldTicker) && g.worldTicker.length > PASS17_AI_LIMITS.WORLD_TICKER_MAX) {
+    g.worldTicker = g.worldTicker.slice(0, PASS17_AI_LIMITS.WORLD_TICKER_MAX);
+  }
   if (g.coop) {
     const merged = new Array<boolean>(cells);
     for (let i = 0; i < cells; i++) merged[i] = Boolean(g.seen[0][i] || g.seen[1][i]);
@@ -5028,6 +5182,8 @@ export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
     if (p.resources.gold < 450) return noted(state, "Fürst Calder fordert 450 Gold Tribut.");
     p.resources.gold -= 450;
     g.truceUntilDay = g.day + 4;
+    if (g.lord) g.lord.gold = (g.lord.gold ?? 400) + 450;
+    recordFactionMemory(g, "calder", "tribute_paid");
     pushLog(g, `Tribut an ${g.lord!.name} (450 Gold): Waffenstillstand bis Tag ${g.truceUntilDay}.`);
     return g;
   }
@@ -5037,6 +5193,8 @@ export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
   g.truceUntilDay = undefined;
   p.hero.xp += 150;
   g.lord!.mp += 2;
+  recordFactionMemory(g, "calder", "treaty_broken");
+  pushCalderReaction(g, "truce_broken", g.lord ? { x: g.lord.x, y: g.lord.y } : null);
   pushLog(g, `Herausforderung an ${g.lord!.name}: Waffenstillstand gebrochen (+150 EP).`);
   return g;
 }
@@ -5452,7 +5610,7 @@ export function abilityPreview(
   state: Game,
   target?: number,
   allowAi = false
-): { ability: UnitAbilityDef; hit: number; back: number | null; note: string; overchargeBurn?: number } | null {
+): { ability: UnitAbilityDef; hit: number; back: number | null; note: string; overchargeBurn?: number; knockback?: KnockbackResult } | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;
@@ -5478,6 +5636,11 @@ export function abilityPreview(
   const attOwnerAb = heroForSide(g, att.side);
   const overchargeBurn = computeOverchargeBurn(att, attOwnerAb);
   if (overchargeBurn > 0) applyDamage(att, overchargeBurn);
+  let knockback: KnockbackResult | undefined;
+  const abTriggersKb = (ab.id === "smash" || ab.id === "lance" || att.unitId === "automaton") && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null;
+  if (abTriggersKb) {
+    knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
+  }
   const back =
     !ranged && !ab.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
       ? blow(g, def, att, sideBonus(g, def.side, "attack"), sideBonus(g, att.side, "defense"), { isRetaliation: true })
@@ -5493,8 +5656,9 @@ export function abilityPreview(
     ab.id === "alch_vial" ? "Öl/Wasser-Phiole (3 Felder)" : "",
     ab.id === "archon_seal" ? "Löst Schild & Schutz" : "",
     overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "",
+    knockback ? (knockback.immuneReason ? "Standhaft" : knockback.collision === "wall" ? `Wand −${knockback.impactDmgTarget}` : knockback.collision === "unit" ? `Kollision −${knockback.impactDmgTarget}` : knockback.collision === "prop" ? "Fass-Aufprall" : knockback.moved ? "Rückstoß 1 Feld" : "") : "",
   ].filter(Boolean);
-  return { ability: ab, hit, back, note: tags.join(" · "), overchargeBurn };
+  return { ability: ab, hit, back, note: tags.join(" · "), overchargeBurn, ...(knockback ? { knockback } : {}) };
 }
 
 function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
@@ -5602,6 +5766,11 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
       att.bloodHealPctThisRound = Number(((att.bloodHealPctThisRound ?? 0) + 0.05).toFixed(2));
     }
   }
+  let knockback: KnockbackResult | undefined;
+  const abTriggersKb = (ab.id === "smash" || ab.id === "lance" || att.unitId === "automaton") && def.count > 0 && c.grid && att.x != null && att.y != null && def.x != null && def.y != null;
+  if (abTriggersKb) {
+    knockback = resolveKnockback(g, c, target, { x: att.x!, y: att.y! }, att.side);
+  }
   att.abilityCd = ab.cooldown;
   c.log = [`${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!`, ...c.log].slice(0, 8);
   let backDmg = 0;
@@ -5628,6 +5797,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     ranged,
     ...(crit ? { crit: true } : {}),
     ...(statusTag ? { statusTag } : {}),
+    ...(knockback ? { knockback } : {}),
     killedAll: def.count <= 0,
   };
   att.acted = true;
@@ -5995,6 +6165,7 @@ export interface PropPreviewResult {
   chainIds: string[];
   statusTag?: string;
   note: string;
+  knockback?: KnockbackResult;
 }
 
 const MAX_PROP_CHAIN_STEPS = 3;
@@ -6036,6 +6207,7 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
   let totalKilled = 0;
   let primaryTargetIdx: number | null = null;
   let lastStatus: string | undefined;
+  let firstKnockback: KnockbackResult | undefined;
 
   while (queue.length > 0 && chainIds.length < MAX_PROP_CHAIN_STEPS) {
     const prop = queue.shift()!;
@@ -6079,6 +6251,10 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
         c.log = [`${COMBAT_PROPS.oil_barrel.name} explodiert → ${SURFACE_INFO[nextSurface].name}.`, ...c.log].slice(0, 8);
       }
       notes.push(SURFACE_INFO[nextSurface].name);
+      if (c.grid && prop.x != null && prop.y != null) {
+        const adjKb = applyBlastKnockbackAdjacent(g, c, prop.x, prop.y, prop.side === 0 ? 1 : 0);
+        if (!firstKnockback && adjKb) firstKnockback = adjKb;
+      }
 
       if (chainIds.length < MAX_PROP_CHAIN_STEPS) {
         const nextChain = c.props.find(
@@ -6135,6 +6311,11 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
         ].slice(0, 8);
       } else {
         c.log = [`${COMBAT_PROPS.rune_pylon.name} entlädt sich.`, ...c.log].slice(0, 8);
+      }
+
+      if (c.grid && prop.x != null && prop.y != null) {
+        const adjKb = applyBlastKnockbackAdjacent(g, c, prop.x, prop.y, prop.side === 0 ? 1 : 0);
+        if (!firstKnockback && adjKb) firstKnockback = adjKb;
       }
 
       if (chainIds.length < MAX_PROP_CHAIN_STEPS && (curSurface === "water" || nextSurface === "electrified")) {
@@ -6196,6 +6377,7 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
     surface: finalSurface,
     chainIds,
     ...(lastStatus ? { statusTag: lastStatus } : {}),
+    ...(firstKnockback ? { knockback: firstKnockback } : {}),
     note: notes.join(" · "),
   };
 }
@@ -6237,6 +6419,7 @@ export function triggerArenaProp(state: Game, propId: string): Game {
     surface: res.surface,
     chainIds: res.chainIds,
     ...(res.statusTag ? { statusTag: res.statusTag } : {}),
+    ...(res.knockback ? { knockback: res.knockback } : {}),
     killedAll: res.killedAll,
   };
   att.acted = true;
@@ -7407,6 +7590,9 @@ export function setTownTax(state: Game, townId: number, tax: TaxLevel): Game {
   const eco = ensureTownEconomy(town);
   if (eco.tax === tax) return state;
   eco.tax = tax;
+  if (tax === "extortion" && (g.tradeRoutes ?? []).some((r) => r.fromTownId === townId || r.toTownId === townId)) {
+    recordFactionMemory(g, "guild", "high_tariff");
+  }
   pushLog(g, `${town.name}: Steuersatz auf „${TAX_TIERS[tax].name}“ gesetzt.`);
   return g;
 }
@@ -7591,6 +7777,8 @@ function tickTradeRoutesAndMarket(g: Game) {
       if (r.highThreatDays >= 2) {
         r.raidedDaysLeft = 2;
         r.highThreatDays = 0;
+        recordFactionMemory(g, "guild", "convoy_raided");
+        pushCalderReaction(g, "convoy_raid", { x: Math.round((from.x + to.x) / 2), y: Math.round((from.y + to.y) / 2) });
         pushLog(g, `Karawane ${from.name}–${to.name} überfallen: 50 % Ertrag für 2 Tage.`);
       }
     } else {
@@ -7724,12 +7912,18 @@ export function setTradeDiplomacy(state: Game, action: "pact" | "embargo" | "lif
       return g;
     }
     dip.tradePact = true;
+    recordFactionMemory(g, "rival", "trade_pact");
     pushLog(g, "Handelsabkommen zwischen den Fraktionen unterzeichnet.");
   } else if (action === "embargo") {
     const hadPact = dip.tradePact;
     dip.embargoedBy[side] = true;
     dip.tradePact = false;
-    if (hadPact) dip.breachPenaltyUntilDay[side] = g.day + 2;
+    if (hadPact) {
+      dip.breachPenaltyUntilDay[side] = g.day + 2;
+      recordFactionMemory(g, "rival", "treaty_broken");
+    } else {
+      recordFactionMemory(g, "rival", "embargo");
+    }
     pruneInvalidTradeRoutes(g);
     pushLog(g, `${g.players[side].name} verhängt ein Handels-Embargo.`);
   } else {
@@ -8032,4 +8226,844 @@ export {
   type GnosisCoreId,
   type GnosisCoreDef,
   type ArtifactTier,
+} from "./content";
+
+// ── Pass 17: Deterministische Taktik-Rückstoß- & Kollisions-Physik (Abschnitt 6, 100 % preview === strike) ──
+
+export function resolveKnockback(
+  g: Game,
+  c: Combat,
+  targetIdx: number,
+  sourcePos: { x: number; y: number },
+  actorSide: Side = 0,
+): KnockbackResult {
+  const target = c.units[targetIdx];
+  const tx = target?.x ?? 0;
+  const ty = target?.y ?? 0;
+  const base: KnockbackResult = {
+    moved: false,
+    from: { x: tx, y: ty },
+    to: { x: tx, y: ty },
+    collision: "none",
+    impactDmgTarget: 0,
+    impactDmgOther: 0,
+  };
+  if (!c.grid || !target || target.count <= 0 || target.x == null || target.y == null) {
+    return base;
+  }
+  if (target.guard) {
+    return { ...base, immuneReason: "guard" };
+  }
+  if (target.unitId === "automaton") {
+    return { ...base, immuneReason: "automaton" };
+  }
+
+  const vx = tx - sourcePos.x;
+  const vy = ty - sourcePos.y;
+  const [dx, dy]: [number, number] =
+    Math.abs(vx) >= Math.abs(vy) ? [Math.sign(vx) || 1, 0] : [0, Math.sign(vy) || 1];
+  const nx = tx + dx;
+  const ny = ty + dy;
+  const targetMaxHp = unitHealth(target.unitId, target.upgraded, target.branch, target);
+
+  // Fall 2: Arena-Rand / Wand
+  if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS) {
+    const wallDmg = Math.max(4, Math.min(22, Math.round(targetMaxHp * 0.12)));
+    applyDamage(target, wallDmg);
+    const exposedApplied = target.count > 0;
+    if (exposedApplied) c.exposed = targetIdx;
+    return {
+      ...base,
+      collision: "wall",
+      impactDmgTarget: wallDmg,
+      exposedApplied,
+    };
+  }
+
+  // Fall 3: Kollision mit anderer lebender Einheit (hartes Bounce-Cap = 1, keine Domino-Kette)
+  const otherIdx = c.units.findIndex(
+    (u, idxU) => idxU !== targetIdx && u.count > 0 && u.x === nx && u.y === ny
+  );
+  if (otherIdx >= 0) {
+    const other = c.units[otherIdx];
+    const otherMaxHp = unitHealth(other.unitId, other.upgraded, other.branch, other);
+    const dmgTarget = Math.max(3, Math.min(18, Math.round(targetMaxHp * 0.1)));
+    const dmgOther = Math.max(3, Math.min(15, Math.round(otherMaxHp * 0.08)));
+    applyDamage(target, dmgTarget);
+    applyDamage(other, dmgOther);
+    return {
+      ...base,
+      collision: "unit",
+      impactDmgTarget: dmgTarget,
+      impactDmgOther: dmgOther,
+      otherUnitIdx: otherIdx,
+    };
+  }
+
+  // Fall 4: Kollision mit intaktem zerstörbaren Objekt
+  const tileIdx = ny * COMBAT_GRID_COLS + nx;
+  const tile = c.grid[tileIdx];
+  const prop = c.props?.find(
+    (p) => p.intact && ((tile?.propId && p.id === tile.propId) || (p.x === nx && p.y === ny))
+  );
+  if (prop) {
+    const hpLeft = (prop.hp ?? 1) - 1;
+    prop.hp = hpLeft;
+    if (hpLeft <= 0) {
+      prop.intact = false;
+      if (tile) tile.propId = null;
+      const trig: "fire" | "water" | "lightning" | "physical" =
+        prop.kind === "oil_barrel"
+          ? "fire"
+          : prop.kind === "water_cask"
+            ? "water"
+            : prop.kind === "rune_pylon"
+              ? "lightning"
+              : "physical";
+      const chainRes = resolveSurfaceChain(g, c, tileIdx, trig, actorSide);
+      const chainDmgOnTarget = chainRes.totalDamageByUnit[targetIdx] ?? 0;
+      return {
+        ...base,
+        collision: "prop",
+        impactDmgTarget: chainDmgOnTarget,
+        triggeredPropId: prop.id,
+      };
+    }
+    const pillarWallDmg = Math.max(4, Math.min(22, Math.round(targetMaxHp * 0.12)));
+    applyDamage(target, pillarWallDmg);
+    const exposedApplied = target.count > 0;
+    if (exposedApplied) c.exposed = targetIdx;
+    return {
+      ...base,
+      collision: "prop",
+      impactDmgTarget: pillarWallDmg,
+      triggeredPropId: prop.id,
+      exposedApplied,
+    };
+  }
+
+  // Fall 1: Freie begehbare Zelle
+  target.x = nx;
+  target.y = ny;
+  let fireStepDmg = 0;
+  if (tile?.surface === "fire" && target.count > 0) {
+    fireStepDmg = fireStepDamage(g, target);
+    applyDamage(target, fireStepDmg);
+    if (target.count > 0) {
+      target.burning = Math.max(target.burning ?? 0, 1);
+    }
+  }
+  return {
+    moved: true,
+    from: { x: tx, y: ty },
+    to: { x: nx, y: ny },
+    collision: "none",
+    impactDmgTarget: fireStepDmg,
+    impactDmgOther: 0,
+    ...(fireStepDmg > 0 ? { fireStepDmg } : {}),
+  };
+}
+
+function applyBlastKnockbackAdjacent(
+  g: Game,
+  c: Combat,
+  bx: number,
+  by: number,
+  actorSide: Side,
+): KnockbackResult | undefined {
+  let first: KnockbackResult | undefined;
+  for (let ui = 0; ui < c.units.length; ui++) {
+    const u = c.units[ui];
+    if (u.count <= 0 || u.x == null || u.y == null) continue;
+    const dist = Math.abs(u.x - bx) + Math.abs(u.y - by);
+    if (dist !== 1) continue;
+    const kb = resolveKnockback(g, c, ui, { x: bx, y: by }, actorSide);
+    if (!first) first = kb;
+  }
+  return first;
+}
+
+// ── Pass 17: Lebendige Welt, Utility-KI (Fürst Calder), Diplomatie-Gedächtnis & Welt-Ticker ──
+
+export function clampFactionAttitude(val: number): number {
+  return Math.max(
+    PASS17_AI_LIMITS.FACTION_ATTITUDE_MIN,
+    Math.min(PASS17_AI_LIMITS.FACTION_ATTITUDE_MAX, Math.round(val))
+  );
+}
+
+export function stanceForAttitude(attitude: number): DiplomacyStance {
+  const a = clampFactionAttitude(attitude);
+  if (a <= -50) return "hostile";
+  if (a <= -15) return "suspicious";
+  if (a <= 24) return "neutral";
+  if (a <= 59) return "favorable";
+  return "sworn";
+}
+
+function defaultFactionName(factionId: string): string {
+  switch (factionId) {
+    case "calder":
+      return "Fürst Calder (Eisenmark)";
+    case "rival":
+      return "Gegenhaus der Mark";
+    case "guild":
+      return "Hanse der Dampfkarawanen";
+    case "order":
+      return "Zirkel der Siegelwächter";
+    default:
+      return factionId;
+  }
+}
+
+export function ensureFactionMemory(g: Game): Record<string, FactionMemory> {
+  if (!g.factionMemory) {
+    g.factionMemory = {
+      calder: {
+        factionId: "calder",
+        name: defaultFactionName("calder"),
+        attitude: g.lord?.stance === "red" ? 20 : -30,
+        stance: stanceForAttitude(g.lord?.stance === "red" ? 20 : -30),
+        entries: [],
+      },
+      rival: {
+        factionId: "rival",
+        name: defaultFactionName("rival"),
+        attitude: g.coop ? 45 : 0,
+        stance: stanceForAttitude(g.coop ? 45 : 0),
+        entries: [],
+      },
+      guild: {
+        factionId: "guild",
+        name: defaultFactionName("guild"),
+        attitude: 10,
+        stance: "neutral",
+        entries: [],
+      },
+      order: {
+        factionId: "order",
+        name: defaultFactionName("order"),
+        attitude: 5,
+        stance: "neutral",
+        entries: [],
+      },
+    };
+  }
+  return g.factionMemory;
+}
+
+export function getFactionMemory(g: Game): Record<string, FactionMemory> {
+  if (g.factionMemory) return g.factionMemory;
+  return {
+    calder: {
+      factionId: "calder",
+      name: defaultFactionName("calder"),
+      attitude: g.lord?.stance === "red" ? 20 : -30,
+      stance: stanceForAttitude(g.lord?.stance === "red" ? 20 : -30),
+      entries: [],
+    },
+    rival: {
+      factionId: "rival",
+      name: defaultFactionName("rival"),
+      attitude: g.coop ? 45 : 0,
+      stance: stanceForAttitude(g.coop ? 45 : 0),
+      entries: [],
+    },
+    guild: {
+      factionId: "guild",
+      name: defaultFactionName("guild"),
+      attitude: 10,
+      stance: "neutral",
+      entries: [],
+    },
+    order: {
+      factionId: "order",
+      name: defaultFactionName("order"),
+      attitude: 5,
+      stance: "neutral",
+      entries: [],
+    },
+  };
+}
+
+export function getFactionTradeBonusPct(g: Game, factionId = "rival"): number {
+  const fm = getFactionMemory(g)[factionId];
+  if (!fm) return 0;
+  if (fm.stance === "sworn" || fm.stance === "favorable") return 10;
+  return 0;
+}
+
+export function pushWorldTicker(g: Game, entry: Omit<WorldTickerEntry, "id">): void {
+  if (!g.worldTicker) g.worldTicker = [];
+  const id = `wt-${entry.day}-${entry.category}-${g.worldTicker.length}`;
+  if (g.worldTicker.some((e) => e.day === entry.day && e.text === entry.text)) return;
+  g.worldTicker.unshift({ id, ...entry });
+  if (g.worldTicker.length > PASS17_AI_LIMITS.WORLD_TICKER_MAX) {
+    g.worldTicker.length = PASS17_AI_LIMITS.WORLD_TICKER_MAX;
+  }
+}
+
+export function getWorldTicker(g: Game): readonly WorldTickerEntry[] {
+  return g.worldTicker ?? [];
+}
+
+function pushCalderReaction(
+  g: Game,
+  trigger: CalderReactionTrigger,
+  targetPos?: { x: number; y: number } | null,
+): void {
+  const line = CALDER_REACTIONS_DE[trigger];
+  pushWorldTicker(g, {
+    day: g.day,
+    category: "calder",
+    speaker: g.lord?.name ?? "Fürst Calder",
+    text: line.calder,
+    targetPos: targetPos ?? null,
+  });
+}
+
+export function recordFactionMemory(
+  g: Game,
+  factionId: string,
+  reason: MemoryReason,
+  customDelta?: number,
+): FactionMemory {
+  const mems = ensureFactionMemory(g);
+  if (!mems[factionId]) {
+    mems[factionId] = {
+      factionId,
+      name: defaultFactionName(factionId),
+      attitude: 0,
+      stance: "neutral",
+      entries: [],
+    };
+  }
+  const fm = mems[factionId];
+  const spec = MEMORY_REASON_SPEC[reason];
+  const delta = customDelta ?? spec.delta;
+  fm.entries.push({
+    reason,
+    delta,
+    day: g.day,
+    decayPerWeek: spec.decayPerWeek,
+  });
+  if (fm.entries.length > PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES) {
+    fm.entries = fm.entries.slice(-PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES);
+  }
+  fm.attitude = clampFactionAttitude(fm.attitude + delta);
+  fm.stance = stanceForAttitude(fm.attitude);
+
+  const lore = DIPLOMACY_MEMORY_DE[spec.loreKey];
+  pushWorldTicker(g, {
+    day: g.day,
+    category: "diplomacy",
+    speaker: fm.name,
+    text: `${lore.label} (${delta >= 0 ? "+" : ""}${delta}): ${lore.line}`,
+  });
+  return fm;
+}
+
+export function tickFactionMemoryWeekly(g: Game): void {
+  const mems = ensureFactionMemory(g);
+  const week = Math.floor((g.day - 1) / 7);
+  for (const fm of Object.values(mems)) {
+    if (fm.lastDecayWeek === week) continue;
+    fm.lastDecayWeek = week;
+    if (fm.attitude > 0) {
+      fm.attitude = clampFactionAttitude(Math.max(0, fm.attitude - PASS17_AI_LIMITS.FACTION_WEEKLY_DECAY));
+    } else if (fm.attitude < 0) {
+      fm.attitude = clampFactionAttitude(Math.min(0, fm.attitude + PASS17_AI_LIMITS.FACTION_WEEKLY_DECAY));
+    }
+    fm.stance = stanceForAttitude(fm.attitude);
+  }
+}
+
+function updateLordVision(g: Game, lord: Lord): void {
+  if (!lord.lastSeenHeroPos) lord.lastSeenHeroPos = [null, null];
+  const r = PASS17_AI_LIMITS.LORD_VISION_RADIUS;
+  for (const side of [0, 1] as const) {
+    const h = g.players[side].hero;
+    const nearLord = Math.abs(lord.x - h.x) + Math.abs(lord.y - h.y) <= r;
+    const nearCamp = Math.abs(lord.campX - h.x) + Math.abs(lord.campY - h.y) <= 6;
+    const nearHold = g.mines.some((m) => m.lordHold && Math.abs(m.x - h.x) + Math.abs(m.y - h.y) <= 5);
+    if (nearLord || nearCamp || nearHold) {
+      lord.lastSeenHeroPos[side] = { x: h.x, y: h.y, day: g.day };
+    }
+  }
+}
+
+function reconstructLordPath(
+  field: ReturnType<typeof lordField>,
+  goal: { x: number; y: number },
+): Array<{ x: number; y: number }> {
+  const { dist, prev, start, w, h } = field;
+  const key = goal.y * w + goal.x;
+  if (!dist.has(key) || key === start) return [];
+  const rev: Array<{ x: number; y: number }> = [];
+  let k = key;
+  let guard = 0;
+  while (k !== start && guard < w * h) {
+    rev.push({ x: k % w, y: Math.floor(k / w) });
+    const back = prev.get(k);
+    if (back == null) return [];
+    k = back;
+    guard += 1;
+  }
+  if (k !== start) return [];
+  rev.reverse();
+  return rev;
+}
+
+const INTENT_TIE_PRIO: Record<AiIntent, number> = {
+  retreat: 0,
+  secure: 1,
+  siege: 2,
+  attack: 3,
+  raid: 4,
+};
+
+export function evaluateCommanderIntent(
+  g: Game,
+  lord: Lord,
+  field?: ReturnType<typeof lordField>,
+): CommanderAiState {
+  const myPower = Math.max(1, power(lord.army));
+  const initialPow = Math.max(myPower, lord.initialPower ?? myPower);
+  const hostileSides: Array<0 | 1> =
+    lord.stance === "red" ? [1] : lord.stance === "blue" ? [0] : [0, 1];
+  const friendSide: 0 | 1 | null = lord.stance === "red" ? 0 : lord.stance === "blue" ? 1 : null;
+
+  const distTo = (pos: { x: number; y: number }) => {
+    const fDist = field?.dist.get(pos.y * g.w + pos.x);
+    if (fDist != null) return fDist;
+    return Math.abs(lord.x - pos.x) + Math.abs(lord.y - pos.y);
+  };
+
+  interface Candidate {
+    intent: AiIntent;
+    targetId: string;
+    targetPos: { x: number; y: number };
+    targetLabel: string;
+    dist: number;
+    score: number;
+    reason: string;
+    emergency?: boolean;
+  }
+
+  const candidates: Candidate[] = [];
+
+  // 1. Rückzug (retreat)
+  let worstNearRatio = 1;
+  for (const s of hostileSides) {
+    const seen = lord.lastSeenHeroPos?.[s];
+    const h = g.players[s].hero;
+    const isVisible =
+      Math.abs(lord.x - h.x) + Math.abs(lord.y - h.y) <= PASS17_AI_LIMITS.LORD_VISION_RADIUS ||
+      (seen != null && g.day - seen.day <= 1);
+    if (!isVisible) continue;
+    const d = Math.abs(lord.x - h.x) + Math.abs(lord.y - h.y);
+    if (d <= 6) {
+      const ratio = myPower / Math.max(1, power(h.army));
+      if (ratio < worstNearRatio) worstNearRatio = ratio;
+    }
+  }
+  const lowStrength = myPower < initialPow * 0.45;
+  if (lowStrength || worstNearRatio < 0.75) {
+    const effRatio = lowStrength ? Math.min(worstNearRatio, myPower / initialPow) : worstNearRatio;
+    const campPos = { x: lord.campX, y: lord.campY };
+    candidates.push({
+      intent: "retreat",
+      targetId: "camp:calder",
+      targetPos: campPos,
+      targetLabel: "Eisenmark-Lager",
+      dist: distTo(campPos),
+      score: Math.round(85 + (0.75 - Math.min(0.75, effRatio)) * 40),
+      reason: lowStrength ? "Armee unter 45 % Sollstärke" : "Überlegener Feind in Schlagweite",
+      emergency: true,
+    });
+  }
+
+  // 2. Sicherung (secure)
+  for (const mine of g.mines) {
+    if (!mine.lordHold) continue;
+    const threatened = hostileSides.some((s) => {
+      const h = g.players[s].hero;
+      return Math.abs(mine.x - h.x) + Math.abs(mine.y - h.y) <= 5;
+    });
+    if (!threatened) continue;
+    const d = distTo(mine);
+    candidates.push({
+      intent: "secure",
+      targetId: `mine:${mine.x},${mine.y}`,
+      targetPos: { x: mine.x, y: mine.y },
+      targetLabel: `${labelRes(mine.resource)}-Mine`,
+      dist: d,
+      score: Math.round(75 + 20 - d * 2),
+      reason: "Eigene Mine unmittelbar bedroht",
+    });
+  }
+  if (friendSide != null) {
+    for (const town of g.towns) {
+      if (town.owner !== friendSide) continue;
+      const order = town.economy?.order ?? 25;
+      const threatened = hostileSides.some((s) => {
+        const h = g.players[s].hero;
+        return Math.abs(town.x - h.x) + Math.abs(town.y - h.y) <= 5;
+      });
+      if (!threatened && order >= -40) continue;
+      const d = distTo(town);
+      candidates.push({
+        intent: "secure",
+        targetId: `town:${town.id}`,
+        targetPos: { x: town.x, y: town.y },
+        targetLabel: town.name,
+        dist: d,
+        score: Math.round(75 + (threatened ? 20 : 0) + (order < -40 ? 15 : 0) - d * 2),
+        reason: threatened ? `${town.name} bedroht` : `Unruhe in ${town.name} (${order})`,
+      });
+    }
+  }
+
+  // 3. Belagerung (siege)
+  for (const town of g.towns) {
+    if (town.owner == null || !hostileSides.includes(town.owner)) continue;
+    const truceActive = town.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+    if (truceActive) continue;
+    const mDist = Math.abs(lord.x - town.x) + Math.abs(lord.y - town.y);
+    if (mDist > 26 && field?.dist.get(town.y * g.w + town.x) == null) continue;
+    const garPow = Math.max(20, power(town.garrison ?? []));
+    const ratio = myPower / garPow;
+    if (ratio < 1.15) continue;
+    const order = town.economy?.order ?? 25;
+    const d = distTo(town);
+    candidates.push({
+      intent: "siege",
+      targetId: `town:${town.id}`,
+      targetPos: { x: town.x, y: town.y },
+      targetLabel: town.name,
+      dist: d,
+      score: Math.round(60 + (order < -25 ? 20 : 0) + Math.min(25, (ratio - 1) * 30) - d * 3),
+      reason: order < -25 ? `Unruhige Festung ${town.name} (Ordnung ${order})` : `Schwache Garnison in ${town.name}`,
+    });
+  }
+
+  // 4. Angriff (attack)
+  for (const s of hostileSides) {
+    const truceActive = s === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+    if (truceActive) continue;
+    const h = g.players[s].hero;
+    const directDist = Math.abs(lord.x - h.x) + Math.abs(lord.y - h.y);
+    const seen = lord.lastSeenHeroPos?.[s];
+    const targetPos =
+      directDist <= PASS17_AI_LIMITS.LORD_VISION_RADIUS
+        ? { x: h.x, y: h.y }
+        : seen && g.day - seen.day <= 3
+          ? { x: seen.x, y: seen.y }
+          : null;
+    if (!targetPos) continue;
+    const ratio = myPower / Math.max(1, power(h.army));
+    if (ratio < 1.1) continue;
+    const d = distTo(targetPos);
+    const warBias = getFactionMemory(g).calder?.stance === "hostile" ? 10 : 0;
+    candidates.push({
+      intent: "attack",
+      targetId: `hero:${s}`,
+      targetPos,
+      targetLabel: h.name,
+      dist: d,
+      score: Math.round(55 + warBias + Math.min(20, (ratio - 1) * 25) - d * 4),
+      reason: `${h.name} in Reichweite (Stärke ×${ratio.toFixed(2)})`,
+    });
+  }
+
+  // 5. Plünderung (raid)
+  for (const r of g.tradeRoutes ?? []) {
+    if (!hostileSides.includes(r.owner) || r.escortLevel > 1) continue;
+    const from = g.towns.find((t) => t.id === r.fromTownId);
+    const to = g.towns.find((t) => t.id === r.toTownId);
+    if (!from || !to) continue;
+    const mid = { x: Math.round((from.x + to.x) / 2), y: Math.round((from.y + to.y) / 2) };
+    const d = distTo(mid);
+    if (d > 22) continue;
+    candidates.push({
+      intent: "raid",
+      targetId: `route:${r.id}`,
+      targetPos: mid,
+      targetLabel: `Karawane ${from.name}–${to.name}`,
+      dist: d,
+      score: Math.round(50 + (r.escortLevel === 0 ? 15 : 0) - d * 3),
+      reason: r.escortLevel === 0 ? "Ungeschützte Karawane" : "Schwach gesicherte Karawane",
+    });
+  }
+  for (const mine of g.mines) {
+    if (mine.lordHold) continue;
+    if (friendSide != null && mine.owner === friendSide) continue;
+    const mDist = Math.abs(lord.x - mine.x) + Math.abs(lord.y - mine.y);
+    if (mDist > 18 && field?.dist.get(mine.y * g.w + mine.x) == null) continue;
+    const d = distTo(mine);
+    const isHostileMine = mine.owner != null && hostileSides.includes(mine.owner);
+    candidates.push({
+      intent: "raid",
+      targetId: `mine:${mine.x},${mine.y}`,
+      targetPos: { x: mine.x, y: mine.y },
+      targetLabel: `${labelRes(mine.resource)}-Mine`,
+      dist: d,
+      score: Math.round(50 + (isHostileMine ? 10 : 0) - d * 3),
+      reason: isHostileMine ? "Feindliche Rohstoffmine" : "Freie Rohstoffmine",
+    });
+  }
+
+  if (candidates.length === 0) {
+    const campPos = { x: lord.campX, y: lord.campY };
+    return {
+      intent: "secure",
+      targetId: "camp:calder",
+      targetPos: campPos,
+      targetLabel: "Eisenmark-Lager",
+      score: 30,
+      reason: "Sichert das Eisenmark-Lager",
+      lockTurnsLeft: 0,
+      lockUntilDay: g.day,
+      evaluatedDay: g.day,
+    };
+  }
+
+  candidates.sort(
+    (a, b) =>
+      b.score - a.score ||
+      INTENT_TIE_PRIO[a.intent] - INTENT_TIE_PRIO[b.intent] ||
+      a.dist - b.dist ||
+      a.targetId.localeCompare(b.targetId)
+  );
+  const top = candidates.slice(0, PASS17_AI_LIMITS.MAX_CANDIDATES);
+
+  const prev = lord.aiState;
+  const lockActive =
+    prev != null &&
+    prev.targetId != null &&
+    (g.day <= prev.lockUntilDay || prev.lockTurnsLeft > 0);
+  const emergencyBest = top.find((c) => c.emergency);
+
+  let chosen = top[0];
+  let keptLock = false;
+  if (lockActive && !emergencyBest) {
+    const lockedCand = top.find((c) => c.targetId === prev!.targetId);
+    if (lockedCand) {
+      const lockedEffective = Math.max(
+        Math.round(lockedCand.score * (1 + PASS17_AI_LIMITS.HYSTERESIS_BONUS_PCT)),
+        lockedCand.score + PASS17_AI_LIMITS.HYSTERESIS_FLAT_BONUS
+      );
+      if (top[0].score <= lockedEffective) {
+        chosen = lockedCand;
+        keptLock = true;
+      }
+    }
+  }
+
+  const nextLockTurns = keptLock
+    ? Math.max(0, (prev?.lockTurnsLeft ?? 1) - 1)
+    : PASS17_AI_LIMITS.HYSTERESIS_LOCK_DAYS;
+  const nextLockUntil = keptLock
+    ? (prev?.lockUntilDay ?? g.day)
+    : g.day + PASS17_AI_LIMITS.HYSTERESIS_LOCK_DAYS;
+
+  return {
+    intent: chosen.intent,
+    targetId: chosen.targetId,
+    targetPos: chosen.targetPos,
+    targetLabel: chosen.targetLabel,
+    score: chosen.score,
+    reason: chosen.reason,
+    lockTurnsLeft: nextLockTurns,
+    lockUntilDay: nextLockUntil,
+    evaluatedDay: g.day,
+  };
+}
+
+export function getLordIntent(g: Game): CommanderAiState | null {
+  if (!g.lord || !g.lord.alive) return null;
+  if (g.lord.aiState) return g.lord.aiState;
+  return evaluateCommanderIntent(g, g.lord);
+}
+
+export function evaluateRoamerBehavior(g: Game): number {
+  if (!g.monsters.length) return 0;
+  const occupied = new Set<number>();
+  for (const t of g.towns) occupied.add(t.y * g.w + t.x);
+  for (const p of g.players) occupied.add(p.hero.y * g.w + p.hero.x);
+  if (g.lord?.alive) occupied.add(g.lord.y * g.w + g.lord.x);
+  for (const m of g.monsters) occupied.add(m.y * g.w + m.x);
+
+  const dirs: ReadonlyArray<readonly [number, number]> = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+
+  const activeIndices: Array<{ idx: number; dist: number }> = [];
+  for (let i = 0; i < g.monsters.length; i++) {
+    const m = g.monsters[i];
+    let minD = 999;
+    for (const p of g.players) {
+      const d = Math.abs(m.x - p.hero.x) + Math.abs(m.y - p.hero.y);
+      if (d < minD) minD = d;
+    }
+    if (minD <= 6) activeIndices.push({ idx: i, dist: minD });
+  }
+  activeIndices.sort((a, b) => a.dist - b.dist || a.idx - b.idx);
+  const selected = activeIndices.slice(0, PASS17_AI_LIMITS.MAX_MOBILE_ROAMERS_PER_DAY);
+
+  let movedCount = 0;
+  for (const { idx: mi } of selected) {
+    const m = g.monsters[mi];
+    const mPow = Math.max(1, power(m.army));
+    let nearestHero: Hero | null = null;
+    let nearestDist = 999;
+    for (const p of g.players) {
+      const d = Math.abs(m.x - p.hero.x) + Math.abs(m.y - p.hero.y);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestHero = p.hero;
+      }
+    }
+    if (!nearestHero) continue;
+    const hPow = Math.max(1, power(nearestHero.army));
+    const shouldFlee = nearestDist <= 5 && hPow >= mPow * 1.4;
+    const shouldAdvance = nearestDist <= 6 && mPow >= hPow * 1.15;
+    if (!shouldFlee && !shouldAdvance) continue;
+
+    let bestPos: { x: number; y: number; score: number } | null = null;
+    for (const [dx, dy] of dirs) {
+      const nx = m.x + dx;
+      const ny = m.y + dy;
+      if (nx < 1 || ny < 1 || nx >= g.w - 1 || ny >= g.h - 1) continue;
+      const key = ny * g.w + nx;
+      if (occupied.has(key)) continue;
+      const ter = g.terrain[key];
+      if (ter === "water" || ter === "mountain") continue;
+      const newDist = Math.abs(nx - nearestHero.x) + Math.abs(ny - nearestHero.y);
+      const score = shouldFlee
+        ? newDist * 10 + (ter === "forest" ? 3 : 0)
+        : (20 - newDist) * 10;
+      if (!bestPos || score > bestPos.score) {
+        bestPos = { x: nx, y: ny, score };
+      }
+    }
+    if (bestPos) {
+      occupied.delete(m.y * g.w + m.x);
+      m.x = bestPos.x;
+      m.y = bestPos.y;
+      occupied.add(bestPos.y * g.w + bestPos.x);
+      movedCount += 1;
+    }
+  }
+  return movedCount;
+}
+
+export interface RouteSafetyReport {
+  routeId: string;
+  threatScore: number;
+  dangerWarning: boolean;
+  recommendedEscort: 0 | 1 | 2;
+  marketSignal: "surge" | "stable" | "dip";
+}
+
+export function evaluateRouteSafety(g: Game, routeId: string): RouteSafetyReport | null {
+  const r = g.tradeRoutes?.find((item) => item.id === routeId);
+  if (!r) return null;
+  const ms = g.marketState;
+  const avgPrice = ms
+    ? (ms.priceIndex.wood + ms.priceIndex.ore + ms.priceIndex.crystal + ms.priceIndex.gems) / 4
+    : 1;
+  const marketSignal: "surge" | "stable" | "dip" =
+    avgPrice >= 1.15 ? "surge" : avgPrice <= 0.88 ? "dip" : "stable";
+  const dangerWarning = r.threatScore >= 65;
+  const recommendedEscort: 0 | 1 | 2 =
+    r.threatScore >= 85 ? 2 : r.threatScore >= 55 ? 1 : 0;
+  return {
+    routeId: r.id,
+    threatScore: r.threatScore,
+    dangerWarning,
+    recommendedEscort,
+    marketSignal,
+  };
+}
+
+function tickWorldBoss(g: Game): void {
+  const boss = g.worldBoss;
+  if (!boss || !boss.alive || boss.waypoints.length === 0) return;
+  const target = boss.waypoints[boss.waypointIndex % boss.waypoints.length];
+  const dx = Math.sign(target.x - boss.x);
+  const dy = Math.sign(target.y - boss.y);
+  const candidates: Array<{ x: number; y: number }> = [];
+  if (dx !== 0) candidates.push({ x: boss.x + dx, y: boss.y });
+  if (dy !== 0) candidates.push({ x: boss.x, y: boss.y + dy });
+
+  for (const cand of candidates) {
+    if (cand.x < 2 || cand.y < 2 || cand.x >= g.w - 2 || cand.y >= g.h - 2) continue;
+    const ter = g.terrain[cand.y * g.w + cand.x];
+    if (ter === "water" || ter === "mountain") continue;
+    if (g.towns.some((t) => Math.abs(t.x - cand.x) + Math.abs(t.y - cand.y) <= 1)) continue;
+    let passableNeighbors = 0;
+    for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nt = g.terrain[(cand.y + oy) * g.w + (cand.x + ox)];
+      if (nt && nt !== "water" && nt !== "mountain") passableNeighbors += 1;
+    }
+    if (passableNeighbors < 2) continue;
+    boss.x = cand.x;
+    boss.y = cand.y;
+    break;
+  }
+
+  if (boss.x === target.x && boss.y === target.y) {
+    boss.waypointIndex = (boss.waypointIndex + 1) % boss.waypoints.length;
+    const nextWp = boss.waypoints[boss.waypointIndex];
+    boss.nextSectorLabel = regionAt(g, nextWp.x, nextWp.y).name;
+    boss.telegraphedDay = g.day;
+    pushWorldTicker(g, {
+      day: g.day,
+      category: "archon_beast",
+      speaker: boss.name,
+      text: `${boss.name} wendet seinen Kurs Richtung ${boss.nextSectorLabel}.`,
+      targetPos: nextWp,
+    });
+  }
+}
+
+function emitDailyWorldRumors(g: Game): void {
+  const hasDangerRoute = (g.tradeRoutes ?? []).some((r) => r.threatScore >= 65 || r.raidedDaysLeft > 0);
+  const hasUnrest = g.towns.some((t) => (t.economy?.order ?? 25) < -25);
+  let cat: WorldRumorCategory = "pleroma";
+  if (hasDangerRoute) cat = "caravan";
+  else if (hasUnrest) cat = "rebellion";
+  else if (g.worldBoss?.alive || g.monsters.some((m) => /wyrm/i.test(m.name))) cat = "archon_beast";
+
+  const matching = WORLD_RUMORS_DE.filter((r) => r.category === cat);
+  const pool = matching.length > 0 ? matching : WORLD_RUMORS_DE;
+  const pick = pool[(g.seed + g.day) % pool.length];
+  pushWorldTicker(g, {
+    day: g.day,
+    category: pick.category,
+    text: pick.text,
+  });
+}
+
+export {
+  AI_INTENT_LABELS_DE,
+  CALDER_REACTIONS_DE,
+  DIPLOMACY_MEMORY_DE,
+  MEMORY_REASON_SPEC,
+  DIPLOMACY_STANCE_LABELS_DE,
+  WORLD_RUMORS_DE,
+  PASS17_AI_LIMITS,
+  type AiIntent,
+  type CalderReactionTrigger,
+  type CommanderReactionDe,
+  type DiplomacyMemoryKey,
+  type DiplomacyMemoryEntryDe,
+  type MemoryReason,
+  type DiplomacyStance,
+  type WorldRumorCategory,
+  type WorldRumorDe,
 } from "./content";

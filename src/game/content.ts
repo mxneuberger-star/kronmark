@@ -1830,3 +1830,238 @@ export const OVERCHARGE_SPEC = {
   minSurvivingHp: 1,
   blurb: "+15 % Fähigkeits-/Zauberschaden (+2 Angriff physisch) gegen 6 % Max-LP Rückkopplungs-Brand pro Angriff/Zauber (tötet nie die letzte Einheit).",
 } as const;
+
+// ── Pass 17: Lebendige Welt, NPC-Utility-KI & Diplomatie-Gedächtnis (DE) ──
+
+export type AiIntent = "attack" | "raid" | "retreat" | "siege" | "secure";
+
+export const AI_INTENT_LABELS_DE: Record<AiIntent, { name: string; badge: string; blurb: string }> = {
+  attack: {
+    name: "Angriff",
+    badge: "⚔ Angriff",
+    blurb: "Sucht die offene Entscheidung gegen feindliche Helden.",
+  },
+  raid: {
+    name: "Plünderung",
+    badge: "🔥 Plünderung",
+    blurb: "Zielt auf ungeschützte Karawanen und offene Minen.",
+  },
+  retreat: {
+    name: "Rückzug",
+    badge: "↩ Rückzug",
+    blurb: "Weicht zur Festung oder ins Lager zurück, um Kräfte zu sammeln.",
+  },
+  siege: {
+    name: "Belagerung",
+    badge: "🏰 Belagerung",
+    blurb: "Marschiert gegen geschwächte oder unruhige Festungen.",
+  },
+  secure: {
+    name: "Sicherung",
+    badge: "🛡 Sicherung",
+    blurb: "Sichert bedrohte Stellungen und dämpft Provinz-Unruhe.",
+  },
+};
+
+export type CalderReactionTrigger =
+  | "retreat"
+  | "convoy_raid"
+  | "siege_unrest"
+  | "truce_broken"
+  | "defeat";
+
+export interface CommanderReactionDe {
+  calder: string;
+  commander: string;
+}
+
+export const CALDER_REACTIONS_DE: Record<CalderReactionTrigger, CommanderReactionDe> = {
+  retreat: {
+    calder: "Weicht ruhig zurück — auch der kürzeste Atemzug trägt noch den Staub der Mark.",
+    commander: "Wir räumen das Feld nicht aus Furcht, sondern damit überhaupt jemand morgen noch das Banner hält.",
+  },
+  convoy_raid: {
+    calder: "Ihr verbrennt mein Korn und nennt es Freiheit, während eure eigenen Dörfer im Frost zählen, was fehlt.",
+    commander: "Die Wagen brennen, die Kutscher schweigen — notiert die Namen, ehe der Rauch sie frisst.",
+  },
+  siege_unrest: {
+    calder: "Eine Provinz, die gegen den Takt des Demiurgen aufbegehrt, zerbricht nicht an mir, sondern an ihrer eigenen Leere.",
+    commander: "Auf den Mauern stehen keine Rebellen mehr, nur ausgehungerte Schatten, die zu spät auf Gnade hofften.",
+  },
+  truce_broken: {
+    calder: "Euer Siegel hielt kürzer als Asche im Wind; ab heute verhandelt nur noch das Eisen.",
+    commander: "Der Waffenstillstand ist tot — schließt die Visiere, denn diesmal stirbt kein Wort mehr vor der Klinge.",
+  },
+  defeat: {
+    calder: "Nimm meinen Thron aus Schlacke, wenn du den Mut hast — bald wirst du hören, was unter ihm flüstert.",
+    commander: "Unsere Linie ist gebrochen, doch wir gehen aufrecht in die Nigredo.",
+  },
+};
+
+export type DiplomacyMemoryKey =
+  | "loyal_trade"
+  | "treaty_broken"
+  | "embargo"
+  | "common_enemy"
+  | "pleroma_rift";
+
+export interface DiplomacyMemoryEntryDe {
+  key: DiplomacyMemoryKey;
+  label: string;
+  line: string;
+}
+
+export const DIPLOMACY_MEMORY_DE: Record<DiplomacyMemoryKey, DiplomacyMemoryEntryDe> = {
+  loyal_trade: {
+    key: "loyal_trade",
+    label: "Treuer Handel",
+    line: "Eure Wagen kamen selbst durch den Ruß — in einer sterbenden Welt wiegt Verlässlichkeit schwerer als Gold.",
+  },
+  treaty_broken: {
+    key: "treaty_broken",
+    label: "Vertragsbruch",
+    line: "Das Wachs eures Siegels ist noch warm, und schon riecht es nach Verrat; unsere Tore vergessen nie.",
+  },
+  embargo: {
+    key: "embargo",
+    label: "Embargo",
+    line: "Ihr schneidet unsere Kessel von Erz und Brot ab — merkt euch die Gesichter derer, die diesen Winter nicht überstehen.",
+  },
+  common_enemy: {
+    key: "common_enemy",
+    label: "Gemeinsamer Feind",
+    line: "Uns verbindet kein Schwur, nur derselbe Schatten vor den Mauern — halten wir die Linie, solange unsere Hände tragen.",
+  },
+  pleroma_rift: {
+    key: "pleroma_rift",
+    label: "Pleroma-Riss",
+    line: "Wo der Himmel reißt und fremdes Licht sickert, schweigen alte Fehden — entweder versiegeln wir den Spalt gemeinsam oder vergehen getrennt.",
+  },
+};
+
+export type MemoryReason =
+  | "treaty_broken"
+  | "convoy_raided"
+  | "embargo"
+  | "high_tariff"
+  | "trade_pact"
+  | "common_enemy"
+  | "tribute_paid"
+  | "shared_defense";
+
+export const MEMORY_REASON_SPEC: Record<
+  MemoryReason,
+  { label: string; delta: number; decayPerWeek: number; loreKey: DiplomacyMemoryKey }
+> = {
+  treaty_broken: { label: "Eidbruch", delta: -40, decayPerWeek: 2, loreKey: "treaty_broken" },
+  convoy_raided: { label: "Konvoi-Überfall", delta: -20, decayPerWeek: 4, loreKey: "embargo" },
+  embargo: { label: "Embargo", delta: -15, decayPerWeek: 5, loreKey: "embargo" },
+  high_tariff: { label: "Erpressungs-Zoll", delta: -10, decayPerWeek: 5, loreKey: "embargo" },
+  trade_pact: { label: "Handelsabkommen", delta: 15, decayPerWeek: 0, loreKey: "loyal_trade" },
+  common_enemy: { label: "Gemeinsamer Feind", delta: 25, decayPerWeek: 0, loreKey: "common_enemy" },
+  tribute_paid: { label: "Tribut / Reliquie", delta: 12, decayPerWeek: -3, loreKey: "loyal_trade" },
+  shared_defense: { label: "Entsatz", delta: 18, decayPerWeek: -2, loreKey: "common_enemy" },
+};
+
+export type DiplomacyStance = "hostile" | "suspicious" | "neutral" | "favorable" | "sworn";
+
+export const DIPLOMACY_STANCE_LABELS_DE: Record<
+  DiplomacyStance,
+  { name: string; min: number; max: number; blurb: string }
+> = {
+  hostile: {
+    name: "Feindselig",
+    min: -100,
+    max: -50,
+    blurb: "Sofortiges Embargo, kein Handelspakt, Kriegs-Score +25.",
+  },
+  suspicious: {
+    name: "Misstrauisch",
+    min: -49,
+    max: -15,
+    blurb: "Waffenstillstand nur gegen Tribut (350 Gold oder 3 Erz), kein Handelspakt.",
+  },
+  neutral: {
+    name: "Kühl",
+    min: -14,
+    max: 24,
+    blurb: "Regulärer Handel gegen Gebühr möglich.",
+  },
+  favorable: {
+    name: "Gewogen",
+    min: 25,
+    max: 59,
+    blurb: "Handelsabkommen ohne Gebühr, +10 % Routenertrag.",
+  },
+  sworn: {
+    name: "Eidverbunden",
+    min: 60,
+    max: 100,
+    blurb: "Bündnisangebot & koordinierter Kampf gegen gemeinsame Feinde.",
+  },
+};
+
+export type WorldRumorCategory = "caravan" | "rebellion" | "archon_beast" | "pleroma";
+
+export interface WorldRumorDe {
+  id: string;
+  category: WorldRumorCategory;
+  text: string;
+}
+
+export const WORLD_RUMORS_DE: readonly WorldRumorDe[] = [
+  {
+    id: "caravans_detour_ashroad",
+    category: "caravan",
+    text: "Die Dampfkarawanen meiden die Südschneise — kein Händler riskiert mehr seine letzte Achse für ein paar brennende Dörfer.",
+  },
+  {
+    id: "caravans_silent_lanterns",
+    category: "caravan",
+    text: "Konvois fahren wieder mit gelöschten Laternen; wer auf den Kriegsstraßen leuchtet, lädt nur Klingen ein.",
+  },
+  {
+    id: "unrest_cinder_miners",
+    category: "rebellion",
+    text: "In den unruhigen Ostprovinzen haben Bergleute die Zollstempel eingeschmolzen — sie wissen, dass der Winter sie holt, doch sie sterben ohne Siegel.",
+  },
+  {
+    id: "unrest_broken_banners",
+    category: "rebellion",
+    text: "Rebellen hängen die Erkennungsmarken Gefallener an die Meilensteine, damit kein Marschbefehl ihre Namen auslöscht.",
+  },
+  {
+    id: "archon_wyrm_crossing",
+    category: "archon_beast",
+    text: "Ein Chrom-Wyrm zieht entlang der alten Gleise nach Norden; wo seine Schuppen knistern, bleiben die Kompasse stumm.",
+  },
+  {
+    id: "archon_juggernaut_echo",
+    category: "archon_beast",
+    text: "Späher hörten das dumpfe Stampfen eines Asche-Juggernauts im Nebel — ein vergessenes Werkzeug des Demiurgen, das noch immer seine tote Runde geht.",
+  },
+  {
+    id: "pleroma_white_ash",
+    category: "pleroma",
+    text: "Über dem Grenzstein fiel weißer Staub aus einem Pleroma-Riss; die Alten nannten es Albedo, die Soldaten nur ein schlechtes Omen.",
+  },
+  {
+    id: "caravan_orphan_mail",
+    category: "caravan",
+    text: "Ein Kurier der Nordroute brachte nur versiegelte Abschiedsbriefe statt Erz — die Garnison dahinter antwortet seit drei Tagen nicht mehr.",
+  },
+];
+
+export const PASS17_AI_LIMITS = {
+  MAX_CANDIDATES: 8,
+  HYSTERESIS_BONUS_PCT: 0.2,
+  HYSTERESIS_FLAT_BONUS: 15,
+  HYSTERESIS_LOCK_DAYS: 2,
+  MAX_MOBILE_ROAMERS_PER_DAY: 6,
+  FACTION_MEMORY_MAX_ENTRIES: 8,
+  FACTION_ATTITUDE_MIN: -100,
+  FACTION_ATTITUDE_MAX: 100,
+  FACTION_WEEKLY_DECAY: 2,
+  WORLD_TICKER_MAX: 12,
+  LORD_VISION_RADIUS: 10,
+} as const;
