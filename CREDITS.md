@@ -64,3 +64,6 @@ Alle 7 Legacy-Einheiten-Sprites vollständig durch moderne Sci-Fi-Grimdark-HD-Sp
 | public/game/props/water_cask.webp | 11254 | Eigenproduktion / Projekt Kronmark (KI-generiert, freigestellt) |
 | public/game/props/rune_pylon.webp | 6164 | Eigenproduktion / Projekt Kronmark (KI-generiert, freigestellt) |
 | public/game/props/cover_barricade.webp | 8036 | Eigenproduktion / Projekt Kronmark (KI-generiert, freigestellt) |
+
+## 3D-Engine-Abhängigkeiten (2026-12-20)
+- `three` (`^0.187.0`) & `@types/three` — MIT License (https://threejs.org/) — lazy-loaded WebGL2-3D-Renderer für Kampfarena & Weltkarte

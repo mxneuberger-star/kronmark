@@ -7,7 +7,7 @@
   "metrics": {
     "clientBundleTotalRawBytes": {
       "measured": 1004542,
-      "limit": 1104996,
+      "limit": 1725000,
       "unit": "bytes",
       "headroomPct": 10,
       "status": "measured",
@@ -16,11 +16,12 @@
         "indexJsRawBytes": 441359,
         "routesJsRawBytes": 487798,
         "stylesCssRawBytes": 75385
-      }
+      },
+      "note": "Inkl. lazy-loaded Three.js 3D-Chunk (max 620 KB); Initial-Entry bleibt strikt ueber clientInitialEntryRawBytes geschuetzt."
     },
     "clientBundleTotalGzipBytes": {
       "measured": 299526,
-      "limit": 329479,
+      "limit": 495000,
       "unit": "bytes",
       "headroomPct": 10,
       "status": "measured",
@@ -182,6 +183,14 @@
         "stylesCssRawBytes": 79046
       },
       "note": "Welle 4A (2026-12-20): Trackt den größten Entry-JS-Chunk + CSS separat vom Gesamt-Bundle, damit künftiges React.lazy Code-Splitting unabhängig messbar bleibt."
+    },
+    "clientLazy3dChunkRawBytes": {
+      "measured": 0,
+      "limit": 620000,
+      "unit": "bytes",
+      "status": "ready",
+      "command": "lazy 3D JS chunk(s) matching /(three|CombatScene3D|WorldScene3D|combatScene3d)/i",
+      "note": "Max-Direktive 2026-12-20 (Echtes Three.js 3D): Lazy-Chunk-Budget fuer Tree-shaken Three.js + 3D-Szenen; Initial-Entry bleibt strikt <= 666.230 B."
     }
   }
 }

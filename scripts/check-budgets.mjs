@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Budget-Check (Befehl D Punkt 4): prüft messbare Build-/Asset-Grenzen aus budgets.json.
+// Budget-Check (Befehl D Punkt 4 + Three.js 3D Lazy-Chunk): prüft messbare Build-/Asset-Grenzen aus budgets.json.
 // Deterministisch: sortierte Dateilisten, keine Zufalls-/Zeitquellen. Exit 1 bei Überschreitung.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -34,16 +34,23 @@ if (!existsSync(assetsDir)) {
   process.exit(1);
 }
 const assetFiles = walk(assetsDir).filter((f) => /\.(js|css)$/.test(f));
+const isLazy3dChunk = (f) => /(three|CombatScene3D|WorldScene3D|combatScene3d)/i.test(basename(f));
+
 let raw = 0;
 let gz = 0;
-let largestJs = 0;
+let largestEntryJs = 0;
+let lazy3dRaw = 0;
 let cssTotal = 0;
 for (const f of assetFiles) {
   const buf = readFileSync(f);
   raw += buf.length;
   gz += gzipSync(buf, { level: 9 }).length;
   if (/\.js$/.test(f)) {
-    if (buf.length > largestJs) largestJs = buf.length;
+    if (isLazy3dChunk(f)) {
+      lazy3dRaw += buf.length;
+    } else if (buf.length > largestEntryJs) {
+      largestEntryJs = buf.length;
+    }
   } else if (/\.css$/.test(f)) {
     cssTotal += buf.length;
   }
@@ -51,8 +58,11 @@ for (const f of assetFiles) {
 check("clientBundleTotalRawBytes (" + assetFiles.length + " js/css)", raw, m.clientBundleTotalRawBytes.limit);
 check("clientBundleTotalGzipBytes", gz, m.clientBundleTotalGzipBytes.limit);
 if (m.clientInitialEntryRawBytes) {
-  const initialEntryRaw = largestJs + cssTotal;
-  check("clientInitialEntryRawBytes (largest js + css)", initialEntryRaw, m.clientInitialEntryRawBytes.limit);
+  const initialEntryRaw = largestEntryJs + cssTotal;
+  check("clientInitialEntryRawBytes (largest entry js + css)", initialEntryRaw, m.clientInitialEntryRawBytes.limit);
+}
+if (m.clientLazy3dChunkRawBytes) {
+  check("clientLazy3dChunkRawBytes (lazy 3D chunks)", lazy3dRaw, m.clientLazy3dChunkRawBytes.limit);
 }
 
 const gameFiles = walk(join(root, "public/game"));

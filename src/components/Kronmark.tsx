@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 // Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
-const COMBAT_3D_READY = false;
+const COMBAT_3D_READY = true;
 const LazyCombatScene3D = lazy(() => import("./CombatScene3D"));
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
@@ -5495,12 +5495,14 @@ export function Kronmark() {
                 })()}
               </svg>
               )}
+              {!COMBAT_3D_READY && (
               <canvas
                 ref={physCanvasRef}
                 width={640}
                 height={360}
                 className="pointer-events-none absolute inset-0 h-full w-full"
               />
+              )}
               </div>
 
               {/* Collapsible Tactical Drawer (Initiative, Details, Unit Cards, Log) — collapsed by default */}
