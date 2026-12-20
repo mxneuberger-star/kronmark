@@ -634,6 +634,8 @@ export function Kronmark() {
   const [combatDrawerOpen, setCombatDrawerOpen] = useState(false);
   const [combatSpellTrayOpen, setCombatSpellTrayOpen] = useState(false);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
+  const [walkingUnits, setWalkingUnits] = useState<Record<number, number>>({});
+  const unitPosRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const physCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const physEngineRef = useRef<ArenaPhysics25D | null>(null);
   const lastSeqRef = useRef<number>(0);
@@ -891,6 +893,47 @@ export function Kronmark() {
   volumeRef.current = volume;
   uiSfxRef.current = uiSfx;
   combatSfxRef.current = combatSfx;
+  useEffect(() => {
+    const c = state.combat;
+    if (!c) {
+      unitPosRef.current.clear();
+      setWalkingUnits({});
+      return;
+    }
+    const moved: number[] = [];
+    const prevMap = unitPosRef.current;
+    const nextMap = new Map<number, { x: number; y: number }>();
+    c.units.forEach((u, i) => {
+      if (u.count <= 0 || u.x == null || u.y == null) return;
+      nextMap.set(i, { x: u.x, y: u.y });
+      const prev = prevMap.get(i);
+      if (prev && (prev.x !== u.x || prev.y !== u.y)) {
+        moved.push(i);
+        const dir = u.x >= prev.x ? 1 : -1;
+        const fx = 32 + u.x * 64 + 32;
+        const fy = 36 + u.y * 36 + 26;
+        physEngineRef.current?.spawnDebrisBurst(fx, fy, 4, "wood", dir, 0.35);
+      }
+    });
+    unitPosRef.current = nextMap;
+    if (moved.length > 0) {
+      const stamp = Date.now();
+      setWalkingUnits((cur) => {
+        const out = { ...cur };
+        for (const idx of moved) out[idx] = stamp;
+        return out;
+      });
+      const tid = window.setTimeout(() => {
+        setWalkingUnits((cur) => {
+          const out = { ...cur };
+          for (const idx of moved) if (out[idx] === stamp) delete out[idx];
+          return out;
+        });
+      }, 390);
+      return () => window.clearTimeout(tid);
+    }
+  }, [state.combat]);
+
   useEffect(() => {
     const la = state.combat?.lastAction;
     if (!la || la.seq === lastSeqRef.current) return;
@@ -3974,10 +4017,10 @@ export function Kronmark() {
                     <stop offset="0%" stopColor="rgba(54, 22, 26, 0.56)" />
                     <stop offset="100%" stopColor="rgba(18, 10, 14, 0.74)" />
                   </linearGradient>
-                  <radialGradient id="arenaVignette" cx="50%" cy="48%" r="65%">
-                    <stop offset="0%" stopColor="rgba(120, 168, 210, 0.10)" />
-                    <stop offset="70%" stopColor="rgba(8, 14, 24, 0.46)" />
-                    <stop offset="100%" stopColor="rgba(3, 8, 16, 0.88)" />
+                  <radialGradient id="arenaVignette" cx="50%" cy="48%" r="72%">
+                    <stop offset="0%" stopColor="rgba(0, 0, 0, 0)" />
+                    <stop offset="68%" stopColor="rgba(6, 12, 22, 0.14)" />
+                    <stop offset="100%" stopColor="rgba(3, 8, 16, 0.56)" />
                   </radialGradient>
                   <linearGradient id="arenaKeyBeam" x1="0" y1="0" x2="0.85" y2="1">
                     <stop offset="0%" stopColor="rgba(251, 191, 36, 0.15)" />
@@ -4008,7 +4051,7 @@ export function Kronmark() {
                     width="648"
                     height="240"
                     preserveAspectRatio="xMidYMid slice"
-                    opacity="0.78"
+                    opacity="0.96"
                   />
                   {gfxQuality !== "perf" && (
                     <polygon points="0,0 248,0 486,232 142,232" fill="url(#arenaKeyBeam)" pointerEvents="none" />
@@ -4070,10 +4113,10 @@ export function Kronmark() {
                   );
                 })}
                 <defs>
-                  <radialGradient id="kmStageCone" cx="50%" cy="22%" r="68%">
-                    <stop offset="0%" stopColor="rgba(212, 162, 76, 0.14)" />
-                    <stop offset="48%" stopColor="rgba(56, 189, 248, 0.05)" />
-                    <stop offset="100%" stopColor="rgba(9, 6, 8, 0.48)" />
+                  <radialGradient id="kmStageCone" cx="50%" cy="22%" r="72%">
+                    <stop offset="0%" stopColor="rgba(212, 162, 76, 0.08)" />
+                    <stop offset="55%" stopColor="rgba(0, 0, 0, 0)" />
+                    <stop offset="100%" stopColor="rgba(6, 10, 16, 0.22)" />
                   </radialGradient>
                   <radialGradient id="kmCastShadow" cx="50%" cy="50%" r="50%">
                     <stop offset="0%" stopColor="rgba(0, 0, 0, 0.56)" />
@@ -4189,16 +4232,18 @@ export function Kronmark() {
                                   rx={3}
                                   fill={
                                     isWallBlocked && !isGateTile
-                                      ? "rgba(28, 25, 23, 0.94)"
+                                      ? "rgba(28, 25, 23, 0.92)"
                                       : isGateTile && sg && !sg.gateBreached
-                                        ? "rgba(69, 26, 3, 0.88)"
+                                        ? "rgba(69, 26, 3, 0.86)"
                                         : isGateTile && sg && sg.gateBreached
-                                          ? "rgba(124, 45, 18, 0.36)"
-                                          : rc
-                                            ? (hazard ? "rgba(249, 115, 22, 0.24)" : "rgba(56, 189, 248, 0.16)")
-                                            : isCoverZone && tile.surface === "none"
-                                              ? "rgba(14, 116, 144, 0.10)"
-                                              : st.fill
+                                          ? "rgba(124, 45, 18, 0.30)"
+                                          : hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y
+                                            ? "rgba(251, 191, 36, 0.16)"
+                                            : rc
+                                              ? (hazard ? "rgba(249, 115, 22, 0.14)" : "rgba(56, 189, 248, 0.08)")
+                                              : tile.surface === "none"
+                                                ? "none"
+                                                : st.fill
                                   }
                                   stroke={
                                     hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y
@@ -4209,13 +4254,13 @@ export function Kronmark() {
                                           ? (sg.gateBreached ? "#f97316" : "#f59e0b")
                                           : rc
                                             ? hazard
-                                              ? "#f97316"
-                                              : "#38bdf8"
-                                            : isCoverZone && tile.surface === "none"
-                                              ? "rgba(56, 189, 248, 0.24)"
+                                              ? "rgba(249, 115, 22, 0.72)"
+                                              : "rgba(56, 189, 248, 0.52)"
+                                            : tile.surface === "none"
+                                              ? "rgba(255, 255, 255, 0.09)"
                                               : st.stroke
                                   }
-                                  strokeWidth={isWallBlocked || isGateTile ? 1.5 : rc ? 1.35 : 0.75}
+                                  strokeWidth={isWallBlocked || isGateTile ? 1.5 : hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y ? 1.6 : rc ? 1.15 : 0.65}
                                 />
                                 {isWallBlocked && !isGateTile && (
                                   <g pointerEvents="none">
@@ -4338,17 +4383,20 @@ export function Kronmark() {
                         const actorCoord = activeAnim ? coords.get(activeAnim.actorIdx) : null;
                         const curActIdx = curAct ? state.combat!.units.indexOf(curAct) : -1;
                         const curActCoord = curActIdx >= 0 ? coords.get(curActIdx) : null;
-                        const isFloatUnit = u.unitId === "wyrm" || (u.psyPrecog ?? 0) > 0 || (u.psyAegis ?? 0) > 0;
+                        const isWalking = Boolean(walkingUnits[i]);
+                        const isSpellOrPsy = activeAnim?.kind === "spell" || activeAnim?.kind === "ability";
                         const groupAnim = isAttacker
-                          ? u.side === 0
-                            ? "combat-lunge-right"
-                            : "combat-lunge-left"
+                          ? isSpellOrPsy
+                            ? (u.side === 0 ? "combat-cast-right" : "combat-cast-left")
+                            : def.ranged
+                              ? (u.side === 0 ? "combat-shoot-right" : "combat-shoot-left")
+                              : (u.side === 0 ? "combat-lunge-right" : "combat-lunge-left")
                           : isTarget
                             ? activeAnim?.killedAll
                               ? "combat-death-fall"
-                              : "combat-hit-shake"
-                            : isFloatUnit
-                              ? "combat-idle-hover"
+                              : (u.side === 0 ? "combat-hit-left" : "combat-hit-right")
+                            : isWalking
+                              ? "km-stride-walk"
                               : "combat-idle";
                         const rowIdx = hasGrid && u.y != null ? u.y : 2;
                         const depthScale = Number((0.94 + rowIdx * 0.025).toFixed(3));
@@ -4376,48 +4424,48 @@ export function Kronmark() {
                               }
                             }}
                           >
-                            <polygon points={`${cx - tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx},${cy + th + 10} ${cx - tw / 2},${cy + th / 2 + 10}`} fill="rgba(18, 12, 16, 0.72)" />
-                            <polygon points={`${cx},${cy + th} ${cx + tw / 2},${cy + th / 2} ${cx + tw / 2},${cy + th / 2 + 10} ${cx},${cy + th + 10}`} fill="rgba(46, 32, 28, 0.64)" />
-                            {biome.tex && <polygon points={pts} fill="url(#arenaBiomeTex)" pointerEvents="none" />}
-                            <polygon points={pts} fill={biome.tint} pointerEvents="none" />
-                            <polygon
-                              points={pts}
-                              fill={u.side === 0 ? "url(#arenaPadPlayer)" : "url(#arenaPadEnemy)"}
-                              fillOpacity="0.58"
-                              stroke={
-                                flashUnit?.idx === i
-                                  ? flashUnit.kind === "spell"
-                                    ? "#c084fc"
-                                    : "#f87171"
-                                  : canTarget && hoverUnitIdx === i
-                                    ? (armedAbility ? "#c084fc" : "#ef4444")
-                                    : active
-                                      ? "#f5c25b"
-                                      : "rgba(12,8,4,0.55)"
-                              }
-                              strokeWidth={flashUnit?.idx === i || hoverUnitIdx === i || active ? 2.6 : 1}
-                            />
-                            {active && (
+                            <g
+                              className="km-unit-pos"
+                              style={{ transform: `translate(${cx}px, ${cy + 20}px)` }}
+                            >
+                            {(active || flashUnit?.idx === i || (canTarget && hoverUnitIdx === i)) && (
                               <>
-                                <ellipse cx={cx} cy={cy + th / 2} rx={tw * 0.44} ry={th * 0.38} fill="rgba(245, 194, 91, 0.18)" />
                                 <ellipse
-                                  cx={cx}
-                                  cy={cy + th / 2}
-                                  rx={tw * 0.5}
-                                  ry={th * 0.43}
-                                  fill="none"
-                                  stroke={u.side === 0 ? "#38bdf8" : "#f87171"}
-                                  strokeDasharray="6 4"
-                                  className="combat-turn-ring"
+                                  cx={0}
+                                  cy={0}
+                                  rx={26}
+                                  ry={8.5}
+                                  fill={
+                                    flashUnit?.idx === i
+                                      ? (flashUnit.kind === "spell" ? "rgba(192,132,252,0.22)" : "rgba(248,113,113,0.22)")
+                                      : canTarget && hoverUnitIdx === i
+                                        ? "rgba(239,68,68,0.18)"
+                                        : "rgba(245,194,91,0.14)"
+                                  }
+                                  stroke={
+                                    flashUnit?.idx === i
+                                      ? (flashUnit.kind === "spell" ? "#c084fc" : "#f87171")
+                                      : canTarget && hoverUnitIdx === i
+                                        ? (armedAbility ? "#c084fc" : "#ef4444")
+                                        : u.side === 0
+                                          ? "#38bdf8"
+                                          : "#f87171"
+                                  }
+                                  strokeWidth={2}
+                                  strokeDasharray={active ? "6 4" : undefined}
+                                  className={active ? "combat-turn-ring" : undefined}
+                                  pointerEvents="none"
                                 />
                               </>
                             )}
-                            <ellipse cx={cx} cy={cy + th * 0.48} rx="24" ry="8" fill="rgba(0, 0, 0, 0.56)" pointerEvents="none" />
-                            <g transform={`translate(${cx},${cy + th * 0.45}) scale(${depthScale}) translate(${-cx},${-(cy + th * 0.45)})`}>
+                            {/* Grounded two-stage contact shadow anchored directly at footY (0, 0) */}
+                            <ellipse cx={0} cy={1} rx={25} ry={7.5} fill="rgba(4, 3, 8, 0.30)" pointerEvents="none" />
+                            <ellipse cx={0} cy={0} rx={17} ry={4.6} fill="rgba(4, 3, 8, 0.76)" pointerEvents="none" />
+                            <g transform={`scale(${depthScale}) translate(${-cx},${-(cy + 20)})`}>
                             <g
                               className={groupAnim}
                               style={
-                                !isAttacker && !isTarget
+                                !isAttacker && !isTarget && !isWalking
                                   ? { animationDelay: `${((i * 0.37) % 2.4).toFixed(2)}s`, transformOrigin: `${cx}px ${cy + 20}px` }
                                   : { transformOrigin: `${cx}px ${cy + 20}px` }
                               }
@@ -4451,8 +4499,8 @@ export function Kronmark() {
                                       pointerEvents="none"
                                     />
                                   )}
-                                  {/* Tight AO contact shadow directly beneath unit stance */}
-                                  <ellipse cx={cx} cy={cy + 20} rx="16" ry="4.8" fill="rgba(0,0,0,0.74)" pointerEvents="none" />
+                                  {/* Foot sole anchor shadow (moves with lunge/stride for grounded contact) */}
+                                  <ellipse cx={cx} cy={cy + 20} rx="14" ry="3.8" fill="rgba(0,0,0,0.52)" pointerEvents="none" />
                                   {gfxQuality !== "perf" && reflective && (
                                     <ellipse cx={cx} cy={cy + 22} rx="15" ry="4.5" fill={rimColor} opacity="0.34" pointerEvents="none" />
                                   )}
@@ -4486,7 +4534,7 @@ export function Kronmark() {
                                   <image
                                     href={unitSpriteSrc(u.unitId)}
                                     x={cx - 28}
-                                    y={cy - 58}
+                                    y={cy - 54}
                                     width="56"
                                     height="78"
                                     style={
@@ -4526,6 +4574,7 @@ export function Kronmark() {
                                 </>
                               );
                             })()}
+                            </g>
                             </g>
                             </g>
                             {hoverFlank && (

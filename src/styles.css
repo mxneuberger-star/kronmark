@@ -160,27 +160,63 @@
 }
 
 @keyframes combatLungeRight {
-  /* 1. Windup (0–20%) -> 2. Explosive Dash (20–44%) -> 3. Hitstop Hold (44–56%) -> 4. Heavy Recovery (56–100%, no bounce) */
-  0% { transform: translate(0, 0) scale(1); }
-  20% { transform: translate(-11px, 2px) scale(0.97, 1.03); }
-  44% { transform: translate(46px, -6px) scale(1.08, 0.96); }
-  56% { transform: translate(46px, -6px) scale(1.08, 0.96); }
-  100% { transform: translate(0, 0) scale(1); }
+  /* Grounded melee strike: windup -> forward stride -> hitstop hold -> damped recovery (0px vertical float) */
+  0% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+  22% { transform: translateX(-8px) rotate(-9deg) scale(0.96, 1.02); }
+  48% { transform: translateX(34px) rotate(7deg) scale(1.05, 0.97); }
+  62% { transform: translateX(34px) rotate(7deg) scale(1.05, 0.97); }
+  100% { transform: translateX(0) rotate(0deg) scale(1, 1); }
 }
 @keyframes combatLungeLeft {
-  0% { transform: translate(0, 0) scale(1); }
-  20% { transform: translate(11px, 2px) scale(0.97, 1.03); }
-  44% { transform: translate(-46px, -6px) scale(1.08, 0.96); }
-  56% { transform: translate(-46px, -6px) scale(1.08, 0.96); }
-  100% { transform: translate(0, 0) scale(1); }
+  0% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+  22% { transform: translateX(8px) rotate(9deg) scale(0.96, 1.02); }
+  48% { transform: translateX(-34px) rotate(-7deg) scale(1.05, 0.97); }
+  62% { transform: translateX(-34px) rotate(-7deg) scale(1.05, 0.97); }
+  100% { transform: translateX(0) rotate(0deg) scale(1, 1); }
 }
-@keyframes combatHitShake {
-  /* Critically damped directional recoil (no cartoon bounce) */
-  0% { transform: translate(0, 0); }
-  18% { transform: translate(-10px, 2px) skewX(-5deg); }
-  38% { transform: translate(5px, -1px) skewX(2deg); }
-  66% { transform: translate(-2px, 0) skewX(-0.8deg); }
-  100% { transform: translate(0, 0) skewX(0); }
+@keyframes combatShootRight {
+  0% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+  26% { transform: translateX(2px) rotate(-2deg) scale(0.98, 1.01); }
+  42% { transform: translateX(-7px) rotate(-4.5deg) scale(1.03, 0.98); }
+  100% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+}
+@keyframes combatShootLeft {
+  0% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+  26% { transform: translateX(-2px) rotate(2deg) scale(0.98, 1.01); }
+  42% { transform: translateX(7px) rotate(4.5deg) scale(1.03, 0.98); }
+  100% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+}
+@keyframes combatCastRight {
+  0% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+  34% { transform: translateX(-3px) rotate(-4deg) scale(0.97, 1.04); }
+  58% { transform: translateX(7px) rotate(5deg) scale(1.04, 0.98); }
+  100% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+}
+@keyframes combatCastLeft {
+  0% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+  34% { transform: translateX(3px) rotate(4deg) scale(0.97, 1.04); }
+  58% { transform: translateX(-7px) rotate(-5deg) scale(1.04, 0.98); }
+  100% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+}
+@keyframes combatHitLeft {
+  /* Critically damped directional recoil on ground (zeta ~ 0.92, no bounce, no lift) */
+  0% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+  26% { transform: translateX(-12px) rotate(-6deg) scale(0.94, 1.02); }
+  68% { transform: translateX(-2px) rotate(-1deg) scale(0.99, 1); }
+  100% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+}
+@keyframes combatHitRight {
+  0% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+  26% { transform: translateX(12px) rotate(6deg) scale(0.94, 1.02); }
+  68% { transform: translateX(2px) rotate(1deg) scale(0.99, 1); }
+  100% { transform: translateX(0) rotate(0deg) scale(1, 1); }
+}
+@keyframes kmStrideWalk {
+  /* Grounded foot-anchored stride cycle (0px vertical lift) */
+  0%, 100% { transform: rotate(0deg) scale(1, 1); }
+  25% { transform: rotate(3.8deg) scale(1.01, 0.97); }
+  50% { transform: rotate(0deg) scale(0.99, 1.025); }
+  75% { transform: rotate(-3.8deg) scale(1.01, 0.97); }
 }
 @keyframes combatArenaShake {
   0%, 100% { transform: translate(0, 0) scale(1); }
@@ -198,21 +234,26 @@
   100% { opacity: 0; r: 40; stroke-width: 0.5; }
 }
 @keyframes combatIdleBreathe {
-  0%, 100% { transform: scaleY(1); }
-  50% { transform: scaleY(1.028); }
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(0.992, 1.022); }
 }
-@keyframes combatIdleHover {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
+.km-unit-pos {
+  transition: transform calc(0.36s * var(--km-spd, 1)) cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  will-change: transform;
 }
-.combat-lunge-right { animation: combatLungeRight calc(0.42s * var(--km-spd, 1)) cubic-bezier(0.22, 1, 0.36, 1); }
-.combat-lunge-left { animation: combatLungeLeft calc(0.42s * var(--km-spd, 1)) cubic-bezier(0.22, 1, 0.36, 1); }
-.combat-hit-shake { animation: combatHitShake calc(0.38s * var(--km-spd, 1)) cubic-bezier(0.22, 1, 0.36, 1); }
+.km-stride-walk { animation: kmStrideWalk calc(0.24s * var(--km-spd, 1)) ease-in-out infinite; }
+.combat-lunge-right { animation: combatLungeRight calc(0.39s * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1); }
+.combat-lunge-left { animation: combatLungeLeft calc(0.39s * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1); }
+.combat-shoot-right { animation: combatShootRight calc(0.26s * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1); }
+.combat-shoot-left { animation: combatShootLeft calc(0.26s * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1); }
+.combat-cast-right { animation: combatCastRight calc(0.38s * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1); }
+.combat-cast-left { animation: combatCastLeft calc(0.38s * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1); }
+.combat-hit-left { animation: combatHitLeft calc(0.26s * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1); }
+.combat-hit-right { animation: combatHitRight calc(0.26s * var(--km-spd, 1)) cubic-bezier(0.16, 1, 0.3, 1); }
 .combat-arena-shake { animation: combatArenaShake calc(0.32s * var(--km-spd, 1)) ease-out; }
 .combat-beam { animation: combatBeamFlash 0.38s ease-out forwards; }
 .combat-shockwave { animation: combatShockwave 0.44s ease-out forwards; }
 .combat-idle { animation: combatIdleBreathe 2.6s ease-in-out infinite; }
-.combat-idle-hover { animation: combatIdleHover 2.8s ease-in-out infinite; }
 
 /* Dark-Fantasy x Cyberpunk x Steampunk UI & Combat FX */
 .frame {
