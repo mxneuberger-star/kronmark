@@ -38,7 +38,12 @@ function yieldBadge(ctx: CanvasRenderingContext2D, x: number, y: number, text: s
   if (zoom < 0.55) return;
   ctx.font = "600 10px Source Sans 3, sans-serif";
   ctx.textAlign = "center";
-  const w = ctx.measureText(text).width;
+  let w = textWidthCache.get(text);
+  if (w === undefined) {
+    w = ctx.measureText(text).width;
+    if (textWidthCache.size > 400) textWidthCache.clear();
+    textWidthCache.set(text, w);
+  }
   ctx.fillStyle = bg;
   ctx.fillRect(x - w / 2 - 4, y - 10, w + 8, 13);
   ctx.strokeStyle = "rgba(240, 212, 140, 0.55)";
@@ -176,6 +181,59 @@ function groundTint(t: Terrain) {
   return null;
 }
 
+const tileCanvasCache = new Map<string, HTMLCanvasElement>();
+const textWidthCache = new Map<string, number>();
+
+function getCachedTileCanvas(
+  img: HTMLImageElement,
+  variant: number,
+  tint: string | null,
+  wTile: number,
+  hTile: number,
+): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const cw = Math.max(8, Math.ceil(wTile));
+  const ch = Math.max(4, Math.ceil(hTile));
+  const key = `${img.src}|${tint ?? ""}|${variant}|${cw}`;
+  const hit = tileCanvasCache.get(key);
+  if (hit) return hit;
+  if (tileCanvasCache.size > 180) tileCanvasCache.clear();
+  const c = document.createElement("canvas");
+  c.width = cw + 2;
+  c.height = ch + 2;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const px = cw / 2 + 1;
+  const py = 1;
+  g.save();
+  g.beginPath();
+  g.moveTo(px, py);
+  g.lineTo(px + cw / 2, py + ch / 2);
+  g.lineTo(px, py + ch);
+  g.lineTo(px - cw / 2, py + ch / 2);
+  g.closePath();
+  g.clip();
+  const win = 220;
+  const sw = Math.max(1, img.naturalWidth - win);
+  const sh = Math.max(1, img.naturalHeight - win);
+  const sx = (variant * 7919) % sw;
+  const sy = (variant * 4391) % sh;
+  g.drawImage(img, sx, sy, win, win, px - cw / 2 - 2, py - 2, cw + 4, ch + 4);
+  const shade = g.createLinearGradient(px, py, px, py + ch);
+  shade.addColorStop(0, "rgba(255,244,210,0.13)");
+  shade.addColorStop(0.4, "rgba(0,0,0,0)");
+  shade.addColorStop(1, "rgba(8,6,3,0.28)");
+  g.fillStyle = shade;
+  g.fillRect(px - cw / 2 - 2, py - 2, cw + 4, ch + 4);
+  if (tint) {
+    g.fillStyle = tint;
+    g.fillRect(px - cw / 2 - 2, py - 2, cw + 4, ch + 4);
+  }
+  g.restore();
+  tileCanvasCache.set(key, c);
+  return c;
+}
+
 function paintGround(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -186,13 +244,20 @@ function paintGround(
   scroll: number,
   tint: string | null,
 ) {
+  const h = hash(x, y);
+  if (scroll === 0) {
+    const cached = getCachedTileCanvas(img, h & 3, tint, tw(), th());
+    if (cached) {
+      ctx.drawImage(cached, px - tw() / 2 - 1, py - 1);
+      return;
+    }
+  }
   ctx.save();
   diamond(ctx, px, py);
   ctx.clip();
   const win = 220;
   const sw = Math.max(1, img.naturalWidth - win);
   const sh = Math.max(1, img.naturalHeight - win);
-  const h = hash(x, y);
   const sx = h % sw;
   const sy = Math.abs((h >> 8) + scroll) % sh;
   ctx.drawImage(img, sx, sy, win, win, px - tw() / 2 - 3, py - 3, tw() + 6, th() + 6);

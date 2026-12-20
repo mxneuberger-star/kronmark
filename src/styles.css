@@ -270,3 +270,38 @@
   border-color: rgba(251, 191, 36, 0.9) !important;
   box-shadow: 0 0 16px rgba(225, 29, 72, 0.5), 0 0 12px rgba(56, 189, 248, 0.5);
 }
+
+/* r Bot 60-FPS Choreography Tokens & Arena Ambient FX */
+:root {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-impact: cubic-bezier(0.22, 1.25, 0.36, 1);
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-micro: 90ms;
+  --dur-panel: 180ms;
+  --dur-scene: 260ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+@keyframes kmArenaBgParallax {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-1.2px, 0.8px); }
+  55% { transform: translate(1.2px, -0.8px); }
+  80% { transform: translate(-0.6px, 0); }
+}
+@keyframes kmFogDrift {
+  0% { transform: translateX(-28px); opacity: 0.16; }
+  50% { transform: translateX(28px); opacity: 0.26; }
+  100% { transform: translateX(-28px); opacity: 0.16; }
+}
+@keyframes kmEmberRise {
+  0% { transform: translateY(10px); opacity: 0; }
+  30% { opacity: 0.78; }
+  100% { transform: translateY(-28px); opacity: 0; }
+}
+.combat-bg-parallax { animation: kmArenaBgParallax 0.28s ease-out; }
+.arena-fog-band { animation: kmFogDrift 14s ease-in-out infinite; }
+.arena-ember { animation: kmEmberRise 3.2s ease-in-out infinite; }

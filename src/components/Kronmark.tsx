@@ -696,10 +696,14 @@ export function Kronmark() {
           camRef.current = { x: camRef.current.x + dx * 0.16, y: camRef.current.y + dy * 0.16 };
         }
       }
+      const g = stateRef.current;
+      if (g.mode === "combat" || g.mode === "town") {
+        frame = requestAnimationFrame(loop);
+        return;
+      }
       const ctx = canvas.getContext("2d");
       if (ctx) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const g = stateRef.current;
         setViewZoom(zoomRef.current);
         const showReach = g.mode === "map";
         renderWorld(
@@ -727,19 +731,22 @@ export function Kronmark() {
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
+    if (d) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true;
+      if (d.moved) {
+        lookRef.current = true;
+        camTargetRef.current = null;
+        camRef.current = { x: d.cx + (e.clientX - d.x), y: d.cy + (e.clientY - d.y) };
+        return;
+      }
+    }
+    if (stateRef.current.mode !== "map") return;
     const rect = wrapRef.current?.getBoundingClientRect();
     if (rect) {
       setViewZoom(zoomRef.current);
       const local = pickTile(e.clientX - rect.left, e.clientY - rect.top, camRef.current, stateRef.current);
       const prev = hoverRef.current;
       if (local?.x !== prev?.x || local?.y !== prev?.y) setHover(local);
-    }
-    if (!d) return;
-    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true;
-    if (d.moved) {
-      lookRef.current = true;
-      camTargetRef.current = null;
-      camRef.current = { x: d.cx + (e.clientX - d.x), y: d.cy + (e.clientY - d.y) };
     }
   };
   const onUp = (e: PointerEvent<HTMLDivElement>) => {
@@ -2620,8 +2627,55 @@ export function Kronmark() {
                     <stop offset="100%" stopColor="rgba(6, 3, 5, 0.86)" />
                   </radialGradient>
                 </defs>
-                <image href="/game/combat-bg.jpg" x="0" y="0" width="640" height="232" preserveAspectRatio="xMidYMid slice" opacity="0.52" />
+                <g className={activeAnim && activeAnim.kind !== "wait" ? "combat-bg-parallax" : ""}>
+                  <image href="/game/combat-bg.jpg" x="-4" y="-4" width="648" height="240" preserveAspectRatio="xMidYMid slice" opacity="0.54" />
+                  {state.combat.arenaMod && (
+                    <image
+                      href={`/game/combat-bg-${state.combat.arenaMod}.jpg`}
+                      x="-4"
+                      y="-4"
+                      width="648"
+                      height="240"
+                      preserveAspectRatio="xMidYMid slice"
+                      opacity="0.68"
+                    />
+                  )}
+                </g>
                 <rect x="0" y="0" width="640" height="232" fill="url(#arenaVignette)" />
+                {state.combat.arenaMod === "ashfog" && (
+                  <g pointerEvents="none">
+                    <ellipse cx="220" cy="185" rx="210" ry="34" fill="rgba(180,175,185,0.18)" className="arena-fog-band" />
+                    <ellipse cx="440" cy="150" rx="190" ry="28" fill="rgba(160,155,170,0.14)" className="arena-fog-band" />
+                  </g>
+                )}
+                {(state.combat.arenaMod === "bloodground" || state.combat.arenaMod === "runestone" || state.combat.arenaMod === "ruins") && (
+                  <g pointerEvents="none">
+                    {[64, 142, 228, 316, 408, 492, 574].map((ex, ei) => (
+                      <circle
+                        key={ex}
+                        cx={ex}
+                        cy={170 + (ei % 3) * 18}
+                        r={state.combat!.arenaMod === "runestone" ? 2.4 : 2}
+                        fill={
+                          state.combat!.arenaMod === "bloodground"
+                            ? (ei % 2 === 0 ? "#f97316" : "#ef4444")
+                            : state.combat!.arenaMod === "runestone"
+                              ? "#38bdf8"
+                              : "#d6c7b2"
+                        }
+                        className="arena-ember"
+                        style={{ animationDelay: `${ei * 0.45}s` }}
+                      />
+                    ))}
+                  </g>
+                )}
+                {state.combat.arenaMod === "highground" && (
+                  <g pointerEvents="none" opacity="0.14" stroke="#e2e8f0" strokeWidth="1.2">
+                    <line x1="40" y1="36" x2="185" y2="18" />
+                    <line x1="250" y1="54" x2="430" y2="32" />
+                    <line x1="420" y1="24" x2="610" y2="8" />
+                  </g>
+                )}
                 <line x1="320" y1="14" x2="320" y2="218" stroke="rgba(212,162,76,0.16)" strokeDasharray="4 6" />
                 {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
                   <g pointerEvents="none">
@@ -2645,7 +2699,18 @@ export function Kronmark() {
                   return (
                     <>
                       {state.combat!.units.map((u, i) => {
-                        if (u.count <= 0) return null;
+                        if (u.count <= 0) {
+                          const deadSlot = state.combat!.units.slice(0, i).filter((o) => o.side === u.side).length;
+                          const dcx = u.side === 0 ? 130 + deadSlot * 34 : 510 - deadSlot * 34;
+                          const dcy = 54 + deadSlot * 20;
+                          return (
+                            <g key={`dead-${i}`} pointerEvents="none" opacity="0.65">
+                              <ellipse cx={dcx} cy={dcy + 19} rx="22" ry="9" fill="rgba(127, 18, 22, 0.72)" />
+                              <ellipse cx={dcx + 10} cy={dcy + 23} rx="9" ry="4" fill="rgba(88, 10, 14, 0.8)" />
+                              <text x={dcx} y={dcy + 22} textAnchor="middle" fontSize="11" fill="#fca5a5" opacity="0.7">☠</text>
+                            </g>
+                          );
+                        }
                         const { cx, cy } = coords.get(i)!;
                         const tw = 80;
                         const th = 38;
@@ -2685,6 +2750,7 @@ export function Kronmark() {
                             onMouseLeave={() => setHoverUnitIdx((cur) => (cur === i ? null : cur))}
                             onClick={() => {
                               if (!canTarget) return;
+                              setActiveAnim(null);
                               if (armedSpell) {
                                 sfx("spell");
                                 dispatch({ type: "spell", spell: armedSpell, target: i });
@@ -2732,6 +2798,7 @@ export function Kronmark() {
                                 />
                               </>
                             )}
+                            <ellipse cx={cx} cy={cy + th * 0.48} rx="24" ry="8" fill="rgba(0, 0, 0, 0.56)" pointerEvents="none" />
                             <g className={groupAnim}>
                               <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
                             </g>
