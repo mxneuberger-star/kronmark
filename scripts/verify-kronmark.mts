@@ -11,6 +11,7 @@ import {
   attackTarget,
   waitTurn,
   aiStrike,
+  aiEvaluateTarget,
   turnQueue,
   initiative,
   invokeRelic,
@@ -6129,6 +6130,212 @@ function totalHp(u: Combatant) {
       fixtureFiles.includes("kronmark-v2-pre-checksum.json") &&
       fixtureFiles.includes("kronmark-v2-checksummed.json"),
     fixtureReport.join(", ")
+  );
+}
+
+// ── Taktische 9×5-Kampf-KI: aiEvaluateTarget, Rückstoß-/Gefahren-Bewertung & Erreichbarkeit ──
+{
+  const mkGrid = () =>
+    Array.from({ length: 45 }, () => ({ surface: "none" as const }));
+
+  // 238. Rückstoß-Kollision bevorzugt (Wand-Aufprall & Fass-Sprengung auf kronmark, sanft auf relaxed)
+  const gKb = newGame(2301, "off", 36, "kronmark");
+  gKb.mode = "combat";
+  const kbGrid = mkGrid();
+  kbGrid[2 * 9 + 0].propId = "p_barrel";
+  gKb.combat = {
+    units: [
+      { side: 1, unitId: "automaton", count: 8, topHp: 30, x: 2, y: 2, mp: 4, maxMp: 4, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 2 },
+      // Ziel A (idx 1): im freien Feld bei (2,1) -> Rückstoß nach (2,0) ohne Kollision
+      { side: 0, unitId: "pike", count: 12, topHp: 14, x: 2, y: 1, mp: 4, maxMp: 4, acted: true, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+      // Ziel B (idx 2): neben Ölfass bei (1,2) -> Rückstoß nach (0,2) sprengt Fass!
+      { side: 0, unitId: "pike", count: 12, topHp: 14, x: 1, y: 2, mp: 4, maxMp: 4, acted: true, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+    ],
+    order: [0, 1, 2],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass",
+    grid: kbGrid,
+    props: [{ id: "p_barrel", kind: "oil_barrel", x: 0, y: 2, hp: 10, maxHp: 10, intact: true }],
+  };
+  const snapKb = JSON.stringify(gKb);
+  const evOpen = aiEvaluateTarget(gKb, 1)!;
+  const evBarrel = aiEvaluateTarget(gKb, 2)!;
+  const evBarrel2 = aiEvaluateTarget(gKb, 2)!;
+  const gKbRelaxed = { ...gKb, difficulty: "relaxed" as const };
+  const evBarrelRelaxed = aiEvaluateTarget(gKbRelaxed, 2)!;
+  const gKbAfter = aiStrike(gKb);
+  check(
+    "Taktik-KI Rückstoß-Bewertung: Fass-Aufprall priorisiert (kronmark), sanft auf relaxed, 0 Mutation & 100 % deterministisch",
+    evOpen.knockbackBonus === 0 &&
+      evBarrel.knockbackBonus > 200 &&
+      evBarrel.score > evOpen.score &&
+      JSON.stringify(evBarrel) === JSON.stringify(evBarrel2) &&
+      evBarrelRelaxed.knockbackBonus === 0 &&
+      JSON.stringify(gKb) === snapKb &&
+      gKbAfter.combat!.lastAction?.targetIdx === 2 &&
+      gKbAfter.combat!.lastAction?.knockback?.collision === "prop",
+    JSON.stringify({ evOpen, evBarrel, evBarrelRelaxed, target: gKbAfter.combat!.lastAction?.targetIdx, kb: gKbAfter.combat!.lastAction?.knockback?.collision })
+  );
+
+  // 239. Erreichbarkeits-Priorität: Blockiertes/eingekreistes Ziel wird übersprungen, erreichbares Ziel angegriffen
+  const gReach = newGame(2302, "off", 36, "kronmark");
+  gReach.mode = "combat";
+  const rGrid = mkGrid();
+  // Ziel 1 (bow bei 0,0) komplett von Hindernissen eingekreist -> unerreichbar
+  rGrid[0 * 9 + 1].propId = "p_r1";
+  rGrid[1 * 9 + 0].propId = "p_r2";
+  gReach.combat = {
+    props: [
+      { id: "p_r1", kind: "barricade", x: 1, y: 0, hp: 30, maxHp: 30, intact: true },
+      { id: "p_r2", kind: "barricade", x: 0, y: 1, hp: 30, maxHp: 30, intact: true },
+    ],
+    units: [
+      { side: 1, unitId: "pike", count: 10, topHp: 14, x: 3, y: 2, mp: 4, maxMp: 4, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 2 },
+      // Ziel 1: Fernkämpfer mit 1 LP, aber komplett eingekreist (unerreichbar!)
+      { side: 0, unitId: "bow", count: 1, topHp: 1, x: 0, y: 0, mp: 4, maxMp: 4, acted: true, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+      // Ziel 2: Nahkämpfer direkt nebenan (erreichbar!)
+      { side: 0, unitId: "pike", count: 12, topHp: 14, x: 2, y: 2, mp: 4, maxMp: 4, acted: true, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+    ],
+    order: [0, 1, 2],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass",
+    grid: rGrid,
+  };
+  const evBlocked = aiEvaluateTarget(gReach, 1)!;
+  const evAdj = aiEvaluateTarget(gReach, 2)!;
+  const gReachAfter = aiStrike(gReach);
+  check(
+    "Taktik-KI Erreichbarkeit: Greift erreichbares Ziel statt an eingekreistem Ziel zu bewachen",
+    !evBlocked.reachable &&
+      evAdj.reachable &&
+      gReachAfter.combat!.lastAction?.targetIdx === 2 &&
+      !gReachAfter.combat!.units[0].guard,
+    JSON.stringify({ evBlocked, evAdj, last: gReachAfter.combat!.lastAction })
+  );
+
+  // 240. Sicherer Fallback-Vormarsch: Wenn alle Ziele blockiert sind, vermeidet KI Feuerfelder beim Vorrücken
+  const gSafe = newGame(2303, "off", 36, "kronmark");
+  gSafe.mode = "combat";
+  const sGrid = mkGrid();
+  sGrid[0 * 9 + 1].propId = "p_s1";
+  sGrid[1 * 9 + 0].propId = "p_s2";
+  // Direktes Feld links (3,2) brennt; sicheres Nachbarfeld (4,1) ist gleich nah / feuerfrei
+  sGrid[2 * 9 + 3].surface = "fire";
+  gSafe.combat = {
+    props: [
+      { id: "p_s1", kind: "barricade", x: 1, y: 0, hp: 30, maxHp: 30, intact: true },
+      { id: "p_s2", kind: "barricade", x: 0, y: 1, hp: 30, maxHp: 30, intact: true },
+    ],
+    units: [
+      { side: 1, unitId: "pike", count: 10, topHp: 14, x: 4, y: 2, mp: 1, maxMp: 4, acted: false, retaliated: false, waited: false, haste: 5, guard: false, abilityCd: 2 },
+      { side: 0, unitId: "bow", count: 5, topHp: 10, x: 0, y: 0, mp: 4, maxMp: 4, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+    ],
+    order: [0, 1],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass",
+    grid: sGrid,
+  };
+  const gSafeAfter = aiStrike(gSafe);
+  const movedAtt = gSafeAfter.combat!.units[0];
+  check(
+    "Taktik-KI Gefahren-Ausweichen: Blockierter Vormarsch meidet Feuerfeld & geht in Schutzstellung",
+    movedAtt.guard === true &&
+      !(movedAtt.x === 3 && movedAtt.y === 2) &&
+      sGrid[(movedAtt.y ?? 0) * 9 + (movedAtt.x ?? 0)].surface !== "fire",
+    JSON.stringify({ x: movedAtt.x, y: movedAtt.y, guard: movedAtt.guard })
+  );
+
+  // 241. Gegenschlag-Vermeidung & Flanken-Bewertung auf kronmark/iron
+  const gRetal = newGame(2304, "off", 36, "iron");
+  gRetal.mode = "combat";
+  const retGrid = mkGrid();
+  gRetal.combat = {
+    units: [
+      { side: 1, unitId: "wolf", count: 8, topHp: 12, x: 4, y: 2, mp: 5, maxMp: 5, acted: false, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 2 },
+      // Ziel 1: frische Piken (voller Gegenschlag!)
+      { side: 0, unitId: "pike", count: 14, topHp: 14, x: 3, y: 2, mp: 4, maxMp: 4, acted: true, retaliated: false, waited: false, haste: 0, guard: false, abilityCd: 0 },
+      // Ziel 2: identische Piken, aber Gegenschlag bereits verbraucht -> sichereres Ziel!
+      { side: 0, unitId: "pike", count: 14, topHp: 14, x: 4, y: 1, mp: 4, maxMp: 4, acted: true, retaliated: true, waited: false, haste: 0, guard: false, abilityCd: 0 },
+    ],
+    order: [0, 1, 2],
+    cursor: 0,
+    round: 1,
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: 5,
+    destY: 5,
+    standX: 4,
+    standY: 5,
+    waitPhase: false,
+    prize: 10,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    terrain: "grass",
+    grid: retGrid,
+  };
+  const evFresh = aiEvaluateTarget(gRetal, 1)!;
+  const evSpent = aiEvaluateTarget(gRetal, 2)!;
+  const gRetalAfter = aiStrike(gRetal);
+  check(
+    "Taktik-KI Gegenschlag-Vermeidung: Bevorzugt Ziel ohne offenen Gegenschlag (iron/kronmark)",
+    evFresh.estimatedRetaliation > 0 &&
+      evSpent.estimatedRetaliation === 0 &&
+      evSpent.score > evFresh.score &&
+      gRetalAfter.combat!.lastAction?.targetIdx === 2,
+    JSON.stringify({ evFresh, evSpent, target: gRetalAfter.combat!.lastAction?.targetIdx })
   );
 }
 

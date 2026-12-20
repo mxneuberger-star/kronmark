@@ -2637,10 +2637,6 @@ export function preview(
   }
   if (charge) c.bannerStrike = false;
   if (forced) c.sureLuck = false;
-  const rangedAb = UNITS[att.unitId].ranged;
-  if (c.volley && att.side === 0 && rangedAb) c.volley = false;
-  if (c.bannerStrike && att.side === 0 && att.unitId === "pike") c.bannerStrike = false;
-  if (c.sureLuck && att.side === 0) c.sureLuck = false;
   if (att.blessed) att.blessed = false;
   if (def.warded) def.warded = false;
   applyDamage(def, hit);
@@ -2740,7 +2736,7 @@ export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number |
   let bestScore = -1e9;
   for (const f of foes) {
     const u = f.u;
-    const totalHp = (u.count - 1) * unitHealth(u.unitId, u.upgraded, u.branch) + u.topHp;
+    const totalHp = (u.count - 1) * unitHealth(u.unitId, u.upgraded, u.branch, u) + u.topHp;
     const isRanged = UNITS[u.unitId].ranged;
     const flankBonus = diff === "iron" && isFlanking(c, att, u, heroForSide(g, 0)) ? 180 : 0;
     let score = -1e9;
@@ -2778,6 +2774,161 @@ export function aiChooseAbility(g: Game): { unitIdx: number; targetIdx: number |
   return { unitIdx, targetIdx: bestIdx, abilityId: ab.id };
 }
 
+const AI_SCORE_KILL = 1_000_000;
+const AI_SCORE_REACHABLE = 2_000_000;
+const AI_SCORE_RANGED = 200;
+const AI_SCORE_FLANK_KRONMARK = 140;
+const AI_SCORE_FLANK_IRON = 220;
+const AI_SCORE_KB_WALL = 180;
+const AI_SCORE_KB_EXPOSED = 80;
+const AI_SCORE_KB_UNIT = 160;
+const AI_SCORE_KB_PROP = 280;
+const AI_SCORE_KB_FIRE = 120;
+const AI_RETAL_WEIGHT_KRONMARK = 0.35;
+const AI_RETAL_WEIGHT_IRON = 0.65;
+const AI_HAZARD_WEIGHT = 3;
+
+export interface AiTargetScore {
+  targetIdx: number;
+  score: number;
+  kill: boolean;
+  reachable: boolean;
+  estimatedHit: number;
+  estimatedRetaliation: number;
+  knockbackBonus: number;
+  flankBonus: number;
+  hazardPenalty: number;
+}
+
+export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | null {
+  if (g.mode !== "combat" || !g.combat) return null;
+  const sim = cloneCombatState(g);
+  const c = sim.combat!;
+  const att = activeUnit(c);
+  const def = c.units[targetIdx];
+  if (!att || att.side !== 1 || att.count <= 0 || !def || def.side !== 0 || def.count <= 0) return null;
+
+  const ranged = UNITS[att.unitId].ranged;
+  const diff = g.difficulty ?? "kronmark";
+  const maxDefHp = unitHealth(def.unitId, def.upgraded, def.branch, def);
+  const hpBefore = (def.count - 1) * maxDefHp + def.topHp;
+
+  let reachable = true;
+  let hazardDmg = 0;
+  let approachSteps = 0;
+  if (!ranged && c.grid && att.x != null && att.y != null && def.x != null && def.y != null) {
+    const attStartX = att.x;
+    const attStartY = att.y;
+    const adjNow = Math.abs(att.x - def.x) + Math.abs(att.y - def.y) === 1;
+    if (!adjNow) {
+      const ap = applyApproachMove(sim, c, att, def);
+      reachable = ap.movedTo !== null;
+      hazardDmg = ap.fireDmg;
+      if (ap.movedTo) {
+        approachSteps = Math.abs(ap.movedTo.x - attStartX) + Math.abs(ap.movedTo.y - attStartY);
+      }
+    }
+  }
+
+  if (att.count <= 0) {
+    return {
+      targetIdx,
+      score: -AI_SCORE_KILL - Math.round(hazardDmg * AI_HAZARD_WEIGHT),
+      kill: false,
+      reachable,
+      estimatedHit: 0,
+      estimatedRetaliation: 0,
+      knockbackBonus: 0,
+      flankBonus: 0,
+      hazardPenalty: Math.round(hazardDmg * AI_HAZARD_WEIGHT),
+    };
+  }
+
+  const flanking = isFlanking(c, att, def, heroForSide(sim, 0));
+  const estimatedHit = blow(sim, att, def, sideBonus(sim, 1, "attack"), sideBonus(sim, 0, "defense"));
+  applyDamage(def, estimatedHit);
+
+  let knockbackBonus = 0;
+  let extraTargetDmg = 0;
+  const shouldKnockback =
+    !ranged &&
+    def.count > 0 &&
+    c.grid &&
+    att.x != null &&
+    att.y != null &&
+    def.x != null &&
+    def.y != null &&
+    (att.unitId === "automaton" || (att.unitId === "rider" && approachSteps >= 2));
+
+  if (shouldKnockback) {
+    const hpAfterHit = (def.count - 1) * maxDefHp + def.topHp;
+    const kb = resolveKnockback(sim, c, targetIdx, { x: att.x!, y: att.y! }, att.side);
+    const hpAfterKb = def.count > 0 ? (def.count - 1) * maxDefHp + def.topHp : 0;
+    extraTargetDmg = Math.max(0, hpAfterHit - hpAfterKb);
+    if (diff !== "relaxed") {
+      if (kb.collision === "wall") {
+        knockbackBonus = AI_SCORE_KB_WALL + kb.impactDmgTarget * 4 + (kb.exposedApplied ? AI_SCORE_KB_EXPOSED : 0);
+      } else if (kb.collision === "unit") {
+        knockbackBonus = AI_SCORE_KB_UNIT + (kb.impactDmgTarget + kb.impactDmgOther) * 4;
+      } else if (kb.collision === "prop") {
+        knockbackBonus = AI_SCORE_KB_PROP + extraTargetDmg * 4;
+      } else if (kb.moved && (kb.fireStepDmg ?? 0) > 0) {
+        knockbackBonus = AI_SCORE_KB_FIRE + (kb.fireStepDmg ?? 0) * 3;
+      }
+    }
+  }
+
+  const kill = def.count <= 0;
+  const estimatedRetaliation =
+    !ranged && def.count > 0 && att.count > 0 && !def.retaliated
+      ? blow(sim, def, att, sideBonus(sim, 0, "attack"), sideBonus(sim, 1, "defense"), { isRetaliation: true })
+      : 0;
+
+  const rangedBonus = UNITS[def.unitId].ranged ? AI_SCORE_RANGED : 0;
+  if (diff === "relaxed") {
+    const score = (reachable ? AI_SCORE_REACHABLE : 0) + (kill ? AI_SCORE_KILL : 0) + rangedBonus - hpBefore;
+    return {
+      targetIdx,
+      score,
+      kill,
+      reachable,
+      estimatedHit,
+      estimatedRetaliation,
+      knockbackBonus: 0,
+      flankBonus: 0,
+      hazardPenalty: 0,
+    };
+  }
+
+  const flankBonus = flanking ? (diff === "iron" ? AI_SCORE_FLANK_IRON : AI_SCORE_FLANK_KRONMARK) : 0;
+  const retalWeight = diff === "iron" ? AI_RETAL_WEIGHT_IRON : AI_RETAL_WEIGHT_KRONMARK;
+  const retalPenalty = Math.round(estimatedRetaliation * retalWeight);
+  const hazardPenalty = Math.round(hazardDmg * AI_HAZARD_WEIGHT);
+  const totalDmg = estimatedHit + extraTargetDmg;
+  const score =
+    (reachable ? AI_SCORE_REACHABLE : 0) +
+    (kill ? AI_SCORE_KILL : 0) +
+    rangedBonus +
+    Math.round(totalDmg * 2) +
+    flankBonus +
+    knockbackBonus -
+    retalPenalty -
+    hazardPenalty -
+    hpBefore;
+
+  return {
+    targetIdx,
+    score,
+    kill,
+    reachable,
+    estimatedHit,
+    estimatedRetaliation,
+    knockbackBonus,
+    flankBonus,
+    hazardPenalty,
+  };
+}
+
 export function aiStrike(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const peek = activeUnit(state.combat);
@@ -2800,20 +2951,17 @@ export function aiStrike(state: Game): Game {
     c.aiAbilityRound = c.round;
     return applyUnitAbility(g, att, abChoice.targetIdx ?? undefined);
   }
-  const foes = c.units
-    .map((u, i) => ({ u, i }))
-    .filter((x) => x.u.side === 0 && x.u.count > 0);
-  if (!foes.length) return state;
-  const ranked = foes
-    .map((x) => {
-      const hit = blow(g, att, x.u, sideBonus(g, 1, "attack"), sideBonus(g, 0, "defense"));
-      const hp = (x.u.count - 1) * UNITS[x.u.unitId].health + x.u.topHp;
-      const kills = hit >= hp ? 1_000_000 : 0;
-      const ranged = UNITS[x.u.unitId].ranged ? 200 : 0;
-      return { ...x, score: kills + ranged - hp };
-    })
-    .sort((a, b) => b.score - a.score);
-  const target = ranked[0].u;
+  const ranked: AiTargetScore[] = [];
+  for (let i = 0; i < c.units.length; i++) {
+    const u = c.units[i];
+    if (u.side === 0 && u.count > 0) {
+      const ev = aiEvaluateTarget(g, i);
+      if (ev) ranked.push(ev);
+    }
+  }
+  if (!ranked.length) return state;
+  ranked.sort((a, b) => b.score - a.score || a.targetIdx - b.targetIdx);
+  const target = c.units[ranked[0].targetIdx];
   if (!UNITS[att.unitId].ranged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
     const adjNow = Math.abs(att.x - target.x) + Math.abs(att.y - target.y) === 1;
     const approach = adjNow ? null : pickApproachCell(c, att, target);
@@ -2824,7 +2972,7 @@ export function aiStrike(state: Game): Game {
         reach.sort((a, b) => {
           const da = Math.abs(a.x - target.x!) + Math.abs(a.y - target.y!);
           const db = Math.abs(b.x - target.x!) + Math.abs(b.y - target.y!);
-          return da - db || a.idx - b.idx;
+          return Number(a.hazard) - Number(b.hazard) || da - db || a.idx - b.idx;
         });
         att.x = reach[0].x;
         att.y = reach[0].y;
