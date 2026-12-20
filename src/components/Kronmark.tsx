@@ -2623,6 +2623,14 @@ export function Kronmark() {
                 <image href="/game/combat-bg.jpg" x="0" y="0" width="640" height="232" preserveAspectRatio="xMidYMid slice" opacity="0.52" />
                 <rect x="0" y="0" width="640" height="232" fill="url(#arenaVignette)" />
                 <line x1="320" y1="14" x2="320" y2="218" stroke="rgba(212,162,76,0.16)" strokeDasharray="4 6" />
+                {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
+                  <g pointerEvents="none">
+                    <rect x="8" y="8" width="142" height="20" rx="3" fill="rgba(12, 8, 18, 0.82)" stroke="rgba(168, 85, 247, 0.55)" strokeWidth="1" />
+                    <text x="16" y="21.5" fontSize="10" fontWeight="700" fill="#e9d5ff">
+                      🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}
+                    </text>
+                  </g>
+                )}
                 {(() => {
                   const coords = new Map<number, { cx: number; cy: number }>();
                   state.combat!.units.forEach((u, i) => {
@@ -2652,6 +2660,16 @@ export function Kronmark() {
                             : u.side === 1);
                         const pts = `${cx},${cy} ${cx + tw / 2},${cy + th / 2} ${cx},${cy + th} ${cx - tw / 2},${cy + th / 2}`;
                         const hpRatio = Math.max(0.05, Math.min(1, u.topHp / Math.max(1, def.health)));
+                        const hoverFlank =
+                          canTarget &&
+                          hoverUnitIdx === i &&
+                          !armedSpell &&
+                          !armedAbility &&
+                          Boolean(preview(state, i)?.note?.includes("Flanke"));
+                        const actorUnit = activeAnim ? state.combat!.units[activeAnim.actorIdx] : null;
+                        const actorCoord = activeAnim ? coords.get(activeAnim.actorIdx) : null;
+                        const curActIdx = curAct ? state.combat!.units.indexOf(curAct) : -1;
+                        const curActCoord = curActIdx >= 0 ? coords.get(curActIdx) : null;
                         const groupAnim = isAttacker
                           ? u.side === 0
                             ? "combat-lunge-right"
@@ -2717,6 +2735,80 @@ export function Kronmark() {
                             <g className={groupAnim}>
                               <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
                             </g>
+                            {hoverFlank && (
+                              <g pointerEvents="none">
+                                <ellipse cx={cx} cy={cy + th / 2} rx={tw * 0.56} ry={th * 0.48} fill="none" stroke="#38bdf8" strokeWidth="2" strokeDasharray="5 3" className="combat-turn-ring" />
+                                <ellipse cx={cx} cy={cy + th / 2} rx={tw * 0.46} ry={th * 0.39} fill="none" stroke="#e879f9" strokeWidth="1.6" />
+                                <rect x={cx - 32} y={cy - 76} width="64" height="15" rx="3" fill="rgba(14, 10, 24, 0.9)" stroke="#38bdf8" strokeWidth="1" />
+                                <text x={cx} y={cy - 65.5} textAnchor="middle" fontSize="9" fontWeight="800" fill="#67e8f9">⚔ FLANKE</text>
+                              </g>
+                            )}
+                            {canTarget && hoverUnitIdx === i && (armedAbility || armedSpell) && curActCoord && (
+                              <line
+                                x1={curActCoord.cx}
+                                y1={curActCoord.cy - 18}
+                                x2={cx}
+                                y2={cy - 12}
+                                stroke={armedSpell ? "#c084fc" : "#38bdf8"}
+                                strokeWidth="2.2"
+                                strokeDasharray="6 4"
+                                opacity="0.85"
+                                pointerEvents="none"
+                              />
+                            )}
+                            {isAttacker && activeAnim?.kind === "ability" && actorUnit?.unitId === "pike" && (
+                              <g className="combat-shield-fx" pointerEvents="none">
+                                <polygon
+                                  points={`${cx},${cy - 54} ${cx + 26},${cy - 36} ${cx + 22},${cy + 4} ${cx},${cy + 18} ${cx - 22},${cy + 4} ${cx - 26},${cy - 36}`}
+                                  fill="rgba(56, 189, 248, 0.22)"
+                                  stroke="#38bdf8"
+                                  strokeWidth="2.5"
+                                />
+                              </g>
+                            )}
+                            {isTarget && activeAnim && actorUnit && (
+                              <g pointerEvents="none">
+                                {actorUnit.unitId === "bow" && actorCoord && (
+                                  <>
+                                    <line x1={actorCoord.cx} y1={actorCoord.cy - 22} x2={cx} y2={cy - 16} stroke="#38bdf8" strokeWidth="2.6" className="combat-beam" />
+                                    <line x1={actorCoord.cx} y1={actorCoord.cy - 14} x2={cx} y2={cy - 6} stroke="#fbbf24" strokeWidth="2" className="combat-beam" />
+                                  </>
+                                )}
+                                {actorUnit.unitId === "wyrm" && actorCoord && (
+                                  <polygon
+                                    points={`${actorCoord.cx},${actorCoord.cy - 20} ${cx - 12},${cy - 38} ${cx + 14},${cy + 8}`}
+                                    fill="rgba(249, 115, 22, 0.42)"
+                                    stroke="#fbbf24"
+                                    strokeWidth="1.8"
+                                    className="combat-beam"
+                                  />
+                                )}
+                                {actorUnit.unitId === "wolf" && (
+                                  <>
+                                    <path d={`M ${cx - 24} ${cy - 42} Q ${cx} ${cy - 20} ${cx + 24} ${cy + 2}`} fill="none" stroke="#f43f5e" strokeWidth="3.2" className="combat-slash-fx" />
+                                    <path d={`M ${cx - 18} ${cy - 48} Q ${cx + 6} ${cy - 24} ${cx + 28} ${cy - 4}`} fill="none" stroke="#fda4af" strokeWidth="2.2" className="combat-slash-fx" />
+                                  </>
+                                )}
+                                {actorUnit.unitId === "bandit" && (
+                                  <>
+                                    <path d={`M ${cx - 22} ${cy - 38} L ${cx + 22} ${cy + 2}`} fill="none" stroke="#c084fc" strokeWidth="3" className="combat-slash-fx" />
+                                    <path d={`M ${cx + 22} ${cy - 38} L ${cx - 22} ${cy + 2}`} fill="none" stroke="#34d399" strokeWidth="2.5" className="combat-slash-fx" />
+                                  </>
+                                )}
+                                {actorUnit.unitId === "ogre" && (
+                                  <>
+                                    <circle cx={cx} cy={cy + th * 0.45} r="16" fill="none" stroke="#f97316" strokeWidth="3.5" className="combat-shockwave" />
+                                    <circle cx={cx} cy={cy + th * 0.45} r="10" fill="none" stroke="#fbbf24" strokeWidth="2.2" className="combat-shockwave" />
+                                  </>
+                                )}
+                                {(actorUnit.unitId === "pike" || actorUnit.unitId === "rider") && actorCoord && (
+                                  <line x1={actorCoord.cx} y1={actorCoord.cy - 18} x2={cx} y2={cy - 14} stroke={activeAnim.flanking ? "#e879f9" : "#fbbf24"} strokeWidth="3.2" className="combat-beam" />
+                                )}
+                                {activeAnim.flanking && (
+                                  <path d={`M ${cx - 28} ${cy - 46} L ${cx + 28} ${cy + 6}`} fill="none" stroke="#38bdf8" strokeWidth="3.4" className="combat-slash-fx" />
+                                )}
+                              </g>
+                            )}
                             {isTarget && activeAnim && (
                               <g className="combat-svg-float" pointerEvents="none">
                                 <text
@@ -2739,10 +2831,10 @@ export function Kronmark() {
                               </g>
                             )}
                             <rect x={cx - 26} y={cy + th + 1} width="52" height="5" rx="2" fill="rgba(10,6,8,0.88)" stroke="rgba(212,162,76,0.45)" strokeWidth="0.7" />
-                            <rect x={cx - 25} y={cy + th + 2} width={50 * hpRatio} height="3" rx="1" fill={u.side === 0 ? "#22c55e" : "#ef4444"} />
+                            <rect x={cx - 25} y={cy + th + 2} width={50 * hpRatio} height="3" rx="1" className="combat-hp-bar" fill={u.side === 0 ? "#22c55e" : "#ef4444"} />
                             <rect x={cx - 20} y={cy + th + 8} width="40" height="13" rx="2" fill={u.side === 0 ? "rgba(38,24,14,0.92)" : "rgba(48,14,16,0.92)"} stroke={u.side === 0 ? "#d4a24c" : "#dc2626"} strokeWidth="0.8" />
                             <text x={cx} y={cy + th + 17.5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#f3e6c4">
-                              {u.count}{u.upgraded ? "✦" : ""}{(u.bleeding ?? 0) > 0 ? "🩸" : ""}{(u.burning ?? 0) > 0 ? "🔥" : ""}
+                              {u.count}{u.upgraded ? "✦" : ""}{u.waited ? "⏳" : ""}{(u.bleeding ?? 0) > 0 ? "🩸" : ""}{(u.burning ?? 0) > 0 ? "🔥" : ""}
                             </text>
                             {flashUnit?.idx === i && (
                               <g>

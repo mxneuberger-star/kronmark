@@ -478,6 +478,48 @@ function getMinimapCanvas(game: Game): HTMLCanvasElement | null {
   return miniCanvas;
 }
 
+type LerpPos = { x: number; y: number };
+const visualLerp = new Map<string, LerpPos>();
+let lastLerpTime = 0;
+
+function smoothPos(key: string, tx: number, ty: number, dt: number): LerpPos {
+  let cur = visualLerp.get(key);
+  if (!cur) {
+    cur = { x: tx, y: ty };
+    visualLerp.set(key, cur);
+    return cur;
+  }
+  const dx = tx - cur.x;
+  const dy = ty - cur.y;
+  if (Math.abs(dx) + Math.abs(dy) > 7) {
+    cur.x = tx;
+    cur.y = ty;
+    return cur;
+  }
+  const alpha = Math.min(1, Math.max(0.08, dt * 11));
+  cur.x += dx * alpha;
+  cur.y += dy * alpha;
+  if (Math.abs(tx - cur.x) < 0.005) cur.x = tx;
+  if (Math.abs(ty - cur.y) < 0.005) cur.y = ty;
+  return cur;
+}
+
+const AMBIENT_COUNT = 22;
+const ambX = new Float32Array(AMBIENT_COUNT);
+const ambY = new Float32Array(AMBIENT_COUNT);
+const ambVx = new Float32Array(AMBIENT_COUNT);
+const ambVy = new Float32Array(AMBIENT_COUNT);
+const ambSize = new Float32Array(AMBIENT_COUNT);
+const ambKind = new Uint8Array(AMBIENT_COUNT);
+for (let i = 0; i < AMBIENT_COUNT; i++) {
+  ambX[i] = ((i * 73 + 17) % 100) / 100;
+  ambY[i] = ((i * 41 + 31) % 100) / 100;
+  ambVx[i] = 0.006 + (i % 5) * 0.0025;
+  ambVy[i] = -0.008 - (i % 4) * 0.003;
+  ambSize[i] = 1.2 + (i % 3) * 0.85;
+  ambKind[i] = i % 3;
+}
+
 export function renderWorld(
   ctx: CanvasRenderingContext2D,
   viewW: number,
@@ -490,7 +532,7 @@ export function renderWorld(
   time: number,
 ) {
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "medium";
+  ctx.imageSmoothingQuality = "high";
   ctx.clearRect(0, 0, viewW, viewH);
   const sky = ctx.createLinearGradient(0, 0, 0, viewH);
   sky.addColorStop(0, "#08060a");
@@ -503,6 +545,8 @@ export function renderWorld(
   const H = game.h;
   const pathSet = new Set(path.map((p) => `${p.x},${p.y}`));
   const scroll = Math.floor(time / 80);
+  const dt = lastLerpTime > 0 ? Math.min(0.08, Math.max(0.004, (time - lastLerpTime) / 1000)) : 0.016;
+  lastLerpTime = time;
 
   const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap } = getEntityIndex(game);
 
@@ -755,29 +799,33 @@ export function renderWorld(
         }
         game.players.forEach((pl, i) => {
           if (pl.hero.x === x && pl.hero.y === y && game.mode !== "title" && (i === game.turn || live)) {
+            const sp = smoothPos(`hero-${i}`, x, y, dt);
+            const spIso = iso(sp.x, sp.y, cam);
+            const hcx = spIso.x;
+            const hfoot = spIso.y - liftOf(terrainAt(game, Math.round(sp.x), Math.round(sp.y))) + th() * 0.62;
             if (i === game.turn) {
               const flicker = 0.92 + 0.08 * Math.sin(time / 140) + 0.05 * Math.cos(time / 230);
-              const torch = ctx.createRadialGradient(cx, foot - th() * 0.45, 4, cx, foot - th() * 0.35, tw() * 1.15 * flicker);
+              const torch = ctx.createRadialGradient(hcx, hfoot - th() * 0.45, 4, hcx, hfoot - th() * 0.35, tw() * 1.15 * flicker);
               torch.addColorStop(0, "rgba(255, 192, 92, 0.28)");
               torch.addColorStop(0.55, "rgba(188, 76, 28, 0.11)");
               torch.addColorStop(1, "rgba(0, 0, 0, 0)");
               ctx.fillStyle = torch;
               ctx.beginPath();
-              ctx.arc(cx, foot - th() * 0.35, tw() * 1.15 * flicker, 0, Math.PI * 2);
+              ctx.arc(hcx, hfoot - th() * 0.35, tw() * 1.15 * flicker, 0, Math.PI * 2);
               ctx.fill();
               const ring = 0.45 + 0.3 * Math.sin(time / 260);
               ctx.strokeStyle = `rgba(246, 216, 132, ${ring.toFixed(2)})`;
               ctx.lineWidth = 2;
               ctx.beginPath();
-              ctx.ellipse(cx, foot + 1, tw() * 0.24, th() * 0.22, 0, 0, Math.PI * 2);
+              ctx.ellipse(hcx, hfoot + 1, tw() * 0.24, th() * 0.22, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
             const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
             if (hero) {
               const bob = Math.sin(time / 260 + i * 1.4) * 2.2;
               // Faction fluttering pennant behind hero
-              const px = cx + (i === 0 ? -tw() * 0.24 : tw() * 0.24);
-              const py = foot - th() * 1.35 + bob;
+              const px = hcx + (i === 0 ? -tw() * 0.24 : tw() * 0.24);
+              const py = hfoot - th() * 1.35 + bob;
               const wave = Math.sin(time / 210 + i * 2) * 3.5;
               ctx.save();
               ctx.strokeStyle = "#d4a24c";
@@ -797,7 +845,7 @@ export function renderWorld(
               ctx.fill();
               ctx.restore();
               blit(ctx, hero, cx, foot + bob, th() * 1.9);
-              nameplate(ctx, cx, foot + 2, pl.hero.name);
+              nameplate(ctx, hcx, hfoot + 2, pl.hero.name);
             }
           }
         });
@@ -938,17 +986,21 @@ export function renderWorld(
         }
         const merch = merchantMap.get(tileKey);
         if (merch) {
+          const mp = smoothPos(`merch-${merch.id}`, x, y, dt);
+          const mIso = iso(mp.x, mp.y, cam);
+          const mcx = mIso.x;
+          const mfoot = mIso.y - liftOf(terrainAt(game, Math.round(mp.x), Math.round(mp.y))) + th() * 0.62;
           const glow = 0.32 + 0.16 * Math.sin(time / 290 + x + y);
           ctx.fillStyle = `rgba(251, 191, 36, ${glow.toFixed(2)})`;
           ctx.beginPath();
-          ctx.ellipse(cx, foot, tw() * 0.28, th() * 0.2, 0, 0, Math.PI * 2);
+          ctx.ellipse(mcx, mfoot, tw() * 0.28, th() * 0.2, 0, 0, Math.PI * 2);
           ctx.fill();
           const mbob = Math.sin(time / 340 + x) * 1.8;
           const caravanImg = sheet("/game/merchant-caravan.png");
           if (caravanImg) {
             const cw = tw() * 0.72;
             const ch = cw * (caravanImg.height / Math.max(1, caravanImg.width));
-            ctx.drawImage(caravanImg, cx - cw / 2, foot - ch * 0.86 + mbob, cw, ch);
+            ctx.drawImage(caravanImg, mcx - cw / 2, mfoot - ch * 0.86 + mbob, cw, ch);
           } else {
             ctx.fillStyle = "#5c2d16";
             ctx.strokeStyle = "#fbbf24";
@@ -962,7 +1014,7 @@ export function renderWorld(
             ctx.textAlign = "center";
             ctx.fillText("⚖", cx, foot - th() * 0.22 + mbob);
           }
-          nameplate(ctx, cx, foot + 2, `⚖ ${merch.name} (-${merch.discountPct}%)`);
+          nameplate(ctx, mcx, mfoot + 2, `⚖ ${merch.name} (-${merch.discountPct}%)`);
         }
         const lord = game.lord;
         if (lord?.alive && lord.x === x && lord.y === y && (live || lord.stance !== "foe")) {
@@ -1008,6 +1060,24 @@ export function renderWorld(
     ctx.lineTo(rx + viewW * 0.22 + 95, viewH);
     ctx.lineTo(rx + viewW * 0.22 - 95, viewH);
     ctx.closePath();
+    ctx.fill();
+  }
+  // Ambient Dark-Fantasy x Cyberpunk x Steampunk drifting embers & cyan rune sparks (<=22 budget)
+  for (let i = 0; i < AMBIENT_COUNT; i++) {
+    const px = ((ambX[i] + (time / 1000) * ambVx[i]) % 1 + 1) % 1 * viewW;
+    const py = ((ambY[i] + (time / 1000) * ambVy[i]) % 1 + 1) % 1 * viewH;
+    const pulse = 0.25 + 0.45 * Math.abs(Math.sin(time / 700 + i * 1.3));
+    const kind = ambKind[i];
+    ctx.fillStyle =
+      kind === 0
+        ? `rgba(251, 191, 36, ${(pulse * 0.7).toFixed(2)})`
+        : kind === 1
+          ? `rgba(56, 189, 248, ${(pulse * 0.65).toFixed(2)})`
+          : isBloodMoon
+            ? `rgba(244, 63, 94, ${(pulse * 0.75).toFixed(2)})`
+            : `rgba(203, 180, 152, ${(pulse * 0.45).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, ambSize[i], 0, Math.PI * 2);
     ctx.fill();
   }
   // Low-lying atmospheric mist wisps
