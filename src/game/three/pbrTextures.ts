@@ -21,7 +21,7 @@ export interface PbrMaterialMaps {
 }
 
 const cache = new Map<string, PbrMaterialMaps>();
-const bloodCache: CanvasTexture[] = [];
+const bloodCache = new Map<string, CanvasTexture>();
 let envMapCache: WeakMap<WebGLRenderer, Texture> = new WeakMap();
 
 /** Deterministic PRNG for crisp, reproducible procedural textures. */
@@ -79,31 +79,16 @@ export function getProceduralPbr(
   const [rc, rctx] = roughPair;
   const rand = mulberry32(kind.length * 9973 + kind.charCodeAt(0) * 131);
 
-  if (kind === "steel_player" || kind === "steel_enemy" || kind === "brass") {
-    const base =
-      kind === "steel_player"
-        ? "#34465a"
-        : kind === "steel_enemy"
-          ? "#47272e"
-          : "#b58b42";
-    const hi =
-      kind === "steel_player"
-        ? "#5b7794"
-        : kind === "steel_enemy"
-          ? "#723a44"
-          : "#e3c173";
-    const lo =
-      kind === "steel_player"
-        ? "#18212b"
-        : kind === "steel_enemy"
-          ? "#211014"
-          : "#57401a";
+  if (kind !== "wood") {
+    const base = "#b58b42";
+    const hi = "#e3c173";
+    const lo = "#57401a";
 
     actx.fillStyle = base;
     actx.fillRect(0, 0, size, size);
     bctx.fillStyle = "#808080";
     bctx.fillRect(0, 0, size, size);
-    rctx.fillStyle = kind === "brass" ? "#545454" : "#686868";
+    rctx.fillStyle = "#545454";
     rctx.fillRect(0, 0, size, size);
 
     // Hammered dimples & metallic patina
@@ -190,111 +175,6 @@ export function getProceduralPbr(
         bctx.fill();
       }
     }
-  } else if (kind === "stone" || kind === "terrain_detail") {
-    actx.fillStyle = kind === "stone" ? "#4c5059" : "#808080";
-    actx.fillRect(0, 0, size, size);
-    bctx.fillStyle = "#7a7a7a";
-    bctx.fillRect(0, 0, size, size);
-    rctx.fillStyle = "#c8c8c8";
-    rctx.fillRect(0, 0, size, size);
-
-    // Coarse rock speckles & strata
-    for (let i = 0; i < 1600; i++) {
-      const x = rand() * size;
-      const y = rand() * size;
-      const s = 1.5 + rand() * 5.5;
-      const v = Math.floor(45 + rand() * 95);
-      actx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
-      actx.globalAlpha = 0.25;
-      actx.fillRect(x, y, s, s * (0.6 + rand() * 0.9));
-
-      const bv = Math.floor(70 + rand() * 140);
-      bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
-      bctx.globalAlpha = 0.28;
-      bctx.fillRect(x, y, s, s);
-
-      const rv = Math.floor(150 + rand() * 95);
-      rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
-      rctx.globalAlpha = 0.22;
-      rctx.fillRect(x, y, s * 1.4, s * 1.4);
-    }
-
-    // Cracks & mortar joints
-    actx.globalAlpha = 0.45;
-    bctx.globalAlpha = 0.65;
-    for (let c = 0; c < (kind === "stone" ? 18 : 10); c++) {
-      let x = rand() * size;
-      let y = rand() * size;
-      actx.strokeStyle = "#1a1c22";
-      actx.lineWidth = 1.2 + rand() * 1.5;
-      bctx.strokeStyle = "#181818";
-      bctx.lineWidth = 2;
-      actx.beginPath();
-      bctx.beginPath();
-      actx.moveTo(x, y);
-      bctx.moveTo(x, y);
-      for (let s = 0; s < 5; s++) {
-        x += (rand() - 0.5) * 44;
-        y += (rand() - 0.5) * 44;
-        actx.lineTo(x, y);
-        bctx.lineTo(x, y);
-      }
-      actx.stroke();
-      bctx.stroke();
-    }
-  } else if (kind === "fur" || kind === "scales") {
-    actx.fillStyle = kind === "fur" ? "#3b3532" : "#242c33";
-    actx.fillRect(0, 0, size, size);
-    bctx.fillStyle = "#686868";
-    bctx.fillRect(0, 0, size, size);
-    rctx.fillStyle = kind === "fur" ? "#d4d4d4" : "#808080";
-    rctx.fillRect(0, 0, size, size);
-
-    if (kind === "fur") {
-      for (let i = 0; i < 1200; i++) {
-        const x = rand() * size;
-        const y = rand() * size;
-        const len = 8 + rand() * 18;
-        const luma = Math.floor(38 + rand() * 56);
-        actx.strokeStyle = `rgb(${luma + 8},${luma + 3},${luma})`;
-        actx.lineWidth = 1 + rand() * 1.5;
-        actx.globalAlpha = 0.55;
-        actx.beginPath();
-        actx.moveTo(x, y);
-        actx.lineTo(x + (rand() - 0.5) * 5, y + len);
-        actx.stroke();
-
-        bctx.strokeStyle = rand() > 0.4 ? "#b4b4b4" : "#404040";
-        bctx.globalAlpha = 0.4;
-        bctx.beginPath();
-        bctx.moveTo(x, y);
-        bctx.lineTo(x + (rand() - 0.5) * 4, y + len);
-        bctx.stroke();
-      }
-    } else {
-      // Reptilian/draconic scales
-      for (let row = 0; row < 16; row++) {
-        for (let col = 0; col < 16; col++) {
-          const cx = col * 16 + (row % 2) * 8;
-          const cy = row * 16;
-          actx.fillStyle = rand() > 0.5 ? "#2e3942" : "#1d242b";
-          actx.strokeStyle = "#0e1217";
-          actx.lineWidth = 1.5;
-          actx.beginPath();
-          actx.arc(cx, cy, 9, 0, Math.PI * 2);
-          actx.fill();
-          actx.stroke();
-
-          bctx.fillStyle = "#b8b8b8";
-          bctx.strokeStyle = "#202020";
-          bctx.lineWidth = 2;
-          bctx.beginPath();
-          bctx.arc(cx, cy, 8, 0, Math.PI * 2);
-          bctx.fill();
-          bctx.stroke();
-        }
-      }
-    }
   } else {
     // Weathered timber / barrel staves
     actx.fillStyle = "#523825";
@@ -332,28 +212,60 @@ export function getProceduralPbr(
   return maps;
 }
 
+export type DecalTintKind = "blood" | "ichor" | "oil" | "sparks" | "psionic";
+
+function shadeHex(hex: number, factor: number): string {
+  const r = Math.min(255, Math.max(0, Math.round(((hex >> 16) & 0xff) * factor)));
+  const g = Math.min(255, Math.max(0, Math.round(((hex >> 8) & 0xff) * factor)));
+  const b = Math.min(255, Math.max(0, Math.round((hex & 0xff) * factor)));
+  return "#" + ((r << 16) | (g << 8) | b).toString(16).padStart(6, "0");
+}
+
 /**
- * Generates 3 organic high-contrast blood/ichor splatter decal textures.
- * Used with low roughness (0.14) on the 3D terrain so blood catches key/rim specular light.
+ * Generates 3 organic high-contrast blood / bio-ichor / scorched-oil / psionic-rift decal textures.
+ * Used with low roughness (0.14) on the 3D terrain so splatters catch key/rim specular light.
  */
-export function getBloodDecalTexture(variantIndex: number, tint: "blood" | "ichor" | "oil" = "blood"): CanvasTexture | null {
+export function getBloodDecalTexture(
+  variantIndex: number,
+  tint: DecalTintKind = "blood",
+  customHex?: number
+): CanvasTexture | null {
   const idx = ((variantIndex % 3) + 3) % 3;
-  const cacheIdx = idx + (tint === "ichor" ? 3 : tint === "oil" ? 6 : 0);
-  if (bloodCache[cacheIdx]) return bloodCache[cacheIdx];
+  const key = `${tint}:${idx}:${customHex ?? 0}`;
+  const cached = bloodCache.get(key);
+  if (cached) return cached;
 
   const pair = makeCanvas(256);
   if (!pair) return null;
   const [c, ctx] = pair;
-  const rand = mulberry32(4109 + cacheIdx * 7919);
+  const rand = mulberry32(4109 + idx * 7919 + (customHex ?? 0) * 13);
 
-  const coreCol =
-    tint === "blood" ? "#450307" : tint === "ichor" ? "#260521" : "#0b0b0d";
-  const midCol =
-    tint === "blood" ? "#7f0a12" : tint === "ichor" ? "#5a1047" : "#1a1c20";
-  const edgeCol =
-    tint === "blood" ? "#a8131d" : tint === "ichor" ? "#841f6c" : "#2e3138";
+  let coreCol: string;
+  let midCol: string;
+  let edgeCol: string;
 
-  // Irregular coagulated central pool
+  if (tint === "blood") {
+    coreCol = "#450307";
+    midCol = "#7f0a12";
+    edgeCol = "#a8131d";
+  } else if (tint === "ichor") {
+    const h = customHex ?? 0x76e822;
+    coreCol = shadeHex(h, 0.32);
+    midCol = shadeHex(h, 0.68);
+    edgeCol = shadeHex(h, 1.05);
+  } else if (tint === "psionic") {
+    const h = customHex ?? 0xa855f7;
+    coreCol = "#0c0618";
+    midCol = shadeHex(h, 0.65);
+    edgeCol = shadeHex(h, 1.15);
+  } else {
+    // sparks / oil: scorched black oil slick with molten ember rim
+    coreCol = "#0b0b0d";
+    midCol = "#1f1916";
+    edgeCol = customHex ? shadeHex(customHex, 0.78) : "#b45309";
+  }
+
+  // Irregular coagulated central pool / scorch mark
   const cx = 128;
   const cy = 128;
   const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 86);
@@ -364,10 +276,10 @@ export function getBloodDecalTexture(variantIndex: number, tint: "blood" | "icho
 
   ctx.fillStyle = grad;
   ctx.beginPath();
-  const lobes = 16;
+  const lobes = tint === "psionic" ? 12 : 16;
   for (let i = 0; i <= lobes; i++) {
     const a = (i / lobes) * Math.PI * 2;
-    const r = 46 + rand() * 38;
+    const r = (tint === "psionic" ? 40 : 46) + rand() * (tint === "psionic" ? 46 : 38);
     const px = cx + Math.cos(a) * r;
     const py = cy + Math.sin(a) * r;
     if (i === 0) ctx.moveTo(px, py);
@@ -376,19 +288,20 @@ export function getBloodDecalTexture(variantIndex: number, tint: "blood" | "icho
   ctx.closePath();
   ctx.fill();
 
-  // Directional arterial streaks & satellite droplets
-  for (let i = 0; i < 38; i++) {
+  // Directional arterial streaks / rift fractures / satellite droplets
+  const streakCount = tint === "psionic" ? 28 : 38;
+  for (let i = 0; i < streakCount; i++) {
     const a = rand() * Math.PI * 2;
     const dist = 34 + rand() * 82;
     const px = cx + Math.cos(a) * dist;
     const py = cy + Math.sin(a) * dist;
-    const rx = 2.5 + rand() * 11;
-    const ry = rx * (0.45 + rand() * 0.65);
+    const rx = tint === "psionic" ? 6 + rand() * 16 : 2.5 + rand() * 11;
+    const ry = tint === "psionic" ? 1.4 + rand() * 2.2 : rx * (0.45 + rand() * 0.65);
 
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(a);
-    ctx.fillStyle = rand() > 0.35 ? midCol : coreCol;
+    ctx.fillStyle = rand() > 0.35 ? midCol : edgeCol;
     ctx.globalAlpha = 0.72 + rand() * 0.25;
     ctx.beginPath();
     ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
@@ -399,7 +312,7 @@ export function getBloodDecalTexture(variantIndex: number, tint: "blood" | "icho
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.needsUpdate = true;
-  bloodCache[cacheIdx] = tex;
+  bloodCache.set(key, tex);
   return tex;
 }
 

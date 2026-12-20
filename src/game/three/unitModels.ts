@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  Color,
   ConeGeometry,
   CylinderGeometry,
   DodecahedronGeometry,
@@ -18,6 +19,13 @@ import { AnimationMixer, RepeatWrapping, SRGBColorSpace, TextureLoader } from "t
 import { getContactShadowTexture } from "./core";
 import { instantiateBarrelPropGlb, instantiateUnitGlb, type RiggedModelInstance } from "./gltfAssets";
 import { getProceduralPbr } from "./pbrTextures";
+import {
+  resolveUnitFaction9,
+  type Faction9Id,
+  type Faction9Profile,
+  type FactionVfxType,
+  type SilhouetteStyle9,
+} from "../world/factions9";
 
 export type UnitAnimKind = "idle" | "walk" | "lunge" | "shoot" | "cast" | "hit" | "dead";
 
@@ -42,7 +50,10 @@ export interface UnitRig3D {
   moveT: number;
   moveDur: number;
   heightHint: number;
-  goreType: "blood" | "ichor" | "oil";
+  factionId: Faction9Id;
+  goreType: FactionVfxType;
+  vfxHex: number;
+  vfxSecondaryHex: number;
   phaseOffset: number;
   glb?: RiggedModelInstance;
   mixer?: AnimationMixer | null;
@@ -87,14 +98,6 @@ function buildSharedGeometries() {
   ];
   const helm = new LatheGeometry(helmPts, 10);
 
-  // Sculpted Gothic Heater Shield (faceted hexagonal tapered plate)
-  const shield = new CylinderGeometry(0.32, 0.16, 0.78, 6);
-  shield.scale(1.0, 1.0, 0.22);
-
-  // Sculpted Plasma Halberd Blade (tapered curved axe-head)
-  const axeBlade = new CylinderGeometry(0.26, 0.16, 0.48, 5);
-  axeBlade.scale(0.18, 1.0, 1.25);
-
   // Sweeping Articulated Wyrm Wing (tapered draconic wing foil)
   const wing = new ConeGeometry(0.75, 1.48, 4);
   wing.rotateZ(-Math.PI / 2.4);
@@ -131,41 +134,24 @@ function buildSharedGeometries() {
     cuirass,
     greave,
     helm,
-    shield,
-    axeBlade,
     wing,
     barrel,
     pillar,
     pauldron: new SphereGeometry(0.22, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65),
-    cloak: new ConeGeometry(0.42, 1.05, 7, 1, true),
-    shaft: new CylinderGeometry(0.032, 0.038, 1.9, 8),
     shortShaft: new CylinderGeometry(0.03, 0.035, 1.15, 8),
-    bowArc: new TorusGeometry(0.48, 0.035, 6, 14, Math.PI * 1.1),
     visor: new BoxGeometry(0.24, 0.055, 0.12),
     orb: new OctahedronGeometry(0.16, 1),
     runeRing: new TorusGeometry(0.44, 0.032, 6, 20),
     beastTorso: new CylinderGeometry(0.28, 0.24, 1.05, 10),
-    beastSnout: new ConeGeometry(0.16, 0.42, 7),
-    beastLeg: new CylinderGeometry(0.075, 0.055, 0.56, 7),
     horn: new ConeGeometry(0.055, 0.34, 6),
     hoop: new TorusGeometry(0.41, 0.025, 6, 16),
     rubble: new DodecahedronGeometry(0.26, 0),
-    automatonHull: new CylinderGeometry(0.44, 0.38, 0.96, 12),
-    automatonDome: new SphereGeometry(0.43, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-    bladeLong: new BoxGeometry(0.05, 1.25, 0.13),
-    rifleBarrel: new CylinderGeometry(0.042, 0.055, 1.15, 8),
   };
 }
 
 function getGeo() {
   if (!_geo) _geo = buildSharedGeometries();
   return _geo;
-}
-
-function goreTypeOf(unitId: string): "blood" | "ichor" | "oil" {
-  if (/automaton/i.test(unitId)) return "oil";
-  if (/wyrm|wolf/i.test(unitId)) return "ichor";
-  return "blood";
 }
 
 function addShadowMesh(m: Mesh, parent: Group): Mesh {
@@ -175,7 +161,151 @@ function addShadowMesh(m: Mesh, parent: Group): Mesh {
   return m;
 }
 
-export function createUnitRig3D(unitId: string, side: 0 | 1): UnitRig3D {
+/**
+ * Sculpted, grounded PBR 3D silhouette attachments for all 9 Kronmark factions
+ * (local rig space y = 1.32..2.44 so feet remain strictly at y = 0).
+ */
+export function createFactionSilhouetteAttachment(
+  style: SilhouetteStyle9,
+  primaryHex: number,
+  accentHex: number,
+  metalness: number,
+  roughness: number
+): Group {
+  const g = getGeo();
+  const group = new Group();
+  group.name = "faction9-silhouette";
+
+  const armorMat = new MeshStandardMaterial({
+    color: primaryHex,
+    metalness: Math.min(0.95, metalness + 0.06),
+    roughness: Math.max(0.16, roughness - 0.05),
+    envMapIntensity: 1.5,
+  });
+  const trimMat = new MeshStandardMaterial({
+    color: accentHex,
+    metalness: 0.78,
+    roughness: 0.28,
+    emissive: accentHex,
+    emissiveIntensity: 0.35,
+    envMapIntensity: 1.6,
+  });
+  const glowMat = new MeshStandardMaterial({
+    color: accentHex,
+    emissive: accentHex,
+    emissiveIntensity: 2.35,
+    roughness: 0.16,
+    metalness: 0.15,
+  });
+
+  const put = (
+    geo: Mesh["geometry"],
+    mat: MeshStandardMaterial,
+    p: [number, number, number],
+    s: [number, number, number],
+    r?: [number, number, number],
+    shadow = true
+  ) => {
+    const m = new Mesh(geo, mat);
+    m.position.set(p[0], p[1], p[2]);
+    m.scale.set(s[0], s[1], s[2]);
+    if (r) m.rotation.set(r[0], r[1], r[2]);
+    if (shadow) addShadowMesh(m, group);
+    else group.add(m);
+  };
+
+  if (style === "imperial_crest") {
+    for (const s of [-1, 1]) {
+      put(g.pauldron, armorMat, [s * 0.36, 1.66, -0.02], [1.18, 0.9, 1.12], [0, 0, -s * 0.38]);
+      put(g.horn, trimMat, [s * 0.44, 1.76, -0.06], [0.55, 0.42, 0.55], [0, 0, -s * 0.52]);
+    }
+    put(g.shortShaft, trimMat, [0, 1.98, -0.22], [0.7, 0.62, 0.7]);
+    put(g.orb, glowMat, [0, 2.36, -0.22], [0.55, 0.85, 0.55], undefined, false);
+  } else if (style === "psionic_conduit") {
+    put(g.orb, armorMat, [0, 1.72, -0.26], [0.9, 1.45, 0.75]);
+    for (const s of [-1, 1]) {
+      put(g.shortShaft, armorMat, [s * 0.32, 1.96, -0.24], [0.6, 0.56, 0.6], [0, 0, -s * 0.48]);
+      put(g.orb, glowMat, [s * 0.48, 2.22, -0.24], [0.58, 0.58, 0.58], undefined, false);
+    }
+    put(g.runeRing, glowMat, [0, 2.08, -0.28], [0.65, 0.65, 0.65], undefined, false);
+  } else if (style === "steam_pauldron") {
+    put(g.barrel, armorMat, [0, 1.32, -0.28], [0.75, 0.68, 0.56]);
+    for (const s of [-1, 1]) {
+      put(g.shortShaft, trimMat, [s * 0.24, 1.96, -0.26], [1.15, 0.68, 1.15], [0, 0, -s * 0.16]);
+      put(g.orb, glowMat, [s * 0.29, 2.34, -0.26], [0.52, 0.42, 0.52], undefined, false);
+      put(g.pauldron, trimMat, [s * 0.39, 1.66, 0], [1.25, 0.92, 1.15], [0, 0, -s * 0.32]);
+    }
+  } else if (style === "feral_trophies") {
+    put(g.pauldron, armorMat, [0, 1.64, -0.06], [2.1, 0.72, 1.35]);
+    for (const s of [-1, 1]) {
+      put(g.horn, trimMat, [s * 0.38, 1.88, -0.1], [0.55, 0.68, 0.55], [-0.22, 0, -s * 0.58]);
+      put(g.horn, trimMat, [s * 0.24, 1.96, -0.2], [0.45, 0.52, 0.45], [-0.35, 0, -s * 0.26]);
+    }
+  } else if (style === "neon_visor") {
+    put(g.runeRing, armorMat, [0, 1.72, -0.02], [0.76, 0.76, 1.4], [Math.PI / 2, 0, 0]);
+    put(g.visor, glowMat, [0, 2.02, 0.17], [1.35, 1.18, 1.15], undefined, false);
+    for (const s of [-1, 1]) {
+      put(g.shortShaft, armorMat, [s * 0.22, 2.18, -0.14], [0.42, 0.48, 0.42], [0, 0, -s * 0.22]);
+      put(g.orb, glowMat, [s * 0.28, 2.44, -0.14], [0.36, 0.36, 0.36], undefined, false);
+    }
+  } else if (style === "zealot_halo") {
+    put(g.runeRing, armorMat, [0, 2.05, -0.22], [0.86, 0.86, 0.86]);
+    for (let i = 0; i < 7; i++) {
+      const a = -0.47 + (i / 6) * 4.08;
+      put(g.horn, trimMat, [Math.cos(a) * 0.42, 2.05 + Math.sin(a) * 0.42, -0.22], [0.34, 0.36, 0.34], [0, 0, a - Math.PI / 2]);
+    }
+    put(g.orb, glowMat, [0, 1.72, -0.24], [0.42, 0.65, 0.42], undefined, false);
+  } else if (style === "chitin_spines") {
+    for (let i = 0; i < 6; i++) {
+      const s = i % 2 === 0 ? -1 : 1;
+      const t = i >> 1;
+      put(g.horn, armorMat, [s * (0.18 + t * 0.11), 1.72 + (2 - t) * 0.14, -0.2 - t * 0.04], [1.05 - t * 0.14, 1.45 - t * 0.18, 1.05 - t * 0.14], [-0.52 - t * 0.12, 0, -s * (0.34 + t * 0.24)]);
+      if (t < 2) put(g.orb, glowMat, [s * (0.15 + t * 0.1), 1.66 + (1 - t) * 0.18, -0.24], [0.36, 0.28, 0.36], undefined, false);
+    }
+  } else if (style === "spore_growths") {
+    for (const [px, py, pz, sc] of [[-0.32, 1.76, -0.14, 0.92], [0.34, 1.82, -0.16, 1.05], [-0.14, 1.98, -0.26, 0.78], [0.16, 1.62, -0.28, 0.85], [0, 2.08, -0.24, 0.68]]) {
+      put(g.pauldron, armorMat, [px, py, pz], [sc * 0.95, sc * 0.58, sc * 0.95], [-0.35, px * 1.4, -px * 0.6]);
+      put(g.orb, glowMat, [px, py - 0.05, pz + 0.04], [sc * 0.46, sc * 0.46, sc * 0.46], undefined, false);
+    }
+  } else {
+    put(g.orb, glowMat, [0, 2.18, -0.26], [0.55, 0.95, 0.55], undefined, false);
+    for (let i = 0; i < 5; i++) {
+      const a = -0.35 + (i / 4) * 3.84;
+      put(g.orb, armorMat, [Math.cos(a) * 0.46, 1.96 + Math.sin(a) * 0.42, -0.26], [0.42, 0.88, 0.36], [0.18, i * 0.5, a - Math.PI / 2]);
+    }
+  }
+
+  return group;
+}
+
+function applyFaction9PbrToObject(root: Group, faction: Faction9Profile) {
+  const tint = new Color(faction.primaryHex);
+  const emissive = new Color(faction.emissiveHex);
+  root.traverse((obj) => {
+    const m = obj as Mesh;
+    if (!m.isMesh) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    const next = mats.map((orig) => {
+      const mat = orig.clone() as MeshStandardMaterial;
+      if (mat.color) mat.color.lerp(tint, 0.62);
+      if (mat.emissive) {
+        mat.emissive.copy(emissive);
+        mat.emissiveIntensity = 0.42;
+      }
+      if (typeof mat.metalness === "number") {
+        mat.metalness = faction.metalness;
+      }
+      if (typeof mat.roughness === "number") {
+        mat.roughness = faction.roughness;
+      }
+      mat.needsUpdate = true;
+      return mat;
+    });
+    m.material = Array.isArray(m.material) ? next : next[0];
+  });
+}
+
+export function createUnitRig3D(unitId: string, side: 0 | 1, factionId?: Faction9Id | string): UnitRig3D {
   const g = getGeo();
   const root = new Group();
   const body = new Group();
@@ -187,58 +317,31 @@ export function createUnitRig3D(unitId: string, side: 0 | 1): UnitRig3D {
   root.add(body);
 
   const isPlayer = side === 0;
-  const steelPbr = getProceduralPbr(isPlayer ? "steel_player" : "steel_enemy", 1, 1);
-  const brassPbr = getProceduralPbr("brass", 1, 1);
-  const furPbr = getProceduralPbr("fur", 2, 2);
-  const scalePbr = getProceduralPbr("scales", 2, 2);
-
+  const faction = resolveUnitFaction9(unitId, side, factionId);
   const armorMat = new MeshStandardMaterial({
-    map: steelPbr?.map ?? undefined,
-    bumpMap: steelPbr?.bumpMap ?? undefined,
-    bumpScale: 0.05,
-    roughnessMap: steelPbr?.roughnessMap ?? undefined,
-    color: isPlayer ? 0xb7cde3 : 0xd999a3,
-    roughness: 0.38,
-    metalness: 0.78,
+    color: faction.primaryHex,
+    roughness: faction.roughness,
+    metalness: faction.metalness,
   });
-
   const trimMat = new MeshStandardMaterial({
-    map: brassPbr?.map ?? undefined,
-    bumpMap: brassPbr?.bumpMap ?? undefined,
-    bumpScale: 0.04,
-    roughnessMap: brassPbr?.roughnessMap ?? undefined,
-    color: isPlayer ? 0xe5c176 : 0xb04843,
+    color: faction.accentHex,
     roughness: 0.32,
     metalness: 0.85,
   });
-
-  const clothMat = new MeshStandardMaterial({
-    color: isPlayer ? 0x1b334f : 0x57131d,
-    roughness: 0.85,
-    metalness: 0.08,
-  });
-
   const furMat = new MeshStandardMaterial({
-    map: furPbr?.map ?? undefined,
-    bumpMap: furPbr?.bumpMap ?? undefined,
-    bumpScale: 0.07,
     color: isPlayer ? 0x7a8594 : 0x4f433d,
     roughness: 0.88,
     metalness: 0.08,
   });
-
   const scaleMat = new MeshStandardMaterial({
-    map: scalePbr?.map ?? undefined,
-    bumpMap: scalePbr?.bumpMap ?? undefined,
-    bumpScale: 0.08,
     color: isPlayer ? 0x4d6b80 : 0x6b2833,
     roughness: 0.45,
     metalness: 0.42,
   });
 
   const glowMat = new MeshStandardMaterial({
-    color: isPlayer ? 0x5ce1ff : 0xff6b35,
-    emissive: isPlayer ? 0x38bdf8 : 0xef4444,
+    color: faction.accentHex,
+    emissive: faction.vfxHex,
     emissiveIntensity: 2.1,
     roughness: 0.18,
     metalness: 0.1,
@@ -258,347 +361,44 @@ export function createUnitRig3D(unitId: string, side: 0 | 1): UnitRig3D {
 
   let heightHint = 2.45;
 
+  // Compact grounded placeholder (strictly y = 0) while rigged CC0/MIT GLB loads async
   if (unitId === "wolf") {
-    // Articulated Quadruped Predator Beast (all 4 paws at y = 0)
     heightHint = 1.55;
     body.add(torso);
     torso.position.set(0, 0.56, 0);
-
     const bTorso = addShadowMesh(new Mesh(g.beastTorso, furMat), torso);
     bTorso.rotation.x = Math.PI / 2;
-    bTorso.scale.set(1.05, 1.05, 0.92);
-
-    // Armored spine ridge & mane
-    const mane = addShadowMesh(new Mesh(g.pauldron, armorMat), torso);
-    mane.scale.set(1.4, 1.1, 1.5);
-    mane.position.set(0, 0.16, 0.24);
-
-    // Sculpted Wolf Head & Snout
-    const head = addShadowMesh(new Mesh(g.helm, furMat), torso);
-    head.rotation.x = Math.PI / 2.2;
-    head.position.set(0, 0.12, 0.52);
-    const snout = addShadowMesh(new Mesh(g.beastSnout, furMat), torso);
-    snout.rotation.x = Math.PI / 2;
-    snout.position.set(0, 0.05, 0.86);
-
-    // Glowing predatory eyes
-    const eyeL = new Mesh(g.orb, glowMat);
-    eyeL.scale.setScalar(0.28);
-    eyeL.position.set(-0.1, 0.18, 0.7);
-    torso.add(eyeL);
-    const eyeR = eyeL.clone();
-    eyeR.position.x = 0.1;
-    torso.add(eyeR);
-
-    // Sweeping tail
-    const tail = addShadowMesh(new Mesh(g.beastSnout, furMat), torso);
-    tail.rotation.x = -Math.PI / 2.6;
-    tail.scale.set(0.8, 1.35, 0.8);
-    tail.position.set(0, 0.08, -0.68);
-
-    // 4 Grounded Legs (pivoted at hip y = 0.56, foot touches y = 0)
-    legL.position.set(-0.2, 0.56, 0.34);
-    legR.position.set(0.2, 0.56, 0.34);
-    const fl = addShadowMesh(new Mesh(g.beastLeg, furMat), legL);
-    fl.position.y = -0.28;
-    const fr = addShadowMesh(new Mesh(g.beastLeg, furMat), legR);
-    fr.position.y = -0.28;
-    const bl = addShadowMesh(new Mesh(g.beastLeg, furMat), legR);
-    bl.position.set(-0.4, -0.28, -0.72);
-    const br = addShadowMesh(new Mesh(g.beastLeg, furMat), legL);
-    br.position.set(0.4, -0.28, -0.72);
-    body.add(legL, legR);
-    weaponArm.position.set(0, 0.65, 0.65);
-    body.add(weaponArm);
   } else if (unitId === "wyrm") {
-    // Winged Grimdark Drake (grounded clawed legs at y = 0, sweeping beveled wings)
-    heightHint = 3.15;
+    heightHint = 3.05;
     body.add(torso);
-    torso.position.set(0, 0.78, 0);
-
-    const coreBody = addShadowMesh(new Mesh(g.beastTorso, scaleMat), torso);
-    coreBody.rotation.x = Math.PI / 2.5;
-    coreBody.scale.set(1.45, 1.35, 1.35);
-
-    // Horned Dragon Head
-    const neck = addShadowMesh(new Mesh(g.beastLeg, scaleMat), torso);
-    neck.scale.set(2.1, 1.4, 2.1);
-    neck.rotation.x = 0.45;
-    neck.position.set(0, 0.52, 0.52);
-
-    const skull = addShadowMesh(new Mesh(g.beastSnout, scaleMat), torso);
-    skull.scale.set(1.6, 1.5, 1.4);
-    skull.rotation.x = Math.PI / 1.9;
-    skull.position.set(0, 0.78, 0.96);
-
-    const hornL = addShadowMesh(new Mesh(g.horn, trimMat), torso);
-    hornL.rotation.x = -0.7;
-    hornL.rotation.z = 0.35;
-    hornL.position.set(-0.18, 0.98, 0.68);
-    const hornR = hornL.clone();
-    hornR.rotation.z = -0.35;
-    hornR.position.x = 0.18;
-    torso.add(hornR);
-
-    const mawGlow = new Mesh(g.orb, glowMat);
-    mawGlow.scale.setScalar(0.7);
-    mawGlow.position.set(0, 0.72, 1.06);
-    torso.add(mawGlow);
-
-    // Sweeping Articulated Wings (attached to offArm & weaponArm for flapping!)
-    weaponArm.position.set(0.32, 0.45, 0.05);
-    const wR = addShadowMesh(new Mesh(g.wing, scaleMat), weaponArm);
-    wR.rotation.y = -0.35;
-    torso.add(weaponArm);
-
-    offArm.position.set(-0.32, 0.45, 0.05);
-    const wL = addShadowMesh(new Mesh(g.wing, scaleMat), offArm);
-    wL.scale.x = -1;
-    wL.rotation.y = 0.35;
-    torso.add(offArm);
-
-    // Heavy clawed legs planted at y = 0
-    legL.position.set(-0.36, 0.78, 0.12);
-    legR.position.set(0.36, 0.78, 0.12);
-    const clL = addShadowMesh(new Mesh(g.greave, scaleMat), legL);
-    clL.scale.set(1.5, 1.35, 1.5);
-    clL.position.y = -0.78;
-    const clR = addShadowMesh(new Mesh(g.greave, scaleMat), legR);
-    clR.scale.set(1.5, 1.35, 1.5);
-    clR.position.y = -0.78;
-    body.add(legL, legR);
-
-    // Barbed tail
-    const tail = addShadowMesh(new Mesh(g.horn, scaleMat), torso);
-    tail.scale.set(2.4, 3.6, 2.4);
-    tail.rotation.x = -Math.PI / 2.2;
-    tail.position.set(0, -0.1, -1.02);
-  } else if (unitId === "rider") {
-    // Armored Warhorse + Imperial Lancer Knight (all 4 hooves planted at y = 0)
-    heightHint = 2.85;
-    body.add(torso);
-    torso.position.set(0, 0.78, 0);
-
-    const horseBody = addShadowMesh(new Mesh(g.beastTorso, armorMat), torso);
-    horseBody.rotation.x = Math.PI / 2;
-    horseBody.scale.set(1.25, 1.25, 1.15);
-
-    const barding = addShadowMesh(new Mesh(g.pauldron, trimMat), torso);
-    barding.scale.set(1.65, 1.2, 2.1);
-    barding.position.set(0, 0.14, 0.25);
-
-    const horseNeck = addShadowMesh(new Mesh(g.beastLeg, armorMat), torso);
-    horseNeck.scale.set(1.8, 1.2, 1.8);
-    horseNeck.rotation.x = 0.4;
-    horseNeck.position.set(0, 0.4, 0.62);
-
-    const horseHead = addShadowMesh(new Mesh(g.beastSnout, trimMat), torso);
-    horseHead.scale.set(1.25, 1.2, 1.25);
-    horseHead.rotation.x = Math.PI / 1.65;
-    horseHead.position.set(0, 0.62, 0.88);
-
-    // Knight Torso in Saddle
-    const kTorso = addShadowMesh(new Mesh(g.cuirass, armorMat), torso);
-    kTorso.position.set(0, 0.28, -0.05);
-    kTorso.scale.setScalar(0.95);
-    const kHelm = addShadowMesh(new Mesh(g.helm, trimMat), torso);
-    kHelm.position.set(0, 1.02, -0.05);
-    const kVisor = new Mesh(g.visor, glowMat);
-    kVisor.position.set(0, 1.22, 0.12);
-    torso.add(kVisor);
-
-    // Couched Plasma Lance
-    weaponArm.position.set(0.36, 0.78, 0.08);
-    const lance = addShadowMesh(new Mesh(g.shaft, trimMat), weaponArm);
-    lance.rotation.x = Math.PI / 2.2;
-    lance.position.set(0, 0, 0.65);
-    const tip = addShadowMesh(new Mesh(g.horn, glowMat), weaponArm);
-    tip.rotation.x = Math.PI / 2.2;
-    tip.scale.set(1.2, 1.6, 1.2);
-    tip.position.set(0, 0.18, 1.65);
-    torso.add(weaponArm);
-
-    // Shield on off-hand
-    offArm.position.set(-0.34, 0.76, 0.08);
-    const shd = addShadowMesh(new Mesh(g.shield, trimMat), offArm);
-    shd.scale.setScalar(0.82);
-    shd.rotation.y = -0.5;
-    torso.add(offArm);
-
-    // 4 Warhorse Legs (planted strictly at y = 0)
-    legL.position.set(-0.24, 0.78, 0.44);
-    legR.position.set(0.24, 0.78, 0.44);
-    const hfl = addShadowMesh(new Mesh(g.beastLeg, armorMat), legL);
-    hfl.scale.set(1.2, 1.4, 1.2);
-    hfl.position.y = -0.39;
-    const hfr = addShadowMesh(new Mesh(g.beastLeg, armorMat), legR);
-    hfr.scale.set(1.2, 1.4, 1.2);
-    hfr.position.y = -0.39;
-    const hbl = addShadowMesh(new Mesh(g.beastLeg, armorMat), legR);
-    hbl.scale.set(1.2, 1.4, 1.2);
-    hbl.position.set(-0.48, -0.39, -0.88);
-    const hbr = addShadowMesh(new Mesh(g.beastLeg, armorMat), legL);
-    hbr.scale.set(1.2, 1.4, 1.2);
-    hbr.position.set(0.48, -0.39, -0.88);
-    body.add(legL, legR);
-  } else if (unitId === "automaton" || unitId === "ogre") {
-    // Towering Heavy Juggernaut / War-Construct (1.35x scale, feet planted at y = 0)
-    const isAuto = unitId === "automaton";
-    heightHint = 3.0;
-    legL.position.set(-0.26, 0.72, 0);
-    legR.position.set(0.26, 0.72, 0);
-    const lL = addShadowMesh(new Mesh(g.greave, isAuto ? armorMat : furMat), legL);
-    lL.scale.set(1.55, 1.25, 1.55);
-    lL.position.y = -0.72;
-    const lR = addShadowMesh(new Mesh(g.greave, isAuto ? armorMat : furMat), legR);
-    lR.scale.set(1.55, 1.25, 1.55);
-    lR.position.y = -0.72;
-    body.add(legL, legR);
-
-    torso.position.set(0, 0.72, 0);
-    body.add(torso);
-
-    if (isAuto) {
-      const hull = addShadowMesh(new Mesh(g.automatonHull, armorMat), torso);
-      hull.position.y = 0.56;
-      const dome = addShadowMesh(new Mesh(g.automatonDome, trimMat), torso);
-      dome.position.y = 1.02;
-      const reactor = new Mesh(g.orb, glowMat);
-      reactor.scale.setScalar(1.3);
-      reactor.position.set(0, 0.62, 0.42);
-      torso.add(reactor);
-    } else {
-      const cMesh = addShadowMesh(new Mesh(g.cuirass, armorMat), torso);
-      cMesh.scale.set(1.6, 1.35, 1.55);
-      const head = addShadowMesh(new Mesh(g.helm, trimMat), torso);
-      head.scale.set(1.25, 1.1, 1.25);
-      head.position.set(0, 1.04, 0.08);
-      const eye = new Mesh(g.visor, glowMat);
-      eye.position.set(0, 1.24, 0.28);
-      torso.add(eye);
-    }
-
-    // Massive Pauldrons
-    const pL = addShadowMesh(new Mesh(g.pauldron, trimMat), torso);
-    pL.scale.set(1.7, 1.4, 1.7);
-    pL.position.set(-0.62, 0.96, 0);
-    const pR = pL.clone();
-    pR.position.x = 0.62;
-    torso.add(pR);
-
-    // Massive War-Maul / Plasma Cannon
-    weaponArm.position.set(0.64, 0.88, 0.05);
-    const maulShaft = addShadowMesh(new Mesh(g.shaft, trimMat), weaponArm);
-    maulShaft.rotation.x = 0.25;
-    maulShaft.position.set(0, 0.15, 0.28);
-    const maulHead = addShadowMesh(new Mesh(g.axeBlade, glowMat), weaponArm);
-    maulHead.scale.set(1.5, 1.45, 2.2);
-    maulHead.position.set(0, 0.88, 0.48);
-    torso.add(weaponArm);
+    torso.position.set(0, 1.15, 0);
+    const bTorso = addShadowMesh(new Mesh(g.beastTorso, scaleMat), torso);
+    bTorso.rotation.x = Math.PI / 2;
+    bTorso.scale.set(1.4, 1.4, 1.4);
   } else {
-    // Sculpted Grimdark Humanoid: pike, bow, bandit, alchemist, inquisitor (feet strictly at y = 0)
-    const isRanged = unitId === "bow" || unitId === "bandit";
-    const isCaster = unitId === "alchemist" || unitId === "inquisitor";
-    heightHint = isCaster ? 2.6 : 2.45;
-
-    // Grounded Articulated Greaves (y = 0 at sole)
-    legL.position.set(-0.16, 0.58, 0);
-    legR.position.set(0.16, 0.58, 0);
-    const lL = addShadowMesh(new Mesh(g.greave, armorMat), legL);
-    lL.position.y = -0.58;
-    const lR = addShadowMesh(new Mesh(g.greave, armorMat), legR);
-    lR.position.y = -0.58;
-    body.add(legL, legR);
-
+    heightHint = unitId === "automaton" ? 2.55 : 2.38;
+    body.add(legL, legR, torso);
+    legL.position.set(-0.16, 0, 0);
+    legR.position.set(0.16, 0, 0);
+    addShadowMesh(new Mesh(g.greave, armorMat), legL);
+    addShadowMesh(new Mesh(g.greave, armorMat), legR);
     torso.position.set(0, 0.58, 0);
-    body.add(torso);
-
-    // Sculpted Cuirass
     addShadowMesh(new Mesh(g.cuirass, armorMat), torso);
-
-    // Battle Cloak / Greatcoat behind
-    const cloak = addShadowMesh(new Mesh(g.cloak, clothMat), torso);
-    cloak.position.set(0, 0.34, -0.18);
-    cloak.rotation.x = 0.18;
-
-    // Gothic Pauldrons
-    const pL = addShadowMesh(new Mesh(g.pauldron, trimMat), torso);
-    pL.position.set(-0.34, 0.68, 0);
-    const pR = pL.clone();
-    pR.position.x = 0.34;
-    torso.add(pR);
-
-    // Visored Helm + Glowing Optic Slit
-    const helm = addShadowMesh(new Mesh(g.helm, trimMat), torso);
-    helm.position.set(0, 0.78, 0);
-    const visor = new Mesh(g.visor, glowMat);
-    visor.position.set(0, 0.98, 0.15);
-    torso.add(visor);
-
-    if (unitId === "inquisitor") {
-      // Haloed Iron Crown
-      const halo = addShadowMesh(new Mesh(g.runeRing, glowMat), torso);
-      halo.scale.setScalar(0.65);
-      halo.position.set(0, 1.18, -0.06);
-    }
-
-    // Weapon Arm & Off-Hand
-    weaponArm.position.set(0.36, 0.64, 0.04);
-    offArm.position.set(-0.34, 0.62, 0.08);
+    const head = addShadowMesh(new Mesh(g.helm, trimMat), torso);
+    head.position.set(0, 0.78, 0);
     torso.add(weaponArm, offArm);
-
-    if (isRanged) {
-      if (unitId === "bow") {
-        const bow = addShadowMesh(new Mesh(g.bowArc, trimMat), offArm);
-        bow.rotation.y = Math.PI / 2;
-        bow.rotation.z = -Math.PI * 0.55;
-        bow.position.set(0, 0, 0.28);
-        const arrow = addShadowMesh(new Mesh(g.shortShaft, glowMat), weaponArm);
-        arrow.rotation.x = Math.PI / 2;
-        arrow.position.set(-0.18, 0, 0.32);
-      } else {
-        const rifle = addShadowMesh(new Mesh(g.rifleBarrel, armorMat), weaponArm);
-        rifle.rotation.x = Math.PI / 2;
-        rifle.position.set(-0.08, -0.02, 0.45);
-        const muzzle = new Mesh(g.orb, glowMat);
-        muzzle.scale.setScalar(0.38);
-        muzzle.position.set(-0.08, -0.02, 1.02);
-        weaponArm.add(muzzle);
-      }
-    } else if (isCaster) {
-      if (unitId === "alchemist") {
-        const staff = addShadowMesh(new Mesh(g.shaft, trimMat), weaponArm);
-        staff.position.set(0, 0.16, 0.22);
-        const orb = addShadowMesh(new Mesh(g.orb, glowMat), weaponArm);
-        orb.scale.setScalar(1.1);
-        orb.position.set(0, 1.15, 0.22);
-        // Alchemical glass tank backpack
-        const tank = addShadowMesh(new Mesh(g.barrel, glowMat), torso);
-        tank.scale.set(0.45, 0.55, 0.45);
-        tank.position.set(0, 0.34, -0.28);
-      } else {
-        // Inquisitor Plasma Greatsword
-        const sword = addShadowMesh(new Mesh(g.bladeLong, glowMat), weaponArm);
-        sword.rotation.x = 0.32;
-        sword.position.set(0, 0.42, 0.38);
-      }
-    } else {
-      // Pike Guard / Blood Halberdier: Long Plasma Halberd + Beveled Heater Shield
-      const pole = addShadowMesh(new Mesh(g.shaft, trimMat), weaponArm);
-      pole.rotation.x = 0.18;
-      pole.position.set(0, 0.25, 0.22);
-      const blade = addShadowMesh(new Mesh(g.axeBlade, glowMat), weaponArm);
-      blade.position.set(0, 1.04, 0.42);
-      blade.rotation.y = Math.PI / 2;
-
-      const shield = addShadowMesh(new Mesh(g.shield, trimMat), offArm);
-      shield.position.set(-0.06, -0.04, 0.24);
-      shield.rotation.y = -0.35;
-      const boss = new Mesh(g.orb, glowMat);
-      boss.scale.setScalar(0.42);
-      boss.position.set(-0.06, -0.04, 0.3);
-      offArm.add(boss);
-    }
+    weaponArm.position.set(0.34, 0.62, 0);
+    offArm.position.set(-0.34, 0.62, 0);
+    const preAttach = createFactionSilhouetteAttachment(
+      faction.silhouetteStyle,
+      faction.primaryHex,
+      faction.accentHex,
+      faction.metalness,
+      faction.roughness
+    );
+    preAttach.scale.setScalar(0.68);
+    preAttach.position.y = -0.58;
+    torso.add(preAttach);
   }
 
   const facing: 1 | -1 = isPlayer ? 1 : -1;
@@ -628,7 +428,10 @@ export function createUnitRig3D(unitId: string, side: 0 | 1): UnitRig3D {
     moveT: 1,
     moveDur: 0.36,
     heightHint,
-    goreType: goreTypeOf(unitId),
+    factionId: faction.id,
+    goreType: faction.vfxType,
+    vfxHex: faction.vfxHex,
+    vfxSecondaryHex: faction.vfxSecondaryHex,
     phaseOffset: (unitId.charCodeAt(0) * 1.37 + side * 2.1) % (Math.PI * 2),
     glbLoaded: false,
   };
@@ -639,7 +442,19 @@ export function createUnitRig3D(unitId: string, side: 0 | 1): UnitRig3D {
     // Remove fallback primitive body children and mount the real rigged GLB strictly at y = 0
     while (body.children.length > 0) body.remove(body.children[0]);
     body.scale.setScalar(1.0);
+    applyFaction9PbrToObject(inst.group, faction);
     body.add(inst.group);
+    if (unitId !== "wolf" && unitId !== "wyrm") {
+      const attach = createFactionSilhouetteAttachment(
+        faction.silhouetteStyle,
+        faction.primaryHex,
+        faction.accentHex,
+        faction.metalness,
+        faction.roughness
+      );
+      attach.scale.setScalar(heightHint / 2.38);
+      body.add(attach);
+    }
     rig.glb = inst;
     rig.mixer = inst.mixer;
     rig.glbLoaded = true;

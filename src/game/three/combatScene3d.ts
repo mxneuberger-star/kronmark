@@ -34,6 +34,7 @@ import {
 } from "./arenaBuilder";
 import { resolveBiomeTheme3D } from "./biomeThemes";
 import { CombatVfxSystem } from "./combatVfx";
+import type { Faction9Id } from "../world/factions9";
 import {
   createKronmarkRenderer,
   disposeObject3D,
@@ -58,6 +59,7 @@ export interface CombatUnitSnapshot3D {
   col: number;
   row: number;
   alive: boolean;
+  factionId?: Faction9Id | string;
 }
 
 export interface CombatPropSnapshot3D {
@@ -271,7 +273,7 @@ export class CombatArena3D {
       const [wx, wy, wz] = gridToWorld(s.col, s.row, this.reliefAmp);
       let rig = this.units.get(s.key);
       if (!rig) {
-        rig = createUnitRig3D(s.unitId, s.side);
+        rig = createUnitRig3D(s.unitId, s.side, s.factionId);
         rig.root.position.set(wx, wy, wz);
         rig.fromX = wx;
         rig.fromZ = wz;
@@ -433,7 +435,9 @@ export class CombatArena3D {
         dirZ,
         target.goreType,
         opts.isCritOrKill,
-        ty
+        ty,
+        target.vfxHex,
+        target.vfxSecondaryHex
       );
       if (opts.kind === "spell") {
         this.vfx.spawnSpellBurst(tx, ty, tz, 0xa855f7, 22);

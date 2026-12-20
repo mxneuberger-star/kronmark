@@ -48,66 +48,31 @@ import {
 } from "./core";
 import { instantiateBarrelPropGlb, loadGlbAsset, type GlbModelKey } from "./gltfAssets";
 import { getGrimdarkEnvMap } from "./pbrTextures";
+import { createFactionSilhouetteAttachment } from "./unitModels";
+import {
+  FACTIONS_9,
+  mapPlayableToFaction9,
+  type Faction9Id,
+  type Faction9Profile,
+} from "../world/factions9";
 
 export interface TitleStage3DStats {
   glbLoaded: number;
   width: number;
   height: number;
   factionId: PlayableFactionId;
+  faction9Id: Faction9Id;
   isSoftwareGl: boolean;
 }
 
 export interface TitleStage3DOptions {
   canvas: HTMLCanvasElement;
   factionId: PlayableFactionId;
+  faction9Id?: Faction9Id;
   originId: HeroOriginId;
   quality?: GfxQuality;
   reducedMotion?: boolean;
 }
-
-interface FactionPalette3D {
-  modelKey: GlbModelKey;
-  armorTint: number;
-  emissive: number;
-  rimHex: number;
-  runeHex: number;
-  emberHex: number;
-}
-
-const FACTION_PALETTES: Record<PlayableFactionId, FactionPalette3D> = {
-  crown: {
-    modelKey: "soldier",
-    armorTint: 0x9a8f7e,
-    emissive: 0x1c1205,
-    rimHex: 0xf4be52,
-    runeHex: 0xd4a64a,
-    emberHex: 0xffa64d,
-  },
-  ash: {
-    modelKey: "soldier",
-    armorTint: 0x76649c,
-    emissive: 0x1e0833,
-    rimHex: 0xc066ff,
-    runeHex: 0xa855f7,
-    emberHex: 0xd875ff,
-  },
-  wild: {
-    modelKey: "soldier",
-    armorTint: 0x995252,
-    emissive: 0x290707,
-    rimHex: 0xff4040,
-    runeHex: 0xdc2626,
-    emberHex: 0xff5a36,
-  },
-  ironpact: {
-    modelKey: "automaton",
-    armorTint: 0x7c93aa,
-    emissive: 0x09192b,
-    rimHex: 0x60b2ff,
-    runeHex: 0x60a5fa,
-    emberHex: 0xff9442,
-  },
-};
 
 const HERO_X = 0.62;
 const HERO_Z = 0.0;
@@ -198,6 +163,7 @@ export class TitleStage3DEngine {
   private reducedMotion: boolean;
 
   private factionId: PlayableFactionId;
+  private faction9Id: Faction9Id;
   private originId: HeroOriginId;
   private glbLoaded = 0;
   private disposed = false;
@@ -224,6 +190,9 @@ export class TitleStage3DEngine {
 
   // Rigged GLB actors
   private heroGroup: Group | null = null;
+  private heroGlbNode: Object3D | null = null;
+  private heroAttachment: Group | null = null;
+  private switchPulse = 0;
   private heroMixer: AnimationMixer | null = null;
   private heroModelKey: GlbModelKey | null = null;
   private heroLoadSeq = 0;
@@ -241,6 +210,7 @@ export class TitleStage3DEngine {
 
   constructor(opts: TitleStage3DOptions) {
     this.factionId = opts.factionId;
+    this.faction9Id = opts.faction9Id ?? mapPlayableToFaction9(opts.factionId);
     this.originId = opts.originId;
     this.reducedMotion = Boolean(opts.reducedMotion);
 
@@ -277,23 +247,23 @@ export class TitleStage3DEngine {
     keyLight.shadow.bias = -0.0005;
     this.scene.add(keyLight);
 
-    const pal = FACTION_PALETTES[this.factionId];
-    this.targetRimColor.setHex(pal.rimHex);
-    this.targetRuneColor.setHex(pal.runeHex);
+    const f9 = FACTIONS_9[this.faction9Id];
+    this.targetRimColor.setHex(f9.accentHex);
+    this.targetRuneColor.setHex(f9.vfxHex);
 
-    this.rimLight = new SpotLight(pal.rimHex, 36, 18, Math.PI * 0.28, 0.55, 1.35);
+    this.rimLight = new SpotLight(f9.accentHex, 38, 18, Math.PI * 0.28, 0.55, 1.35);
     this.rimLight.position.set(HERO_X + 2.6, 4.4, -3.1);
     this.rimLight.target.position.set(HERO_X, 1.65, HERO_Z);
     this.scene.add(this.rimLight);
     this.scene.add(this.rimLight.target);
 
-    this.accentPoint = new PointLight(pal.rimHex, 4.8, 9, 1.5);
+    this.accentPoint = new PointLight(f9.accentHex, 5.2, 9, 1.5);
     this.accentPoint.position.set(HERO_X - 1.1, 1.4, 1.55);
     this.scene.add(this.accentPoint);
 
     // 2. Sculpted PBR Environment (Ground + Basalt Pedestal + Ruined Monoliths + Braziers)
     this.runeMat = new MeshBasicMaterial({
-      color: pal.runeHex,
+      color: f9.vfxHex,
       transparent: true,
       opacity: 0.72,
       side: DoubleSide,
@@ -318,7 +288,7 @@ export class TitleStage3DEngine {
     const emberGeo = new BufferGeometry();
     emberGeo.setAttribute("position", new Float32BufferAttribute(positions, 3));
     this.emberMat = new PointsMaterial({
-      color: pal.emberHex,
+      color: f9.accentHex,
       size: 0.055,
       transparent: true,
       opacity: 0.85,
@@ -329,7 +299,7 @@ export class TitleStage3DEngine {
     this.scene.add(this.embers);
 
     // 4. Load Rigged GLB Hero, Shadow Wolf Companion & Photogrammetry Barrels
-    void this.loadHero(this.factionId, this.originId);
+    void this.loadHero9(this.faction9Id, this.originId);
     void this.loadCompanionWolf();
     void this.loadBarrels();
 
@@ -560,14 +530,33 @@ export class TitleStage3DEngine {
     }
   }
 
-  private async loadHero(factionId: PlayableFactionId, originId: HeroOriginId) {
-    const seq = ++this.heroLoadSeq;
-    const pal = FACTION_PALETTES[factionId];
-    const desiredKey: GlbModelKey = pal.modelKey;
+  private mountHeroAttachment(wrapper: Group, f9: Faction9Profile) {
+    if (this.heroAttachment) {
+      wrapper.remove(this.heroAttachment);
+      disposeObject3D(this.heroAttachment);
+      this.heroAttachment = null;
+    }
+    const attach = createFactionSilhouetteAttachment(
+      f9.silhouetteStyle,
+      f9.primaryHex,
+      f9.accentHex,
+      f9.metalness,
+      f9.roughness
+    );
+    attach.scale.setScalar(f9.modelKey === "automaton" ? 1.04 : 0.98);
+    wrapper.add(attach);
+    this.heroAttachment = attach;
+  }
 
-    // If same rigged GLB is already mounted, just update faction PBR tint live!
-    if (this.heroGroup && this.heroModelKey === desiredKey) {
-      this.applyHeroTint(this.heroGroup, pal, originId);
+  private async loadHero9(faction9Id: Faction9Id, originId: HeroOriginId) {
+    const seq = ++this.heroLoadSeq;
+    const f9 = FACTIONS_9[faction9Id];
+    const desiredKey: GlbModelKey = f9.modelKey;
+
+    // If same rigged GLB is already mounted, live-swap PBR armor material & 3D silhouette attachment!
+    if (this.heroGroup && this.heroGlbNode && this.heroModelKey === desiredKey) {
+      this.applyHero9Tint(this.heroGlbNode, f9, originId);
+      this.mountHeroAttachment(this.heroGroup, f9);
       return;
     }
 
@@ -575,11 +564,12 @@ export class TitleStage3DEngine {
       const gltf = await loadGlbAsset(desiredKey);
       if (this.disposed || seq !== this.heroLoadSeq) return;
 
-      // Clean up old hero if switching between soldier <-> automaton
       if (this.heroGroup) {
         this.scene.remove(this.heroGroup);
         disposeObject3D(this.heroGroup);
         this.heroGroup = null;
+        this.heroGlbNode = null;
+        this.heroAttachment = null;
         this.heroMixer = null;
       }
 
@@ -596,7 +586,6 @@ export class TitleStage3DEngine {
       const scale = rawSize.y > 0.001 ? targetHeight / rawSize.y : 1;
       cloned.scale.multiplyScalar(scale);
 
-      // Recompute exact Box3 after scaling and anchor min.y strictly at 0
       cloned.updateMatrixWorld(true);
       const scaledBox = new Box3().setFromObject(cloned);
       const scaledCenter = new Vector3();
@@ -605,21 +594,20 @@ export class TitleStage3DEngine {
       cloned.position.z -= scaledCenter.z;
       cloned.position.y -= scaledBox.min.y;
 
-      // Orient forward toward +Z (camera)
       if (desiredKey === "soldier") {
         cloned.rotation.y = Math.PI;
       }
 
-      // Apply rich dark-fantasy faction armor tint & metallic sheen
-      this.applyHeroTint(cloned, pal, originId);
+      this.applyHero9Tint(cloned, f9, originId);
 
-      // Place strictly on top of basalt pedestal (y = PEDESTAL_TOP_Y) in heroic 3/4 stance
+      // Ground strictly onto basalt pedestal BEFORE adding dorsal attachments
       wrapper.position.set(HERO_X, PEDESTAL_TOP_Y, HERO_Z);
       wrapper.rotation.y = -0.24;
       this.scene.add(wrapper);
-
-      // Verify mathematical grounding post-placement
       groundObjectAtY(wrapper, PEDESTAL_TOP_Y);
+
+      // Mount faction 3D silhouette attachment in local wrapper space (feet stay locked at y = PEDESTAL_TOP_Y)
+      this.mountHeroAttachment(wrapper, f9);
 
       const clips: AnimationClip[] = gltf.animations ?? [];
       const mixer = clips.length > 0 ? new AnimationMixer(cloned) : null;
@@ -632,6 +620,7 @@ export class TitleStage3DEngine {
       }
 
       this.heroGroup = wrapper;
+      this.heroGlbNode = cloned;
       this.heroMixer = mixer;
       this.heroModelKey = desiredKey;
       this.glbLoaded++;
@@ -640,13 +629,13 @@ export class TitleStage3DEngine {
     }
   }
 
-  private applyHeroTint(root: Object3D, pal: FactionPalette3D, originId: HeroOriginId) {
-    const tint = new Color(pal.armorTint);
-    const emissive = new Color(pal.emissive);
+  private applyHero9Tint(root: Object3D, f9: Faction9Profile, originId: HeroOriginId) {
+    const tint = new Color(f9.primaryHex);
+    const emissive = new Color(f9.emissiveHex);
     if (originId === "runemage") {
-      emissive.lerp(new Color(0x5b21b6), 0.35);
+      emissive.lerp(new Color(0x5b21b6), 0.25);
     } else if (originId === "warlord") {
-      emissive.lerp(new Color(0x7f1d1d), 0.25);
+      emissive.lerp(new Color(0x7f1d1d), 0.2);
     }
 
     root.traverse((obj: Object3D) => {
@@ -660,15 +649,15 @@ export class TitleStage3DEngine {
         if (mat.color) mat.color.copy(tint);
         if (mat.emissive) {
           mat.emissive.copy(emissive);
-          mat.emissiveIntensity = 0.42;
+          mat.emissiveIntensity = 0.5;
         }
         if (typeof mat.metalness === "number") {
-          mat.metalness = Math.max(0.55, mat.metalness);
+          mat.metalness = f9.metalness;
         }
         if (typeof mat.roughness === "number") {
-          mat.roughness = Math.min(0.46, mat.roughness);
+          mat.roughness = f9.roughness;
         }
-        mat.envMapIntensity = 1.55;
+        mat.envMapIntensity = 1.65;
         mat.needsUpdate = true;
         return mat;
       });
@@ -762,14 +751,21 @@ export class TitleStage3DEngine {
   }
 
   public setHeroShowcase(factionId: PlayableFactionId, originId: HeroOriginId) {
-    if (this.factionId === factionId && this.originId === originId) return;
+    const mapped = mapPlayableToFaction9(factionId);
     this.factionId = factionId;
+    this.setFaction9Showcase(mapped, originId);
+  }
+
+  public setFaction9Showcase(faction9Id: Faction9Id, originId: HeroOriginId) {
+    if (this.faction9Id === faction9Id && this.originId === originId && this.heroGroup) return;
+    this.faction9Id = faction9Id;
     this.originId = originId;
-    const pal = FACTION_PALETTES[factionId];
-    this.targetRimColor.setHex(pal.rimHex);
-    this.targetRuneColor.setHex(pal.runeHex);
-    this.emberMat.color.setHex(pal.emberHex);
-    void this.loadHero(factionId, originId);
+    const f9 = FACTIONS_9[faction9Id];
+    this.targetRimColor.setHex(f9.accentHex);
+    this.targetRuneColor.setHex(f9.vfxHex);
+    this.emberMat.color.setHex(f9.accentHex);
+    this.switchPulse = 1.0;
+    void this.loadHero9(faction9Id, originId);
   }
 
   public resize(width: number, height: number) {
@@ -786,6 +782,7 @@ export class TitleStage3DEngine {
       width: this.width,
       height: this.height,
       factionId: this.factionId,
+      faction9Id: this.faction9Id,
       isSoftwareGl: this.handle.isSoftwareGl,
     };
   }
@@ -809,7 +806,12 @@ export class TitleStage3DEngine {
     this.rimLight.color.lerp(this.targetRimColor, lerpAlpha);
     this.accentPoint.color.lerp(this.targetRimColor, lerpAlpha);
     this.runeMat.color.lerp(this.targetRuneColor, lerpAlpha);
-    this.runeMat.opacity = 0.62 + Math.sin(this.elapsed * 2.2) * 0.14;
+    if (this.switchPulse > 0.001) {
+      this.switchPulse = Math.max(0, this.switchPulse - dt * 2.4);
+    }
+    this.rimLight.intensity = 38 + this.switchPulse * 24;
+    this.accentPoint.intensity = 5.2 + this.switchPulse * 4.5;
+    this.runeMat.opacity = Math.min(1, 0.62 + Math.sin(this.elapsed * 2.2) * 0.14 + this.switchPulse * 0.35);
 
     // Flickering warm brazier firelights
     for (let i = 0; i < this.brazierLights.length; i++) {

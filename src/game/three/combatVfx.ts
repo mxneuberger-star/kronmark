@@ -15,16 +15,19 @@ import {
   SphereGeometry,
   Vector3,
 } from "three";
-import { getBloodDecalTexture } from "./pbrTextures";
+import { getBloodDecalTexture, type DecalTintKind } from "./pbrTextures";
 
-const MAX_PARTICLES = 320;
+const MAX_PARTICLES = 340;
 const MAX_BLOOD_DECALS = 48;
+
+export type GoreVfxKind = DecalTintKind;
 
 interface SlashFx {
   mesh: Mesh;
   life: number;
   maxLife: number;
   rotSpeed: number;
+  expandRate: number;
 }
 
 interface ProjectileFx {
@@ -38,10 +41,9 @@ interface ProjectileFx {
 }
 
 /**
- * Zero-GC 3D Blood, Gore, Weapon-Slash & Sci-Fi Combat VFX System.
- * Features directional arterial blood/ichor/spark particle bursts, persistent glossy
- * 3D floor blood-splatter decals (roughness 0.14), glowing slash arcs, parabolic
- * projectiles, dynamic impact point-light flash, and damped camera shake.
+ * Zero-GC 3D Faction Gore, Bio-Ichor, Molten Sparks & Psionic Rift Combat VFX System.
+ * Supports all 9 Kronmark factions with arterial crimson blood, acidic bio-ichor,
+ * high-velocity molten sparks/oil, and violent psionic rift-flashes + persistent floor decals.
  */
 export class CombatVfxSystem {
   readonly root = new Group();
@@ -65,6 +67,7 @@ export class CombatVfxSystem {
   private readonly slashes: SlashFx[] = [];
   private readonly projectiles: ProjectileFx[] = [];
   private readonly slashGeo = new RingGeometry(0.45, 0.92, 18, 1, -Math.PI * 0.45, Math.PI * 0.9);
+  private readonly riftRingGeo = new RingGeometry(0.28, 0.56, 24);
   private readonly projGeo = new SphereGeometry(0.16, 10, 8);
 
   private readonly impactLight = new PointLight(0xff3322, 0, 9.5, 1.5);
@@ -78,7 +81,7 @@ export class CombatVfxSystem {
       roughness: 0.22,
       metalness: 0.15,
       emissive: 0x1a0305,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.52,
     });
     this.particles = new InstancedMesh(pGeo, pMat, MAX_PARTICLES);
     this.particles.frustumCulled = false;
@@ -105,23 +108,27 @@ export class CombatVfxSystem {
     return this.shakeAmp;
   }
 
-  /** Spawns a persistent glossy 3D blood/ichor/oil splatter decal flush on the terrain. */
+  /** Spawns a persistent glossy 3D blood/ichor/oil-spark/psionic-scorch decal flush on terrain. */
   spawnFloorDecal(
     x: number,
     y: number,
     z: number,
-    tint: "blood" | "ichor" | "oil" = "blood",
-    scale = 1.0
+    tint: GoreVfxKind = "blood",
+    scale = 1.0,
+    customHex?: number
   ) {
-    const tex = getBloodDecalTexture(this.decalCursor, tint);
+    const tex = getBloodDecalTexture(this.decalCursor, tint, customHex);
     if (!tex) return;
 
+    const isEmissive = tint === "psionic" || tint === "ichor";
     const mat = new MeshStandardMaterial({
       map: tex,
       transparent: true,
       opacity: tint === "blood" ? 0.92 : 0.88,
-      roughness: 0.14,
-      metalness: 0.08,
+      roughness: tint === "psionic" ? 0.24 : 0.14,
+      metalness: tint === "sparks" || tint === "oil" ? 0.35 : 0.08,
+      emissive: isEmissive ? new Color(customHex ?? (tint === "psionic" ? 0x7c3aed : 0x52c41a)) : new Color(0x000000),
+      emissiveIntensity: tint === "psionic" ? 0.65 : tint === "ichor" ? 0.35 : 0,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -147,7 +154,11 @@ export class CombatVfxSystem {
   }
 
   /**
-   * Visceral directional blood, gore, ichor or spark burst on impact/kill.
+   * Visceral faction-specific burst on hit/crit/kill:
+   * - blood: heavy arterial crimson spray + glossy crimson decals
+   * - ichor: viscous acidic/bioluminescent splatter (Swarm green-acid / Symbiont amber-violet)
+   * - sparks/oil: high-velocity molten sparks + scorched oil splatter
+   * - psionic: violent low-gravity plasma shards + expanding shockwave rift ring + scorch decal
    */
   spawnGoreBurst(
     x: number,
@@ -155,68 +166,111 @@ export class CombatVfxSystem {
     z: number,
     dirX: number,
     dirZ: number,
-    goreType: "blood" | "ichor" | "oil",
+    goreType: GoreVfxKind,
     isCritOrKill: boolean,
-    groundY: number
+    groundY: number,
+    vfxHex?: number,
+    vfxSecondaryHex?: number
   ) {
-    const count = isCritOrKill ? 46 : 24;
+    const kind: GoreVfxKind = goreType === "oil" ? "sparks" : goreType;
+    const count = isCritOrKill ? 48 : 26;
     const len = Math.hypot(dirX, dirZ) || 1;
     const nx = dirX / len;
     const nz = dirZ / len;
 
-    const palette =
-      goreType === "blood"
-        ? [0x7a0710, 0xa80e19, 0xd41924, 0x450307]
-        : goreType === "ichor"
-          ? [0x4c0b3d, 0x7c1863, 0x2b0524, 0xa62683]
-          : [0xff9a2e, 0xffd166, 0x1b1d22, 0x32363f];
+    const palette: number[] =
+      kind === "blood"
+        ? [0x7a0710, vfxHex ?? 0xa80e19, vfxSecondaryHex ?? 0xd41924, 0x450307]
+        : kind === "ichor"
+          ? [vfxHex ?? 0x76e822, vfxSecondaryHex ?? 0x2c6b0d, 0x1e3a0a, vfxHex ?? 0x84f527]
+          : kind === "psionic"
+            ? [vfxHex ?? 0xc084fc, vfxSecondaryHex ?? 0x38e8ff, 0x5b21b6, 0xe0f2fe]
+            : [vfxHex ?? 0xff9a2e, vfxSecondaryHex ?? 0xffd166, 0x1b1d22, 0x32363f];
 
     for (let i = 0; i < count; i++) {
       const idx = this.pCursor;
       this.pCursor = (this.pCursor + 1) % MAX_PARTICLES;
 
-      const spreadA = ((i * 2.39996) % (Math.PI * 2));
-      const cone = isCritOrKill ? 2.8 : 1.9;
-      const spd = (isCritOrKill ? 4.4 : 3.0) + (i % 7) * 0.45;
+      const spreadA = (i * 2.39996) % (Math.PI * 2);
+      const isSparks = kind === "sparks";
+      const isPsionic = kind === "psionic";
+      const cone = isPsionic ? 3.8 : isSparks ? 3.3 : isCritOrKill ? 2.8 : 1.9;
+      const spd = (isCritOrKill ? 4.6 : 3.1) * (isSparks ? 1.25 : 1.0) + (i % 7) * 0.45;
 
       this.pPos[idx * 3] = x + Math.cos(spreadA) * 0.14;
       this.pPos[idx * 3 + 1] = y + (i % 5) * 0.11;
       this.pPos[idx * 3 + 2] = z + Math.sin(spreadA) * 0.14;
 
-      this.pVel[idx * 3] = nx * spd + Math.cos(spreadA) * cone;
-      this.pVel[idx * 3 + 1] = (isCritOrKill ? 3.8 : 2.6) + (i % 5) * 0.7;
-      this.pVel[idx * 3 + 2] = nz * spd + Math.sin(spreadA) * cone;
+      this.pVel[idx * 3] = (isPsionic ? Math.cos(spreadA) * spd : nx * spd + Math.cos(spreadA) * cone);
+      this.pVel[idx * 3 + 1] = isPsionic
+        ? 1.4 + (i % 6) * 0.65
+        : (isCritOrKill ? 3.8 : 2.6) + (i % 5) * 0.7;
+      this.pVel[idx * 3 + 2] = (isPsionic ? Math.sin(spreadA) * spd : nz * spd + Math.sin(spreadA) * cone);
 
-      this.pScale[idx] = isCritOrKill && i % 4 === 0 ? 1.2 : 0.55 + (i % 4) * 0.22;
-      this.pMaxLife[idx] = 0.48 + (i % 6) * 0.08;
+      this.pScale[idx] = isCritOrKill && i % 4 === 0 ? 1.25 : 0.55 + (i % 4) * 0.22;
+      this.pMaxLife[idx] = (isPsionic ? 0.62 : 0.48) + (i % 6) * 0.08;
       this.pLife[idx] = this.pMaxLife[idx];
-      this.pGravity[idx] = goreType === "oil" && i % 2 === 0 ? 8.5 : 14.5;
+      this.pGravity[idx] = isPsionic ? 2.4 : isSparks && i % 2 === 0 ? 7.8 : 14.5;
 
       this.tmpColor.setHex(palette[i % palette.length]);
       this.particles.setColorAt(idx, this.tmpColor);
     }
     if (this.particles.instanceColor) this.particles.instanceColor.needsUpdate = true;
 
-    // Persistent glossy floor splatter slightly downrange of impact
+    // Psionic violent rift shockwave ring on impact/kill
+    if (kind === "psionic") {
+      this.spawnRiftFlash(x, y, z, vfxHex ?? 0xc084fc, isCritOrKill ? 2.2 : 1.4);
+      if (isCritOrKill) {
+        this.spawnRiftFlash(x, y + 0.15, z, vfxSecondaryHex ?? 0x38e8ff, 1.85);
+      }
+    }
+
+    // Persistent glossy floor splatter / scorch mark slightly downrange of impact
     this.spawnFloorDecal(
       x + nx * 0.35,
       groundY,
       z + nz * 0.35,
-      goreType,
-      isCritOrKill ? 1.85 : 1.3
+      kind,
+      isCritOrKill ? 1.85 : 1.3,
+      vfxHex
     );
     if (isCritOrKill) {
-      this.spawnFloorDecal(x - nx * 0.2, groundY, z + 0.25, goreType, 1.15);
+      this.spawnFloorDecal(x - nx * 0.2, groundY, z + 0.25, kind, 1.15, vfxSecondaryHex ?? vfxHex);
     }
 
-    // Impact light flash + camera shake
-    this.impactLight.color.setHex(
-      goreType === "oil" ? 0xffa630 : isCritOrKill ? 0xff2233 : 0xd92638
-    );
+    // Faction-colored impact light flash + camera shake
+    const flashHex =
+      kind === "sparks"
+        ? (vfxHex ?? 0xffa630)
+        : kind === "psionic"
+          ? (vfxHex ?? 0xc084fc)
+          : kind === "ichor"
+            ? (vfxHex ?? 0x76e822)
+            : isCritOrKill
+              ? 0xff2233
+              : 0xd92638;
+    this.impactLight.color.setHex(flashHex);
     this.impactLight.position.set(x, y + 0.5, z);
-    this.impactLight.intensity = isCritOrKill ? 8.5 : 5.2;
-    this.impactLightLife = 0.16;
-    this.shakeAmp = Math.max(this.shakeAmp, isCritOrKill ? 0.22 : 0.11);
+    this.impactLight.intensity = isCritOrKill ? 9.2 : 5.6;
+    this.impactLightLife = kind === "psionic" ? 0.22 : 0.16;
+    this.shakeAmp = Math.max(this.shakeAmp, isCritOrKill ? 0.24 : 0.12);
+  }
+
+  /** Expanding glowing psionic rift shockwave ring. */
+  spawnRiftFlash(x: number, y: number, z: number, colorHex = 0xc084fc, expandRate = 1.8) {
+    const mat = new MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.92,
+      side: DoubleSide,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.riftRingGeo, mat);
+    mesh.position.set(x, y + 0.1, z);
+    mesh.rotation.x = -Math.PI / 2;
+    this.root.add(mesh);
+    this.slashes.push({ mesh, life: 0.3, maxLife: 0.3, rotSpeed: 4.2, expandRate });
   }
 
   /** Glowing 3D crescent weapon slash arc sweeping through impact point. */
@@ -233,7 +287,7 @@ export class CombatVfxSystem {
     mesh.position.set(x, y + 0.85, z);
     mesh.rotation.set(0.35, facing === 1 ? 0 : Math.PI, -0.45 * facing);
     this.root.add(mesh);
-    this.slashes.push({ mesh, life: 0.24, maxLife: 0.24, rotSpeed: 6.5 * facing });
+    this.slashes.push({ mesh, life: 0.24, maxLife: 0.24, rotSpeed: 6.5 * facing, expandRate: 0.65 });
   }
 
   /** Glowing 3D parabolic projectile (arrow/plasma bolt/arcane orb) with arrival callback. */
@@ -330,7 +384,7 @@ export class CombatVfxSystem {
     }
     if (dirty) this.particles.instanceMatrix.needsUpdate = true;
 
-    // 2. Slash arcs
+    // 2. Slash arcs & psionic rift rings
     for (let i = this.slashes.length - 1; i >= 0; i--) {
       const s = this.slashes[i];
       s.life -= dt;
@@ -342,7 +396,7 @@ export class CombatVfxSystem {
       }
       const p = s.life / s.maxLife;
       s.mesh.rotation.z += s.rotSpeed * dt;
-      s.mesh.scale.setScalar(1.0 + (1 - p) * 0.65);
+      s.mesh.scale.setScalar(1.0 + (1 - p) * s.expandRate);
       (s.mesh.material as MeshBasicMaterial).opacity = p * 0.92;
     }
 
@@ -386,6 +440,7 @@ export class CombatVfxSystem {
     }
     this.decals.length = 0;
     this.slashGeo.dispose();
+    this.riftRingGeo.dispose();
     this.projGeo.dispose();
     for (const s of this.slashes) (s.mesh.material as MeshBasicMaterial).dispose();
     for (const p of this.projectiles) (p.mesh.material as MeshBasicMaterial).dispose();
