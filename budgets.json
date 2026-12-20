@@ -74,7 +74,7 @@
     },
     "saveSerialize256Ms": {
       "measured": 4.27,
-      "limit": 4.70,
+      "limit": 4.7,
       "unit": "ms",
       "headroomPct": 10,
       "status": "measured",
@@ -89,39 +89,40 @@
       "command": "deserializeSave(saveFresh256)"
     },
     "dailyAi64SoloAvgMs": {
-      "measured": 0.794,
-      "limit": 0.873,
-      "hardTargetMs": 5.0,
-      "p95MeasuredMs": 1.098,
-      "maxMeasuredMs": 1.353,
+      "measured": 0.539,
+      "limit": 0.593,
+      "hardTargetMs": 5,
+      "p95MeasuredMs": 1.321,
+      "maxMeasuredMs": 1.661,
       "unit": "ms",
       "headroomPct": 10,
       "status": "measured",
-      "command": "30 warmed Solo endTurn() days on 64x64"
+      "note": "Optimiert (Max-Entscheidung 1, 2026-12-20): zuvor 0.794 ms (480f92f) / 1.227 ms (0ee4d2f); bit-identische SHA-256-Paritaet.",
+      "command": "30 warmed Solo endTurn() days on 64x64 (seed=7)"
     },
     "dailyAi256SoloAvgMs": {
-      "measured": 6.456,
-      "freezeLimit": 7.102,
-      "hardTargetMs": 5.0,
-      "p95MeasuredMs": 12.069,
-      "maxMeasuredMs": 15.807,
+      "measured": 2.114,
+      "limit": 2.325,
+      "hardTargetMs": 5,
+      "p95MeasuredMs": 2.598,
+      "maxMeasuredMs": 2.821,
       "unit": "ms",
       "headroomPct": 10,
-      "status": "measured_over_target",
-      "note": "Aktuell 6.456 ms (> 5.0 ms Ziel). Freeze-Limit (+10%) verhindert weitere Regression; Optimierung als Tech-Debt-Eintrag empfohlen.",
-      "command": "30 warmed Solo endTurn() days on 256x256"
+      "status": "measured",
+      "note": "Optimiert (Max-Entscheidung 1, 2026-12-20): von 6.456 ms (480f92f) / 6.309 ms (0ee4d2f) auf 2.114 ms (-67%); Freeze-Limit aufgehoben, neues +10%-Budget 2.325 ms deutlich unter 5.0 ms Ziel.",
+      "command": "30 warmed Solo endTurn() days on 256x256 (seed=7)"
     },
     "dailyAi256CoopAvgMs": {
-      "measured": 9.367,
-      "freezeLimit": 10.304,
-      "hardTargetMs": 5.0,
-      "p95MeasuredMs": 14.999,
-      "maxMeasuredMs": 16.228,
+      "measured": 2.193,
+      "limit": 2.412,
+      "hardTargetMs": 5,
+      "p95MeasuredMs": 2.476,
+      "maxMeasuredMs": 2.848,
       "unit": "ms",
       "headroomPct": 10,
-      "status": "measured_over_target",
-      "note": "Umfasst P1-endTurn + P2-endTurn + Tages-KI auf 256x256. Freeze-Limit (+10%) bis zur Optimierung auf <= 5 ms.",
-      "command": "30 warmed Coop full-day cycles on 256x256"
+      "status": "measured",
+      "note": "Optimiert (Max-Entscheidung 1, 2026-12-20): von 9.367 ms (480f92f) / 8.864 ms (0ee4d2f) auf 2.193 ms (-75%); umfasst P1-endTurn + P2-takeSeat + P2-endTurn + P1-takeSeat + Tages-KI. Freeze-Limit aufgehoben, neues +10%-Budget 2.412 ms.",
+      "command": "30 warmed Coop full-day cycles on 256x256 (seed=7)"
     },
     "nodeHeapDelta256Mb": {
       "measured": 35.28,

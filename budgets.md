@@ -20,13 +20,15 @@
 | **Save-Größe `256×256` (Tag 30 Koop)** | `106.311 B` (`103,8 KiB`) | `116.942 B` (`114,2 KiB`) | Gemessen | `serializeSave()` nach 30 Tagen Koop |
 | **Engine-Init `newGame(256×256)`** | `31,69 ms` | `34,86 ms` | Gemessen | `startGame(newGame(7,"foe",256))` |
 | **Save-Serialisierung / -Laden (`256×256`)** | `4,27 ms` / `6,01 ms` | `4,70 ms` / `6,61 ms` | Gemessen | `serializeSave` / `deserializeSave` |
-| **Tages-KI `64×64` Solo (30 Tage warm)** | `0,794 ms` avg (`p95 1,098 ms`, `max 1,353 ms`) | `0,873 ms` (Ziel `<= 5,0 ms`) | Gemessen (grün) | 30× `endTurn()` nach 5-Tage-Warmup |
-| **Tages-KI `256×256` Solo (30 Tage warm)** | `6,456 ms` avg (`p95 12,069 ms`, `max 15,807 ms`) | **Freeze `7,102 ms`** / **Ziel `<= 5,0 ms`** | **ÜBER ZIEL** | 30× `endTurn()` nach 5-Tage-Warmup |
-| **Tages-KI `256×256` Koop (30 Tage warm)** | `9,367 ms` avg (`p95 14,999 ms`, `max 16,228 ms`) | **Freeze `10,304 ms`** / **Ziel `<= 5,0 ms`** | **ÜBER ZIEL** | 30× voller Koop-Tag (P1+P2+KI) |
+| **Tages-KI `64×64` Solo (30 Tage warm)** | `0,539 ms` avg (`p95 1,321 ms`, `max 1,661 ms`) | `0,593 ms` (Ziel `<= 5,0 ms`) | Gemessen (grün) | 30× `endTurn()` nach 5-Tage-Warmup (zuvor 0,794 / 1,227 ms) |
+| **Tages-KI `256×256` Solo (30 Tage warm)** | `2,114 ms` avg (`p95 2,598 ms`, `max 2,821 ms`) | `2,325 ms` (Ziel `<= 5,0 ms`) | **Gemessen (grün)** | 30× `endTurn()` nach 5-Tage-Warmup (zuvor 6,456 / 6,309 ms) |
+| **Tages-KI `256×256` Koop (30 Tage warm)** | `2,193 ms` avg (`p95 2,476 ms`, `max 2,848 ms`) | `2,412 ms` (Ziel `<= 5,0 ms`) | **Gemessen (grün)** | 30× voller Koop-Tag P1+P2+KI (zuvor 9,367 / 8,864 ms) |
 | **Node-Heap-Delta `256×256` (1 Game-State)** | `35,28 MiB` | `38,81 MiB` | Teilweise gemessen | `process.memoryUsage().heapUsed` Delta |
 
-### Wichtiger Befund zur Tages-KI (`256×256`)
-Auf `64×64` liegt die Tages-KI mit `0,794 ms` deutlich unter dem `5 ms`-Ziel. Auf `256×256` liegt `endTurn()` jedoch aktuell bei **`6,456 ms` (Solo)** bzw. **`9,367 ms` (Koop)** — also über dem harten `5 ms`-Ziel. Für das Qualitäts-Gate empfehle ich sofort das **+10 %-Freeze-Limit (`7,102 ms` / `10,304 ms`)** gegen weitere Regression, und parallel einen Eintrag in `tech-debt.md` zur Optimierung von `256×256`-`endTurn()` zurück unter `5,0 ms`.
+### Befund & Lösung zur Tages-KI (`256×256`, Max-Entscheidung 1 vom 2026-12-20)
+- **Ursache (V8-CPU-Profil auf 60 Tagen Koop `256×256`):** (1) `lordField()` + `stepPrice()` beanspruchten **48,8 %** der CPU (~5,5–6,0 ms/Tag) durch tägliche Allokation von 2× `Int32Array(65536)`, 2× `Uint8Array(65536)` und 201 JS-Bucket-Arrays sowie ~200.000 String-Vergleiche in `stepPrice()`; (2) `structuredClone()` in `cloneGame()` beanspruchte **32,1 %** (~2,5–3,0 ms/Tag im Koop, da 4× pro Tag bei P1-`endTurn`, P2-`takeSeat`, P2-`endTurn`, P1-`takeSeat` aufgerufen); (3) `reveal()` beanspruchte **6,7 %** durch unnötige 65.536-Elemente-`seen.slice()`-Kopien; (4) GC-Last **5,8 %**.
+- **Optimierung (100 % bit-identische SHA-256-Parität auf allen Fix-Seeds):** `WeakMap<Terrain[], Uint8Array>`-Kosten-Cache, wiederverwendbare Scratch-TypedArrays mit 3 zyklischen `Int32Array`-Buckets (Kantengewichte ∈ {1, 2}) und ausgerollter 4-Nachbarn-Schleife in `lordField()`, Shallow-Copy für P1→P2-Handoff in `endTurn()` und `takeSeat()` (bei ausbleibendem Wyrm-Quest-Abschluss), sowie Dirty-Check in `reveal()` vor `.slice()`.
+- **Ergebnis:** `256×256` Koop **`9,367 ms` → `2,193 ms`** (`p95 2,476 ms`), `256×256` Solo **`6,456 ms` → `2,114 ms`** (`p95 2,598 ms`), `64×64` Solo **`0,794 ms` → `0,539 ms`**. Freeze-Limits aufgehoben; neue feste +10 %-Budgets (`2,325 ms` Solo / `2,412 ms` Koop) liegen unter der Hälfte des harten `5,0 ms`-Ziels.
 
 ---
 

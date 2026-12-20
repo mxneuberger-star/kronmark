@@ -3899,12 +3899,30 @@ function growthOf(town: Town, id: UnitId) {
 }
 
 function paintSight(seen: boolean[], w: number, h: number, cx: number, cy: number, radius: number) {
-  for (let y = cy - radius; y <= cy + radius; y++) {
-    for (let x = cx - radius; x <= cx + radius; x++) {
-      if (!inMap(x, y, w, h)) continue;
-      if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) <= radius) seen[idx(x, y, w)] = true;
+  const y0 = Math.max(0, cy - radius);
+  const y1 = Math.min(h - 1, cy + radius);
+  const x0 = Math.max(0, cx - radius);
+  const x1 = Math.min(w - 1, cx + radius);
+  for (let y = y0; y <= y1; y++) {
+    const row = y * w;
+    for (let x = x0; x <= x1; x++) {
+      seen[row + x] = true;
     }
   }
+}
+
+function hasUnseenInRadius(seen: boolean[], w: number, h: number, cx: number, cy: number, radius: number): boolean {
+  const y0 = Math.max(0, cy - radius);
+  const y1 = Math.min(h - 1, cy + radius);
+  const x0 = Math.max(0, cx - radius);
+  const x1 = Math.min(w - 1, cx + radius);
+  for (let y = y0; y <= y1; y++) {
+    const row = y * w;
+    for (let x = x0; x <= x1; x++) {
+      if (!seen[row + x]) return true;
+    }
+  }
+  return false;
 }
 
 export function heroSight(g: Game, player: 0 | 1) {
@@ -3935,7 +3953,27 @@ function paintSightFor(g: Game, player: 0 | 1, cx: number, cy: number, radius: n
 export function reveal(g: Game, player: 0 | 1) {
   if (!g.seen?.[player]) return;
   if (g.coop) {
-    const shared = g.seen[0].slice();
+    const cur = g.seen[0];
+    let dirty = false;
+    for (const side of [0, 1] as const) {
+      const h = g.players[side].hero;
+      if (hasUnseenInRadius(cur, g.w, g.h, h.x, h.y, heroSight(g, side))) {
+        dirty = true;
+        break;
+      }
+      for (const town of g.towns) {
+        if (town.owner === side && hasUnseenInRadius(cur, g.w, g.h, town.x, town.y, townSight(town))) {
+          dirty = true;
+          break;
+        }
+      }
+      if (dirty) break;
+    }
+    if (!dirty) {
+      if (g.seen[1] !== cur) g.seen = [cur, cur];
+      return;
+    }
+    const shared = cur.slice();
     for (const side of [0, 1] as const) {
       const h = g.players[side].hero;
       paintSight(shared, g.w, g.h, h.x, h.y, heroSight(g, side));
@@ -3946,10 +3984,16 @@ export function reveal(g: Game, player: 0 | 1) {
     g.seen = [shared, shared];
     return;
   }
-  const copy = g.seen[player].slice();
+  const cur = g.seen[player];
   const h = g.players[player].hero;
-  paintSight(copy, g.w, g.h, h.x, h.y, heroSight(g, player));
+  const hSight = heroSight(g, player);
   const town = g.towns.find((t) => t.owner === player);
+  const dirty =
+    hasUnseenInRadius(cur, g.w, g.h, h.x, h.y, hSight) ||
+    (town != null && hasUnseenInRadius(cur, g.w, g.h, town.x, town.y, townSight(town)));
+  if (!dirty) return;
+  const copy = cur.slice();
+  paintSight(copy, g.w, g.h, h.x, h.y, hSight);
   if (town) paintSight(copy, g.w, g.h, town.x, town.y, townSight(town));
   g.seen = player === 0 ? [copy, g.seen[1]] : [g.seen[0], copy];
 }
@@ -4551,54 +4595,192 @@ function meetLord(g: Game, player: 0 | 1) {
   };
 }
 
-function lordField(g: Game, lord: Lord, stub: Hero) {
+const lordTerrainCostCache = new WeakMap<Terrain[], Uint8Array>();
+
+function getLordTerrainCosts(terrain: Terrain[]): Uint8Array {
+  let costs = lordTerrainCostCache.get(terrain);
+  if (costs && costs.length === terrain.length) return costs;
+  const n = terrain.length;
+  costs = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = terrain[i];
+    if (t === "water" || t === "mountain") costs[i] = 0;
+    else if (t === "forest" || t === "sand") costs[i] = 2;
+    else costs[i] = 1;
+  }
+  lordTerrainCostCache.set(terrain, costs);
+  return costs;
+}
+
+interface LordFieldScratch {
+  cap: number;
+  distArr: Int32Array;
+  prevArr: Int32Array;
+  townMask: Uint8Array;
+  stopMask: Uint8Array;
+  b0: Int32Array;
+  b1: Int32Array;
+  b2: Int32Array;
+}
+
+let lordFieldScratch: LordFieldScratch | null = null;
+
+function ensureLordFieldScratch(n: number): LordFieldScratch {
+  if (!lordFieldScratch || lordFieldScratch.cap < n) {
+    lordFieldScratch = {
+      cap: n,
+      distArr: new Int32Array(n),
+      prevArr: new Int32Array(n),
+      townMask: new Uint8Array(n),
+      stopMask: new Uint8Array(n),
+      b0: new Int32Array(n),
+      b1: new Int32Array(n),
+      b2: new Int32Array(n),
+    };
+  }
+  return lordFieldScratch;
+}
+
+function lordField(g: Game, lord: Lord, _stub: Hero) {
   const w = g.w;
   const h = g.h;
   const n = w * h;
   const start = lord.y * w + lord.x;
   const INF = 1_000_000;
-  const distArr = new Int32Array(n).fill(INF);
-  const prevArr = new Int32Array(n).fill(-1);
-  const townMask = new Uint8Array(n);
-  const stopMask = new Uint8Array(n);
-  for (const t of g.towns) townMask[t.y * w + t.x] = 1;
-  for (const m of g.monsters) stopMask[m.y * w + m.x] = 1;
-  for (const p of g.players) stopMask[p.hero.y * w + p.hero.x] = 1;
+  const sc = ensureLordFieldScratch(n);
+  const distArr = sc.distArr;
+  const prevArr = sc.prevArr;
+  const townMask = sc.townMask;
+  const stopMask = sc.stopMask;
+  distArr.fill(INF, 0, n);
+  prevArr.fill(-1, 0, n);
+
+  const costs = getLordTerrainCosts(g.terrain);
+  const towns = g.towns;
+  const monsters = g.monsters;
+  const p0 = g.players[0].hero;
+  const p1 = g.players[1].hero;
+  for (let i = 0; i < towns.length; i++) townMask[towns[i].y * w + towns[i].x] = 1;
+  for (let i = 0; i < monsters.length; i++) stopMask[monsters[i].y * w + monsters[i].x] = 1;
+  stopMask[p0.y * w + p0.x] = 1;
+  stopMask[p1.y * w + p1.x] = 1;
+
   const maxCost = Math.min(200, Math.max(90, Math.floor((w + h) * 0.6)));
   distArr[start] = 0;
-  const buckets: number[][] = Array.from({ length: maxCost + 1 }, () => []);
-  buckets[0].push(start);
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ] as const;
+  const buckets = [sc.b0, sc.b1, sc.b2] as const;
+  let len0 = 1;
+  let len1 = 0;
+  let len2 = 0;
+  sc.b0[0] = start;
+  const wMinus1 = w - 1;
+  const hMinus1 = h - 1;
+
   for (let cost = 0; cost <= maxCost; cost++) {
-    const bucket = buckets[cost];
-    for (let i = 0; i < bucket.length; i++) {
+    const slot = cost % 3;
+    const curLen = slot === 0 ? len0 : slot === 1 ? len1 : len2;
+    if (curLen === 0) {
+      if (len0 === 0 && len1 === 0 && len2 === 0) break;
+      continue;
+    }
+    const bucket = buckets[slot];
+    const slot1 = slot === 2 ? 0 : slot + 1;
+    const slot2 = slot1 === 2 ? 0 : slot1 + 1;
+    const bNext1 = buckets[slot1];
+    const bNext2 = buckets[slot2];
+    let nextLen1 = slot1 === 0 ? len0 : slot1 === 1 ? len1 : len2;
+    let nextLen2 = slot2 === 0 ? len0 : slot2 === 1 ? len1 : len2;
+
+    for (let i = 0; i < curLen; i++) {
       const cur = bucket[i];
       if (distArr[cur] !== cost) continue;
       if (cur !== start && stopMask[cur]) continue;
       const x = cur % w;
       const y = (cur - x) / w;
-      for (const [dx, dy] of dirs) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const nk = ny * w + nx;
-        if (townMask[nk]) continue;
-        const price = stepPrice(g.terrain[nk], stub);
-        if (price == null) continue;
-        const nd = cost + price;
-        if (nd <= maxCost && nd < distArr[nk]) {
-          distArr[nk] = nd;
-          prevArr[nk] = cur;
-          buckets[nd].push(nk);
+
+      // Exact neighbor order: [+1,0], [-1,0], [0,+1], [0,-1]
+      if (x < wMinus1) {
+        const nk = cur + 1;
+        if (!townMask[nk]) {
+          const price = costs[nk];
+          if (price !== 0) {
+            const nd = cost + price;
+            if (nd <= maxCost && nd < distArr[nk]) {
+              distArr[nk] = nd;
+              prevArr[nk] = cur;
+              if (price === 1) bNext1[nextLen1++] = nk;
+              else bNext2[nextLen2++] = nk;
+            }
+          }
+        }
+      }
+      if (x > 0) {
+        const nk = cur - 1;
+        if (!townMask[nk]) {
+          const price = costs[nk];
+          if (price !== 0) {
+            const nd = cost + price;
+            if (nd <= maxCost && nd < distArr[nk]) {
+              distArr[nk] = nd;
+              prevArr[nk] = cur;
+              if (price === 1) bNext1[nextLen1++] = nk;
+              else bNext2[nextLen2++] = nk;
+            }
+          }
+        }
+      }
+      if (y < hMinus1) {
+        const nk = cur + w;
+        if (!townMask[nk]) {
+          const price = costs[nk];
+          if (price !== 0) {
+            const nd = cost + price;
+            if (nd <= maxCost && nd < distArr[nk]) {
+              distArr[nk] = nd;
+              prevArr[nk] = cur;
+              if (price === 1) bNext1[nextLen1++] = nk;
+              else bNext2[nextLen2++] = nk;
+            }
+          }
+        }
+      }
+      if (y > 0) {
+        const nk = cur - w;
+        if (!townMask[nk]) {
+          const price = costs[nk];
+          if (price !== 0) {
+            const nd = cost + price;
+            if (nd <= maxCost && nd < distArr[nk]) {
+              distArr[nk] = nd;
+              prevArr[nk] = cur;
+              if (price === 1) bNext1[nextLen1++] = nk;
+              else bNext2[nextLen2++] = nk;
+            }
+          }
         }
       }
     }
+
+    if (slot === 0) {
+      len0 = 0;
+      len1 = nextLen1;
+      len2 = nextLen2;
+    } else if (slot === 1) {
+      len1 = 0;
+      len2 = nextLen1;
+      len0 = nextLen2;
+    } else {
+      len2 = 0;
+      len0 = nextLen1;
+      len1 = nextLen2;
+    }
   }
+
+  // Clear only the sparse entity mask bits we set
+  for (let i = 0; i < towns.length; i++) townMask[towns[i].y * w + towns[i].x] = 0;
+  for (let i = 0; i < monsters.length; i++) stopMask[monsters[i].y * w + monsters[i].x] = 0;
+  stopMask[p0.y * w + p0.x] = 0;
+  stopMask[p1.y * w + p1.x] = 0;
+
   const dist = {
     has: (k: number) => k >= 0 && k < n && distArr[k] < INF,
     get: (k: number) => (k >= 0 && k < n && distArr[k] < INF ? distArr[k] : undefined),
@@ -4903,13 +5085,15 @@ export function endTurn(state: Game): Game {
     held.note = state.event ? "Erst die Begegnung." : "Erst die Stufe wählen.";
     return held;
   }
-  const g = cloneGame(state);
-  if (g.turn === 0 && !(g.solo && !g.coop)) {
-    g.turn = 1;
-    g.mode = "handoff";
-    g.note = `${g.players[1].name} übernimmt.`;
-    return g;
+  if (state.turn === 0 && !(state.solo && !state.coop)) {
+    return {
+      ...state,
+      turn: 1,
+      mode: "handoff",
+      note: `${state.players[1].name} übernimmt.`,
+    };
   }
+  const g = cloneGame(state);
   g.day += 1;
   if (g.day % 7 === 1) {
     for (const t of g.towns) t.soldGear = [];
@@ -5066,10 +5250,16 @@ export function endTurn(state: Game): Game {
 
 export function takeSeat(state: Game): Game {
   if (state.mode !== "handoff") return state;
-  const g = cloneGame(state);
-  g.mode = "map";
+  const wyrmPending = state.quests?.some((item) => item.id === "wyrm" && !item.done) ?? false;
+  if (wyrmPending) {
+    const g = cloneGame(state);
+    g.mode = "map";
+    reveal(g, g.turn);
+    settleQuests(g);
+    return g;
+  }
+  const g: Game = { ...state, mode: "map" };
   reveal(g, g.turn);
-  settleQuests(g);
   return g;
 }
 
