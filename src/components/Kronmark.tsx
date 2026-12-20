@@ -526,34 +526,53 @@ function arenaQuadPts(col: number, row: number): string {
   return `${tl.x},${tl.y} ${tr.x},${tr.y} ${br.x},${br.y} ${bl.x},${bl.y}`;
 }
 
+const ARENA_ROW_SCALE = [0.84, 0.90, 0.96, 1.03, 1.10] as const;
+const ARENA_ROW_ATMO = [
+  "brightness(0.90) contrast(0.94) saturate(0.88)",
+  "brightness(0.94) contrast(0.97) saturate(0.94)",
+  "brightness(0.98) contrast(1.00)",
+  "brightness(1.01) contrast(1.02)",
+  "brightness(1.04) contrast(1.05)",
+] as const;
+
+const ARENA_PROP_ART: Record<CombatPropKind, { src: string; w: number; h: number }> = {
+  oil_barrel: { src: "/game/props/oil_barrel.webp", w: 34, h: 42 },
+  water_cask: { src: "/game/props/water_cask.webp", w: 36, h: 42 },
+  rune_pylon: { src: "/game/props/rune_pylon.webp", w: 34, h: 56 },
+  crumbling_pillar: { src: "/game/props/pillar.webp", w: 38, h: 58 },
+  siege_gate: { src: "/game/props/cover_barricade.webp", w: 46, h: 44 },
+};
+
 function arenaCellFoot(col: number, row: number): { x: number; y: number; scale: number } {
   const p = arenaPt(col + 0.5, row + 0.72);
-  const t = Math.max(0, Math.min(1, (row + 0.5) / COMBAT_GRID_ROWS));
-  const scale = Number((0.82 + t * 0.30).toFixed(3));
-  return { x: p.x, y: p.y, scale };
+  const idx = Math.max(0, Math.min(ARENA_ROW_SCALE.length - 1, Math.round(row)));
+  return { x: p.x, y: p.y, scale: ARENA_ROW_SCALE[idx] };
 }
 
 function arenaBiomeTheme(c: NonNullable<Game["combat"]>) {
   if (c.arenaMod === "runestone") {
-    return { bg: "/game/combat-bg-runestone.jpg", fallbackBg: "/game/combat-bg.jpg", rim: "rgba(167, 139, 250, 0.32)" };
+    return { bg: "/game/arena-ruins.webp", fallbackBg: "/game/combat-bg-runestone.jpg", rim: "rgba(167, 139, 250, 0.32)", shadowSkew: 30, shadowLen: 0.46, bounceColor: "#2b2626" };
   }
   if (c.kind === "siege" || c.siegeState || c.terrain === "road" || c.arenaMod === "ruins") {
-    return { bg: "/game/arena-ruins.webp", fallbackBg: "/game/combat-bg-ruins.jpg", rim: "rgba(251, 191, 36, 0.28)" };
+    return { bg: "/game/arena-ruins.webp", fallbackBg: "/game/combat-bg-ruins.jpg", rim: "rgba(251, 191, 36, 0.28)", shadowSkew: 30, shadowLen: 0.46, bounceColor: "#2b2626" };
   }
   if (c.terrain === "mountain" || c.arenaMod === "highground") {
-    return { bg: "/game/arena-mountain.webp", fallbackBg: "/game/combat-bg-highground.jpg", rim: "rgba(186, 230, 253, 0.30)" };
+    return { bg: "/game/arena-mountain.webp", fallbackBg: "/game/combat-bg-highground.jpg", rim: "rgba(186, 230, 253, 0.30)", shadowSkew: 34, shadowLen: 0.52, bounceColor: "#2d3642" };
   }
   if (c.terrain === "forest") {
-    return { bg: "/game/arena-forest.webp", fallbackBg: "/game/combat-bg-highground.jpg", rim: "rgba(134, 239, 172, 0.26)" };
+    return { bg: "/game/arena-forest.webp", fallbackBg: "/game/combat-bg-highground.jpg", rim: "rgba(134, 239, 172, 0.26)", shadowSkew: 20, shadowLen: 0.36, bounceColor: "#18291f" };
   }
   if (c.terrain === "sand" || c.arenaMod === "ashfog" || c.arenaMod === "bloodground") {
     return {
       bg: "/game/arena-sand.webp",
       fallbackBg: c.arenaMod === "bloodground" ? "/game/combat-bg-bloodground.jpg" : "/game/combat-bg-ashfog.jpg",
       rim: c.arenaMod === "bloodground" ? "rgba(248, 113, 113, 0.30)" : "rgba(253, 224, 71, 0.26)",
+      shadowSkew: 40,
+      shadowLen: 0.58,
+      bounceColor: "#4a3721",
     };
   }
-  return { bg: "/game/arena-grass.webp", fallbackBg: "/game/combat-bg.jpg", rim: "rgba(217, 249, 157, 0.26)" };
+  return { bg: "/game/arena-grass.webp", fallbackBg: "/game/combat-bg.jpg", rim: "rgba(217, 249, 157, 0.26)", shadowSkew: 28, shadowLen: 0.42, bounceColor: "#263823" };
 }
 
 const SURFACE_STYLE: Record<SurfaceId, { fill: string; stroke: string; badge: string }> = {
@@ -4146,8 +4165,8 @@ export function Kronmark() {
                     <stop offset="100%" stopColor="rgba(6, 10, 16, 0.22)" />
                   </radialGradient>
                   <radialGradient id="kmCastShadow" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="rgba(0, 0, 0, 0.56)" />
-                    <stop offset="65%" stopColor="rgba(0, 0, 0, 0.24)" />
+                    <stop offset="0%" stopColor="rgba(0, 0, 0, 0.60)" />
+                    <stop offset="52%" stopColor="rgba(0, 0, 0, 0.24)" />
                     <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
                   </radialGradient>
                   <radialGradient id="kmPtFire" cx="50%" cy="50%" r="50%">
@@ -4403,7 +4422,7 @@ export function Kronmark() {
                             : isWalking
                               ? "km-stride-walk"
                               : "combat-idle";
-                        const depthAtmo = posRow <= 1 ? "brightness(0.91) saturate(0.86)" : undefined;
+                        const depthAtmo = ARENA_ROW_ATMO[Math.max(0, Math.min(4, Math.round(posRow)))];
                         return (
                           <g
                             key={i}
@@ -4462,9 +4481,14 @@ export function Kronmark() {
                                 />
                               </>
                             )}
-                            {/* Soft natural grounded contact shadow anchored directly under boots/paws */}
-                            <ellipse cx={4} cy={1} rx={26} ry={7.5} fill="url(#kmCastShadow)" opacity="0.85" pointerEvents="none" />
-                            <ellipse cx={0} cy={0} rx={16} ry={4.2} fill="rgba(4, 6, 10, 0.56)" pointerEvents="none" />
+                            {/* Soft radial biome-aligned ground shadow (no hard dark disc) */}
+                            {gfxQuality !== "perf" && (
+                              <g transform={`skewX(${biome.shadowSkew})`} pointerEvents="none">
+                                <ellipse cx={7 + biome.shadowLen * 12} cy={2} rx={22 + biome.shadowLen * 16} ry={6.8} fill="url(#kmCastShadow)" opacity="0.70" />
+                              </g>
+                            )}
+                            <ellipse cx={0} cy={0.5} rx={22 * depthScale} ry={6.2 * depthScale} fill="url(#kmCastShadow)" pointerEvents="none" />
+                            <ellipse cx={0} cy={0} rx={14 * depthScale} ry={3.6 * depthScale} fill={biome.bounceColor} opacity="0.16" pointerEvents="none" />
                             <g transform={`scale(${depthScale}) translate(${-cx},${-(cy + 20)})`} style={depthAtmo ? { filter: depthAtmo } : undefined}>
                             <g
                               className={groupAnim}
@@ -4492,20 +4516,7 @@ export function Kronmark() {
                               const reflective = underTile === "water" || underTile === "oil" || underTile === "electrified";
                               return (
                                 <>
-                                  {/* Unified directional cast shadow aligned to stage key light */}
-                                  {gfxQuality !== "perf" && (
-                                    <ellipse
-                                      cx={cx + 10}
-                                      cy={cy + 21}
-                                      rx="24"
-                                      ry="6.6"
-                                      fill="url(#kmCastShadow)"
-                                      opacity="0.72"
-                                      pointerEvents="none"
-                                    />
-                                  )}
-                                  {/* Foot sole contact shadow */}
-                                  <ellipse cx={cx} cy={cy + 19.5} rx="13" ry="3.4" fill="rgba(4, 6, 10, 0.44)" pointerEvents="none" />
+                                  {/* Grounded biome bounce rim directly under feet */}
                                   {gfxQuality !== "perf" && reflective && (
                                     <ellipse cx={cx} cy={cy + 22} rx="15" ry="4.5" fill={rimColor} opacity="0.34" pointerEvents="none" />
                                   )}
@@ -4937,17 +4948,18 @@ export function Kronmark() {
                       {(() => {
                         const props = state.combat!.props ?? [];
                         if (props.length === 0) return null;
-                        const propPos = new Map<string, { x: number; y: number }>();
+                        const propPos = new Map<string, { x: number; y: number; scale: number; row: number }>();
                         let leftN = 0;
                         let rightN = 0;
                         for (const p of props) {
                           if (hasGrid && p.x != null && p.y != null) {
                             const fp = arenaCellFoot(p.x, p.y);
-                            propPos.set(p.id, { x: fp.x, y: fp.y - 8 });
+                            propPos.set(p.id, { x: fp.x, y: fp.y, scale: fp.scale, row: p.y });
                           } else {
                             const idxS = p.side === 0 ? leftN++ : rightN++;
-                            const fp = arenaCellFoot(p.side === 0 ? 3 : 5, Math.min(4, idxS + 1));
-                            propPos.set(p.id, { x: fp.x, y: fp.y - 8 });
+                            const r = Math.min(4, idxS + 1);
+                            const fp = arenaCellFoot(p.side === 0 ? 3 : 5, r);
+                            propPos.set(p.id, { x: fp.x, y: fp.y, scale: fp.scale, row: r });
                           }
                         }
                         const pv = hoverPropId ? propPreview(state, hoverPropId) : null;
@@ -5024,14 +5036,16 @@ export function Kronmark() {
                             })()}
                             {props.map((p) => {
                               const pos = propPos.get(p.id)!;
-                              const def = COMBAT_PROPS[p.kind];
+                              const art = ARENA_PROP_ART[p.kind];
                               const active = p.intact && canAct;
+                              const isHovered = hoverPropId === p.id;
+                              const pAtmo = ARENA_ROW_ATMO[Math.max(0, Math.min(4, Math.round(pos.row)))];
                               return (
                                 <g
                                   key={p.id}
                                   transform={`translate(${pos.x}, ${pos.y})`}
                                   className={active ? "cursor-pointer" : ""}
-                                  opacity={p.intact ? 1 : 0.34}
+                                  opacity={p.intact ? 1 : 0.42}
                                   onMouseEnter={() => { if (p.intact) setHoverPropId(p.id); }}
                                   onMouseLeave={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
                                   onClick={() => {
@@ -5041,42 +5055,35 @@ export function Kronmark() {
                                     dispatch({ type: "prop", propId: p.id });
                                   }}
                                 >
-                                  {p.intact && (
-                                    <circle
-                                      cx="0"
-                                      cy="-2"
-                                      r="30"
-                                      fill={
-                                        def.element === "water" || def.element === "electrified" || def.element === "steam"
-                                          ? "url(#arenaHaloCyan)"
-                                          : def.element === "fire" || def.element === "oil"
-                                            ? "url(#arenaHaloAmber)"
-                                            : "url(#arenaHaloPsy)"
-                                      }
-                                      className="km-prop-halo"
-                                      pointerEvents="none"
-                                    />
+                                  {p.intact ? (
+                                    <>
+                                      {gfxQuality !== "perf" && (
+                                        <g transform={`skewX(${biome.shadowSkew})`} pointerEvents="none">
+                                          <ellipse cx={5 + biome.shadowLen * 10} cy={1.5} rx={(16 + biome.shadowLen * 12) * pos.scale} ry={5.2 * pos.scale} fill="url(#kmCastShadow)" opacity="0.65" />
+                                        </g>
+                                      )}
+                                      <ellipse cx="0" cy="0.5" rx={18 * pos.scale} ry={5.2 * pos.scale} fill="url(#kmCastShadow)" pointerEvents="none" />
+                                      {isHovered && (
+                                        <ellipse cx="0" cy="0" rx={19 * pos.scale} ry={5.8 * pos.scale} fill="rgba(251, 191, 36, 0.16)" stroke="#fbbf24" strokeWidth="1.4" pointerEvents="none" />
+                                      )}
+                                      <g transform={`scale(${pos.scale})`} style={{ filter: pAtmo }}>
+                                        <image
+                                          href={art.src}
+                                          x={-art.w / 2}
+                                          y={-art.h + 5}
+                                          width={art.w}
+                                          height={art.h}
+                                          preserveAspectRatio="xMidYMax meet"
+                                        />
+                                      </g>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ellipse cx="0" cy="1" rx={15 * pos.scale} ry={4.6 * pos.scale} fill="rgba(18, 14, 14, 0.72)" stroke="rgba(120, 113, 108, 0.38)" strokeWidth="0.9" />
+                                      <ellipse cx="-4" cy="0" rx={4.5 * pos.scale} ry={2 * pos.scale} fill="rgba(87, 83, 78, 0.75)" />
+                                      <ellipse cx="5" cy="1.5" rx={3.5 * pos.scale} ry={1.6 * pos.scale} fill="rgba(68, 64, 60, 0.75)" />
+                                    </>
                                   )}
-                                  <ellipse cx="0" cy="14" rx="14" ry="5" fill="rgba(0,0,0,0.52)" />
-                                  <circle
-                                    cx="0"
-                                    cy="0"
-                                    r="15"
-                                    fill={p.intact ? "rgba(18, 12, 20, 0.90)" : "rgba(28, 22, 24, 0.65)"}
-                                    stroke={
-                                      !p.intact
-                                        ? "rgba(120,113,108,0.45)"
-                                        : hoverPropId === p.id
-                                          ? "#fbbf24"
-                                          : active
-                                            ? "rgba(212, 162, 76, 0.85)"
-                                            : "rgba(148, 163, 184, 0.45)"
-                                    }
-                                    strokeWidth={hoverPropId === p.id ? 2.2 : 1.4}
-                                  />
-                                  <text x="0" y="5" textAnchor="middle" fontSize="14">
-                                    {p.intact ? def.icon : "✕"}
-                                  </text>
                                 </g>
                               );
                             })}
