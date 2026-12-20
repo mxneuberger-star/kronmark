@@ -608,6 +608,8 @@ export function Kronmark() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
   const [armedAbility, setArmedAbility] = useState(false);
+  const [combatDrawerOpen, setCombatDrawerOpen] = useState(false);
+  const [combatSpellTrayOpen, setCombatSpellTrayOpen] = useState(false);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
   const physCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const physEngineRef = useRef<ArenaPhysics25D | null>(null);
@@ -3833,263 +3835,99 @@ export function Kronmark() {
             </div>
           );
         })()}
-        {state.mode === "combat" && state.combat && (
+        {state.mode === "combat" && state.combat && (() => {
+          const au = activeUnit(state.combat!);
+          const isPlayerTurn = au?.side === 0;
+          const heroSpells = player.hero.spells ?? [];
+          const psyRes = state.combat!.psyResonance?.[0] ?? 0;
+          const psyThreshold = PSY_SPEC.resonanceThreshold;
+          const psyReady = psyRes >= psyThreshold;
+          const enemyTitle =
+            state.combat!.kind === "siege"
+              ? state.combat!.siegeState?.fortressName ?? "Belagerung"
+              : "Feldschlacht";
+          const hovUnit = hoverUnitIdx != null ? state.combat!.units[hoverUnitIdx] : null;
+          const hovLook =
+            hoverUnitIdx != null && hovUnit && hovUnit.count > 0 && hovUnit.side === 1 && !armedSpell && !armedAbility
+              ? preview(state, hoverUnitIdx)
+              : null;
+          const hovSpLook =
+            hoverUnitIdx != null && armedSpell && hovUnit && hovUnit.count > 0
+              ? spellPreview(state, armedSpell, hoverUnitIdx)
+              : null;
+          const hovAbLook =
+            hoverUnitIdx != null && armedAbility && hovUnit && hovUnit.count > 0 && hovUnit.side === 1
+              ? abilityPreview(state, hoverUnitIdx)
+              : null;
+          return (
           <div
-            className="absolute inset-0 flex items-end justify-center bg-ink/80 bg-cover bg-center p-3 sm:items-center"
+            className="absolute inset-0 z-20 flex flex-col bg-ink/88 bg-cover bg-center p-2 sm:p-3"
             style={{
               backgroundImage:
-                'linear-gradient(180deg, rgba(12,6,8,0.66) 0%, rgba(22,8,11,0.84) 100%), url("/game/combat-bg.jpg")',
+                'linear-gradient(180deg, rgba(8,5,10,0.74) 0%, rgba(16,8,12,0.88) 100%), url("/game/combat-bg.jpg")',
             }}
           >
-            <div className="frame max-h-full w-full max-w-2xl overflow-auto p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-2xl">
-                    {state.combat.kind === "siege" ? "🏰 Belagerung" : "Feldschlacht"} · Runde {state.combat.round}
-                  </h2>
-                  {state.combat.kind === "siege" && state.combat.siegeState?.isSiege ? (() => {
-                    const sg = state.combat!.siegeState!;
-                    const pct = sg.gateMaxHp > 0 ? Math.max(0, Math.min(100, Math.round((sg.gateHp / sg.gateMaxHp) * 100))) : 0;
-                    return (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                        <span className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-semibold ${
-                          sg.gateBreached
-                            ? "border-amber-400/80 bg-amber-950/60 text-amber-200"
-                            : "border-crimson/70 bg-crimson/25 text-red-100"
-                        }`}>
-                          {sg.gateBreached
-                            ? `🔥 ${sg.fortressName}: TORHAUS DURCHBROCHEN!`
-                            : `🏰 ${sg.fortressName} · Torhaus ${sg.gateHp}/${sg.gateMaxHp} TP`}
-                        </span>
-                        {!sg.gateBreached && (
-                          <span className="inline-flex items-center gap-1.5 rounded border border-gold/40 bg-black/50 px-2 py-0.5 text-[11px] text-parchment">
-                            <span className="inline-block h-2 w-20 overflow-hidden rounded-full bg-stone-800">
-                              <span
-                                className={`block h-full transition-all duration-300 ${pct > 40 ? "bg-amber-500" : "bg-red-500"}`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </span>
-                            <span>{pct}%</span>
-                          </span>
-                        )}
-                        <span className="inline-block rounded border border-sky-400/50 bg-sky-950/40 px-2 py-0.5 text-xs text-sky-200">
-                          🛡 Wehrgang: −{Math.round(sg.wallCoverPct * 100)} % Fernkampf-Schaden
-                        </span>
-                      </div>
-                    );
-                  })() : state.combat.kind === "siege" && state.combat.siegeWall && (
-                    <p className="mt-1 mr-1.5 inline-block border border-crimson/70 bg-crimson/20 px-2 py-0.5 text-xs text-red-200">
-                      🏰 Festungsmauer: +2 Verteidigung für Garnison
-                    </p>
+            <div className="mx-auto flex h-full w-full max-w-[1160px] min-h-0 flex-col gap-2">
+              {/* Ultra-slim Top Strip: Battlefield stays the star */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-gold-dim/45 bg-ink/85 px-3 py-1.5 text-xs backdrop-blur">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-sm tracking-wide text-gold">
+                    {state.combat.kind === "siege" ? "🏰" : "⚔"} {enemyTitle} · Runde {state.combat.round}
+                  </span>
+                  {state.combat.kind === "siege" && state.combat.siegeState?.isSiege && (
+                    <span className="rounded border border-crimson/60 bg-crimson/20 px-1.5 py-0.5 text-[11px] text-red-200">
+                      {state.combat.siegeState.gateBreached
+                        ? "🔥 Torhaus durchbrochen"
+                        : `Torhaus ${state.combat.siegeState.gateHp}/${state.combat.siegeState.gateMaxHp}`}
+                    </span>
                   )}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    {combatTerrainNote(state.combat.terrain) && (
-                      <span className="max-w-full truncate rounded border border-gold-dim/60 bg-ink/70 px-2 py-0.5 text-xs text-gold">
-                        Gelände: {combatTerrainNote(state.combat.terrain)}
-                      </span>
-                    )}
-                    {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
-                      <span
-                        className="max-w-full truncate rounded border border-purple-500/60 bg-purple-950/50 px-2 py-0.5 text-xs text-purple-200"
-                        title={ARENA_MODIFIERS[state.combat.arenaMod].blurb}
-                      >
-                        🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}: {ARENA_MODIFIERS[state.combat.arenaMod].blurb}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-2 text-sm text-muted">
-                    Schneller schlägt zuerst. Warten legt den Haufen ans Rundenende, danach zieht er wieder vorn. Piken fassen Reiter. Reiter fangen Bogen, Wölfe und Wegelagerer.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || Boolean(activeUnit(state.combat)?.waited)} onClick={() => { sfx("wait"); dispatch({ type: "wait" }); }}>
-                    Warten
-                  </button>
-                  <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || state.combat.relicUsed} onClick={() => dispatch({ type: "relic" })}>
-                    Reliquie
-                  </button>
-                  <button className="btn" disabled={activeUnit(state.combat)?.side !== 0 || state.combat.guardUsed} onClick={() => dispatch({ type: "brace" })}>
-                    Halten
-                  </button>
-                  <button className="btn btn-primary" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
-                    Schnellkampf
-                  </button>
-                  <button className="btn btn-danger" onClick={() => dispatch({ type: "flee" })}>
-                    Abbrechen
-                  </button>
-                </div>
-              </div>
-              <div className="mt-3 border border-gold-dim bg-ink/60 p-2" aria-label="Zugleiste">
-                <div className="mb-1.5 flex items-center justify-between text-xs text-muted">
-                  <span className="font-display text-gold">Zugleiste</span>
-                  <span>Jetzt · später · wartet</span>
-                </div>
-                <ol className="flex flex-wrap gap-1.5">
-                  {turnQueue(state.combat).map((slot, idx) => {
-                    const stateLabel = slot.state === "now" ? "Jetzt" : slot.state === "wait" ? "wartet" : "später";
-                    const sideTag = slot.side === 0 ? "Eigene" : "Gegner";
-                    const tone =
-                      slot.state === "now"
-                        ? "border-gold bg-gold text-ink font-semibold"
-                        : slot.state === "wait"
-                          ? "border-gold-dim/70 bg-ink/40 text-muted border-dashed"
-                          : slot.side === 0
-                            ? "border-gold/70 bg-ink/80 text-[#f3e6c4]"
-                            : "border-red-900/80 bg-[#241310] text-[#e8c6b8]";
-                    return (
-                      <li
-                        key={`${slot.index}-${slot.state}-${idx}`}
-                        className={`flex items-center gap-1.5 border px-2 py-1 text-xs transition-transform duration-150 ${tone} ${hoverUnitIdx === slot.index ? "scale-105 ring-2 ring-gold" : ""}`}
-                        title={`${slot.name} (${sideTag}) · Initiative ${slot.init} · ${stateLabel}`}
-                      >
-                        <span className="font-display">{slot.name}</span>
-                        <span className="opacity-80">Init {slot.init}</span>
-                        <span className="opacity-90">· {stateLabel}</span>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-              {(player.hero.spells?.length ?? 0) > 0 && (() => {
-                const heroSpells = player.hero.spells!;
-                const psyRes = state.combat!.psyResonance?.[0] ?? 0;
-                const psyThreshold = PSY_SPEC.resonanceThreshold;
-                const hasPsy = heroSpells.some((sid) => isPsySpell(sid)) || psyRes > 0;
-                const psyReady = psyRes >= psyThreshold;
-                return (
-                <div className="mt-2 border border-gold-dim bg-ink/60 p-2" aria-label="Zauberbuch">
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-display text-gold">
-                        Zauberbuch · Magie {player.hero.mana ?? 0}/{player.hero.maxMana ?? 0}
-                      </span>
-                      {hasPsy && (
-                        <span
-                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                            psyReady
-                              ? "km-psy-resonance-ready border-fuchsia-400/80 bg-fuchsia-950/75 text-fuchsia-100"
-                              : "border-fuchsia-500/40 bg-fuchsia-950/40 text-fuchsia-200/90"
-                          }`}
-                          title="Psionische Resonanz: Nach 2 Psy-Sprüchen verstärkt der 3. Psy-Spruch Schaden, Rückstoß oder Dauer."
-                        >
-                          ✦ Psy-Resonanz {psyRes}/{psyThreshold}
-                          <span aria-hidden="true">
-                            {"◆".repeat(Math.min(psyThreshold, psyRes))}{"◇".repeat(Math.max(0, psyThreshold - psyRes))}
-                          </span>
-                          {psyReady ? " · BEREIT" : ""}
-                        </span>
-                      )}
-                    </span>
-                    <span>
-                      {state.combat!.spellUsed
-                        ? "Spruch dieser Runde gewirkt"
-                        : armedSpell
-                          ? `Ziel wählen: ${isPsySpell(armedSpell) ? "✦ " : ""}${SPELLS[armedSpell].name} (${SPELLS[armedSpell].target === "ally" ? "eigener Haufen" : "Gegner"})`
-                          : "1 Spruch pro Runde"}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {heroSpells.map((sid) => {
-                      const sp = SPELLS[sid];
-                      const psy = isPsySpell(sid);
-                      const active = armedSpell === sid;
-                      const blocked =
-                        activeUnit(state.combat!)?.side !== 0 ||
-                        Boolean(state.combat!.spellUsed) ||
-                        (player.hero.mana ?? 0) < sp.cost;
-                      return (
-                        <button
-                          key={sid}
-                          className={`btn btn-tiny ${psy ? "km-psy-btn" : ""} ${active ? "btn-primary" : ""}`}
-                          disabled={blocked}
-                          title={`${psy ? "[Psionik] " : ""}${sp.blurb}${psy && psyReady ? " · ✦ Psy-Resonanz aktiv!" : ""}`}
-                          onClick={() => setArmedSpell((cur) => (cur === sid ? null : sid))}
-                        >
-                          {psy ? "✦ " : ""}{sp.name} ({sp.cost})
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                );
-              })()}
-              {(() => {
-                const au = activeUnit(state.combat!);
-                if (!au || au.side !== 0) return null;
-                const ab = UNIT_ABILITIES[au.unitId];
-                const cd = au.abilityCd ?? 0;
-                return (
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border border-purple-500/45 bg-ink/70 px-3 py-2 text-xs">
-                    <div>
-                      <span className="font-display text-gold">⚡ Einheiten-Fähigkeit: {ab.name}</span>
-                      <span className="ml-2 text-muted">{ab.blurb}</span>
-                    </div>
-                    <button
-                      className={`btn btn-tiny ${armedAbility ? "btn-primary" : ""} ${cd === 0 && !armedAbility ? "ability-ready-pulse" : ""}`}
-                      disabled={cd > 0}
-                      onClick={() => {
-                        if (ab.kind === "self") {
-                          sfx("spell");
-                          setArmedSpell(null);
-                          setArmedAbility(false);
-                          dispatch({ type: "ability" });
-                        } else {
-                          setArmedSpell(null);
-                          setArmedAbility((v) => !v);
-                        }
-                      }}
+                  {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
+                    <span
+                      className="hidden rounded border border-purple-500/45 bg-purple-950/45 px-1.5 py-0.5 text-[11px] text-purple-200 sm:inline-block"
+                      title={ARENA_MODIFIERS[state.combat.arenaMod].blurb}
                     >
-                      {cd > 0
-                        ? `Lädt (${cd} Rd.)`
-                        : ab.kind === "self"
-                          ? `⚡ ${ab.name} wirken`
-                          : armedAbility
-                            ? `Ziel wählen: ${ab.name}`
-                            : `⚡ ${ab.name} bereit`}
-                    </button>
-                  </div>
-                );
-              })()}
-              {activeAnim?.knockback && (
-                <div className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded border border-red-500/45 bg-red-950/50 px-2.5 py-1 text-xs text-parchment">
-                  {activeAnim.knockback.immuneReason ? (
-                    <span className="font-semibold text-sky-300">
-                      🛡️ Standhaft ({activeAnim.knockback.immuneReason === "automaton" ? "Relikt-Automat" : "Schutz-Haltung"}) — kein Rückstoß
+                      🏟 {ARENA_MODIFIERS[state.combat.arenaMod].name}
                     </span>
-                  ) : activeAnim.knockback.collision === "wall" ? (
-                    <span className="font-semibold text-red-300">
-                      💥 WANDAUFPRALL! +{activeAnim.knockback.impactDmgTarget} Aufprallschaden{activeAnim.knockback.exposedApplied ? " · Entblößt" : ""}
+                  )}
+                  {!isPlayerTurn && (
+                    <span className="rounded border border-gold/50 bg-gold/15 px-2 py-0.5 text-[11px] font-semibold text-gold">
+                      Gegner zieht…
                     </span>
-                  ) : activeAnim.knockback.collision === "unit" ? (
-                    <span className="font-semibold text-amber-300">
-                      💥 TRUPP-KOLLISION! +{activeAnim.knockback.impactDmgTarget} / +{activeAnim.knockback.impactDmgOther} Aufprallschaden
+                  )}
+                  {activeAnim?.knockback && (
+                    <span className="rounded border border-red-500/45 bg-red-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                      {activeAnim.knockback.immuneReason
+                        ? "🛡️ Standhaft"
+                        : activeAnim.knockback.collision === "wall"
+                          ? `💥 Wandaufprall +${activeAnim.knockback.impactDmgTarget}`
+                          : activeAnim.knockback.collision === "unit"
+                            ? `💥 Kollision +${activeAnim.knockback.impactDmgTarget}`
+                            : activeAnim.knockback.collision === "prop"
+                              ? "💥 Kettenreaktion!"
+                              : activeAnim.knockback.moved
+                                ? "💨 Rückstoß!"
+                                : ""}
                     </span>
-                  ) : activeAnim.knockback.collision === "prop" ? (
-                    <span className="font-semibold text-orange-300">
-                      💥 IN HINDERNIS GESCHLEUDERT! Kettenreaktion ausgelöst
-                    </span>
-                  ) : activeAnim.knockback.moved ? (() => {
-                    const kbDist = Math.max(
-                      1,
-                      Math.abs(activeAnim.knockback!.to.x - activeAnim.knockback!.from.x) +
-                        Math.abs(activeAnim.knockback!.to.y - activeAnim.knockback!.from.y)
-                    );
-                    const isTk = activeAnim.statusTag === "psy_telekinesis";
-                    return (
-                      <span className={`font-semibold ${isTk ? "text-fuchsia-200" : "text-gold"}`}>
-                        {isTk ? "✦ Telekinese: " : "💨 "}
-                        {kbDist} {kbDist === 1 ? "Feld" : "Felder"} zurückgestoßen
-                        {activeAnim.knockback!.fireStepDmg ? ` (+${activeAnim.knockback!.fireStepDmg} Feuerschaden)` : ""}
-                      </span>
-                    );
-                  })() : null}
+                  )}
                 </div>
-              )}
-              <div className="relative mt-3 overflow-hidden border border-gold-dim bg-[#140e0b]">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    className={`btn btn-tiny ${combatDrawerOpen ? "btn-primary" : ""}`}
+                    onClick={() => setCombatDrawerOpen((v) => !v)}
+                  >
+                    {combatDrawerOpen ? "✕ Details schließen" : "☰ Details · Initiative · Log"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Main Stage: Arena fills maximum space, optional collapsible right/bottom drawer */}
+              <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row">
+              <div className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded border border-gold-dim/65 bg-[#0c080c] shadow-2xl">
               <svg
                 viewBox="0 0 640 232"
+                preserveAspectRatio="xMidYMid meet"
                 style={{ ["--km-spd" as string]: fastAnim ? "0.58" : "1" }}
-                className={`block h-60 w-full ${
+                className={`block h-full max-h-[66vh] w-full ${
                   activeAnim && activeAnim.kind !== "wait"
                     ? activeAnim.kind === "prop" || activeAnim.kind === "spell" || activeAnim.kind === "ability" || activeAnim.flanking
                       ? "km-e33-cam-heavy"
@@ -5316,40 +5154,249 @@ export function Kronmark() {
                 className="pointer-events-none absolute inset-0 h-full w-full"
               />
               </div>
-              {state.combat.fortressContext && state.combat.fortressContext.summaryLabels.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded border border-amber-500/35 bg-amber-950/25 px-2.5 py-1 text-[11px] text-amber-200">
-                  <span className="font-semibold">🏰 Festungs-Synergie:</span>
-                  {state.combat.fortressContext.summaryLabels.map((lbl, idx) => (
-                    <span key={idx} className="rounded bg-black/40 px-1.5 py-0.5">{lbl}</span>
-                  ))}
-                </div>
-              )}
-              {(state.combat.props?.length || (state.combat.surfaces && (state.combat.surfaces[0] !== "none" || state.combat.surfaces[1] !== "none"))) && (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-gold-dim/40 bg-black/45 px-2.5 py-1.5 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {([0, 1] as const).map((side) => {
-                      const sid = state.combat!.surfaces?.[side] ?? "none";
-                      if (sid === "none") return null;
-                      return (
-                        <span
-                          key={`surf-badge-${side}`}
-                          className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${SURFACE_STYLE[sid].badge}`}
-                          title={SURFACE_INFO[sid].desc}
-                        >
-                          {SURFACE_INFO[sid].icon} {side === 0 ? "Links" : "Rechts"}: {SURFACE_INFO[sid].name}
-                        </span>
-                      );
-                    })}
+
+              {/* Collapsible Tactical Drawer (Initiative, Details, Unit Cards, Log) — collapsed by default */}
+              {combatDrawerOpen && (
+                <aside className="flex max-h-[42vh] w-full shrink-0 flex-col gap-2 overflow-y-auto rounded border border-gold-dim/55 bg-ink/92 p-2.5 text-xs backdrop-blur lg:max-h-none lg:w-80">
+                  <div>
+                    <p className="mb-1 font-display text-[11px] uppercase tracking-wider text-gold">Zugleiste · Initiative</p>
+                    <ol className="flex flex-wrap gap-1">
+                      {turnQueue(state.combat).map((slot, idx) => {
+                        const tone =
+                          slot.state === "now"
+                            ? "border-gold bg-gold text-ink font-semibold"
+                            : slot.state === "wait"
+                              ? "border-gold-dim/60 bg-ink/40 text-muted border-dashed"
+                              : slot.side === 0
+                                ? "border-gold/55 bg-ink/80 text-parchment"
+                                : "border-red-900/80 bg-[#241310] text-[#e8c6b8]";
+                        return (
+                          <li
+                            key={`${slot.index}-${slot.state}-${idx}`}
+                            className={`rounded border px-1.5 py-0.5 text-[11px] ${tone} ${hoverUnitIdx === slot.index ? "ring-1 ring-gold" : ""}`}
+                          >
+                            {slot.name} ({slot.init})
+                          </li>
+                        );
+                      })}
+                    </ol>
                   </div>
+
+                  {(combatTerrainNote(state.combat.terrain) || state.combat.fortressContext?.summaryLabels.length) && (
+                    <div className="flex flex-wrap gap-1 border-t border-gold-dim/30 pt-1.5 text-[11px]">
+                      {combatTerrainNote(state.combat.terrain) && (
+                        <span className="rounded border border-gold-dim/50 bg-black/40 px-1.5 py-0.5 text-gold">
+                          {combatTerrainNote(state.combat.terrain)}
+                        </span>
+                      )}
+                      {state.combat.fortressContext?.summaryLabels.map((lbl, idx) => (
+                        <span key={idx} className="rounded bg-amber-950/40 px-1.5 py-0.5 text-amber-200">{lbl}</span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid gap-1.5 border-t border-gold-dim/30 pt-1.5">
+                    {[0, 1].map((side) => (
+                      <div key={side}>
+                        <p className="mb-1 text-[11px] font-semibold text-gold">
+                          {side === 0 ? player.hero.name : "Gegner"} · Moral {(() => {
+                            const m = moraleOf(state.combat!.units.filter((x) => x.side === side && x.count > 0).map((x) => ({ unitId: x.unitId, count: x.count })));
+                            return m > 0 ? `+${m}` : m;
+                          })()}
+                        </p>
+                        <ul className="grid gap-1">
+                          {state.combat!.units.map((u, i) => {
+                            if (u.side !== side) return null;
+                            const def = UNITS[u.unitId];
+                            const active = au === u && u.count > 0;
+                            const look = side === 1 ? preview(state, i) : null;
+                            const spLook = armedSpell && u.count > 0 ? spellPreview(state, armedSpell, i) : null;
+                            const abLook = armedAbility && side === 1 && u.count > 0 ? abilityPreview(state, i) : null;
+                            return (
+                              <li key={i}>
+                                <button
+                                  onMouseEnter={() => setHoverUnitIdx(i)}
+                                  onMouseLeave={() => setHoverUnitIdx((cur) => (cur === i ? null : cur))}
+                                  className={`btn flex w-full items-center gap-1.5 px-2 py-1 text-left text-[11px] ${active ? "btn-primary" : ""}`}
+                                  disabled={
+                                    u.count <= 0 ||
+                                    !isPlayerTurn ||
+                                    (armedSpell ? (SPELLS[armedSpell].target === "ally" ? side !== 0 : side !== 1) : side !== 1)
+                                  }
+                                  onClick={() => {
+                                    if (armedSpell) {
+                                      const prev = spellPreview(state, armedSpell, i);
+                                      sfx(PSY_SPELL_SOUND[armedSpell] ?? "spell", { resonanceTriggered: Boolean(prev?.resonanceTriggered) });
+                                      dispatch({ type: "spell", spell: armedSpell, target: i });
+                                      setArmedSpell(null);
+                                      setCombatSpellTrayOpen(false);
+                                    } else if (armedAbility) {
+                                      sfx("spell");
+                                      dispatch({ type: "ability", target: i });
+                                      setArmedAbility(false);
+                                    } else {
+                                      sfx("hit");
+                                      dispatch({ type: "attack", index: i });
+                                    }
+                                  }}
+                                >
+                                  <img src={unitSpriteSrc(u.unitId)} alt="" className="size-7 shrink-0 object-contain" />
+                                  <span className="min-w-0 flex-1 truncate">
+                                    <span className="block truncate font-display text-xs">
+                                      {u.count > 0 ? `${u.count} ${unitLabel(u.unitId, u.upgraded)}` : `${unitLabel(u.unitId, u.upgraded)} gefallen`}
+                                    </span>
+                                    <span className="block truncate text-[10px] text-muted">
+                                      Init {initiative(u)}{u.count > 0 ? ` · ${u.topHp}/${def.health} TP` : ""}
+                                      {(u.psyAegis ?? 0) > 0 ? ` · ◈${u.psyAegis}` : ""}
+                                      {(u.psyPrecog ?? 0) > 0 ? ` · 👁${u.psyPrecog}` : ""}
+                                      {(u.psyWillBroken ?? 0) > 0 ? ` · 💔${u.psyWillBroken}` : ""}
+                                      {look && !spLook && !abLook ? ` · −${look.hit}` : ""}
+                                      {abLook ? ` · ⚡−${abLook.hit}` : ""}
+                                      {spLook ? ` · ✦${spLook.dmg != null ? `−${spLook.dmg}` : spLook.note}` : ""}
+                                    </span>
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="border-t border-gold-dim/30 pt-1.5">
+                    <p className="mb-1 font-display text-[11px] uppercase tracking-wider text-gold">Kampflog</p>
+                    <ul className="grid gap-1 text-[11px] text-muted">
+                      {state.combat.log.slice(0, 6).map((line, li) => (
+                        <li key={li} className={li === 0 ? "text-parchment" : ""}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </aside>
+              )}
+              </div>
+
+              {/* BG3 / XCOM / HoMM Slim Bottom Action Bar */}
+              <div className="relative rounded border border-gold-dim/55 bg-ink/90 px-3 py-2 text-xs shadow-xl backdrop-blur">
+                {/* Expandable Spell / Psionics Tray above the Action Bar */}
+                {combatSpellTrayOpen && heroSpells.length > 0 && (
+                  <div className="mb-2 rounded border border-fuchsia-500/40 bg-[#120b18]/95 p-2">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+                      <span className="font-display text-gold">
+                        Zauber &amp; Psionik · Mana {player.hero.mana ?? 0}/{player.hero.maxMana ?? 0}
+                      </span>
+                      <span className={psyReady ? "font-semibold text-fuchsia-300" : "text-fuchsia-200/80"}>
+                        ✦ Psy-Resonanz {psyRes}/{psyThreshold}{psyReady ? " · BEREIT" : ""}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {heroSpells.map((sid) => {
+                        const sp = SPELLS[sid];
+                        const psy = isPsySpell(sid);
+                        const active = armedSpell === sid;
+                        const blocked = !isPlayerTurn || Boolean(state.combat!.spellUsed) || (player.hero.mana ?? 0) < sp.cost;
+                        return (
+                          <button
+                            key={sid}
+                            className={`btn btn-tiny ${psy ? "km-psy-btn" : ""} ${active ? "btn-primary" : ""}`}
+                            disabled={blocked}
+                            title={`${psy ? "[Psionik] " : ""}${sp.blurb}`}
+                            onClick={() => {
+                              setArmedAbility(false);
+                              setArmedSpell((cur) => (cur === sid ? null : sid));
+                            }}
+                          >
+                            {psy ? "✦ " : ""}{sp.name} ({sp.cost})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {/* Left: Active Unit Portrait + Live Hover Damage Preview */}
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {au && (
+                      <>
+                        <img
+                          src={unitSpriteSrc(au.unitId)}
+                          alt=""
+                          className="size-10 shrink-0 rounded border border-gold/45 bg-black/50 object-contain p-0.5"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate font-display text-sm text-gold">
+                            {au.count}× {unitLabel(au.unitId, au.upgraded)}
+                          </p>
+                          <p className="truncate text-[11px] text-muted">
+                            {hovSpLook ? (
+                              <span className="font-semibold text-fuchsia-300">
+                                ✦ {hovSpLook.resonanceTriggered ? "RESONANZ · " : ""}{hovSpLook.dmg != null ? `Schaden ${hovSpLook.dmg} · ` : ""}{hovSpLook.note}
+                              </span>
+                            ) : hovAbLook ? (
+                              <span className="font-semibold text-purple-300">
+                                ⚡ {hovAbLook.ability.name}: −{hovAbLook.hit}{hovAbLook.back != null ? ` (Gegen −${hovAbLook.back})` : ""}
+                              </span>
+                            ) : hovLook ? (
+                              <span className="font-semibold text-amber-200">
+                                ⚔ Vorschau: −{hovLook.hit}{hovLook.back != null ? ` · Gegen −${hovLook.back}` : ""}{hovLook.note ? ` · ${hovLook.note}` : ""}
+                              </span>
+                            ) : armedSpell ? (
+                              <span className="text-fuchsia-200">Ziel auf Schlachtfeld wählen: {SPELLS[armedSpell].name}</span>
+                            ) : armedAbility ? (
+                              <span className="text-purple-200">Ziel auf Schlachtfeld wählen: {UNIT_ABILITIES[au.unitId].name}</span>
+                            ) : (
+                              <span>Init {initiative(au)} · {au.topHp}/{UNITS[au.unitId].health} TP · {state.combat.log[0]}</span>
+                            )}
+                          </p>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Right: Core Action Hotbar */}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {(state.combat.props ?? []).filter((p) => p.intact).map((p) => {
-                      const def = COMBAT_PROPS[p.kind];
-                      const canAct = activeUnit(state.combat!)?.side === 0;
+                    {au && isPlayerTurn && (() => {
+                      const ab = UNIT_ABILITIES[au.unitId];
+                      const cd = au.abilityCd ?? 0;
                       return (
                         <button
-                          key={`prop-btn-${p.id}`}
-                          className="btn btn-tiny border-gold/55"
-                          disabled={!canAct}
+                          className={`btn btn-tiny ${armedAbility ? "btn-primary" : ""} ${cd === 0 && !armedAbility ? "ability-ready-pulse" : ""}`}
+                          disabled={cd > 0}
+                          title={ab.blurb}
+                          onClick={() => {
+                            if (ab.kind === "self") {
+                              sfx("spell");
+                              setArmedSpell(null);
+                              setArmedAbility(false);
+                              dispatch({ type: "ability" });
+                            } else {
+                              setArmedSpell(null);
+                              setCombatSpellTrayOpen(false);
+                              setArmedAbility((v) => !v);
+                            }
+                          }}
+                        >
+                          {cd > 0 ? `⚡ ${ab.name} (${cd})` : `⚡ ${ab.name}`}
+                        </button>
+                      );
+                    })()}
+                    {heroSpells.length > 0 && (
+                      <button
+                        className={`btn btn-tiny ${combatSpellTrayOpen || armedSpell ? "btn-primary" : ""} ${psyReady ? "km-psy-resonance-ready" : ""}`}
+                        disabled={!isPlayerTurn}
+                        onClick={() => setCombatSpellTrayOpen((v) => !v)}
+                      >
+                        ✦ Zauber ({player.hero.mana ?? 0})
+                      </button>
+                    )}
+                    {(state.combat.props ?? []).filter((p) => p.intact).map((p) => {
+                      const def = COMBAT_PROPS[p.kind];
+                      return (
+                        <button
+                          key={`prop-bar-${p.id}`}
+                          className="btn btn-tiny border-gold/45"
+                          disabled={!isPlayerTurn}
                           title={def.desc}
                           onMouseEnter={() => setHoverPropId(p.id)}
                           onMouseLeave={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
@@ -5359,122 +5406,32 @@ export function Kronmark() {
                             dispatch({ type: "prop", propId: p.id });
                           }}
                         >
-                          {def.icon} {def.name} ({p.side === 0 ? "L" : "R"})
+                          {def.icon} {def.name}
                         </button>
                       );
                     })}
+                    <button className="btn btn-tiny" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { sfx("wait"); dispatch({ type: "wait" }); }}>
+                      Warten
+                    </button>
+                    <button className="btn btn-tiny" disabled={!isPlayerTurn || state.combat.guardUsed} onClick={() => dispatch({ type: "brace" })}>
+                      Halten
+                    </button>
+                    <button className="btn btn-tiny" disabled={!isPlayerTurn || state.combat.relicUsed} onClick={() => dispatch({ type: "relic" })}>
+                      Reliquie
+                    </button>
+                    <button className="btn btn-tiny btn-primary" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
+                      Schnellkampf
+                    </button>
+                    <button className="btn btn-tiny btn-danger" onClick={() => dispatch({ type: "flee" })}>
+                      Rückzug
+                    </button>
                   </div>
                 </div>
-              )}
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {[0, 1].map((side) => (
-                  <div key={side}>
-                    <p className="mb-2 text-sm text-gold">
-                      {side === 0 ? player.hero.name : "Gegenüber"}
-                      {(() => {
-                        const m = moraleOf(
-                          state.combat!.units
-                            .filter((x) => x.side === side && x.count > 0)
-                            .map((x) => ({ unitId: x.unitId, count: x.count })),
-                        );
-                        return ` · Moral ${m > 0 ? `+${m}` : m}`;
-                      })()}
-                    </p>
-                    <ul className="grid gap-2">
-                      {state.combat!.units.map((u, i) => {
-                        if (u.side !== side) return null;
-                        const def = UNITS[u.unitId];
-                        const active = activeUnit(state.combat!) === u && u.count > 0;
-                        const look = side === 1 ? preview(state, i) : null;
-                        const spLook = armedSpell && u.count > 0 ? spellPreview(state, armedSpell, i) : null;
-                        const abLook = armedAbility && side === 1 && u.count > 0 ? abilityPreview(state, i) : null;
-                        const siegeCover = side === 1 && u.count > 0 ? getSiegeCoverReduction(state.combat!, u, true) : 0;
-                        return (
-                          <li key={i} className="relative">
-                            {siegeCover > 0 && (
-                              <span
-                                className="pointer-events-none absolute -top-2 right-2 z-10 rounded border border-sky-400/70 bg-sky-950/90 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200 shadow"
-                                title="Wehrgang-Deckung gegen Fernkampf"
-                              >
-                                🛡 −{Math.round(siegeCover * 100)} %
-                              </span>
-                            )}
-                            {combatPopups
-                              .filter((p) => p.idx === i)
-                              .map((p) => (
-                                <span
-                                  key={p.id}
-                                  className={`combat-float-popup ${p.tone === "spell" ? "text-sky-300" : "text-red-300"}`}
-                                >
-                                  {p.text}
-                                </span>
-                              ))}
-                            <button
-                              onMouseEnter={() => setHoverUnitIdx(i)}
-                              onMouseLeave={() => setHoverUnitIdx((cur) => (cur === i ? null : cur))}
-                              className={`btn flex w-full items-center gap-2 text-left transition-all duration-150 ${active ? "btn-primary" : ""} ${
-                                flashUnit?.idx === i
-                                  ? flashUnit.kind === "spell"
-                                    ? "ring-2 ring-sky-300"
-                                    : "ring-2 ring-red-400"
-                                  : ""
-                              }`}
-                              disabled={
-                                u.count <= 0 ||
-                                activeUnit(state.combat!)?.side !== 0 ||
-                                (armedSpell
-                                  ? (SPELLS[armedSpell].target === "ally" ? side !== 0 : side !== 1)
-                                  : side !== 1)
-                              }
-                              onClick={() => {
-                                if (armedSpell) {
-                                  const prev = spellPreview(state, armedSpell, i);
-                                  sfx(PSY_SPELL_SOUND[armedSpell] ?? "spell", { resonanceTriggered: Boolean(prev?.resonanceTriggered) });
-                                  dispatch({ type: "spell", spell: armedSpell, target: i });
-                                  setArmedSpell(null);
-                                } else if (armedAbility) {
-                                  sfx("spell");
-                                  dispatch({ type: "ability", target: i });
-                                  setArmedAbility(false);
-                                } else {
-                                  sfx("hit");
-                                  dispatch({ type: "attack", index: i });
-                                }
-                              }}
-                            >
-                              <img
-                                src={unitSpriteSrc(u.unitId)}
-                                alt=""
-                                className="size-12 shrink-0 object-contain"
-                                onError={(e) => {
-                                  e.currentTarget.style.display = "none";
-                                }}
-                              />
-                              <span>
-                                <span className="block font-display">
-                                  {u.count > 0 ? `${u.count} ${u.upgraded ? "✦ " : ""}${unitLabel(u.unitId, u.upgraded)}` : `${unitLabel(u.unitId, u.upgraded)} gefallen`}
-                                </span>
-                                <span className="block text-xs">
-                                  {def.ranged ? "Fernkampf" : "Nahkampf"} · Initiative {initiative(u)}
-                                  {u.count > 0 ? ` · oberster ${u.topHp}/${def.health}` : ""}{(u.vet ?? 0) > 0 ? ` · ${"★".repeat(u.vet ?? 0)}` : ""}{u.blessed ? " · Segen" : ""}{u.warded ? " · Schild" : ""}{(u.psyAegis ?? 0) > 0 ? <span className="text-cyan-300">{` · ◈ Geistbarriere (${u.psyAegis})`}</span> : null}{(u.psyPrecog ?? 0) > 0 ? <span className="text-fuchsia-300">{` · 👁 Präkognition (${u.psyPrecog})`}</span> : null}{(u.psyWillBroken ?? 0) > 0 ? <span className="text-rose-300">{` · 💔 Willensbruch (${u.psyWillBroken})`}</span> : null}{(u.bleeding ?? 0) > 0 ? ` · 🩸 Blutung (${u.bleeding})` : ""}{(u.burning ?? 0) > 0 ? ` · 🔥 Brand (${u.burning})` : ""}
-                                  {look && !spLook && !abLook ? ` · Schlag ${look.hit}${look.back != null ? `, Gegenschlag ${look.back}` : ""}${look.note ? ` · ${look.note}` : ""}` : ""}
-                                  {abLook ? <span className="text-purple-300">{` · ⚡ ${abLook.ability.name}: -${abLook.hit}${abLook.back != null ? `, Gegen ${abLook.back}` : ""} · ${abLook.note}`}</span> : null}
-                                  {spLook ? <span className={armedSpell && isPsySpell(armedSpell) ? "text-fuchsia-300" : "text-sky-300"}>{` · ${armedSpell && isPsySpell(armedSpell) ? "✦" : "⚡"} ${spLook.resonanceTriggered ? "RESONANZ · " : ""}${spLook.dmg != null ? `-${spLook.dmg} · ` : ""}${spLook.note}`}</span> : null}
-                                </span>
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ))}
               </div>
-              <p className="mt-3 text-sm text-muted">{state.combat.log[0]}</p>
-              {activeUnit(state.combat)?.side === 1 && <p className="mt-1 text-sm text-gold">Der Gegner handelt.</p>}
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
       {menu && (
         <div
