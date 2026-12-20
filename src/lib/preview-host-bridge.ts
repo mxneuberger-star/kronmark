@@ -5,7 +5,6 @@
  * Top-level runs (download/export, local `npm run dev`, deployed sites) noop.
  */
 
-import { z } from "zod";
 import { CONNECTOR_TOKEN_READY_EVENT } from "./app-data/types";
 import { resolveParentEmbedderOrigin } from "./preview-embedder-origin";
 
@@ -18,29 +17,44 @@ export {
 export const PREVIEW_BRIDGE_CHANNEL = "grok-preview-bridge" as const;
 export const PREVIEW_BRIDGE_VERSION = 1 as const;
 
-const EnvelopeSchema = z.object({
-  channel: z.literal(PREVIEW_BRIDGE_CHANNEL),
-  version: z.number().int().positive(),
-  type: z.string().min(1),
-});
+type BridgeEnvelope = {
+  channel: typeof PREVIEW_BRIDGE_CHANNEL;
+  version: number;
+  type: string;
+};
 
-const HelloSchema = EnvelopeSchema.extend({
-  type: z.literal("hello"),
-});
+function isBridgeEnvelope(data: unknown): data is BridgeEnvelope {
+  if (!data || typeof data !== "object") return false;
+  const d = data as Record<string, unknown>;
+  return (
+    d.channel === PREVIEW_BRIDGE_CHANNEL &&
+    typeof d.version === "number" &&
+    Number.isInteger(d.version) &&
+    d.version > 0 &&
+    typeof d.type === "string" &&
+    d.type.length > 0
+  );
+}
 
-const NavigateSchema = EnvelopeSchema.extend({
-  type: z.literal("navigate"),
-  path: z.string().min(1),
-});
+function isHelloMessage(data: unknown): boolean {
+  return isBridgeEnvelope(data) && data.type === "hello";
+}
 
-const HistorySchema = EnvelopeSchema.extend({
-  type: z.literal("history"),
-  delta: z.union([z.literal(-1), z.literal(1)]),
-});
+function parseNavigatePath(data: unknown): string | null {
+  if (!isBridgeEnvelope(data) || data.type !== "navigate") return null;
+  const path = (data as Record<string, unknown>).path;
+  return typeof path === "string" && path.length > 0 ? path : null;
+}
 
-const ConnectorTokenReadySchema = EnvelopeSchema.extend({
-  type: z.literal("connector-token-ready"),
-});
+function parseHistoryDelta(data: unknown): -1 | 1 | null {
+  if (!isBridgeEnvelope(data) || data.type !== "history") return null;
+  const delta = (data as Record<string, unknown>).delta;
+  return delta === -1 || delta === 1 ? delta : null;
+}
+
+function isConnectorTokenReadyMessage(data: unknown): boolean {
+  return isBridgeEnvelope(data) && data.type === "connector-token-ready";
+}
 
 export type PreviewHostBridgeOptions = {
   /** Prefer the app router when available; falls back to history.pushState. */
@@ -183,29 +197,29 @@ export function installPreviewHostBridge(
   // Host re-handshake: it may have (re)mounted after our install-time
   // announce, or asked before we hydrated. Announce again.
   const onHello = (data: unknown) => {
-    if (!HelloSchema.safeParse(data).success) return;
+    if (!isHelloMessage(data)) return;
     announce();
   };
 
   const onNavigate = (data: unknown) => {
-    const parsed = NavigateSchema.safeParse(data);
-    if (!parsed.success) return;
-    navigate(parsed.data.path);
+    const path = parseNavigatePath(data);
+    if (path === null) return;
+    navigate(path);
     // Router navigations often update location asynchronously; report after a tick.
     queueMicrotask(reportLocation);
   };
 
   const onHistory = (data: unknown) => {
-    const parsed = HistorySchema.safeParse(data);
-    if (!parsed.success) return;
+    const delta = parseHistoryDelta(data);
+    if (delta === null) return;
     // Do not history.go(-1) off the first entry — that leaves the preview.
-    if (parsed.data.delta === -1 && isAtHistoryRoot()) return;
+    if (delta === -1 && isAtHistoryRoot()) return;
     // Location sync comes from the popstate listener once history settles.
-    window.history.go(parsed.data.delta);
+    window.history.go(delta);
   };
 
   const onConnectorTokenReady = (data: unknown) => {
-    if (!ConnectorTokenReadySchema.safeParse(data).success) return;
+    if (!isConnectorTokenReadyMessage(data)) return;
     window.dispatchEvent(new Event(CONNECTOR_TOKEN_READY_EVENT));
   };
 
@@ -220,9 +234,8 @@ export function installPreviewHostBridge(
     if (event.source !== window.parent) return;
     if (event.origin !== parentOrigin) return;
 
-    const envelope = EnvelopeSchema.safeParse(event.data);
-    if (!envelope.success || envelope.data.version !== PREVIEW_BRIDGE_VERSION) return;
-    hostMessageHandlers.get(envelope.data.type)?.(event.data);
+    if (!isBridgeEnvelope(event.data) || event.data.version !== PREVIEW_BRIDGE_VERSION) return;
+    hostMessageHandlers.get(event.data.type)?.(event.data);
   };
 
   const onPopState = () => {

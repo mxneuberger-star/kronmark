@@ -511,97 +511,6 @@ function unitSpriteSrc(id: string): string {
   return WEBP_UNITS.has(id) ? `/game/${id}.webp` : `/game/${id}.png`;
 }
 
-const ARENA_W = 640;
-const ARENA_H = 360;
-const ARENA_Y_TOP = 112;
-const ARENA_Y_BOT = 344;
-
-function arenaPt(col: number, row: number): { x: number; y: number } {
-  const t = Math.pow(Math.max(0, Math.min(1, row / COMBAT_GRID_ROWS)), 1.18);
-  const y = ARENA_Y_TOP + t * (ARENA_Y_BOT - ARENA_Y_TOP);
-  const halfW = 224 + t * (308 - 224);
-  const x = ARENA_W / 2 - halfW + (col / COMBAT_GRID_COLS) * (halfW * 2);
-  return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
-}
-
-function arenaQuadPts(col: number, row: number): string {
-  const tl = arenaPt(col, row);
-  const tr = arenaPt(col + 1, row);
-  const br = arenaPt(col + 1, row + 1);
-  const bl = arenaPt(col, row + 1);
-  return `${tl.x},${tl.y} ${tr.x},${tr.y} ${br.x},${br.y} ${bl.x},${bl.y}`;
-}
-
-const ARENA_ROW_SCALE = [0.84, 0.90, 0.96, 1.03, 1.10] as const;
-const ARENA_ROW_ATMO = [
-  "brightness(0.90) contrast(0.94) saturate(0.88)",
-  "brightness(0.94) contrast(0.97) saturate(0.94)",
-  "brightness(0.98) contrast(1.00)",
-  "brightness(1.01) contrast(1.02)",
-  "brightness(1.04) contrast(1.05)",
-] as const;
-
-const ARENA_PROP_ART: Record<CombatPropKind, { src: string; w: number; h: number }> = {
-  oil_barrel: { src: "/game/props/oil_barrel.webp", w: 34, h: 42 },
-  water_cask: { src: "/game/props/water_cask.webp", w: 36, h: 42 },
-  rune_pylon: { src: "/game/props/rune_pylon.webp", w: 34, h: 56 },
-  crumbling_pillar: { src: "/game/props/pillar.webp", w: 38, h: 58 },
-  siege_gate: { src: "/game/props/cover_barricade.webp", w: 46, h: 44 },
-};
-
-function arenaCellFoot(col: number, row: number): { x: number; y: number; scale: number } {
-  const p = arenaPt(col + 0.5, row + 0.72);
-  const idx = Math.max(0, Math.min(ARENA_ROW_SCALE.length - 1, Math.round(row)));
-  return { x: p.x, y: p.y, scale: ARENA_ROW_SCALE[idx] };
-}
-
-function arenaBiomeTheme(c: NonNullable<Game["combat"]>) {
-  if (c.arenaMod === "runestone") {
-    return { bg: "/game/arena-ruins.webp", fallbackBg: "/game/combat-bg-runestone.jpg", rim: "rgba(167, 139, 250, 0.32)", shadowSkew: 30, shadowLen: 0.46, bounceColor: "#2b2626" };
-  }
-  if (c.kind === "siege" || c.siegeState || c.terrain === "road" || c.arenaMod === "ruins") {
-    return { bg: "/game/arena-ruins.webp", fallbackBg: "/game/combat-bg-ruins.jpg", rim: "rgba(251, 191, 36, 0.28)", shadowSkew: 30, shadowLen: 0.46, bounceColor: "#2b2626" };
-  }
-  if (c.terrain === "mountain" || c.arenaMod === "highground") {
-    return { bg: "/game/arena-mountain.webp", fallbackBg: "/game/combat-bg-highground.jpg", rim: "rgba(186, 230, 253, 0.30)", shadowSkew: 34, shadowLen: 0.52, bounceColor: "#2d3642" };
-  }
-  if (c.terrain === "forest") {
-    return { bg: "/game/arena-forest.webp", fallbackBg: "/game/combat-bg-highground.jpg", rim: "rgba(134, 239, 172, 0.26)", shadowSkew: 20, shadowLen: 0.36, bounceColor: "#18291f" };
-  }
-  if (c.terrain === "sand" || c.arenaMod === "ashfog" || c.arenaMod === "bloodground") {
-    return {
-      bg: "/game/arena-sand.webp",
-      fallbackBg: c.arenaMod === "bloodground" ? "/game/combat-bg-bloodground.jpg" : "/game/combat-bg-ashfog.jpg",
-      rim: c.arenaMod === "bloodground" ? "rgba(248, 113, 113, 0.30)" : "rgba(253, 224, 71, 0.26)",
-      shadowSkew: 40,
-      shadowLen: 0.58,
-      bounceColor: "#4a3721",
-    };
-  }
-  return { bg: "/game/arena-grass.webp", fallbackBg: "/game/combat-bg.jpg", rim: "rgba(217, 249, 157, 0.26)", shadowSkew: 28, shadowLen: 0.42, bounceColor: "#263823" };
-}
-
-const SURFACE_STYLE: Record<SurfaceId, { fill: string; stroke: string; badge: string }> = {
-  none: { fill: "transparent", stroke: "transparent", badge: "" },
-  fire: { fill: "rgba(220, 38, 38, 0.24)", stroke: "rgba(249, 115, 22, 0.72)", badge: "border-orange-500/70 bg-orange-950/75 text-orange-200" },
-  water: { fill: "rgba(2, 132, 199, 0.24)", stroke: "rgba(56, 189, 248, 0.72)", badge: "border-sky-400/70 bg-sky-950/75 text-sky-200" },
-  oil: { fill: "rgba(41, 37, 36, 0.45)", stroke: "rgba(180, 120, 24, 0.68)", badge: "border-amber-600/70 bg-stone-950/85 text-amber-200" },
-  steam: { fill: "rgba(203, 213, 225, 0.20)", stroke: "rgba(226, 232, 240, 0.55)", badge: "border-slate-300/60 bg-slate-900/75 text-slate-200" },
-  electrified: { fill: "rgba(124, 58, 237, 0.26)", stroke: "rgba(56, 189, 248, 0.85)", badge: "border-violet-400/80 bg-violet-950/80 text-sky-200" },
-};
-
-const GRID_TILE_STYLE: Record<GridTileSurface, { fill: string; stroke: string }> = {
-  none: { fill: "rgba(18, 12, 16, 0.14)", stroke: "rgba(236, 226, 204, 0.13)" },
-  grass: { fill: "rgba(132, 108, 46, 0.20)", stroke: "rgba(180, 148, 72, 0.34)" },
-  fire: { fill: "rgba(220, 38, 38, 0.34)", stroke: "rgba(249, 115, 22, 0.85)" },
-  ash: { fill: "rgba(24, 20, 22, 0.42)", stroke: "rgba(120, 113, 108, 0.32)" },
-  oil: { fill: "rgba(28, 22, 24, 0.56)", stroke: "rgba(180, 120, 24, 0.65)" },
-  water: { fill: "rgba(2, 132, 199, 0.32)", stroke: "rgba(56, 189, 248, 0.72)" },
-  steam: { fill: "rgba(203, 213, 225, 0.24)", stroke: "rgba(226, 232, 240, 0.55)" },
-  electrified: { fill: "rgba(124, 58, 237, 0.36)", stroke: "rgba(56, 189, 248, 0.92)" },
-  rubble: { fill: "rgba(87, 83, 78, 0.42)", stroke: "rgba(168, 162, 158, 0.55)" },
-};
-
 const SOUND_KIND_SET = new Set<string>(SOUND_KINDS);
 
 function propSfxOf(kind: CombatPropKind): SoundKind {
@@ -690,8 +599,6 @@ export function Kronmark() {
   const focus3dTile = (x: number, y: number) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1 }));
   const [combatSpellTrayOpen, setCombatSpellTrayOpen] = useState(false);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
-  const [walkingUnits, setWalkingUnits] = useState<Record<number, number>>({});
-  const unitPosRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const lastSeqRef = useRef<number>(0);
   const [heroNameInput, setHeroNameInput] = useState("Vaelen Ascheklinge");
   const [heroSigil, setHeroSigil] = useState("krone");
@@ -812,60 +719,16 @@ export function Kronmark() {
   const [mapSize, setMapSize] = useState<number>(MAP_W);
   const zoomRef = useRef(1);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const camRef = useRef({ x: 280, y: 40 });
-  const camTargetRef = useRef<{ x: number; y: number } | null>(null);
   const smoothAnimRef = useRef(true);
   const soundOnRef = useRef(true);
   const volumeRef = useRef(0.7);
   const uiSfxRef = useRef(true);
   const combatSfxRef = useRef(true);
-  const resizingRef = useRef(false);
   smoothAnimRef.current = smoothAnim;
   soundOnRef.current = soundOn;
   volumeRef.current = volume;
   uiSfxRef.current = uiSfx;
   combatSfxRef.current = combatSfx;
-  useEffect(() => {
-    const c = state.combat;
-    if (!c) {
-      unitPosRef.current.clear();
-      setWalkingUnits({});
-      return;
-    }
-    const moved: number[] = [];
-    const prevMap = unitPosRef.current;
-    const nextMap = new Map<number, { x: number; y: number }>();
-    c.units.forEach((u, i) => {
-      if (u.count <= 0 || u.x == null || u.y == null) return;
-      nextMap.set(i, { x: u.x, y: u.y });
-      const prev = prevMap.get(i);
-      if (prev && (prev.x !== u.x || prev.y !== u.y)) {
-        moved.push(i);
-        const dir = u.x >= prev.x ? 1 : -1;
-        const fp = arenaCellFoot(u.x, u.y);
-        const fx = fp.x;
-        const fy = fp.y;
-      }
-    });
-    unitPosRef.current = nextMap;
-    if (moved.length > 0) {
-      const stamp = Date.now();
-      setWalkingUnits((cur) => {
-        const out = { ...cur };
-        for (const idx of moved) out[idx] = stamp;
-        return out;
-      });
-      const tid = window.setTimeout(() => {
-        setWalkingUnits((cur) => {
-          const out = { ...cur };
-          for (const idx of moved) if (out[idx] === stamp) delete out[idx];
-          return out;
-        });
-      }, 390);
-      return () => window.clearTimeout(tid);
-    }
-  }, [state.combat]);
 
   useEffect(() => {
     const la = state.combat?.lastAction;
@@ -1089,12 +952,7 @@ export function Kronmark() {
     lookRef.current = false;
     const r = el.getBoundingClientRect();
     const h = state.players[state.turn].hero;
-    focus3dTile(h.x, h.y); const nextCam = camRef.current;
-    if (smoothAnimRef.current) camTargetRef.current = nextCam;
-    else {
-      camTargetRef.current = null;
-      camRef.current = nextCam;
-    }
+    focus3dTile(h.x, h.y);
   }, [state.turn, state.players[state.turn].hero.x, state.players[state.turn].hero.y]);
 
   useEffect(() => {
@@ -1150,12 +1008,7 @@ export function Kronmark() {
         const el = wrapRef.current;
         if (own && el) {
           const r = el.getBoundingClientRect();
-          focus3dTile(own.x, own.y); const nextCam = camRef.current;
-          if (smoothAnimRef.current) camTargetRef.current = nextCam;
-          else {
-            camTargetRef.current = null;
-            camRef.current = nextCam;
-          }
+          focus3dTile(own.x, own.y);
         }
       }
       if ((e.key === "+" || e.key === "=") && document.activeElement?.tagName !== "INPUT") {
@@ -1185,12 +1038,7 @@ export function Kronmark() {
         if (!el) return;
         const r = el.getBoundingClientRect();
         const h = stateRef.current.players[stateRef.current.turn].hero;
-        focus3dTile(h.x, h.y); const nextCam = camRef.current;
-        if (smoothAnimRef.current) camTargetRef.current = nextCam;
-        else {
-          camTargetRef.current = null;
-          camRef.current = nextCam;
-        }
+        focus3dTile(h.x, h.y);
       }
       if (e.key === "Escape") {
         setIntroOpen((was) => {
@@ -1215,12 +1063,7 @@ export function Kronmark() {
             const ownTown = st.towns.find((t) => t.owner === st.turn);
             const focusTown = tabFocusRef.current === "hero" && ownTown;
             tabFocusRef.current = focusTown ? "town" : "hero";
-            if (focusTown && ownTown) focus3dTile(ownTown.x, ownTown.y); else focus3dTile(st.players[st.turn].hero.x, st.players[st.turn].hero.y); const pt = camRef.current;
-            if (smoothAnimRef.current) camTargetRef.current = pt;
-            else {
-              camTargetRef.current = null;
-              camRef.current = pt;
-            }
+            if (focusTown && ownTown) focus3dTile(ownTown.x, ownTown.y); else focus3dTile(st.players[st.turn].hero.x, st.players[st.turn].hero.y); 
           }
           return;
         }
@@ -1361,9 +1204,7 @@ export function Kronmark() {
               }}
             />
           </>
-        ) : (
-          <canvas ref={canvasRef} className="h-full w-full" />
-        )}
+        ) : null}
         {state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
             <div className="frame w-full max-w-md p-6">
@@ -2128,7 +1969,6 @@ export function Kronmark() {
             }}
             onFocusTile={(x, y) => {
               sfx("click");
-              const cv = canvasRef.current;
               focus3dTile(x, y);
             }}
           />
@@ -2981,7 +2821,6 @@ export function Kronmark() {
           const psyRes = state.combat!.psyResonance?.[0] ?? 0;
           const psyThreshold = PSY_SPEC.resonanceThreshold;
           const psyReady = psyRes >= psyThreshold;
-          const biome = arenaBiomeTheme(state.combat!);
           const enemyTitle =
             state.combat!.kind === "siege"
               ? state.combat!.siegeState?.fortressName ?? "Belagerung"

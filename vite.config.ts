@@ -160,10 +160,29 @@ export default defineConfig(({ command, isPreview }) => ({
   environments: {
     client: {
       build: {
+        target: "es2022",
+        modulePreload: { polyfill: false },
         rollupOptions: {
+          treeshake: {
+            propertyReadSideEffects: false,
+          },
           output: {
+            minify: {
+              compress: {
+                dropDebugger: true,
+              },
+              codegen: {
+                removeWhitespace: true,
+              },
+            },
             manualChunks(id: string) {
-              if (id.includes("node_modules/three") || (id.includes("/src/game/three/") && !id.includes("overworld3d") && !id.includes("stronghold3d"))) {
+              if (
+                id.includes("node_modules/three") ||
+                (id.includes("/src/game/three/") &&
+                  !id.includes("overworld3d") &&
+                  !id.includes("stronghold3d") &&
+                  !id.includes("titleStage3d"))
+              ) {
                 return "three-engine";
               }
             },
