@@ -3390,6 +3390,31 @@ export function Kronmark() {
                     <stop offset="48%" stopColor="rgba(56, 189, 248, 0.05)" />
                     <stop offset="100%" stopColor="rgba(9, 6, 8, 0.48)" />
                   </radialGradient>
+                  <radialGradient id="kmCastShadow" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="rgba(0, 0, 0, 0.56)" />
+                    <stop offset="65%" stopColor="rgba(0, 0, 0, 0.24)" />
+                    <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+                  </radialGradient>
+                  <radialGradient id="kmPtFire" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="rgba(249, 115, 22, 0.46)" />
+                    <stop offset="55%" stopColor="rgba(220, 38, 38, 0.18)" />
+                    <stop offset="100%" stopColor="rgba(249, 115, 22, 0)" />
+                  </radialGradient>
+                  <radialGradient id="kmPtBolt" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="rgba(56, 189, 248, 0.48)" />
+                    <stop offset="55%" stopColor="rgba(124, 58, 237, 0.18)" />
+                    <stop offset="100%" stopColor="rgba(56, 189, 248, 0)" />
+                  </radialGradient>
+                  <radialGradient id="kmPtPleroma" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="rgba(192, 132, 252, 0.40)" />
+                    <stop offset="55%" stopColor="rgba(109, 40, 217, 0.14)" />
+                    <stop offset="100%" stopColor="rgba(192, 132, 252, 0)" />
+                  </radialGradient>
+                  <linearGradient id="kmMistGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+                    <stop offset="0%" stopColor="rgba(203, 213, 225, 0.16)" />
+                    <stop offset="55%" stopColor="rgba(148, 163, 184, 0.06)" />
+                    <stop offset="100%" stopColor="rgba(148, 163, 184, 0)" />
+                  </linearGradient>
                 </defs>
                 <rect x="0" y="0" width="640" height="232" fill="url(#kmStageCone)" pointerEvents="none" />
                 {gfxQuality !== "perf" && (
@@ -3492,6 +3517,18 @@ export function Kronmark() {
                                   }
                                   strokeWidth={rc ? 1.35 : 0.75}
                                 />
+                                {gfxQuality !== "perf" && (tile.surface === "fire" || tile.surface === "electrified" || tile.surface === "oil") && (
+                                  <ellipse
+                                    cx={x0 + 32}
+                                    cy={y0 + 18}
+                                    rx={gfxQuality === "ultra" ? 56 : 42}
+                                    ry={gfxQuality === "ultra" ? 32 : 24}
+                                    fill={tile.surface === "fire" ? "url(#kmPtFire)" : tile.surface === "electrified" ? "url(#kmPtBolt)" : "url(#kmPtPleroma)"}
+                                    className="km-point-light"
+                                    style={{ mixBlendMode: "screen" }}
+                                    pointerEvents="none"
+                                  />
+                                )}
                                 {tile.surface !== "none" && (
                                   <text x={x0 + 9} y={y0 + 13} fontSize="9" opacity="0.88" pointerEvents="none">
                                     {GRID_SURFACE_INFO[tile.surface].icon}
@@ -3649,7 +3686,19 @@ export function Kronmark() {
                               const reflective = underTile === "water" || underTile === "oil" || underTile === "electrified";
                               return (
                                 <>
-                                  <ellipse cx={cx} cy={cy + 20} rx="21" ry="7" fill="rgba(0,0,0,0.52)" pointerEvents="none" />
+                                  {/* Directional soft cast shadow aligned to stage key light */}
+                                  {gfxQuality !== "perf" && (
+                                    <ellipse
+                                      cx={cx + (u.side === 0 ? 13 : -13)}
+                                      cy={cy + 22}
+                                      rx="29"
+                                      ry="8.5"
+                                      fill="url(#kmCastShadow)"
+                                      pointerEvents="none"
+                                    />
+                                  )}
+                                  {/* Tight AO contact shadow directly beneath unit stance */}
+                                  <ellipse cx={cx} cy={cy + 20} rx="16" ry="4.8" fill="rgba(0,0,0,0.74)" pointerEvents="none" />
                                   {gfxQuality !== "perf" && reflective && (
                                     <ellipse cx={cx} cy={cy + 22} rx="15" ry="4.5" fill={rimColor} opacity="0.34" pointerEvents="none" />
                                   )}
@@ -4071,6 +4120,17 @@ export function Kronmark() {
                     </>
                   );
                 })()}
+                {gfxQuality !== "perf" && (
+                  <rect
+                    x="-40"
+                    y="176"
+                    width="720"
+                    height="58"
+                    fill="url(#kmMistGrad)"
+                    className="km-ground-mist"
+                    pointerEvents="none"
+                  />
+                )}
               </svg>
               </div>
               {(state.combat.props?.length || (state.combat.surfaces && (state.combat.surfaces[0] !== "none" || state.combat.surfaces[1] !== "none"))) && (

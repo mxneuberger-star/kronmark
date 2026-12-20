@@ -476,3 +476,21 @@
     animation: none !important;
   }
 }
+
+@keyframes kmPointLightPulse {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+.km-point-light {
+  animation: kmPointLightPulse 1.6s ease-in-out infinite;
+}
+@keyframes kmGroundMist {
+  0%, 100% { transform: translateX(-18px); opacity: 0.62; }
+  50% { transform: translateX(18px); opacity: 0.92; }
+}
+.km-ground-mist {
+  animation: kmGroundMist 9s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-point-light, .km-ground-mist { animation: none !important; }
+}
