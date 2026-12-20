@@ -85,12 +85,13 @@ export interface Overworld3DOptions {
 
 const texLoader = new TextureLoader();
 
-function loadRepeatTex(url: string, rx: number, ry: number, isColor: boolean) {
+function loadRepeatTex(url: string, rx: number, ry: number, isColor: boolean, aniso = 8) {
   const t = texLoader.load(url);
   if (isColor) t.colorSpace = SRGBColorSpace;
   t.wrapS = RepeatWrapping;
   t.wrapT = RepeatWrapping;
   t.repeat.set(rx, ry);
+  t.anisotropy = aniso;
   return t;
 }
 
@@ -98,6 +99,347 @@ function hash2d(x: number, y: number, salt = 0): number {
   let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(salt, 1442695041);
   n = (n ^ (n >>> 13)) * 1274126177;
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+interface PbrMapPair {
+  map: CanvasTexture;
+  bumpMap: CanvasTexture;
+}
+
+function makeCanvasPair(
+  size: number,
+  rx: number,
+  ry: number,
+  aniso: number,
+  draw: (albedo: CanvasRenderingContext2D, bump: CanvasRenderingContext2D, s: number) => void
+): PbrMapPair {
+  const cA = document.createElement("canvas");
+  const cB = document.createElement("canvas");
+  cA.width = cA.height = cB.width = cB.height = size;
+  const ctxA = cA.getContext("2d");
+  const ctxB = cB.getContext("2d");
+  if (ctxA && ctxB) draw(ctxA, ctxB, size);
+  const setup = (c: HTMLCanvasElement, isColor: boolean) => {
+    const t = new CanvasTexture(c);
+    if (isColor) t.colorSpace = SRGBColorSpace;
+    t.wrapS = RepeatWrapping;
+    t.wrapT = RepeatWrapping;
+    t.repeat.set(rx, ry);
+    t.anisotropy = aniso;
+    return t;
+  };
+  return { map: setup(cA, true), bumpMap: setup(cB, false) };
+}
+
+/** Crisp 512x512 tiled grass/moss/soil/pebble terrain micro-detail PBR map (neutral-bright so vertexColors stay vivid). */
+function createTerrainDetailMaps(aniso: number): PbrMapPair {
+  return makeCanvasPair(512, 52, 52, aniso, (a, b, s) => {
+    a.fillStyle = "#9aa391";
+    a.fillRect(0, 0, s, s);
+    b.fillStyle = "#787878";
+    b.fillRect(0, 0, s, s);
+    // Layered organic moss & loam patches
+    for (let i = 0; i < 420; i++) {
+      const x = hash2d(i, 1, 7) * s;
+      const y = hash2d(i, 2, 7) * s;
+      const r = 6 + hash2d(i, 3, 7) * 24;
+      const v = 148 + Math.floor(hash2d(i, 4, 7) * 76);
+      a.fillStyle = `rgba(${v - 6},${v + 4},${v - 10},0.28)`;
+      b.fillStyle = `rgba(${v},${v},${v},0.24)`;
+      for (const ox of [-s, 0, s]) {
+        for (const oy of [-s, 0, s]) {
+          if (x + ox + r < 0 || x + ox - r > s || y + oy + r < 0 || y + oy - r > s) continue;
+          a.beginPath(); a.arc(x + ox, y + oy, r, 0, Math.PI * 2); a.fill();
+          b.beginPath(); b.arc(x + ox, y + oy, r, 0, Math.PI * 2); b.fill();
+        }
+      }
+    }
+    // Crisp high-frequency grass-blade strokes & heather micro-tufts
+    for (let i = 0; i < 4600; i++) {
+      const x = hash2d(i, 5, 19) * s;
+      const y = hash2d(i, 6, 19) * s;
+      const len = 4 + hash2d(i, 7, 19) * 11;
+      const ang = (hash2d(i, 8, 19) - 0.5) * 1.4 - Math.PI * 0.5;
+      const light = hash2d(i, 9, 19);
+      const l = Math.floor(82 + light * 145);
+      a.strokeStyle = light > 0.65 ? `rgba(${l},${Math.min(255, l + 16)},${l - 18},0.72)` : `rgba(${l - 18},${l - 8},${l - 22},0.65)`;
+      a.lineWidth = 1.1 + light * 0.9;
+      a.beginPath(); a.moveTo(x, y); a.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); a.stroke();
+      const bv = Math.floor(90 + light * 155);
+      b.strokeStyle = `rgba(${bv},${bv},${bv},0.75)`;
+      b.lineWidth = 1.2;
+      b.beginPath(); b.moveTo(x, y); b.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); b.stroke();
+    }
+    // Fine flint pebbles & grit speckles
+    for (let i = 0; i < 700; i++) {
+      const x = hash2d(i, 11, 31) * s;
+      const y = hash2d(i, 12, 31) * s;
+      const r = 1.2 + hash2d(i, 13, 31) * 2.4;
+      const c = 155 + Math.floor(hash2d(i, 14, 31) * 70);
+      a.fillStyle = `rgba(${c},${c - 4},${c - 10},0.55)`;
+      a.fillRect(x, y, r, r);
+      b.fillStyle = "rgba(235,235,235,0.6)";
+      b.fillRect(x, y, r, r);
+    }
+  });
+}
+
+/** Crisp 512x512 Westphalian granite & sandstone cobblestone plaza/boulevard PBR map. */
+function createCobbleMaps(aniso: number): PbrMapPair {
+  return makeCanvasPair(512, 4, 4, aniso, (a, b, s) => {
+    a.fillStyle = "#2b2f36";
+    a.fillRect(0, 0, s, s);
+    b.fillStyle = "#202020";
+    b.fillRect(0, 0, s, s);
+    const rows = 16;
+    const rowH = s / rows;
+    for (let r = 0; r < rows; r++) {
+      const cols = 10 + (r % 2);
+      const colW = s / cols;
+      const shift = (r % 2) * (colW * 0.48);
+      for (let c = -1; c <= cols; c++) {
+        const px = c * colW + shift;
+        const py = r * rowH;
+        const h1 = hash2d(c + 17, r + 3, 41);
+        const h2 = hash2d(c + 5, r + 11, 47);
+        const warm = h2 > 0.62;
+        const base = 112 + Math.floor(h1 * 56);
+        const cr = warm ? Math.min(220, base + 22) : base;
+        const cg = warm ? Math.min(212, base + 14) : base + 2;
+        const cb = warm ? base - 2 : base + 10;
+        const pad = 2.6;
+        const w = colW - pad * 2;
+        const h = rowH - pad * 2;
+        a.fillStyle = `rgb(${cr},${cg},${cb})`;
+        a.fillRect(px + pad, py + pad, w, h);
+        // Top-left stone bevel highlight & bottom shadow
+        a.fillStyle = `rgba(255,250,235,0.22)`;
+        a.fillRect(px + pad, py + pad, w, 3);
+        a.fillStyle = `rgba(12,15,20,0.34)`;
+        a.fillRect(px + pad, py + pad + h - 3, w, 3);
+        const bv = 165 + Math.floor(h1 * 72);
+        b.fillStyle = `rgb(${bv},${bv},${bv})`;
+        b.fillRect(px + pad + 1, py + pad + 1, w - 2, h - 2);
+      }
+    }
+  });
+}
+
+/** Crisp 512x512 Westphalian Baumberger sandstone coursed ashlar masonry PBR map. */
+function createSandstoneMaps(aniso: number): PbrMapPair {
+  return makeCanvasPair(512, 2, 2, aniso, (a, b, s) => {
+    a.fillStyle = "#5c5142";
+    a.fillRect(0, 0, s, s);
+    b.fillStyle = "#262626";
+    b.fillRect(0, 0, s, s);
+    const rows = 12;
+    const rowH = s / rows;
+    for (let r = 0; r < rows; r++) {
+      const cols = 6;
+      const colW = s / cols;
+      const shift = (r % 2) * (colW * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const px = c * colW + shift;
+        const py = r * rowH;
+        const h1 = hash2d(c + 9, r + 2, 61);
+        const cr = 188 + Math.floor(h1 * 34);
+        const cg = 170 + Math.floor(h1 * 30);
+        const cb = 136 + Math.floor(h1 * 26);
+        const pad = 2.4;
+        a.fillStyle = `rgb(${cr},${cg},${cb})`;
+        a.fillRect(px + pad, py + pad, colW - pad * 2, rowH - pad * 2);
+        a.fillStyle = "rgba(255,248,230,0.18)";
+        a.fillRect(px + pad, py + pad, colW - pad * 2, 3);
+        a.fillStyle = "rgba(45,38,28,0.2)";
+        a.fillRect(px + pad, py + rowH - pad - 3, colW - pad * 2, 3);
+        const bv = 175 + Math.floor(h1 * 65);
+        b.fillStyle = `rgb(${bv},${bv},${bv})`;
+        b.fillRect(px + pad, py + pad, colW - pad * 2, rowH - pad * 2);
+      }
+    }
+    // Subtle rainwater & mineral weathering grain
+    for (let i = 0; i < 650; i++) {
+      const x = hash2d(i, 1, 67) * s;
+      const y = hash2d(i, 2, 67) * s;
+      a.fillStyle = hash2d(i, 3, 67) > 0.5 ? "rgba(70,60,45,0.14)" : "rgba(245,235,212,0.14)";
+      a.fillRect(x, y, 3, 8 + hash2d(i, 4, 67) * 14);
+    }
+  });
+}
+
+/** Crisp 256x256 dark blue-slate pitched roof shingle PBR map. */
+function createSlateRoofMaps(aniso: number): PbrMapPair {
+  return makeCanvasPair(256, 3, 3, aniso, (a, b, s) => {
+    a.fillStyle = "#19212e";
+    a.fillRect(0, 0, s, s);
+    b.fillStyle = "#303030";
+    b.fillRect(0, 0, s, s);
+    const rows = 16;
+    const cols = 12;
+    const rw = s / cols;
+    const rh = s / rows;
+    for (let r = 0; r < rows; r++) {
+      const shift = (r % 2) * (rw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const x = c * rw + shift;
+        const y = r * rh;
+        const h1 = hash2d(c + 3, r + 7, 73);
+        const cr = 34 + Math.floor(h1 * 24);
+        const cg = 44 + Math.floor(h1 * 28);
+        const cb = 58 + Math.floor(h1 * 34);
+        a.fillStyle = `rgb(${cr},${cg},${cb})`;
+        a.fillRect(x + 1, y + 1, rw - 2, rh - 2);
+        a.fillStyle = "rgba(180,210,245,0.15)";
+        a.fillRect(x + 1, y + 1, rw - 2, 2);
+        a.fillStyle = "rgba(6,10,16,0.52)";
+        a.fillRect(x, y + rh - 2, rw, 2);
+        const bv = 135 + Math.floor(h1 * 90);
+        b.fillStyle = `rgb(${bv},${bv},${bv})`;
+        b.fillRect(x + 1, y + 1, rw - 2, rh - 3);
+      }
+    }
+  });
+}
+
+/** Crisp 512x512 ribbed cyberpunk/industrial steel cladding with structural seams & lit micro-window slits. */
+function createCyberPanelMaps(aniso: number): PbrMapPair {
+  return makeCanvasPair(512, 1, 2, aniso, (a, b, s) => {
+    a.fillStyle = "#222a36";
+    a.fillRect(0, 0, s, s);
+    b.fillStyle = "#686868";
+    b.fillRect(0, 0, s, s);
+    // Vertical structural steel ribs & plate seams
+    for (let x = 0; x < s; x += 64) {
+      a.fillStyle = "#141a24";
+      a.fillRect(x, 0, 5, s);
+      a.fillStyle = "#364356";
+      a.fillRect(x + 5, 0, 4, s);
+      b.fillStyle = "#222222";
+      b.fillRect(x, 0, 5, s);
+      b.fillStyle = "#d4d4d4";
+      b.fillRect(x + 5, 0, 5, s);
+    }
+    // Horizontal floor-deck girders + recessed lit micro-window slits
+    for (let y = 0; y < s; y += 32) {
+      a.fillStyle = "#161d27";
+      a.fillRect(0, y, s, 4);
+      a.fillStyle = "#2f3b4d";
+      a.fillRect(0, y + 4, s, 3);
+      b.fillStyle = "#282828";
+      b.fillRect(0, y, s, 4);
+      b.fillStyle = "#bcbcbc";
+      b.fillRect(0, y + 4, s, 3);
+      for (let x = 12; x < s - 12; x += 32) {
+        const roll = hash2d(x, y, 89);
+        if (roll > 0.42) {
+          a.fillStyle = roll > 0.8 ? "#5eead4" : roll > 0.64 ? "#fbbf24" : "#38bdf8";
+          a.fillRect(x, y + 13, 18, 6);
+          b.fillStyle = "#1e1e1e";
+          b.fillRect(x, y + 13, 18, 6);
+        } else {
+          a.fillStyle = "#121822";
+          a.fillRect(x, y + 12, 18, 8);
+          b.fillStyle = "#383838";
+          b.fillRect(x, y + 12, 18, 8);
+        }
+      }
+    }
+  });
+}
+
+/** Crisp 256x256 gnarled dark tree-bark PBR map. */
+function createBarkMaps(aniso: number): PbrMapPair {
+  return makeCanvasPair(256, 2, 3, aniso, (a, b, s) => {
+    a.fillStyle = "#6c5744";
+    a.fillRect(0, 0, s, s);
+    b.fillStyle = "#707070";
+    b.fillRect(0, 0, s, s);
+    for (let i = 0; i < 180; i++) {
+      const x = hash2d(i, 1, 97) * s;
+      const w = 3 + hash2d(i, 2, 97) * 7;
+      const v = 55 + Math.floor(hash2d(i, 3, 97) * 115);
+      a.fillStyle = `rgb(${v + 18},${v + 4},${v - 10})`;
+      a.fillRect(x, 0, w, s);
+      b.fillStyle = `rgb(${v + 45},${v + 45},${v + 45})`;
+      b.fillRect(x, 0, w, s);
+    }
+    for (let i = 0; i < 420; i++) {
+      const x = hash2d(i, 4, 101) * s;
+      const y = hash2d(i, 5, 101) * s;
+      a.fillStyle = "rgba(24,18,12,0.45)";
+      a.fillRect(x, y, 2, 12 + hash2d(i, 6, 101) * 26);
+      b.fillStyle = "rgba(20,20,20,0.55)";
+      b.fillRect(x, y, 2, 14 + hash2d(i, 6, 101) * 26);
+    }
+  });
+}
+
+/** Crisp 256x256 dense overlapping conifer-needle & leaf-cluster PBR map. */
+function createFoliageMaps(aniso: number): PbrMapPair {
+  return makeCanvasPair(256, 3, 3, aniso, (a, b, s) => {
+    a.fillStyle = "#8a9a86";
+    a.fillRect(0, 0, s, s);
+    b.fillStyle = "#505050";
+    b.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1800; i++) {
+      const x = hash2d(i, 1, 107) * s;
+      const y = hash2d(i, 2, 107) * s;
+      const len = 7 + hash2d(i, 3, 107) * 14;
+      const ang = hash2d(i, 4, 107) * Math.PI * 2;
+      const k = hash2d(i, 5, 107);
+      const v = Math.floor(82 + k * 158);
+      a.strokeStyle = `rgba(${v - 18},${Math.min(255, v + 14)},${v - 22},0.85)`;
+      a.lineWidth = 1.6 + k * 1.4;
+      a.beginPath(); a.moveTo(x, y); a.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); a.stroke();
+      const bv = Math.floor(70 + k * 180);
+      b.strokeStyle = `rgba(${bv},${bv},${bv},0.85)`;
+      b.lineWidth = 1.8;
+      b.beginPath(); b.moveTo(x, y); b.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); b.stroke();
+    }
+  });
+}
+
+/** Merges multiple non-indexed/indexed BufferGeometries (with position, normal, uv, optional color) into one. */
+function mergeGeos(geos: BufferGeometry[]): BufferGeometry {
+  const nonIndexed = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+  let totalVerts = 0;
+  let hasColor = false;
+  for (const g of nonIndexed) {
+    totalVerts += g.attributes.position.count;
+    if (g.attributes.color) hasColor = true;
+  }
+  const pos = new Float32Array(totalVerts * 3);
+  const norm = new Float32Array(totalVerts * 3);
+  const uv = new Float32Array(totalVerts * 2);
+  const col = hasColor ? new Float32Array(totalVerts * 3) : null;
+  let off = 0;
+  for (const g of nonIndexed) {
+    const p = g.attributes.position;
+    const n = g.attributes.normal;
+    const u = g.attributes.uv;
+    const c = g.attributes.color;
+    const cnt = p.count;
+    for (let i = 0; i < cnt; i++) {
+      const i3 = (off + i) * 3;
+      const i2 = (off + i) * 2;
+      pos[i3] = p.getX(i); pos[i3 + 1] = p.getY(i); pos[i3 + 2] = p.getZ(i);
+      if (n) { norm[i3] = n.getX(i); norm[i3 + 1] = n.getY(i); norm[i3 + 2] = n.getZ(i); }
+      else { norm[i3 + 1] = 1; }
+      if (u) { uv[i2] = u.getX(i); uv[i2 + 1] = u.getY(i); }
+      if (col) {
+        if (c) { col[i3] = c.getX(i); col[i3 + 1] = c.getY(i); col[i3 + 2] = c.getZ(i); }
+        else { col[i3] = col[i3 + 1] = col[i3 + 2] = 1; }
+      }
+    }
+    off += cnt;
+    g.dispose();
+  }
+  const out = new BufferGeometry();
+  out.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  out.setAttribute("normal", new Float32BufferAttribute(norm, 3));
+  out.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  if (col) out.setAttribute("color", new Float32BufferAttribute(col, 3));
+  return out;
 }
 
 function biomeBaseHeight(t: Terrain | null): number {
@@ -126,25 +468,204 @@ function biomeColorRGB(t: Terrain | null, h: number, isRoadLink: boolean, z: Zon
   }
 }
 
-/** Builds an organically jagged, drooping northern-pine bough tier (ZERO smooth Roblox cones). */
-function createGnarledBoughGeo(rBottom: number, rTop: number, h: number, seed: number): CylinderGeometry {
-  const geo = new CylinderGeometry(rTop, rBottom, h, 9, 4, false);
+/** Builds a gnarled tree trunk with flared exposed root buttresses. */
+function createFlaredTrunkGeo(height = 1.45): BufferGeometry {
+  const geo = new CylinderGeometry(0.08, 0.24, height, 8, 4, false);
+  geo.translate(0, height * 0.46, 0);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i);
     const vy = pos.getY(i);
     const vz = pos.getZ(i);
-    const rad = Math.hypot(vx, vz);
-    if (rad > 0.04) {
-      const ang = Math.atan2(vz, vx);
-      const tY = (vy + h * 0.5) / h; // 0 bottom .. 1 top
-      const lobe = 0.78 + 0.34 * Math.sin(ang * 4.0 + seed) * (1 - tY * 0.55) + 0.18 * Math.cos(ang * 7.0 - seed * 1.7);
-      const droop = (1 - tY) * (0.24 * Math.sin(ang * 4.0 + seed) - 0.18);
-      pos.setXYZ(i, vx * lobe, vy + droop, vz * lobe);
-    }
+    const ang = Math.atan2(vz, vx);
+    const tY = Math.max(0, Math.min(1, vy / height));
+    const rootFlare = tY < 0.35 ? 1 + (1 - tY / 0.35) * (0.42 + 0.32 * Math.sin(ang * 5)) : 1;
+    const bendX = Math.sin(tY * 2.4) * 0.05;
+    pos.setXYZ(i, vx * rootFlare + bendX, vy, vz * rootFlare);
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+/** Builds an organically serrated, drooping conifer frond tier with inner-canopy AO to sunlit-tip vertex colors (ZERO smooth cones). */
+function createSerratedBoughGeo(rBottom: number, rTop: number, h: number, seed: number, tierNorm: number): BufferGeometry {
+  const geo = new CylinderGeometry(rTop, rBottom, h, 18, 4, false);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const rad = Math.hypot(vx, vz);
+    const tY = (vy + h * 0.5) / h; // 0 bottom .. 1 top
+    let nx = vx;
+    let ny = vy;
+    let nz = vz;
+    let radialFactor = 0.5;
+    if (rad > 0.03) {
+      const ang = Math.atan2(vz, vx);
+      // Strong alternating serrated branch spokes (7 primary + 11 secondary)
+      const spoke = 0.68 + 0.38 * Math.sin(ang * 7.0 + seed) * (1 - tY * 0.45) + 0.22 * Math.cos(ang * 11.0 - seed * 1.9);
+      const droop = (1 - tY) * (-0.28 + 0.22 * Math.sin(ang * 7.0 + seed));
+      nx = vx * spoke;
+      ny = vy + droop;
+      nz = vz * spoke;
+      radialFactor = Math.min(1, (rad * spoke) / Math.max(0.1, rBottom));
+    }
+    pos.setXYZ(i, nx, ny, nz);
+    // Inner-canopy AO (dark underside near trunk) -> bright sunlit outer upper tips
+    const shade = 0.34 + tY * 0.36 + radialFactor * 0.26 + tierNorm * 0.24;
+    colors[i * 3] = Math.min(1.25, shade * 0.88);
+    colors[i * 3 + 1] = Math.min(1.3, shade * 1.06);
+    colors[i * 3 + 2] = Math.min(1.15, shade * 0.82);
+  }
+  geo.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Builds a merged 5-tier serrated northern pine canopy (single InstancedMesh draw call per tint!). */
+function createPineCanopyGeo(seed: number): BufferGeometry {
+  const tiers: BufferGeometry[] = [
+    createSerratedBoughGeo(1.06, 0.30, 1.18, seed + 0.4, 0.0),
+    createSerratedBoughGeo(0.88, 0.24, 1.12, seed + 1.9, 0.25),
+    createSerratedBoughGeo(0.68, 0.18, 1.02, seed + 3.4, 0.5),
+    createSerratedBoughGeo(0.48, 0.12, 0.92, seed + 4.9, 0.75),
+    createSerratedBoughGeo(0.28, 0.02, 0.84, seed + 6.3, 1.0),
+  ];
+  const ys = [1.18, 1.82, 2.44, 3.00, 3.52];
+  for (let i = 0; i < tiers.length; i++) tiers[i].translate(0, ys[i], 0);
+  return mergeGeos(tiers);
+}
+
+/** Builds a gnarled forked broadleaf oak/linden trunk with exposed roots. */
+function createOakTrunkGeo(): BufferGeometry {
+  const main = createFlaredTrunkGeo(1.55);
+  const b1 = new CylinderGeometry(0.05, 0.11, 0.95, 6);
+  b1.rotateZ(0.55);
+  b1.translate(-0.28, 1.48, 0.12);
+  const b2 = new CylinderGeometry(0.05, 0.1, 0.9, 6);
+  b2.rotateZ(-0.52);
+  b2.rotateY(0.7);
+  b2.translate(0.26, 1.52, -0.14);
+  const b3 = new CylinderGeometry(0.04, 0.09, 0.85, 6);
+  b3.rotateX(0.48);
+  b3.translate(0.05, 1.55, 0.28);
+  return mergeGeos([main, b1, b2, b3]);
+}
+
+/** Builds a lush multi-sub-cluster Westphalian broadleaf oak/linden crown with inner-canopy AO. */
+function createOakCrownGeo(seed: number): BufferGeometry {
+  const specs: Array<[number, number, number, number, number]> = [
+    [0.0, 2.35, 0.0, 0.78, 0.88],
+    [-0.58, 1.98, 0.34, 0.62, 0.76],
+    [0.56, 2.02, -0.28, 0.64, 0.78],
+    [0.24, 1.92, 0.56, 0.56, 0.72],
+    [-0.36, 2.08, -0.52, 0.58, 0.74],
+    [0.64, 1.72, 0.24, 0.48, 0.64],
+    [-0.64, 1.74, -0.18, 0.46, 0.64],
+    [0.06, 2.74, -0.06, 0.52, 0.72],
+  ];
+  const clusters: BufferGeometry[] = [];
+  for (let c = 0; c < specs.length; c++) {
+    const [cx, cy, cz, rx, sy] = specs[c];
+    const g = new IcosahedronGeometry(rx, 1);
+    const p = g.attributes.position;
+    const cols = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i);
+      const vy = p.getY(i);
+      const vz = p.getZ(i);
+      const n = 0.82 + 0.32 * Math.sin(vx * 4.2 + seed + c) * Math.cos(vz * 3.8 - c * 1.4);
+      const px = vx * n + cx;
+      const py = vy * n * sy + cy;
+      const pz = vz * n + cz;
+      p.setXYZ(i, px, py, pz);
+      const hNorm = Math.max(0, Math.min(1, (py - 1.35) / 1.75));
+      const shade = 0.36 + hNorm * 0.84;
+      cols[i * 3] = Math.min(1.25, shade * 0.94);
+      cols[i * 3 + 1] = Math.min(1.32, shade * 1.08);
+      cols[i * 3 + 2] = Math.min(1.1, shade * 0.78);
+    }
+    g.setAttribute("color", new Float32BufferAttribute(cols, 3));
+    g.computeVertexNormals();
+    clusters.push(g);
+  }
+  return mergeGeos(clusters);
+}
+
+/** Builds a crisp 9-blade radiating 3D grass/heather tuft with dark root AO to sunlit tip gradient. */
+function createGrassTuftGeo(): BufferGeometry {
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const uv: number[] = [];
+  const col: number[] = [];
+  const bladeCount = 9;
+  for (let b = 0; b < bladeCount; b++) {
+    const ang = (b / bladeCount) * Math.PI * 2 + (b % 3) * 0.22;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    const px = -sa;
+    const pz = ca;
+    const ox = ca * (0.04 + (b % 3) * 0.045);
+    const oz = sa * (0.04 + (b % 3) * 0.045);
+    const h = 0.34 + (b % 4) * 0.09;
+    const w = 0.068;
+    const lean = 0.14 + (b % 3) * 0.06;
+    const x0 = ox - px * w; const z0 = oz - pz * w;
+    const x1 = ox + px * w; const z1 = oz + pz * w;
+    const xm0 = ox + ca * lean * 0.45 - px * (w * 0.55); const zm0 = oz + sa * lean * 0.45 - pz * (w * 0.55);
+    const xm1 = ox + ca * lean * 0.45 + px * (w * 0.55); const zm1 = oz + sa * lean * 0.45 + pz * (w * 0.55);
+    const xt = ox + ca * lean; const zt = oz + sa * lean;
+    const ym = h * 0.54;
+    // Two triangles for lower blade + 1 triangle for tapered tip
+    const pushV = (x: number, y: number, z: number, u: number, v: number, cr: number, cg: number, cb: number) => {
+      pos.push(x, y, z);
+      norm.push(ca * 0.35, 0.92, sa * 0.35);
+      uv.push(u, v);
+      col.push(cr, cg, cb);
+    };
+    const r0 = 0.16, g0 = 0.24, b0 = 0.13;
+    const rm = 0.44, gm = 0.60, bm = 0.33;
+    const rt = 0.74, gt = 0.88, bt = 0.52;
+    pushV(x0, 0, z0, 0, 0, r0, g0, b0);
+    pushV(x1, 0, z1, 1, 0, r0, g0, b0);
+    pushV(xm1, ym, zm1, 0.8, 0.55, rm, gm, bm);
+    pushV(x0, 0, z0, 0, 0, r0, g0, b0);
+    pushV(xm1, ym, zm1, 0.8, 0.55, rm, gm, bm);
+    pushV(xm0, ym, zm0, 0.2, 0.55, rm, gm, bm);
+    pushV(xm0, ym, zm0, 0.2, 0.55, rm, gm, bm);
+    pushV(xm1, ym, zm1, 0.8, 0.55, rm, gm, bm);
+    pushV(xt, h, zt, 0.5, 1, rt, gt, bt);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new Float32BufferAttribute(norm, 3));
+  g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  g.setAttribute("color", new Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/** Builds an L-shaped broken masonry ruin corner with jagged parapet & rubble plinth (ZERO plain brown cubes). */
+function createRuinWallGeo(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  const addPart = (w: number, h: number, d: number, x: number, y: number, z: number, rz = 0) => {
+    const b = new BoxGeometry(w, h, d);
+    if (rz) b.rotateZ(rz);
+    b.translate(x, y, z);
+    parts.push(b);
+  };
+  // Heavy foundation rubble skirt
+  addPart(1.18, 0.18, 1.08, 0, 0.09, 0);
+  // Broken corner walls (L-shape with stepped crumbled top)
+  addPart(0.96, 0.92, 0.20, 0.02, 0.55, -0.36);
+  addPart(0.46, 0.36, 0.20, -0.22, 1.18, -0.36);
+  addPart(0.22, 0.78, 0.94, -0.38, 0.48, 0.04);
+  addPart(0.22, 0.34, 0.42, -0.38, 1.02, -0.18);
+  // Collapsed stone block rubble pile inside corner
+  addPart(0.32, 0.22, 0.28, 0.18, 0.24, 0.16, 0.24);
+  addPart(0.26, 0.18, 0.24, -0.05, 0.22, 0.22, -0.18);
+  return mergeGeos(parts);
 }
 
 /** Displaces an icosahedron into a sharp, craggy basalt rock/cliff face. */
@@ -302,12 +823,19 @@ export class Overworld3DEngine {
   // Shared dark-fantasy PBR materials
   private rockMat: MeshStandardMaterial;
   private stoneMat: MeshStandardMaterial;
+  private sandstoneMat: MeshStandardMaterial;
+  private cobbleMat: MeshStandardMaterial;
+  private slateRoofMat: MeshStandardMaterial;
+  private copperMat: MeshStandardMaterial;
+  private cyberPanelMat: MeshStandardMaterial;
   private ironMat: MeshStandardMaterial;
   private slateMat: MeshStandardMaterial;
   private brassMat: MeshStandardMaterial;
   private barkMat: MeshStandardMaterial;
   private emberMat: MeshStandardMaterial;
   private pineMats: MeshStandardMaterial[];
+  private oakMats: MeshStandardMaterial[];
+  private grassMat: MeshStandardMaterial;
 
   private units = new Map<string, DynamicUnitEntry>();
   private glbLoadedCount = 0;
@@ -357,7 +885,7 @@ export class Overworld3DEngine {
     this.hemiLight = new HemisphereLight(this.zone.hemiSky, this.zone.hemiGround, this.zone.hemiIntensity);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new DirectionalLight(0xffd08c, 2.65);
+    this.keyLight = new DirectionalLight(0xffdca0, 2.95);
     this.keyLight.castShadow = this.quality !== "perf";
     this.keyLight.shadow.mapSize.set(2048, 2048);
     this.keyLight.shadow.camera.near = 4;
@@ -367,56 +895,88 @@ export class Overworld3DEngine {
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
-    this.keyLight.shadow.bias = -0.0005;
-    this.keyLight.shadow.normalBias = 0.045;
+    this.keyLight.shadow.bias = -0.0004;
+    this.keyLight.shadow.normalBias = 0.032;
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
     this.rimLight = new DirectionalLight(this.zone.rimColor, this.zone.rimIntensity);
-    this.rimLight.position.set(-38, 20, -34);
+    this.rimLight.position.set(-38, 22, -34);
     this.scene.add(this.rimLight);
 
     this.heroLight = new PointLight(0xf6c96e, 2.4, 14, 1.6);
     this.scene.add(this.heroLight);
 
-    // Poly Haven photogrammetry PBR textures
-    const groundDiff = loadRepeatTex("/game/3d/textures/ground_diff.webp", 24, 24, true);
-    const groundNor = loadRepeatTex("/game/3d/textures/ground_nor.webp", 24, 24, false);
-    const groundRough = loadRepeatTex("/game/3d/textures/ground_rough.webp", 24, 24, false);
-    const rockDiff = loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true);
-    const rockNor = loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false);
-    const rockArm = loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false);
+    // High-anisotropy PBR textures (Poly Haven rock + crisp procedural terrain/cobble/sandstone/slate/cyber/foliage/bark)
+    const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
+    const terrainPbr = createTerrainDetailMaps(aniso);
+    const cobblePbr = createCobbleMaps(aniso);
+    const sandstonePbr = createSandstoneMaps(aniso);
+    const slateRoofPbr = createSlateRoofMaps(aniso);
+    const cyberPbr = createCyberPanelMaps(aniso);
+    const barkPbr = createBarkMaps(aniso);
+    const foliagePbr = createFoliageMaps(aniso);
+    const rockDiff = loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true, aniso);
+    const rockNor = loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false, aniso);
+    const rockArm = loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false, aniso);
 
     this.rockMat = new MeshStandardMaterial({
-      map: rockDiff, normalMap: rockNor, normalScale: new Vector2(1.6, 1.6),
-      roughnessMap: rockArm, roughness: 0.9, metalness: 0.14, color: new Color(0x69717d),
+      map: rockDiff, normalMap: rockNor, normalScale: new Vector2(1.75, 1.75),
+      roughnessMap: rockArm, roughness: 0.88, metalness: 0.14, color: new Color(0x798290),
     });
     this.stoneMat = new MeshStandardMaterial({
-      map: rockDiff, normalMap: rockNor, normalScale: new Vector2(1.25, 1.25),
-      roughnessMap: rockArm, roughness: 0.82, metalness: 0.22, color: new Color(0x7c8492),
+      map: rockDiff, normalMap: rockNor, normalScale: new Vector2(1.3, 1.3),
+      roughnessMap: rockArm, roughness: 0.8, metalness: 0.18, color: new Color(0x9aa2ae),
+    });
+    this.sandstoneMat = new MeshStandardMaterial({
+      map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.18,
+      roughness: 0.82, metalness: 0.05, color: new Color(0xc8b99c),
+    });
+    this.cobbleMat = new MeshStandardMaterial({
+      map: cobblePbr.map, bumpMap: cobblePbr.bumpMap, bumpScale: 0.24,
+      roughness: 0.78, metalness: 0.08, color: new Color(0xb2bac6),
+    });
+    this.slateRoofMat = new MeshStandardMaterial({
+      map: slateRoofPbr.map, bumpMap: slateRoofPbr.bumpMap, bumpScale: 0.16,
+      roughness: 0.56, metalness: 0.28, color: new Color(0xd0dce8),
+    });
+    this.copperMat = new MeshStandardMaterial({
+      color: new Color(0x3b7668), roughness: 0.44, metalness: 0.58,
+    });
+    this.cyberPanelMat = new MeshStandardMaterial({
+      map: cyberPbr.map, bumpMap: cyberPbr.bumpMap, bumpScale: 0.22,
+      roughness: 0.42, metalness: 0.68, color: new Color(0xdce6f2),
     });
     this.ironMat = new MeshStandardMaterial({
-      color: new Color(0x252b34), roughness: 0.38, metalness: 0.82, envMapIntensity: 1.5,
+      color: new Color(0x2a3340), roughness: 0.36, metalness: 0.82, envMapIntensity: 1.5,
     });
     this.slateMat = new MeshStandardMaterial({
-      color: new Color(0x19212e), roughness: 0.56, metalness: 0.42,
+      color: new Color(0x222c3c), roughness: 0.54, metalness: 0.4,
     });
     this.brassMat = new MeshStandardMaterial({
-      color: new Color(0xc99a42), roughness: 0.34, metalness: 0.86, emissive: new Color(0x241704), emissiveIntensity: 0.45,
+      color: new Color(0xd4a44a), roughness: 0.32, metalness: 0.86, emissive: new Color(0x2a1b05), emissiveIntensity: 0.5,
     });
     this.barkMat = new MeshStandardMaterial({
-      color: new Color(0x2b1e16), roughness: 0.94, metalness: 0.04,
+      map: barkPbr.map, bumpMap: barkPbr.bumpMap, bumpScale: 0.24,
+      color: new Color(0x6e543e), roughness: 0.92, metalness: 0.04,
     });
     this.emberMat = new MeshStandardMaterial({
       color: new Color(0xffb347), emissive: new Color(0xff6b12), emissiveIntensity: 2.8, roughness: 0.2,
     });
     this.pineMats = [
-      new MeshStandardMaterial({ color: new Color(0x14271d), roughness: 0.88, metalness: 0.05 }),
-      new MeshStandardMaterial({ color: new Color(0x1b3326), roughness: 0.86, metalness: 0.06 }),
-      new MeshStandardMaterial({ color: new Color(0x1a3330), roughness: 0.84, metalness: 0.08 }),
+      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.22, color: new Color(0x244632), roughness: 0.84, metalness: 0.04, vertexColors: true }),
+      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.22, color: new Color(0x2d543a), roughness: 0.82, metalness: 0.05, vertexColors: true }),
+      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.22, color: new Color(0x213d34), roughness: 0.84, metalness: 0.05, vertexColors: true }),
     ];
+    this.oakMats = [
+      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.2, color: new Color(0x3a6432), roughness: 0.82, metalness: 0.04, vertexColors: true }),
+      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.2, color: new Color(0x4b7438), roughness: 0.8, metalness: 0.04, vertexColors: true }),
+    ];
+    this.grassMat = new MeshStandardMaterial({
+      color: new Color(0xffffff), roughness: 0.78, metalness: 0.04, side: DoubleSide, vertexColors: true,
+    });
 
-    // Continuous sculpted heightfield terrain
+    // Continuous sculpted heightfield terrain with crisp procedural micro-detail PBR
     const windowWorld = WINDOW_TILES * OVERWORLD_TILE_SIZE;
     this.terrainGeo = new PlaneGeometry(windowWorld, windowWorld, TERRAIN_SEGS, TERRAIN_SEGS);
     this.terrainGeo.rotateX(-Math.PI / 2);
@@ -425,8 +985,8 @@ export class Overworld3DEngine {
     this.terrainMesh = new Mesh(
       this.terrainGeo,
       new MeshStandardMaterial({
-        map: groundDiff, normalMap: groundNor, normalScale: new Vector2(1.55, 1.55),
-        roughnessMap: groundRough, roughness: 0.9, metalness: 0.06, vertexColors: true,
+        map: terrainPbr.map, bumpMap: terrainPbr.bumpMap, bumpScale: 0.48,
+        roughness: 0.88, metalness: 0.04, vertexColors: true,
       })
     );
     this.terrainMesh.receiveShadow = true;
@@ -687,6 +1247,16 @@ export class Overworld3DEngine {
     this.emberMat.color.setHex(z.emberColor);
     this.emberMat.emissive.setHex(z.emberEmissive);
     for (let i = 0; i < 3; i++) this.pineMats[i].color.setHex(z.pineTints[i]);
+    if (z.architecture === "alien") {
+      this.oakMats[0].color.setHex(0x4a2264);
+      this.oakMats[1].color.setHex(0x1f5c68);
+    } else if (z.architecture === "muenster") {
+      this.oakMats[0].color.setHex(0x284b25);
+      this.oakMats[1].color.setHex(0x375d2d);
+    } else {
+      this.oakMats[0].color.setHex(0x234221);
+      this.oakMats[1].color.setHex(0x305228);
+    }
   }
 
   public syncState(nextState: Game, forceRebuild = false) {
@@ -732,16 +1302,32 @@ export class Overworld3DEngine {
     for (let i = 0; i < pos.count; i++) {
       const wx = cx + pos.getX(i);
       const wz = cz + pos.getZ(i);
-      const h = this.terrainHeight(wx, wz);
-      pos.setY(i, h);
-      const [r, g, b] = this.sampleSmoothColor(wx, wz, h);
-      const seen = this.sampleSmoothSeen(wx, wz);
-      const fogMul = 0.25 + 0.75 * seen;
-      col.setXYZ(i, r * fogMul, g * fogMul, b * fogMul + (1 - seen) * 0.035);
+      pos.setY(i, this.terrainHeight(wx, wz));
     }
     pos.needsUpdate = true;
-    col.needsUpdate = true;
     this.terrainGeo.computeVertexNormals();
+    const norm = this.terrainGeo.attributes.normal;
+    const rockRGB = this.zone.terrainRGB.mountain;
+    for (let i = 0; i < pos.count; i++) {
+      const wx = cx + pos.getX(i);
+      const wz = cz + pos.getZ(i);
+      const h = pos.getY(i);
+      let [r, g, b] = this.sampleSmoothColor(wx, wz, h);
+      // Expose crisp rock strata on steep slopes (AoW4 / Total War terrain clarity)
+      const ny = norm ? norm.getY(i) : 1;
+      if (ny < 0.88 && h > SEA_LEVEL + 0.1) {
+        const slopeT = Math.min(1, (0.88 - ny) / 0.28);
+        r = r + (rockRGB[0] - r) * slopeT;
+        g = g + (rockRGB[1] - g) * slopeT;
+        b = b + (rockRGB[2] - b) * slopeT;
+      }
+      // Subtle high-frequency macro-patch variation so open meadows never look flat
+      const patch = 0.91 + 0.18 * (0.5 + 0.5 * Math.sin(wx * 0.28 + Math.cos(wz * 0.24) * 1.4));
+      const seen = this.sampleSmoothSeen(wx, wz);
+      const fogMul = (0.28 + 0.72 * seen) * patch;
+      col.setXYZ(i, r * fogMul, g * fogMul, b * fogMul + (1 - seen) * 0.032);
+    }
+    col.needsUpdate = true;
   }
 
   private hasNeighborTerrain(gx: number, gy: number, target: Terrain): boolean {
@@ -778,13 +1364,30 @@ export class Overworld3DEngine {
     const maxY = Math.min(this.state.h - 1, this.anchorTileY + halfWin);
 
     const occupied = new Set<string>();
-    for (const t of this.state.towns) occupied.add(String(t.x) + "," + String(t.y));
+    const townWorldPos: Array<[number, number]> = [];
+    for (const t of this.state.towns) {
+      occupied.add(String(t.x) + "," + String(t.y));
+      townWorldPos.push(this.tileToWorld(t.x, t.y));
+    }
     for (const m of this.state.mines) occupied.add(String(m.x) + "," + String(m.y));
     for (const s of this.state.sites) occupied.add(String(s.x) + "," + String(s.y));
     for (const c of this.state.chests) occupied.add(String(c.x) + "," + String(c.y));
 
     const arch = this.zone.architecture;
-    const trees: Array<{ x: number; y: number; z: number; scale: number; rot: number; lx: number; lz: number; tint: number }> = [];
+    const nearTownPlaza = (wx: number, wz: number) => {
+      const rSq = arch === "muenster" ? 16.5 : 10.0;
+      for (const [tx, tz] of townWorldPos) {
+        const dx = wx - tx;
+        const dz = wz - tz;
+        if (dx * dx + dz * dz < rSq) return true;
+      }
+      return false;
+    };
+    const pines: Array<{ x: number; y: number; z: number; scale: number; rot: number; lx: number; lz: number; tint: number }> = [];
+    const oaks: Array<{ x: number; y: number; z: number; scale: number; rot: number; lx: number; lz: number; tint: number }> = [];
+    const tufts: Array<{ x: number; y: number; z: number; sx: number; sy: number; rot: number; tint: number }> = [];
+    const roadSlabs: Array<{ x: number; y: number; z: number; rot: number }> = [];
+    const quayBlocks: Array<{ x: number; y: number; z: number; rot: number }> = [];
     const peaks: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number }> = [];
     const edgeRocks: Array<{ x: number; y: number; z: number; s: number; rot: number }> = [];
     const zoneSpires: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number; tilt: number }> = [];
@@ -795,72 +1398,117 @@ export class Overworld3DEngine {
         const terr = this.sampleTile(gx, gy);
         if (!terr) continue;
         const key = String(gx) + "," + String(gy);
-        if (occupied.has(key)) continue;
         const [wx, wz] = this.tileToWorld(gx, gy);
+
+        // Cobblestone road paving slabs on roads & Muenster roadLinks
+        const isRoad = terr === "road" || (arch === "muenster" && this.roadLinks.has(key) && terr !== "water");
+        if (isRoad && !occupied.has(key)) {
+          const ry = this.terrainHeight(wx, wz);
+          if (ry > SEA_LEVEL + 0.08 && !nearTownPlaza(wx, wz)) {
+            const horiz = this.sampleTile(gx + 1, gy) === "road" || this.sampleTile(gx - 1, gy) === "road";
+            roadSlabs.push({ x: wx, y: ry + 0.02, z: wz, rot: horiz ? Math.PI / 2 : 0 });
+          }
+        }
+
+        // Aasee stone quay embankments along water edges in Sektor Muenster
+        if (arch === "muenster" && terr !== "water" && this.hasNeighborTerrain(gx, gy, "water") && !occupied.has(key)) {
+          const dirs: Array<[number, number, number]> = [[1, 0, Math.PI / 2], [-1, 0, Math.PI / 2], [0, 1, 0], [0, -1, 0]];
+          for (const [dx, dz, rot] of dirs) {
+            if (this.sampleTile(gx + dx, gy + dz) === "water") {
+              const qx = wx + dx * OVERWORLD_TILE_SIZE * 0.44;
+              const qz = wz + dz * OVERWORLD_TILE_SIZE * 0.44;
+              quayBlocks.push({ x: qx, y: SEA_LEVEL + 0.14, z: qz, rot });
+            }
+          }
+        }
+
+        if (occupied.has(key)) continue;
 
         if (terr === "forest") {
           const dRoll = hash2d(gx, gy, 19);
-          if (arch === "muenster" && dRoll < 0.36) {
-            // Contrasting decayed/ruined outer stone quarters
-            for (let k = 0; k < 3; k++) {
-              const rx = wx + (hash2d(gx, gy, 30 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.78;
-              const rz = wz + (hash2d(gx, gy, 31 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.78;
+          if (arch === "muenster" && dRoll < 0.30) {
+            // Contrasting decayed/ruined outer stone quarters (L-shaped broken masonry walls + rubble)
+            for (let k = 0; k < 2; k++) {
+              const rx = wx + (hash2d(gx, gy, 30 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.72;
+              const rz = wz + (hash2d(gx, gy, 31 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.72;
               const ry = this.terrainHeight(rx, rz);
-              if (ry < SEA_LEVEL + 0.1) continue;
+              if (ry < SEA_LEVEL + 0.12 || nearTownPlaza(rx, rz)) continue;
               zoneRuins.push({
                 x: rx, y: ry, z: rz,
-                sx: 0.55 + hash2d(gx, gy, 32 + k * 3) * 0.65,
-                sy: 0.65 + hash2d(gx, gy, 33 + k * 3) * 1.15,
-                sz: 0.45 + hash2d(gx, gy, 34 + k * 3) * 0.55,
+                sx: 0.78 + hash2d(gx, gy, 32 + k * 3) * 0.55,
+                sy: 0.75 + hash2d(gx, gy, 33 + k * 3) * 0.65,
+                sz: 0.78 + hash2d(gx, gy, 34 + k * 3) * 0.55,
                 rot: Math.floor(hash2d(gx, gy, 35 + k * 3) * 4) * (Math.PI / 2),
               });
             }
-          } else if (arch === "muenster" && dRoll < 0.62) {
-            // Evolved sci-fi/cyberpunk industrial spires & glowing steel pylons
+          } else if (arch === "muenster" && dRoll < 0.54) {
+            // Multi-tier cyberpunk/industrial skyline towers (NEVER plain black sticks)
             const ry = this.terrainHeight(wx, wz);
-            if (ry >= SEA_LEVEL + 0.1) {
+            if (ry >= SEA_LEVEL + 0.12 && !nearTownPlaza(wx, wz)) {
               zoneSpires.push({
                 x: wx, y: ry, z: wz,
-                sx: 0.65 + hash2d(gx, gy, 41) * 0.4,
-                sy: 2.6 + hash2d(gx, gy, 42) * 2.4,
-                sz: 0.65 + hash2d(gx, gy, 43) * 0.4,
+                sx: 0.92 + hash2d(gx, gy, 41) * 0.45,
+                sy: 2.8 + hash2d(gx, gy, 42) * 2.5,
+                sz: 0.92 + hash2d(gx, gy, 43) * 0.45,
                 rot: Math.floor(hash2d(gx, gy, 44) * 4) * (Math.PI / 2),
                 tilt: 0,
               });
             }
           } else {
-            const count = arch === "muenster" ? 3 : 5 + Math.floor(hash2d(gx, gy, 11) * 3);
+            const count = arch === "muenster" ? 3 : 4 + Math.floor(hash2d(gx, gy, 11) * 3);
             for (let k = 0; k < count; k++) {
-              const tx = wx + (hash2d(gx, gy, 20 + k * 4) - 0.5) * OVERWORLD_TILE_SIZE * 0.94;
-              const tz = wz + (hash2d(gx, gy, 21 + k * 4) - 0.5) * OVERWORLD_TILE_SIZE * 0.94;
+              const tx = wx + (hash2d(gx, gy, 20 + k * 4) - 0.5) * OVERWORLD_TILE_SIZE * 0.92;
+              const tz = wz + (hash2d(gx, gy, 21 + k * 4) - 0.5) * OVERWORLD_TILE_SIZE * 0.92;
               const ty = this.terrainHeight(tx, tz);
-              if (ty < SEA_LEVEL + 0.1) continue;
+              if (ty < SEA_LEVEL + 0.12 || nearTownPlaza(tx, tz)) continue;
               if (arch === "alien" && k % 3 === 0) {
                 zoneSpires.push({
                   x: tx, y: ty - 0.1, z: tz,
-                  sx: 0.28 + hash2d(gx, gy, 22 + k * 4) * 0.34,
-                  sy: 1.65 + hash2d(gx, gy, 23 + k * 4) * 2.35,
-                  sz: 0.28 + hash2d(gx, gy, 24 + k * 4) * 0.34,
+                  sx: 0.30 + hash2d(gx, gy, 22 + k * 4) * 0.36,
+                  sy: 1.75 + hash2d(gx, gy, 23 + k * 4) * 2.45,
+                  sz: 0.30 + hash2d(gx, gy, 24 + k * 4) * 0.36,
                   rot: hash2d(gx, gy, 25 + k * 4) * Math.PI * 2,
                   tilt: (hash2d(gx, gy, 26 + k * 4) - 0.5) * 0.42,
                 });
               } else {
-                trees.push({
-                  x: tx, y: ty - 0.16, z: tz,
-                  scale: 0.72 + hash2d(gx, gy, 22 + k * 4) * 0.82,
+                const treeEntry = {
+                  x: tx, y: ty - 0.14, z: tz,
+                  scale: 0.72 + hash2d(gx, gy, 22 + k * 4) * 0.68,
                   rot: hash2d(gx, gy, 23 + k * 4) * Math.PI * 2,
-                  lx: (hash2d(gx, gy, 24 + k * 4) - 0.5) * 0.12,
-                  lz: (hash2d(gx, gy, 25 + k * 4) - 0.5) * 0.12,
+                  lx: (hash2d(gx, gy, 24 + k * 4) - 0.5) * 0.10,
+                  lz: (hash2d(gx, gy, 25 + k * 4) - 0.5) * 0.10,
                   tint: k % 3,
-                });
+                };
+                const speciesRoll = hash2d(gx, gy, 90 + k);
+                const oakChance = arch === "muenster" ? 0.58 : arch === "kronmark" ? 0.28 : 0.35;
+                if (speciesRoll < oakChance) {
+                  oaks.push({ ...treeEntry, tint: k % 2 });
+                } else {
+                  pines.push(treeEntry);
+                }
               }
             }
           }
+          // Understory ferns / grass tufts on forest floor
+          for (let k = 0; k < 3; k++) {
+            const gx2 = wx + (hash2d(gx, gy, 110 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.92;
+            const gz2 = wz + (hash2d(gx, gy, 111 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.92;
+            const gy2 = this.terrainHeight(gx2, gz2);
+            if (gy2 > SEA_LEVEL + 0.12 && !nearTownPlaza(gx2, gz2)) {
+              tufts.push({
+                x: gx2, y: gy2 - 0.04, z: gz2,
+                sx: 0.85 + hash2d(gx, gy, 112 + k * 3) * 0.65,
+                sy: 0.80 + hash2d(gx, gy, 113 + k * 3) * 0.65,
+                rot: hash2d(gx, gy, 114 + k * 3) * 6.28,
+                tint: hash2d(gx, gy, 115 + k * 3),
+              });
+            }
+          }
         } else if (terr === "mountain") {
-          if (arch === "muenster" && hash2d(gx, gy, 57) > 0.45) {
+          if (arch === "muenster" && hash2d(gx, gy, 57) > 0.48) {
             zoneSpires.push({
-              x: wx, y: this.terrainHeight(wx, wz) - 0.4, z: wz,
-              sx: 0.9, sy: 4.2 + hash2d(gx, gy, 58) * 2.6, sz: 0.9,
+              x: wx, y: this.terrainHeight(wx, wz) - 0.35, z: wz,
+              sx: 1.08, sy: 4.4 + hash2d(gx, gy, 58) * 2.5, sz: 1.08,
               rot: Math.floor(hash2d(gx, gy, 59) * 4) * (Math.PI / 2), tilt: 0,
             });
           }
@@ -877,16 +1525,40 @@ export class Overworld3DEngine {
             });
           }
         } else if (terr === "grass" || terr === "sand") {
-          // Natural sparse moss-rock clusters ONLY along shorelines, cliffs & forest edges (NEVER Playmobil dots on open plains)
+          // Organic clustered 3D meadow grass & heather patches (skip roadLinks & town plazas)
+          if (!isRoad && !nearTownPlaza(wx, wz)) {
+            const patchDensity = hash2d(gx, gy, 129);
+            const clusters = terr === "grass" ? (patchDensity > 0.32 ? 3 : 1) : 1;
+            for (let c = 0; c < clusters; c++) {
+              const cx2 = wx + (hash2d(gx, gy, 130 + c * 9) - 0.5) * OVERWORLD_TILE_SIZE * 0.78;
+              const cz2 = wz + (hash2d(gx, gy, 131 + c * 9) - 0.5) * OVERWORLD_TILE_SIZE * 0.78;
+              const bladesInCluster = terr === "grass" ? 3 : 2;
+              for (let k = 0; k < bladesInCluster; k++) {
+                const gx2 = cx2 + (hash2d(gx, gy, 132 + c * 9 + k * 3) - 0.5) * 0.78;
+                const gz2 = cz2 + (hash2d(gx, gy, 133 + c * 9 + k * 3) - 0.5) * 0.78;
+                const gy2 = this.terrainHeight(gx2, gz2);
+                if (gy2 > SEA_LEVEL + 0.14 && !nearTownPlaza(gx2, gz2)) {
+                  tufts.push({
+                    x: gx2, y: gy2 - 0.04, z: gz2,
+                    sx: 0.65 + hash2d(gx, gy, 134 + c * 9 + k * 3) * 0.72,
+                    sy: (terr === "grass" ? 0.56 : 0.44) + hash2d(gx, gy, 135 + c * 9 + k * 3) * 0.54,
+                    rot: hash2d(gx, gy, 136 + c * 9 + k * 3) * 6.28,
+                    tint: hash2d(gx, gy, 137 + c * 9 + k * 3),
+                  });
+                }
+              }
+            }
+          }
+          // Natural craggy moss-rock clusters along shorelines, cliffs & forest borders
           const onEdge =
             this.hasNeighborTerrain(gx, gy, "water") ||
             this.hasNeighborTerrain(gx, gy, "mountain") ||
             this.hasNeighborTerrain(gx, gy, "forest");
-          if (onEdge && hash2d(gx, gy, 71) > 0.64) {
+          if (onEdge && hash2d(gx, gy, 71) > 0.58 && !nearTownPlaza(wx, wz)) {
             const rx = wx + (hash2d(gx, gy, 72) - 0.5) * OVERWORLD_TILE_SIZE * 0.72;
             const rz = wz + (hash2d(gx, gy, 73) - 0.5) * OVERWORLD_TILE_SIZE * 0.72;
             const ry = this.terrainHeight(rx, rz);
-            if (ry > SEA_LEVEL + 0.04) {
+            if (ry > SEA_LEVEL + 0.06) {
               edgeRocks.push({ x: rx, y: ry - 0.14, z: rz, s: 0.42 + hash2d(gx, gy, 74) * 0.55, rot: hash2d(gx, gy, 75) * 6.28 });
             }
           }
@@ -906,26 +1578,105 @@ export class Overworld3DEngine {
       }
     }
 
-    // 1. Gnarled Dark Northern Pines (4 organically displaced jagged drooping bough tiers + gnarled bark)
-    this.treeCount = trees.length;
-    if (trees.length > 0) {
-      const trunkGeo = new CylinderGeometry(0.09, 0.19, 1.15, 6);
-      trunkGeo.translate(0, 0.52, 0);
-      const b1 = createGnarledBoughGeo(0.95, 0.34, 1.25, 1.1);
-      b1.translate(0, 1.28, 0);
-      const b2 = createGnarledBoughGeo(0.76, 0.26, 1.18, 2.7);
-      b2.translate(0, 2.02, 0);
-      const b3 = createGnarledBoughGeo(0.56, 0.18, 1.08, 4.3);
-      b3.translate(0, 2.72, 0);
-      const b4 = createGnarledBoughGeo(0.36, 0.04, 0.96, 5.9);
-      b4.translate(0, 3.36, 0);
+    const dummy = new Object3D();
 
-      const mTrunk = new InstancedMesh(trunkGeo, this.barkMat, trees.length);
+    // 0. Dense Instanced 3D Meadow Grass & Heather Tufts (single draw call!)
+    if (tufts.length > 0) {
+      const tuftGeo = createGrassTuftGeo();
+      const mTufts = new InstancedMesh(tuftGeo, this.grassMat, tufts.length);
+      mTufts.receiveShadow = true;
+      const tmpCol = new Color();
+      for (let i = 0; i < tufts.length; i++) {
+        const tf = tufts[i];
+        dummy.position.set(tf.x, tf.y, tf.z);
+        dummy.rotation.set(0, tf.rot, 0);
+        dummy.scale.set(tf.sx, tf.sy, tf.sx);
+        dummy.updateMatrix();
+        mTufts.setMatrixAt(i, dummy.matrix);
+        if (arch === "alien") {
+          tmpCol.setRGB(0.45 + tf.tint * 0.35, 0.25 + (1 - tf.tint) * 0.45, 0.65 + tf.tint * 0.25);
+        } else if (arch === "muenster") {
+          tmpCol.setRGB(0.24 + tf.tint * 0.18, 0.40 + tf.tint * 0.18, 0.18 + tf.tint * 0.08);
+        } else {
+          tmpCol.setRGB(0.22 + tf.tint * 0.18, 0.37 + tf.tint * 0.16, 0.17 + tf.tint * 0.08);
+        }
+        mTufts.setColorAt(i, tmpCol);
+      }
+      mTufts.instanceMatrix.needsUpdate = true;
+      if (mTufts.instanceColor) mTufts.instanceColor.needsUpdate = true;
+      this.worldContentGroup.add(mTufts);
+    }
+
+    // 0b. Seamless Terrain-Conforming Cobblestone Road Ribbon (ZERO terrain clipping!)
+    if (roadSlabs.length > 0) {
+      const rPos: number[] = [];
+      const rNorm: number[] = [];
+      const rUv: number[] = [];
+      const segs = 3;
+      const halfW = OVERWORLD_TILE_SIZE * 0.30;
+      const halfL = OVERWORLD_TILE_SIZE * 0.52;
+      for (let i = 0; i < roadSlabs.length; i++) {
+        const s = roadSlabs[i];
+        const cosR = Math.cos(s.rot);
+        const sinR = Math.sin(s.rot);
+        const pt = (u: number, v: number): [number, number, number] => {
+          const lx = (u - 0.5) * 2 * halfW;
+          const lz = (v - 0.5) * 2 * halfL;
+          const wx = s.x + lx * cosR + lz * sinR;
+          const wz = s.z - lx * sinR + lz * cosR;
+          return [wx, this.terrainHeight(wx, wz) + 0.055, wz];
+        };
+        for (let iu = 0; iu < segs; iu++) {
+          for (let iv = 0; iv < segs; iv++) {
+            const u0 = iu / segs, u1 = (iu + 1) / segs;
+            const v0 = iv / segs, v1 = (iv + 1) / segs;
+            const p00 = pt(u0, v0), p10 = pt(u1, v0), p11 = pt(u1, v1), p01 = pt(u0, v1);
+            const pushT = (p: [number, number, number], uu: number, vv: number) => {
+              rPos.push(p[0], p[1], p[2]);
+              rNorm.push(0, 1, 0);
+              rUv.push(uu * 0.7, vv * 1.1);
+            };
+            pushT(p00, u0, v0); pushT(p01, u0, v1); pushT(p11, u1, v1);
+            pushT(p00, u0, v0); pushT(p11, u1, v1); pushT(p10, u1, v0);
+          }
+        }
+      }
+      const roadGeo = new BufferGeometry();
+      roadGeo.setAttribute("position", new Float32BufferAttribute(rPos, 3));
+      roadGeo.setAttribute("normal", new Float32BufferAttribute(rNorm, 3));
+      roadGeo.setAttribute("uv", new Float32BufferAttribute(rUv, 2));
+      roadGeo.computeVertexNormals();
+      const roadMesh = new Mesh(roadGeo, this.cobbleMat);
+      roadMesh.receiveShadow = true;
+      this.worldContentGroup.add(roadMesh);
+    }
+
+    // 0c. Aasee Stone Quay Embankments (Sektor Muenster)
+    if (quayBlocks.length > 0) {
+      const qGeo = new BoxGeometry(OVERWORLD_TILE_SIZE * 0.96, 0.56, 0.44);
+      const mQuay = new InstancedMesh(qGeo, this.rockMat, quayBlocks.length);
+      mQuay.castShadow = mQuay.receiveShadow = true;
+      for (let i = 0; i < quayBlocks.length; i++) {
+        const q = quayBlocks[i];
+        dummy.position.set(q.x, q.y, q.z);
+        dummy.rotation.set(0, q.rot, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        mQuay.setMatrixAt(i, dummy.matrix);
+      }
+      mQuay.instanceMatrix.needsUpdate = true;
+      this.worldContentGroup.add(mQuay);
+    }
+
+    // 1. AAA Multi-Species Trees: Serrated 5-Tier Northern Pines + Gnarled Broadleaf Westphalian Oaks
+    this.treeCount = pines.length + oaks.length;
+    if (pines.length > 0) {
+      const trunkGeo = createFlaredTrunkGeo(1.45);
+      const mTrunk = new InstancedMesh(trunkGeo, this.barkMat, pines.length);
       mTrunk.castShadow = true;
-      const buckets = [0, 1, 2].map((t) => trees.filter((tr) => tr.tint === t));
-      const dummy = new Object3D();
-      for (let i = 0; i < trees.length; i++) {
-        const t = trees[i];
+      mTrunk.receiveShadow = true;
+      for (let i = 0; i < pines.length; i++) {
+        const t = pines[i];
         dummy.position.set(t.x, t.y, t.z);
         dummy.rotation.set(t.lx, t.rot, t.lz);
         dummy.scale.setScalar(t.scale);
@@ -935,28 +1686,59 @@ export class Overworld3DEngine {
       mTrunk.instanceMatrix.needsUpdate = true;
       this.worldContentGroup.add(mTrunk);
 
-      buckets.forEach((list, idx) => {
-        if (list.length === 0) return;
-        const mat = this.pineMats[idx];
-        const layers = [b1, b2, b3, b4].map((geo) => {
-          const im = new InstancedMesh(geo, mat, list.length);
-          im.castShadow = true;
-          im.receiveShadow = true;
-          return im;
-        });
+      for (let idx = 0; idx < 3; idx++) {
+        const list = pines.filter((tr) => tr.tint === idx);
+        if (list.length === 0) continue;
+        const canopyGeo = createPineCanopyGeo(1.3 + idx * 2.1);
+        const im = new InstancedMesh(canopyGeo, this.pineMats[idx], list.length);
+        im.castShadow = true;
+        im.receiveShadow = true;
         for (let i = 0; i < list.length; i++) {
           const t = list[i];
           dummy.position.set(t.x, t.y, t.z);
           dummy.rotation.set(t.lx, t.rot, t.lz);
           dummy.scale.setScalar(t.scale);
           dummy.updateMatrix();
-          for (const im of layers) im.setMatrixAt(i, dummy.matrix);
+          im.setMatrixAt(i, dummy.matrix);
         }
-        for (const im of layers) {
-          im.instanceMatrix.needsUpdate = true;
-          this.worldContentGroup.add(im);
+        im.instanceMatrix.needsUpdate = true;
+        this.worldContentGroup.add(im);
+      }
+    }
+    if (oaks.length > 0) {
+      const oakTrunkGeo = createOakTrunkGeo();
+      const mOakTrunk = new InstancedMesh(oakTrunkGeo, this.barkMat, oaks.length);
+      mOakTrunk.castShadow = true;
+      mOakTrunk.receiveShadow = true;
+      for (let i = 0; i < oaks.length; i++) {
+        const t = oaks[i];
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(t.lx, t.rot, t.lz);
+        dummy.scale.setScalar(t.scale);
+        dummy.updateMatrix();
+        mOakTrunk.setMatrixAt(i, dummy.matrix);
+      }
+      mOakTrunk.instanceMatrix.needsUpdate = true;
+      this.worldContentGroup.add(mOakTrunk);
+
+      for (let idx = 0; idx < 2; idx++) {
+        const list = oaks.filter((tr) => tr.tint === idx);
+        if (list.length === 0) continue;
+        const crownGeo = createOakCrownGeo(2.5 + idx * 3.7);
+        const im = new InstancedMesh(crownGeo, this.oakMats[idx], list.length);
+        im.castShadow = true;
+        im.receiveShadow = true;
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
+          dummy.position.set(t.x, t.y, t.z);
+          dummy.rotation.set(t.lx, t.rot, t.lz);
+          dummy.scale.setScalar(t.scale);
+          dummy.updateMatrix();
+          im.setMatrixAt(i, dummy.matrix);
         }
-      });
+        im.instanceMatrix.needsUpdate = true;
+        this.worldContentGroup.add(im);
+      }
     }
 
     // 2. Jagged Craggy Basalt Mountain Peaks
@@ -965,107 +1747,148 @@ export class Overworld3DEngine {
       const mPeaks = new InstancedMesh(peakGeo, this.rockMat, peaks.length);
       mPeaks.castShadow = true;
       mPeaks.receiveShadow = true;
-      const d = new Object3D();
       for (let i = 0; i < peaks.length; i++) {
         const p = peaks[i];
-        d.position.set(p.x, p.y, p.z);
-        d.rotation.set(0, p.rot, 0);
-        d.scale.set(p.sx, p.sy, p.sz);
-        d.updateMatrix();
-        mPeaks.setMatrixAt(i, d.matrix);
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, p.rot, 0);
+        dummy.scale.set(p.sx, p.sy, p.sz);
+        dummy.updateMatrix();
+        mPeaks.setMatrixAt(i, dummy.matrix);
       }
       mPeaks.instanceMatrix.needsUpdate = true;
       this.worldContentGroup.add(mPeaks);
     }
 
-    // 3. Sparse Craggy Edge Rocks along shorelines, cliffs & forest borders ONLY
+    // 3. Craggy Edge Rocks along shorelines, cliffs & forest borders
     if (edgeRocks.length > 0) {
       const rGeo = createCraggyRockGeo(0.95, 1, 3.3, 0.12);
       const mR = new InstancedMesh(rGeo, this.rockMat, edgeRocks.length);
       mR.castShadow = true;
       mR.receiveShadow = true;
-      const d = new Object3D();
       for (let i = 0; i < edgeRocks.length; i++) {
         const r = edgeRocks[i];
-        d.position.set(r.x, r.y, r.z);
-        d.rotation.set(r.rot * 0.25, r.rot, 0);
-        d.scale.set(r.s * 1.35, r.s * 0.72, r.s * 1.1);
-        d.updateMatrix();
-        mR.setMatrixAt(i, d.matrix);
+        dummy.position.set(r.x, r.y, r.z);
+        dummy.rotation.set(r.rot * 0.25, r.rot, 0);
+        dummy.scale.set(r.s * 1.35, r.s * 0.72, r.s * 1.1);
+        dummy.updateMatrix();
+        mR.setMatrixAt(i, dummy.matrix);
       }
       mR.instanceMatrix.needsUpdate = true;
       this.worldContentGroup.add(mR);
     }
 
-    // 3b. Zone-specific contrasting district props (Muenster ruined outer quarters & sci-fi spires / Kepler-IX crystal spires)
+    // 3b. Contrasting Outer Districts: Broken Masonry Ruins (L-shaped walls + rubble + rafters) & Multi-Tier Cyberpunk Skyline
     if (zoneRuins.length > 0) {
-      const ruinGeo = new BoxGeometry(1, 1, 1);
-      ruinGeo.translate(0, 0.5, 0);
-      const mRuins = new InstancedMesh(ruinGeo, this.rockMat, zoneRuins.length);
-      mRuins.castShadow = true;
-      mRuins.receiveShadow = true;
-      const d = new Object3D();
+      const ruinGeo = createRuinWallGeo();
+      const ruinMat = this.sandstoneMat.clone();
+      ruinMat.color = new Color(0x6e685e);
+      const mRuins = new InstancedMesh(ruinGeo, ruinMat, zoneRuins.length);
+      mRuins.castShadow = mRuins.receiveShadow = true;
+      const beamGeo = new BoxGeometry(1.15, 0.08, 0.09);
+      const mBeams = new InstancedMesh(beamGeo, this.ironMat, zoneRuins.length);
+      mBeams.castShadow = true;
       for (let i = 0; i < zoneRuins.length; i++) {
         const r = zoneRuins[i];
-        d.position.set(r.x, r.y - 0.08, r.z);
-        d.rotation.set(0, r.rot, (i % 3 - 1) * 0.05);
-        d.scale.set(r.sx, r.sy, r.sz);
-        d.updateMatrix();
-        mRuins.setMatrixAt(i, d.matrix);
+        dummy.position.set(r.x, r.y - 0.06, r.z);
+        dummy.rotation.set(0, r.rot, 0);
+        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.updateMatrix();
+        mRuins.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(r.x, r.y + r.sy * 0.72, r.z);
+        dummy.rotation.set(0.18, r.rot + 0.35, -0.32);
+        dummy.scale.set(r.sx, 1, r.sz);
+        dummy.updateMatrix();
+        mBeams.setMatrixAt(i, dummy.matrix);
       }
-      mRuins.instanceMatrix.needsUpdate = true;
-      this.worldContentGroup.add(mRuins);
+      mRuins.instanceMatrix.needsUpdate = mBeams.instanceMatrix.needsUpdate = true;
+      this.worldContentGroup.add(mRuins, mBeams);
     }
     if (zoneSpires.length > 0) {
-      const d = new Object3D();
       if (arch === "alien") {
-        const crysGeo = new CylinderGeometry(0.06, 0.48, 1.0, 6);
+        const crysGeo = new CylinderGeometry(0.05, 0.48, 1.0, 6);
         crysGeo.translate(0, 0.5, 0);
         const crysMat = new MeshStandardMaterial({
-          color: 0x38bdf8, emissive: 0x9333ea, emissiveIntensity: 1.55, roughness: 0.18, metalness: 0.35,
+          color: 0x38bdf8, emissive: 0x9333ea, emissiveIntensity: 1.7, roughness: 0.16, metalness: 0.38,
         });
         const mCrys = new InstancedMesh(crysGeo, crysMat, zoneSpires.length);
         mCrys.castShadow = true;
         for (let i = 0; i < zoneSpires.length; i++) {
           const s = zoneSpires[i];
-          d.position.set(s.x, s.y, s.z);
-          d.rotation.set(s.tilt, s.rot, s.tilt * 0.6);
-          d.scale.set(s.sx, s.sy, s.sz);
-          d.updateMatrix();
-          mCrys.setMatrixAt(i, d.matrix);
+          dummy.position.set(s.x, s.y, s.z);
+          dummy.rotation.set(s.tilt, s.rot, s.tilt * 0.6);
+          dummy.scale.set(s.sx, s.sy, s.sz);
+          dummy.updateMatrix();
+          mCrys.setMatrixAt(i, dummy.matrix);
         }
         mCrys.instanceMatrix.needsUpdate = true;
         this.worldContentGroup.add(mCrys);
       } else {
-        const towerGeo = new BoxGeometry(1, 1, 1);
-        towerGeo.translate(0, 0.5, 0);
-        const mBase = new InstancedMesh(towerGeo, this.slateMat, zoneSpires.length);
-        const mCrown = new InstancedMesh(towerGeo, this.ironMat, zoneSpires.length);
-        mBase.castShadow = mCrown.castShadow = true;
-        mBase.receiveShadow = mCrown.receiveShadow = true;
-        const beaconGeo = new BoxGeometry(0.12, 0.95, 0.12);
-        const beaconMat = new MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.4, roughness: 0.2 });
-        const mBeacon = new InstancedMesh(beaconGeo, beaconMat, zoneSpires.length);
+        // Multi-tier industrial/cyberpunk skyline towers: basalt plinth, ribbed steel core, cantilevered deck, upper penthouse, glowing cyan/amber strips & relay dish!
+        const boxGeo = new BoxGeometry(1, 1, 1);
+        boxGeo.translate(0, 0.5, 0);
+        const dishGeo = new CylinderGeometry(0.28, 0.06, 0.22, 8);
+        const stripGeo = new BoxGeometry(0.08, 1, 0.08);
+        const cyanStripMat = new MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.5, roughness: 0.2 });
+        const amberStripMat = new MeshStandardMaterial({ color: 0xffb84d, emissive: 0xff8c1a, emissiveIntensity: 2.3, roughness: 0.2 });
+
+        const mPlinth = new InstancedMesh(boxGeo, this.rockMat, zoneSpires.length);
+        const mCore = new InstancedMesh(boxGeo, this.cyberPanelMat, zoneSpires.length);
+        const mDeck = new InstancedMesh(boxGeo, this.ironMat, zoneSpires.length);
+        const mPenthouse = new InstancedMesh(boxGeo, this.cyberPanelMat, zoneSpires.length);
+        const mDish = new InstancedMesh(dishGeo, this.ironMat, zoneSpires.length);
+        const mStripL = new InstancedMesh(stripGeo, cyanStripMat, zoneSpires.length);
+        const mStripR = new InstancedMesh(stripGeo, amberStripMat, zoneSpires.length);
+        mPlinth.castShadow = mCore.castShadow = mDeck.castShadow = mPenthouse.castShadow = true;
+        mPlinth.receiveShadow = mCore.receiveShadow = mDeck.receiveShadow = mPenthouse.receiveShadow = true;
+
         for (let i = 0; i < zoneSpires.length; i++) {
           const s = zoneSpires[i];
-          d.position.set(s.x, s.y - 0.12, s.z);
-          d.rotation.set(0, s.rot, 0);
-          d.scale.set(s.sx, s.sy * 0.68, s.sz);
-          d.updateMatrix();
-          mBase.setMatrixAt(i, d.matrix);
-          d.position.set(s.x, s.y + s.sy * 0.62, s.z);
-          d.scale.set(s.sx * 0.56, s.sy * 0.42, s.sz * 0.56);
-          d.updateMatrix();
-          mCrown.setMatrixAt(i, d.matrix);
-          d.position.set(s.x, s.y + s.sy * 0.92, s.z);
-          d.scale.set(1, 1, 1);
-          d.updateMatrix();
-          mBeacon.setMatrixAt(i, d.matrix);
+          const cosR = Math.cos(s.rot);
+          const sinR = Math.sin(s.rot);
+          // 1. Heavy basalt/concrete foundation plinth
+          dummy.position.set(s.x, s.y - 0.14, s.z);
+          dummy.rotation.set(0, s.rot, 0);
+          dummy.scale.set(s.sx * 1.24, Math.max(0.55, s.sy * 0.18), s.sz * 1.24);
+          dummy.updateMatrix();
+          mPlinth.setMatrixAt(i, dummy.matrix);
+          // 2. Ribbed steel main tower core
+          const coreH = s.sy * 0.56;
+          dummy.position.set(s.x, s.y + s.sy * 0.12, s.z);
+          dummy.scale.set(s.sx * 0.88, coreH, s.sz * 0.88);
+          dummy.updateMatrix();
+          mCore.setMatrixAt(i, dummy.matrix);
+          // 3. Cantilevered steel observation collar / mid-deck
+          dummy.position.set(s.x, s.y + s.sy * 0.64, s.z);
+          dummy.scale.set(s.sx * 1.18, 0.24, s.sz * 1.18);
+          dummy.updateMatrix();
+          mDeck.setMatrixAt(i, dummy.matrix);
+          // 4. Stepped upper industrial relay penthouse
+          dummy.position.set(s.x, s.y + s.sy * 0.68, s.z);
+          dummy.scale.set(s.sx * 0.56, s.sy * 0.30, s.sz * 0.56);
+          dummy.updateMatrix();
+          mPenthouse.setMatrixAt(i, dummy.matrix);
+          // 5. Rooftop communications relay dish
+          dummy.position.set(s.x + cosR * 0.14, s.y + s.sy * 1.02, s.z - sinR * 0.14);
+          dummy.rotation.set(0.35, s.rot + 0.6, 0.22);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          mDish.setMatrixAt(i, dummy.matrix);
+          // 6. Vertical corner cyan & amber light conduits
+          const cOffX = (cosR * s.sx * 0.44 - sinR * s.sz * 0.44);
+          const cOffZ = (-sinR * s.sx * 0.44 - cosR * s.sz * 0.44);
+          dummy.position.set(s.x + cOffX, s.y + s.sy * 0.16, s.z + cOffZ);
+          dummy.rotation.set(0, s.rot, 0);
+          dummy.scale.set(1, s.sy * 0.78, 1);
+          dummy.updateMatrix();
+          mStripL.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(s.x - cOffX, s.y + s.sy * 0.16, s.z - cOffZ);
+          dummy.scale.set(1, s.sy * 0.52, 1);
+          dummy.updateMatrix();
+          mStripR.setMatrixAt(i, dummy.matrix);
         }
-        mBase.instanceMatrix.needsUpdate = true;
-        mCrown.instanceMatrix.needsUpdate = true;
-        mBeacon.instanceMatrix.needsUpdate = true;
-        this.worldContentGroup.add(mBase, mCrown, mBeacon);
+        mPlinth.instanceMatrix.needsUpdate = mCore.instanceMatrix.needsUpdate = mDeck.instanceMatrix.needsUpdate = true;
+        mPenthouse.instanceMatrix.needsUpdate = mDish.instanceMatrix.needsUpdate = mStripL.instanceMatrix.needsUpdate = mStripR.instanceMatrix.needsUpdate = true;
+        this.worldContentGroup.add(mPlinth, mCore, mDeck, mPenthouse, mDish, mStripL, mStripR);
       }
     }
 
@@ -1203,83 +2026,134 @@ export class Overworld3DEngine {
     return g;
   }
 
-  /** Sektor Muenster (Westfalen-Kronmark): Monumental twin-tower St.-Paulus-Dom + Prinzipalmarkt stepped-gable arcade facades (Stufengiebel). */
+  /** Sektor Muenster (Westfalen-Kronmark): Monumental twin-tower St.-Paulus-Dom + Prinzipalmarkt stepped-gable arcade facades (Stufengiebel & Bogengaenge). */
   private buildMuensterLandmark(g: Group, town: Town, accentHex: string, glowMat: MeshStandardMaterial, winMat: MeshBasicMaterial): Group {
-    // Cobblestone Domplatz & Prinzipalmarkt stepped terrace plinth
-    addBox(g, 5.2, 0.65, 5.0, this.rockMat, 0, -0.05, 0.15, true);
-    addBox(g, 4.85, 0.24, 4.65, this.stoneMat, 0, 0.34, 0.15, true);
+    const recessMat = new MeshStandardMaterial({ color: 0x10141c, roughness: 0.95, metalness: 0.05 });
+    const sandstoneWarm = this.sandstoneMat.clone();
+    sandstoneWarm.color = new Color(0xbba886);
+    const sandstonePale = this.sandstoneMat.clone();
+    sandstonePale.color = new Color(0xd0c2a6);
 
-    // 1. St.-Paulus-Dom: Central Nave, Transept & Dark-Slate Pitched Roofs + Gothic-Industrial Iron Buttresses
-    addBox(g, 1.72, 1.95, 2.45, this.stoneMat, 0, 1.42, -0.62, true);
-    addBox(g, 2.55, 1.72, 0.92, this.stoneMat, 0, 1.32, -0.82, true);
-    addBox(g, 1.15, 0.16, 2.52, this.slateMat, -0.45, 2.66, -0.62, true).rotation.z = 0.62;
-    addBox(g, 1.15, 0.16, 2.52, this.slateMat, 0.45, 2.66, -0.62, true).rotation.z = -0.62;
-    addBox(g, 0.18, 0.24, 2.58, this.ironMat, 0, 3.04, -0.62);
-    for (const bz of [-1.45, -0.82, -0.18]) {
-      addBox(g, 0.16, 1.85, 0.2, this.ironMat, -0.94, 1.35, bz);
-      addBox(g, 0.16, 1.85, 0.2, this.ironMat, 0.94, 1.35, bz);
-      addBox(g, 0.06, 0.72, 0.14, winMat, 0.87, 1.62, bz);
-      addBox(g, 0.06, 0.72, 0.14, winMat, -0.87, 1.62, bz);
+    // 0. Grand tiered Cobblestone Domplatz & Prinzipalmarkt Plaza Plinth with cut sandstone curbs & entrance steps
+    addBox(g, 6.8, 0.72, 6.4, this.rockMat, 0, -0.08, 0.2, true);
+    addBox(g, 6.45, 0.24, 6.05, this.cobbleMat, 0, 0.36, 0.2, true);
+    // Raised sandstone perimeter curb rim around plaza
+    addBox(g, 6.55, 0.14, 0.16, this.sandstoneMat, 0, 0.50, -2.82, true);
+    addBox(g, 0.16, 0.14, 6.1, this.sandstoneMat, -3.22, 0.50, 0.2, true);
+    addBox(g, 0.16, 0.14, 6.1, this.sandstoneMat, 3.22, 0.50, 0.2, true);
+    // Wide stepped front stone stairs leading onto Prinzipalmarkt
+    addBox(g, 2.2, 0.18, 0.42, this.sandstoneMat, 0, 0.34, 3.28, true);
+    addBox(g, 2.5, 0.16, 0.42, this.sandstoneMat, 0, 0.18, 3.58, true);
+
+    // 1. St.-Paulus-Dom: Monumental Baumberger Sandstone Cruciform Nave, Transept, Buttresses & Dark-Slate / Copper-Verdigris Roofs
+    addBox(g, 2.1, 2.25, 2.95, this.sandstoneMat, 0, 1.58, -0.85, true);
+    addBox(g, 3.35, 1.98, 1.15, this.sandstoneMat, 0, 1.44, -1.05, true);
+    // Steep dark-slate pitched nave & transept roofs + copper-verdigris ridge & crossing fleche spire
+    addBox(g, 1.48, 0.18, 3.04, this.slateRoofMat, -0.56, 3.02, -0.85, true).rotation.z = 0.64;
+    addBox(g, 1.48, 0.18, 3.04, this.slateRoofMat, 0.56, 3.02, -0.85, true).rotation.z = -0.64;
+    addBox(g, 3.45, 0.16, 0.85, this.slateRoofMat, 0, 2.66, -1.32, true).rotation.x = -0.62;
+    addBox(g, 3.45, 0.16, 0.85, this.slateRoofMat, 0, 2.66, -0.78, true).rotation.x = 0.62;
+    addBox(g, 0.2, 0.24, 3.12, this.copperMat, 0, 3.48, -0.85);
+    addCyl(g, 0.04, 0.18, 1.35, 8, this.copperMat, 0, 4.18, -1.05, true);
+    // External gothic stone buttresses + glowing amber lancet windows along nave
+    for (const bz of [-1.95, -1.25, -0.55, 0.12]) {
+      addBox(g, 0.24, 2.15, 0.24, sandstonePale, -1.14, 1.52, bz, true);
+      addBox(g, 0.24, 2.15, 0.24, sandstonePale, 1.14, 1.52, bz, true);
+      addBox(g, 0.06, 0.88, 0.18, winMat, 1.07, 1.82, bz);
+      addBox(g, 0.06, 0.88, 0.18, winMat, -1.07, 1.82, bz);
     }
 
-    // 2. Iconic Twin West Towers of St.-Paulus-Dom (sandstone shafts, iron belfries, stepped slate spires)
-    for (const tx of [-0.78, 0.78]) {
-      addBox(g, 0.72, 3.75, 0.72, this.stoneMat, tx, 2.32, 0.46, true);
-      addBox(g, 0.82, 0.18, 0.82, this.ironMat, tx, 3.15, 0.46);
-      addBox(g, 0.84, 0.22, 0.84, this.ironMat, tx, 4.18, 0.46);
-      addBox(g, 0.56, 0.68, 0.56, this.slateMat, tx, 4.62, 0.46, true);
-      addBox(g, 0.36, 0.65, 0.36, this.slateMat, tx, 5.26, 0.46, true);
-      addCyl(g, 0.03, 0.11, 0.85, 6, this.ironMat, tx, 5.95, 0.46);
-      addBox(g, 0.16, 0.55, 0.08, winMat, tx, 3.68, 0.83);
+    // 2. Iconic Twin Westwerk Towers of St.-Paulus-Dom (Baumberger sandstone shafts, tiered stone cornices, recessed belfries, copper-patina spires & brass finials)
+    for (const tx of [-0.94, 0.94]) {
+      addBox(g, 0.88, 4.15, 0.88, this.sandstoneMat, tx, 2.54, 0.56, true);
+      // 3 distinct stepped stone stringcourses / cornices
+      addBox(g, 1.02, 0.16, 1.02, sandstonePale, tx, 2.28, 0.56, true);
+      addBox(g, 1.04, 0.18, 1.04, sandstonePale, tx, 3.42, 0.56, true);
+      addBox(g, 1.08, 0.22, 1.08, sandstonePale, tx, 4.58, 0.56, true);
+      // Recessed dark belfry louver arches + warm belfry glow
+      addBox(g, 0.34, 0.72, 0.10, recessMat, tx, 3.98, 0.98);
+      addBox(g, 0.18, 0.54, 0.12, winMat, tx, 3.96, 1.0);
+      addBox(g, 0.10, 0.72, 0.34, recessMat, tx + (tx > 0 ? 0.42 : -0.42), 3.98, 0.56);
+      // Steep dark-slate + copper-verdigris pyramidal spire & brass finial
+      addCyl(g, 0.36, 0.62, 0.88, 4, this.slateRoofMat, tx, 5.10, 0.56, true).rotation.y = Math.PI / 4;
+      addCyl(g, 0.04, 0.38, 1.25, 4, this.copperMat, tx, 6.12, 0.56, true).rotation.y = Math.PI / 4;
+      addCyl(g, 0.025, 0.06, 0.55, 6, this.brassMat, tx, 6.95, 0.56);
     }
 
-    // 3. Modernized Archon Rose-Window & Relay Conduit between the Twin Towers
-    const roseFrame = addCyl(g, 0.42, 0.42, 0.16, 12, this.ironMat, 0, 2.38, 0.72);
-    roseFrame.rotation.x = Math.PI / 2;
-    const roseGlow = addCyl(g, 0.3, 0.3, 0.18, 12, glowMat, 0, 2.38, 0.75);
+    // 3. Monumental Westwerk Portal & Illuminated Cyan Archon Rose Window with Gothic Stone Tracery
+    addBox(g, 1.05, 3.45, 0.78, sandstoneWarm, 0, 2.2, 0.52, true);
+    const roseOuter = addCyl(g, 0.54, 0.54, 0.18, 16, sandstonePale, 0, 3.08, 0.94);
+    roseOuter.rotation.x = Math.PI / 2;
+    const roseGlow = addCyl(g, 0.40, 0.40, 0.22, 16, glowMat, 0, 3.08, 0.97);
     roseGlow.rotation.x = Math.PI / 2;
-    addBox(g, 0.62, 0.92, 0.14, this.ironMat, 0, 0.92, 0.64);
-    addBox(g, 0.36, 0.68, 0.16, winMat, 0, 0.82, 0.66);
+    // Gothic stone wheel tracery spokes across rose window
+    for (let s = 0; s < 4; s++) {
+      const spoke = addBox(g, 0.76, 0.055, 0.06, this.ironMat, 0, 3.08, 1.08);
+      spoke.rotation.z = (s * Math.PI) / 4;
+    }
+    // Recessed pointed sandstone portal arch with warm cathedral glow
+    addBox(g, 0.82, 1.18, 0.22, recessMat, 0, 1.06, 0.88);
+    addBox(g, 0.46, 0.88, 0.16, winMat, 0, 0.94, 0.94);
 
-    // 4. Prinzipalmarkt Stepped-Gable Arcade Row (Stufengiebel + Vaulted Colonnades + Warm Street-Lanterns)
-    const addGableHouse = (hx: number, hz: number, ry: number, hMul: number) => {
+    // 4. Prinzipalmarkt Merchant Townhouses (True Recessed Bogengaenge Arcades + Pale Baumberger Sandstone + 5-Tier Stufengiebel + Steep Slate Roofs)
+    const houseMats = [this.sandstoneMat, sandstoneWarm, sandstonePale];
+    const addGableHouse = (hx: number, hz: number, ry: number, hMul: number, matIdx: number) => {
       const h = new Group();
-      h.position.set(hx, 0.46, hz);
+      const facadeMat = houseMats[matIdx % houseMats.length];
+      h.position.set(hx, 0.48, hz);
       h.rotation.y = ry;
-      // Ground vaulted colonnade piers + dark recessed arcade + warm lantern
-      addBox(h, 0.92, 0.68, 0.56, this.slateMat, 0, 0.34, -0.06);
-      for (const px of [-0.4, 0, 0.4]) addBox(h, 0.12, 0.68, 0.16, this.stoneMat, px, 0.34, 0.26, true);
-      addBox(h, 0.12, 0.14, 0.12, winMat, 0, 0.56, 0.14);
-      // Upper Westphalian sandstone facade + dark-iron conduit
-      const bodyH = 0.85 * hMul;
-      addBox(h, 0.94, bodyH, 0.72, this.stoneMat, 0, 0.68 + bodyH * 0.5, 0, true);
-      addBox(h, 0.06, bodyH + 0.68, 0.06, this.ironMat, 0.48, (bodyH + 0.68) * 0.5, 0.34);
-      for (const wx2 of [-0.22, 0.22]) addBox(h, 0.12, 0.24, 0.05, winMat, wx2, 0.68 + bodyH * 0.55, 0.37);
-      // Authentic 4-tier Westphalian stepped gable (Stufengiebel)
-      const gBase = 0.68 + bodyH;
-      for (let t = 0; t < 4; t++) {
-        const w = 0.92 - t * 0.2;
-        addBox(h, w, 0.19, 0.16, this.stoneMat, 0, gBase + 0.1 + t * 0.18, 0.28, true);
-        addBox(h, w - 0.04, 0.17, 0.58, this.slateMat, 0, gBase + 0.09 + t * 0.18, -0.06);
+      // Deep recessed dark Bogengaenge walkway cavity + glowing shopfront back wall + warm hanging lantern
+      addBox(h, 1.06, 0.82, 0.44, recessMat, 0, 0.41, -0.14);
+      addBox(h, 0.62, 0.44, 0.06, winMat, 0, 0.40, 0.09);
+      addBox(h, 0.12, 0.14, 0.12, winMat, 0, 0.68, 0.26);
+      // True freestanding sandstone arcade piers & horizontal lintel beam in front of walkway
+      for (const px of [-0.46, 0, 0.46]) addBox(h, 0.14, 0.82, 0.16, facadeMat, px, 0.41, 0.34, true);
+      addBox(h, 1.12, 0.14, 0.22, sandstonePale, 0, 0.86, 0.34, true);
+      // Upper Westphalian sandstone facade + cornice moldings + framed mullion windows
+      const bodyH = 1.02 * hMul;
+      addBox(h, 1.08, bodyH, 0.84, facadeMat, 0, 0.88 + bodyH * 0.5, 0.02, true);
+      addBox(h, 1.14, 0.08, 0.90, sandstonePale, 0, 0.88 + bodyH, 0.02);
+      for (const wx2 of [-0.26, 0.26]) {
+        addBox(h, 0.20, 0.34, 0.06, recessMat, wx2, 0.88 + bodyH * 0.54, 0.43);
+        addBox(h, 0.14, 0.28, 0.06, winMat, wx2, 0.88 + bodyH * 0.54, 0.45);
+      }
+      // Crisp 5-tier Westphalian stepped gable (Stufengiebel) with pale stone coping & steep dark-slate roof behind
+      const gBase = 0.88 + bodyH;
+      for (let t = 0; t < 5; t++) {
+        const w = 1.06 - t * 0.19;
+        addBox(h, w, 0.20, 0.16, facadeMat, 0, gBase + 0.10 + t * 0.19, 0.38, true);
+        addBox(h, w + 0.04, 0.05, 0.20, sandstonePale, 0, gBase + 0.21 + t * 0.19, 0.38);
+        addBox(h, Math.max(0.16, w - 0.06), 0.19, 0.72, this.slateRoofMat, 0, gBase + 0.09 + t * 0.19, -0.04, true);
       }
       g.add(h);
     };
-    addGableHouse(-1.72, 1.52, 0, 1.12);
-    addGableHouse(-0.74, 1.58, 0, 0.96);
-    addGableHouse(0.74, 1.58, 0, 1.04);
-    addGableHouse(1.72, 1.52, 0, 1.18);
-    addGableHouse(-1.92, 0.32, Math.PI / 2, 1.02);
-    addGableHouse(1.92, 0.32, -Math.PI / 2, 0.94);
 
-    g.add(this.buildWroughtBrazier(-0.36, 0.46, 1.98), this.buildWroughtBrazier(0.36, 0.46, 1.98));
+    // Front Prinzipalmarkt row flanking the Domplatz entrance
+    addGableHouse(-2.22, 2.18, 0, 1.16, 0);
+    addGableHouse(-1.10, 2.24, 0, 0.98, 1);
+    addGableHouse(1.10, 2.24, 0, 1.06, 2);
+    addGableHouse(2.22, 2.18, 0, 1.20, 0);
+    // West & East arcade colonnade wings framing the square
+    addGableHouse(-2.52, 0.92, Math.PI / 2, 1.05, 2);
+    addGableHouse(-2.52, -0.24, Math.PI / 2, 0.94, 1);
+    addGableHouse(2.52, 0.92, -Math.PI / 2, 1.08, 1);
+    addGableHouse(2.52, -0.24, -Math.PI / 2, 0.96, 2);
+
+    // Warm wrought-iron street lanterns flanking the Domplatz steps & promenade
+    g.add(
+      this.buildWroughtBrazier(-0.92, 0.48, 2.98),
+      this.buildWroughtBrazier(0.92, 0.48, 2.98),
+      this.buildWroughtBrazier(-1.72, 0.48, 1.56),
+      this.buildWroughtBrazier(1.72, 0.48, 1.56)
+    );
     if (this.flickerLights.length < 4) {
-      const pl = new PointLight(0xffaa44, 4.2, 20, 1.5);
-      pl.position.set(0, 2.6, 2.3);
+      const pl = new PointLight(0xffb454, 5.2, 24, 1.45);
+      pl.position.set(0, 3.2, 2.4);
       g.add(pl);
       this.flickerLights.push(pl);
     }
     const label = makeNameplateSprite(town.name, this.zone.townSubtitle, accentHex);
-    label.position.set(0, 7.1, 0);
+    label.position.set(0, 7.9, 0);
     g.add(label);
     return g;
   }
