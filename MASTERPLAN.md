@@ -131,3 +131,15 @@ Lebendiger Arbeitsplan für alle drei Bots (**Grok Bot** = Engine/Mechaniken/KI/
 ## 28. Automatisierte QA, Determinismus-Fuzzing & 150+-Gate
 - [x] **Pass 9a:** **114/114 PASS** Verifikations-Gate (inkl. 256×256-Stresstest, Determinismus, Mehrfach-Stapel-Parität, 14 Einheiten-Pfade & 8 Karten-Events)
 - [ ] **Pass 15:** Seed-Fuzzing über 50 zufällige Saaten & automatischer Regressions-Check auf jeder Routine
+
+---
+
+## 29. Fraktions-Vision — 6 Großfraktionen (Grober Entwurf von Max, 20.12.2026)
+*(Noch kein Umsetzungsauftrag — dient als grobe Weltbau-, Lore- und Roadmap-Grundlage)*
+
+1. **KI-übernommene Menschen (Borg-Verschmelzung):** Menschen, die von einer KI übernommen und körperlich/systemisch wie die Borg mit ihr verschmolzen sind und über dieses Kollektiv fungieren.
+2. **Geflüchtete Menschen (Spirituelle Kraft × Technik):** Eine geflüchtete Fraktion der Menschheit, die spirituelle Kraft mit Technik verbindet und daraus eigene Einheiten, Energien und Basen entwickelt.
+3. **Kalte technologische Alien-Art:** Eine fremdartige, kühle, hochtechnologische Spezies mit gnadenloser Präzision.
+4. **Brutale Ork-artige Kriegsfraktion:** Eine archaische, rohe, unerbittliche Kriegs- und Plünderer-Horde.
+5. **Dämonisch-unterweltliche Fraktion:** Mächte aus dem Abgrund und der Unterwelt (Dämonen, okkulte Verderbnis).
+6. **Spirituell entkoppeltes Altvolk (Elfen-/Romulaner-artig):** Ein altes, hochzivilisiertes Volk, das den Bezug zur Spiritualität völlig verloren hat, **nicht** mit KI verschmolzen ist, sie aber kalkuliert als externe Adaption/Werkzeug nutzt, um mit den anderen mitzuhalten und die eigene Lücke auszugleichen.
