@@ -3484,7 +3484,7 @@ export function aiStrike(state: Game): Game {
   const target = c.units[ranked[0].targetIdx];
   if (!UNITS[att.unitId].ranged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
     const adjNow = manhattan(att, target) === 1;
-    const approach = adjNow ? null : pickApproachCell(c, att, target);
+    const approach = adjNow ? null : pickApproachCell(c, att, target, heroForSide(g, target.side));
     const anyFreeAdj = getOrthogonalNeighbors(target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
     if (!adjNow && !approach && !anyFreeAdj) {
       const reach = computeReachableCells(c, c.units.indexOf(att));
@@ -9672,23 +9672,131 @@ function computeCombatPath(c: Combat, unitIdx: number, tx: number, ty: number): 
   return rev;
 }
 
+export const APPROACH_SCORE_SPEC = {
+  fireHazardPenalty: 200,
+  flankBonus: 24,
+  knockbackWallBonus: 36,
+  knockbackUnitBonus: 32,
+  knockbackPropBonus: 34,
+  knockbackFireBonus: 28,
+  coverBonus: 14,
+  oilPenalty: 18,
+  stepCostWeight: 4,
+} as const;
+
+export interface ApproachCellScore {
+  cell: CombatReachCell;
+  score: number;
+  flank: boolean;
+  knockbackKind: "wall" | "unit" | "prop" | "fire" | null;
+  cover: boolean;
+  oil: boolean;
+}
+
+export function scoreApproachCell(
+  c: Combat,
+  att: Combatant,
+  def: Combatant,
+  cell: CombatReachCell,
+  defHero?: Hero | null,
+): ApproachCellScore {
+  const startX = att.x;
+  const startY = att.y;
+  const approachSteps =
+    startX != null && startY != null ? Math.abs(cell.x - startX) + Math.abs(cell.y - startY) : cell.cost;
+
+  let flank = false;
+  let knockbackKind: ApproachCellScore["knockbackKind"] = null;
+  try {
+    att.x = cell.x;
+    att.y = cell.y;
+    flank = isFlanking(c, att, def, defHero);
+    if (
+      c.grid &&
+      def.x != null &&
+      def.y != null &&
+      !def.guard &&
+      def.unitId !== "automaton" &&
+      canMeleeKnockback(c, att, def, false, approachSteps)
+    ) {
+      const vx = def.x - cell.x;
+      const vy = def.y - cell.y;
+      const [dx, dy]: [number, number] =
+        Math.abs(vx) >= Math.abs(vy) ? [Math.sign(vx) || 1, 0] : [0, Math.sign(vy) || 1];
+      const nx = def.x + dx;
+      const ny = def.y + dy;
+      if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
+        knockbackKind = "wall";
+      } else if (c.units.some((u) => u !== def && u.count > 0 && u.x === nx && u.y === ny)) {
+        knockbackKind = "unit";
+      } else {
+        const ti = gridCellIdx(nx, ny);
+        const targetTile = c.grid[ti];
+        const hasProp = Boolean(
+          c.props?.some(
+            (p) => p.intact && ((targetTile?.propId && p.id === targetTile.propId) || (p.x === nx && p.y === ny)),
+          ),
+        );
+        if (hasProp) {
+          knockbackKind = "prop";
+        } else if (targetTile?.surface === "fire") {
+          knockbackKind = "fire";
+        }
+      }
+    }
+  } finally {
+    att.x = startX;
+    att.y = startY;
+  }
+
+  const tile = c.grid?.[gridCellIdx(cell.x, cell.y)];
+  const hazard = cell.hazard || tile?.surface === "fire";
+  const oil = tile?.surface === "oil";
+  const siegeCover = Boolean(
+    c.siegeState?.isSiege && !c.siegeState.gateBreached && att.side === 1 && cell.x >= c.siegeState.wallCol,
+  );
+  const cover = tile?.surface === "steam" || siegeCover;
+
+  let score = -cell.cost * APPROACH_SCORE_SPEC.stepCostWeight;
+  if (hazard) score -= APPROACH_SCORE_SPEC.fireHazardPenalty;
+  if (flank) score += APPROACH_SCORE_SPEC.flankBonus;
+  if (knockbackKind === "wall") score += APPROACH_SCORE_SPEC.knockbackWallBonus;
+  else if (knockbackKind === "unit") score += APPROACH_SCORE_SPEC.knockbackUnitBonus;
+  else if (knockbackKind === "prop") score += APPROACH_SCORE_SPEC.knockbackPropBonus;
+  else if (knockbackKind === "fire") score += APPROACH_SCORE_SPEC.knockbackFireBonus;
+  if (cover) score += APPROACH_SCORE_SPEC.coverBonus;
+  if (oil) score -= APPROACH_SCORE_SPEC.oilPenalty;
+
+  return { cell, score, flank, knockbackKind, cover, oil };
+}
+
 // Gemeinsame Anmarsch-Funktion für preview() === strike() Parität
-export function pickApproachCell(c: Combat, att: Combatant, def: Combatant): CombatReachCell | null {
+export function pickApproachCell(
+  c: Combat,
+  att: Combatant,
+  def: Combatant,
+  defHero?: Hero | null,
+): CombatReachCell | null {
   if (!c.grid || att.x == null || att.y == null || def.x == null || def.y == null) return null;
   if (manhattan(att, def) === 1) return null;
   const attIdx = c.units.indexOf(att);
   if (attIdx < 0) return null;
   const reach = computeReachableCells(c, attIdx);
   const reachMap = new Map(reach.map((r) => [r.idx, r]));
-  const candidates: CombatReachCell[] = [];
+  const scored: ApproachCellScore[] = [];
   for (const nb of getOrthogonalNeighbors(def.x, def.y)) {
     const cell = reachMap.get(nb.idx);
-    if (cell) candidates.push(cell);
+    if (cell) scored.push(scoreApproachCell(c, att, def, cell, defHero));
   }
-  if (!candidates.length) return null;
-  // Bevorzuge ohne Feuer-Gefahr, dann geringste Kosten, dann kleinster Zellen-Index
-  candidates.sort((a, b) => Number(a.hazard) - Number(b.hazard) || a.cost - b.cost || a.idx - b.idx);
-  return candidates[0];
+  if (!scored.length) return null;
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      Number(a.cell.hazard) - Number(b.cell.hazard) ||
+      a.cell.cost - b.cell.cost ||
+      a.cell.idx - b.cell.idx,
+  );
+  return scored[0].cell;
 }
 
 function fireStepDamage(g: Game, u: Combatant): number {
@@ -9708,7 +9816,7 @@ function applyApproachMove(
   att: Combatant,
   def: Combatant,
 ): { movedTo: { x: number; y: number } | null; fireDmg: number } {
-  const approach = pickApproachCell(c, att, def);
+  const approach = pickApproachCell(c, att, def, heroForSide(g, def.side));
   if (!approach) return { movedTo: null, fireDmg: 0 };
   const attIdx = c.units.indexOf(att);
   const path = computeCombatPath(c, attIdx, approach.x, approach.y);

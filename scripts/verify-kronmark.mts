@@ -141,6 +141,8 @@ import {
   getReachableCells,
   getCombatPath,
   moveCombatUnit,
+  APPROACH_SCORE_SPEC,
+  scoreApproachCell,
   pickApproachCell,
   fleeCombat,
   recruit,
@@ -7894,6 +7896,349 @@ function totalHp(u: Combatant) {
       loadedAiUnit?.y === firePick.to.y &&
       loadedAiUnit?.mp === aiAfterFire.mp,
     JSON.stringify({ expected: { x: firePick.to.x, y: firePick.to.y, mp: aiAfterFire.mp }, loaded: loadedAiUnit && { x: loadedAiUnit.x, y: loadedAiUnit.y, mp: loadedAiUnit.mp } })
+  );
+}
+
+
+// ── Taktisches Nahkampf-Anmarsch-Positioning (APPROACH_SCORE_SPEC, scoreApproachCell, pickApproachCell) ──
+{
+  const makeApproachCombat = (
+    seed: number,
+    opts: {
+      units: Array<{
+        side: 0 | 1;
+        unitId: UnitId;
+        count: number;
+        topHp: number;
+        x: number;
+        y: number;
+        mp: number;
+        guard?: boolean;
+      }>;
+      surfaces?: Array<{ x: number; y: number; surface: "none" | "fire" | "oil" | "water" | "steam" | "rubble" }>;
+      props?: Array<{ id: string; kind: "oil_barrel" | "crumbling_pillar" | "rune_pylon"; x: number; y: number; side?: 0 | 1 }>;
+      siege?: { wallCol: number; gateRow: number; gateBreached: boolean; wallCoverPct: number };
+    }
+  ): Game => {
+    const g2 = newGame(seed, "off", 36, "kronmark");
+    g2.mode = "map";
+    const p0 = g2.players[0].hero;
+    p0.x = 5;
+    p0.y = 5;
+    p0.mp = 20;
+    p0.army = [{ unitId: "rider", count: 10 }];
+    g2.terrain[5 * g2.w + 5] = "grass";
+    g2.terrain[5 * g2.w + 6] = "grass";
+    g2.seen[0][5 * g2.w + 5] = true;
+    g2.seen[0][5 * g2.w + 6] = true;
+    g2.towns = g2.towns.filter((t) => (t.x !== 5 && t.x !== 6) || t.y !== 5);
+    g2.mines = g2.mines.filter((m) => (m.x !== 5 && m.x !== 6) || m.y !== 5);
+    g2.sites = g2.sites.filter((s) => (s.x !== 5 && s.x !== 6) || s.y !== 5);
+    g2.lord = null;
+    g2.players[1].hero.x = g2.w - 2;
+    g2.players[1].hero.y = g2.h - 2;
+    g2.monsters = [{ x: 6, y: 5, name: "Anmarsch-Wache", army: [{ unitId: "ogre", count: 6 }] }];
+    const inCombat = tryMove(g2, 6, 5);
+    if (!inCombat.combat?.grid) throw new Error("makeApproachCombat: combat grid missing");
+    const c = inCombat.combat;
+    for (const tile of c.grid) {
+      tile.surface = "none";
+      tile.ttl = 0;
+      tile.propId = null;
+    }
+    c.props = [];
+    for (const s of opts.surfaces ?? []) {
+      const idx = s.y * 9 + s.x;
+      c.grid[idx].surface = s.surface;
+      c.grid[idx].ttl = 3;
+    }
+    for (const p of opts.props ?? []) {
+      c.props.push({
+        id: p.id,
+        kind: p.kind,
+        name: p.kind,
+        intact: true,
+        x: p.x,
+        y: p.y,
+        side: p.side ?? 1,
+      });
+      c.grid[p.y * 9 + p.x].propId = p.id;
+    }
+    if (opts.siege) {
+      c.siegeState = {
+        isSiege: true,
+        wallCol: opts.siege.wallCol,
+        gateRow: opts.siege.gateRow,
+        gateBreached: opts.siege.gateBreached,
+        wallCoverPct: opts.siege.wallCoverPct,
+        towerCooldown: 0,
+      };
+    }
+    c.units = opts.units.map((u) => ({
+      side: u.side,
+      unitId: u.unitId,
+      count: u.count,
+      topHp: u.topHp,
+      acted: false,
+      retaliated: false,
+      waited: false,
+      haste: 0,
+      guard: Boolean(u.guard),
+      x: u.x,
+      y: u.y,
+      mp: u.mp,
+      maxMp: u.mp,
+    }));
+    c.order = c.units.map((_, i) => i);
+    c.cursor = 0;
+    return inCombat;
+  };
+
+  // 280. Flankier-Anmarsch & Purity (APPROACH_SCORE_SPEC, scoreApproachCell, pickApproachCell)
+  const gFlank = makeApproachCombat(610, {
+    units: [
+      { side: 0, unitId: "pike", count: 10, topHp: 12, x: 2, y: 2, mp: 6 },
+      { side: 0, unitId: "squire", count: 10, topHp: 18, x: 5, y: 2, mp: 4 },
+      { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 2, mp: 3 },
+    ],
+  });
+  const cFlank = gFlank.combat!;
+  const attFlank = cFlank.units[0];
+  const defFlank = cFlank.units[2];
+  const cellFlank = { x: 3, y: 2, idx: 2 * 9 + 3, cost: 1, hazard: false };
+  const scWithAlly = scoreApproachCell(cFlank, attFlank, defFlank, cellFlank);
+  // Purity: attFlank darf nicht mutiert worden sein
+  const pureAfterScore = attFlank.x === 2 && attFlank.y === 2;
+  // Ohne Nachbar-Verbündeten kein Flankier-Bonus
+  cFlank.units[1].x = 0;
+  cFlank.units[1].y = 0;
+  const scNoAlly = scoreApproachCell(cFlank, attFlank, defFlank, cellFlank);
+  // Mit def.guard ebenfalls kein Flankier-Bonus trotz Nachbar-Verbündetem
+  cFlank.units[1].x = 5;
+  cFlank.units[1].y = 2;
+  defFlank.guard = true;
+  const scGuard = scoreApproachCell(cFlank, attFlank, defFlank, cellFlank);
+  defFlank.guard = false;
+  check(
+    "Taktischer Anmarsch: Flankier-Bonus, Purity & APPROACH_SCORE_SPEC-Dominanz",
+    pureAfterScore &&
+      scWithAlly.flank === true &&
+      scNoAlly.flank === false &&
+      scGuard.flank === false &&
+      scWithAlly.score - scNoAlly.score === APPROACH_SCORE_SPEC.flankBonus &&
+      APPROACH_SCORE_SPEC.fireHazardPenalty >
+        APPROACH_SCORE_SPEC.flankBonus + APPROACH_SCORE_SPEC.knockbackWallBonus + APPROACH_SCORE_SPEC.coverBonus,
+    JSON.stringify({ pureAfterScore, scWithAlly, scNoAlly, scGuard })
+  );
+
+  // 281. Rückstoß-Winkel: Wand, Einheit, Prop & Feuer (sowie Immunität bei guard)
+  const gKbWall = makeApproachCombat(611, {
+    units: [
+      { side: 0, unitId: "automaton", count: 4, topHp: 60, x: 1, y: 0, mp: 6 },
+      { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 0, mp: 3 },
+    ],
+  });
+  const pickWall = pickApproachCell(gKbWall.combat!, gKbWall.combat!.units[0], gKbWall.combat!.units[1]);
+  const scWall = pickWall ? scoreApproachCell(gKbWall.combat!, gKbWall.combat!.units[0], gKbWall.combat!.units[1], pickWall) : null;
+
+  const gKbUnit = makeApproachCombat(612, {
+    units: [
+      { side: 0, unitId: "automaton", count: 4, topHp: 60, x: 1, y: 2, mp: 6 },
+      { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 2, mp: 3 },
+      { side: 1, unitId: "pike", count: 8, topHp: 12, x: 4, y: 3, mp: 3 },
+    ],
+  });
+  const pickUnit = pickApproachCell(gKbUnit.combat!, gKbUnit.combat!.units[0], gKbUnit.combat!.units[1]);
+  const scUnit = pickUnit ? scoreApproachCell(gKbUnit.combat!, gKbUnit.combat!.units[0], gKbUnit.combat!.units[1], pickUnit) : null;
+
+  const gKbProp = makeApproachCombat(613, {
+    units: [
+      { side: 0, unitId: "automaton", count: 4, topHp: 60, x: 1, y: 2, mp: 6 },
+      { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 2, mp: 3 },
+    ],
+    props: [{ id: "barrel_kb", kind: "oil_barrel", x: 4, y: 3 }],
+  });
+  const pickProp = pickApproachCell(gKbProp.combat!, gKbProp.combat!.units[0], gKbProp.combat!.units[1]);
+  const scProp = pickProp ? scoreApproachCell(gKbProp.combat!, gKbProp.combat!.units[0], gKbProp.combat!.units[1], pickProp) : null;
+
+  const gKbFire = makeApproachCombat(614, {
+    units: [
+      { side: 0, unitId: "automaton", count: 4, topHp: 60, x: 1, y: 2, mp: 6 },
+      { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 2, mp: 3 },
+    ],
+    surfaces: [{ x: 4, y: 3, surface: "fire" }],
+  });
+  const pickFireKb = pickApproachCell(gKbFire.combat!, gKbFire.combat!.units[0], gKbFire.combat!.units[1]);
+  const scFireKb = pickFireKb ? scoreApproachCell(gKbFire.combat!, gKbFire.combat!.units[0], gKbFire.combat!.units[1], pickFireKb) : null;
+
+  // Guarded Ziel ist immun gegen Rückstoß -> direkter kürzerer Weg (3,0) statt Umweg (4,1)
+  gKbWall.combat!.units[1].guard = true;
+  const pickWallGuarded = pickApproachCell(gKbWall.combat!, gKbWall.combat!.units[0], gKbWall.combat!.units[1]);
+  const scWallGuarded = pickWallGuarded
+    ? scoreApproachCell(gKbWall.combat!, gKbWall.combat!.units[0], gKbWall.combat!.units[1], pickWallGuarded)
+    : null;
+
+  check(
+    "Taktischer Anmarsch: Rückstoß-Winkel wählt Wand (4,1), Einheit (4,1), Prop (4,1) & Feuer (4,1); guard=immun",
+    pickWall?.x === 4 &&
+      pickWall?.y === 1 &&
+      scWall?.knockbackKind === "wall" &&
+      pickUnit?.x === 4 &&
+      pickUnit?.y === 1 &&
+      scUnit?.knockbackKind === "unit" &&
+      pickProp?.x === 4 &&
+      pickProp?.y === 1 &&
+      scProp?.knockbackKind === "prop" &&
+      pickFireKb?.x === 4 &&
+      pickFireKb?.y === 1 &&
+      scFireKb?.knockbackKind === "fire" &&
+      pickWallGuarded?.x === 3 &&
+      pickWallGuarded?.y === 0 &&
+      scWallGuarded?.knockbackKind === null,
+    JSON.stringify({ pickWall, scWall, pickUnit, scUnit, pickProp, scProp, pickFireKb, scFireKb, pickWallGuarded })
+  );
+
+  // 282. Feuer-Schutz: Sicheres Feld schlägt Feuerfeld auch bei Flankier- + Wand-Rückstoß-Bonus
+  const gFireGuard = makeApproachCombat(615, {
+    units: [
+      { side: 0, unitId: "automaton", count: 4, topHp: 60, x: 2, y: 1, mp: 6 },
+      { side: 0, unitId: "pike", count: 8, topHp: 12, x: 5, y: 0, mp: 3 },
+      { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 0, mp: 3 },
+    ],
+    surfaces: [{ x: 4, y: 1, surface: "fire" }],
+  });
+  const pickSafeOverFire = pickApproachCell(gFireGuard.combat!, gFireGuard.combat!.units[0], gFireGuard.combat!.units[2]);
+  // Wenn ALLE Nachbarfelder brennen, wird dennoch deterministisch das beste Feuerfeld gewählt
+  gFireGuard.combat!.grid![0 * 9 + 3].surface = "fire";
+  const pickAllFire = pickApproachCell(gFireGuard.combat!, gFireGuard.combat!.units[0], gFireGuard.combat!.units[2]);
+  check(
+    "Taktischer Anmarsch: Sicheres Nachbarfeld (3,0) schlägt Feuerfeld (4,1) trotz Wand-Rückstoß; All-Fire-Fallback ok",
+    pickSafeOverFire !== null &&
+      pickSafeOverFire.x === 3 &&
+      pickSafeOverFire.y === 0 &&
+      pickSafeOverFire.hazard === false &&
+      pickAllFire !== null &&
+      pickAllFire.x === 4 &&
+      pickAllFire.y === 1 &&
+      pickAllFire.hazard === true,
+    JSON.stringify({ pickSafeOverFire, pickAllFire })
+  );
+
+  // 283. Deckung (Dampf / Belagerungs-Wehrgang) & Öl-Meidung
+  const gCover = makeApproachCombat(616, {
+    units: [
+      { side: 0, unitId: "pike", count: 10, topHp: 12, x: 2, y: 2, mp: 6 },
+      { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 2, mp: 3 },
+    ],
+    surfaces: [{ x: 4, y: 1, surface: "steam" }],
+  });
+  const pickSteam = pickApproachCell(gCover.combat!, gCover.combat!.units[0], gCover.combat!.units[1]);
+  const scSteam = pickSteam ? scoreApproachCell(gCover.combat!, gCover.combat!.units[0], gCover.combat!.units[1], pickSteam) : null;
+
+  const gOil = makeApproachCombat(617, {
+    units: [
+      { side: 0, unitId: "pike", count: 10, topHp: 12, x: 2, y: 2, mp: 6 },
+      { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 2, mp: 3 },
+    ],
+    surfaces: [{ x: 3, y: 2, surface: "oil" }],
+  });
+  const pickAvoidOil = pickApproachCell(gOil.combat!, gOil.combat!.units[0], gOil.combat!.units[1]);
+  const scOilTile = scoreApproachCell(gOil.combat!, gOil.combat!.units[0], gOil.combat!.units[1], {
+    x: 3,
+    y: 2,
+    idx: 2 * 9 + 3,
+    cost: 1,
+    hazard: false,
+  });
+
+  const gSiegeCov = makeApproachCombat(618, {
+    units: [
+      { side: 1, unitId: "pike", count: 10, topHp: 12, x: 7, y: 1, mp: 6 },
+      { side: 0, unitId: "ogre", count: 5, topHp: 40, x: 7, y: 3, mp: 3 },
+    ],
+    siege: { wallCol: 6, gateRow: 2, gateBreached: false, wallCoverPct: 0.35 },
+  });
+  const scSiegeOnWall = scoreApproachCell(gSiegeCov.combat!, gSiegeCov.combat!.units[0], gSiegeCov.combat!.units[1], {
+    x: 7,
+    y: 2,
+    idx: 2 * 9 + 7,
+    cost: 1,
+    hazard: false,
+  });
+
+  check(
+    "Taktischer Anmarsch: Bevorzugt Dampf-Deckung (4,1), meidet Ölfeld (3,2) & erkennt Wehrgang-Deckung",
+    pickSteam?.x === 4 &&
+      pickSteam?.y === 1 &&
+      scSteam?.cover === true &&
+      scOilTile.oil === true &&
+      pickAvoidOil !== null &&
+      !(pickAvoidOil.x === 3 && pickAvoidOil.y === 2) &&
+      scSiegeOnWall.cover === true,
+    JSON.stringify({ pickSteam, scSteam, pickAvoidOil, scOilTile, scSiegeOnWall })
+  );
+
+  // 284. 100 % Parität preview() === strike() inkl. Endposition (att.x, att.y), Flanke & Wand-Rückstoß
+  const gParityAp = makeApproachCombat(619, {
+    units: [
+      { side: 0, unitId: "rider", count: 10, topHp: 30, x: 2, y: 1, mp: 6 },
+      { side: 0, unitId: "pike", count: 8, topHp: 12, x: 5, y: 0, mp: 3 },
+      { side: 1, unitId: "ogre", count: 6, topHp: 40, x: 4, y: 0, mp: 3 },
+    ],
+  });
+  const expectedAp = pickApproachCell(gParityAp.combat!, gParityAp.combat!.units[0], gParityAp.combat!.units[2]);
+  const prevAp = preview(gParityAp, 2);
+  const gAfterAp = attackTarget(gParityAp, 2);
+  const actAp = gAfterAp.combat!.lastAction!;
+  const attAfterAp = gAfterAp.combat!.units[0];
+  check(
+    "Taktischer Anmarsch 100 % Parität: preview() === strike() (Endposition (4,1), Flanke & Wand-Rückstoß)",
+    expectedAp !== null &&
+      expectedAp.x === 4 &&
+      expectedAp.y === 1 &&
+      prevAp !== null &&
+      prevAp.approachCell?.x === 4 &&
+      prevAp.approachCell?.y === 1 &&
+      attAfterAp.x === 4 &&
+      attAfterAp.y === 1 &&
+      prevAp.hit === actAp.dmg &&
+      (prevAp.back ?? 0) === actAp.backDmg &&
+      actAp.flanking === true &&
+      Boolean(prevAp.note?.includes("Flanke")) &&
+      prevAp.knockback?.collision === "wall" &&
+      actAp.knockback?.collision === "wall" &&
+      prevAp.knockback?.impactDmgTarget === actAp.knockback?.impactDmgTarget,
+    JSON.stringify({
+      expectedAp,
+      prevApproach: prevAp?.approachCell,
+      attAfter: { x: attAfterAp.x, y: attAfterAp.y },
+      prevHit: prevAp?.hit,
+      actDmg: actAp.dmg,
+      prevKb: prevAp?.knockback,
+      actKb: actAp.knockback,
+    })
+  );
+
+  // 285. Determinismus & unveränderte kronmark-v2 Alt-Save-Kompatibilität
+  const detA = pickApproachCell(gParityAp.combat!, gParityAp.combat!.units[0], gParityAp.combat!.units[2]);
+  const detB = pickApproachCell(gParityAp.combat!, gParityAp.combat!.units[0], gParityAp.combat!.units[2]);
+  const rawApSave = exportSaveJson(gParityAp);
+  const loadedApSave = importSaveJson(rawApSave);
+  const detLoaded = loadedApSave?.combat
+    ? pickApproachCell(loadedApSave.combat, loadedApSave.combat.units[0], loadedApSave.combat.units[2])
+    : null;
+  const scDetA = detA ? scoreApproachCell(gParityAp.combat!, gParityAp.combat!.units[0], gParityAp.combat!.units[2], detA) : null;
+  const scDetLoaded =
+    detLoaded && loadedApSave?.combat
+      ? scoreApproachCell(loadedApSave.combat, loadedApSave.combat.units[0], loadedApSave.combat.units[2], detLoaded)
+      : null;
+  check(
+    "Taktischer Anmarsch: 100 % Determinismus & kronmark-v2 Save/Load-Kompatibilität",
+    detA !== null &&
+      JSON.stringify(detA) === JSON.stringify(detB) &&
+      JSON.stringify(detA) === JSON.stringify(detLoaded) &&
+      JSON.stringify(scDetA) === JSON.stringify(scDetLoaded),
+    JSON.stringify({ detA, detB, detLoaded, scDetA, scDetLoaded })
   );
 }
 
