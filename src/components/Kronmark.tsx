@@ -158,7 +158,7 @@ import {
   type PathNode,
   type Stance,
 } from "@/game/engine";
-import { cameraOn, minimapAt, pickTile, renderWorld, setShowYields, setViewZoom } from "@/game/draw";
+import { cameraOn, minimapAt, pickTile, renderWorld, setGfxQuality, setShowYields, setViewZoom, type GfxQuality } from "@/game/draw";
 
 type Action =
   | { type: "move"; x: number; y: number }
@@ -542,6 +542,25 @@ export function Kronmark() {
   const [introOpen, setIntroOpen] = useState(false);
   const [introIdx, setIntroIdx] = useState(0);
   const [fastAnim, setFastAnim] = useState(false);
+  const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() => {
+    try {
+      const saved = localStorage.getItem("kronmark-gfx");
+      if (saved === "ultra" || saved === "high" || saved === "perf") return saved;
+    } catch {
+      /* ignore */
+    }
+    return "ultra";
+  });
+  const gfxQualityRef = useRef<GfxQuality>(gfxQuality);
+  useEffect(() => {
+    gfxQualityRef.current = gfxQuality;
+    setGfxQuality(gfxQuality);
+    try {
+      localStorage.setItem("kronmark-gfx", gfxQuality);
+    } catch {
+      /* ignore */
+    }
+  }, [gfxQuality]);
   const [lastAutosaveAt, setLastAutosaveAt] = useState<string | null>(null);
   const tabFocusRef = useRef<"hero" | "town">("hero");
   const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
@@ -906,9 +925,24 @@ export function Kronmark() {
     const wrap = wrapRef.current;
     if (!canvas || !wrap) return;
     let frame = 0;
+    let lastT = 0;
+    let slowFrames = 0;
     const loop = (t: number) => {
+      if (lastT > 0 && stateRef.current.mode === "map") {
+        const dt = t - lastT;
+        if (dt > 28 && dt < 250) {
+          slowFrames++;
+          if (slowFrames >= 10 && gfxQualityRef.current === "ultra") {
+            slowFrames = 0;
+            setGfxQualityState("high");
+          }
+        } else {
+          slowFrames = Math.max(0, slowFrames - 1);
+        }
+      }
+      lastT = t;
       const rect = wrap.getBoundingClientRect();
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = gfxQualityRef.current === "perf" ? 1 : Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(1, rect.width);
       const h = Math.max(1, rect.height);
       if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
@@ -1111,6 +1145,16 @@ export function Kronmark() {
             onClick={() => { sfx("click"); setFastAnim((v) => !v); }}
           >
             {fastAnim ? "⚡ Tempo 2×" : "Tempo 1×"}
+          </button>
+          <button
+            className={`btn btn-tiny ${gfxQuality === "ultra" ? "btn-primary" : ""}`}
+            title="3D-Grafikstufe umschalten (Ultra / Hoch / Leistung · automatischer 60-FPS-Schutz)"
+            onClick={() => {
+              sfx("click");
+              setGfxQualityState((q) => (q === "ultra" ? "high" : q === "high" ? "perf" : "ultra"));
+            }}
+          >
+            {gfxQuality === "ultra" ? "✨ 3D Ultra" : gfxQuality === "high" ? "✨ 3D Hoch" : "⚡ Leistung"}
           </button>
           <button className="btn btn-tiny" onClick={() => setMenu((v) => !v)}>
             {menu ? "Leiste zu" : "Leiste auf"}
@@ -3348,6 +3392,12 @@ export function Kronmark() {
                   </radialGradient>
                 </defs>
                 <rect x="0" y="0" width="640" height="232" fill="url(#kmStageCone)" pointerEvents="none" />
+                {gfxQuality !== "perf" && (
+                  <g pointerEvents="none" opacity={gfxQuality === "ultra" ? 0.16 : 0.09}>
+                    <polygon points="95,0 185,0 305,232 195,232" fill="url(#kmStageCone)" />
+                    <polygon points="440,0 530,0 420,232 330,232" fill="url(#kmStageCone)" />
+                  </g>
+                )}
                 <g transform="translate(320, 128)" opacity="0.22" pointerEvents="none" className="archon-sigil-spin">
                   <circle cx="0" cy="0" r="64" fill="none" stroke="#c49a45" strokeWidth="0.9" strokeDasharray="8 6" />
                   <circle cx="0" cy="0" r="46" fill="none" stroke="#38bdf8" strokeWidth="0.7" strokeDasharray="3 5" />
@@ -3581,7 +3631,43 @@ export function Kronmark() {
                             )}
                             <ellipse cx={cx} cy={cy + th * 0.48} rx="24" ry="8" fill="rgba(0, 0, 0, 0.56)" pointerEvents="none" />
                             <g className={groupAnim}>
-                              <image href={`/game/${u.unitId}.png`} x={cx - 28} y={cy - 58} width="56" height="78" />
+                              {(() => {
+                              const underTile =
+                                hasGrid && u.x != null && u.y != null
+                                  ? state.combat!.grid![u.y * COMBAT_GRID_COLS + u.x]?.surface ?? "none"
+                                  : state.combat!.surfaces?.[u.side] ?? "none";
+                              const rimColor =
+                                underTile === "fire"
+                                  ? "rgba(249, 115, 22, 0.88)"
+                                  : underTile === "electrified" || underTile === "water"
+                                    ? "rgba(56, 189, 248, 0.88)"
+                                    : underTile === "oil"
+                                      ? "rgba(192, 132, 252, 0.74)"
+                                      : u.side === 0
+                                        ? "rgba(212, 162, 76, 0.58)"
+                                        : "rgba(220, 38, 38, 0.62)";
+                              const reflective = underTile === "water" || underTile === "oil" || underTile === "electrified";
+                              return (
+                                <>
+                                  <ellipse cx={cx} cy={cy + 20} rx="21" ry="7" fill="rgba(0,0,0,0.52)" pointerEvents="none" />
+                                  {gfxQuality !== "perf" && reflective && (
+                                    <ellipse cx={cx} cy={cy + 22} rx="15" ry="4.5" fill={rimColor} opacity="0.34" pointerEvents="none" />
+                                  )}
+                                  <image
+                                    href={`/game/${u.unitId}.png`}
+                                    x={cx - 28}
+                                    y={cy - 58}
+                                    width="56"
+                                    height="78"
+                                    style={
+                                      gfxQuality === "perf"
+                                        ? undefined
+                                        : { filter: `drop-shadow(0 0 ${gfxQuality === "ultra" ? 5 : 3}px ${rimColor}) drop-shadow(0 5px 5px rgba(0,0,0,0.78))` }
+                                    }
+                                  />
+                                </>
+                              );
+                            })()}
                             </g>
                             {hoverFlank && (
                               <g pointerEvents="none">

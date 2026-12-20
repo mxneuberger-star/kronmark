@@ -17,6 +17,26 @@ import {
 const BASE_W = 112;
 const BASE_H = 56;
 let zoom = 1;
+export type GfxQuality = "ultra" | "high" | "perf";
+let currentGfxQuality: GfxQuality = "ultra";
+export function setGfxQuality(q: GfxQuality) {
+  currentGfxQuality = q;
+}
+export function getGfxQuality(): GfxQuality {
+  return currentGfxQuality;
+}
+
+// Pre-allocated Zero-GC atmospheric ember / gnosis dust pool (36 fixed slots, 0 allocations per frame)
+const WORLD_EMBER_POOL = Array.from({ length: 36 }, (_, i) => ({
+  u: ((i * 73 + 17) % 100) / 100,
+  v: ((i * 41 + 29) % 100) / 100,
+  speedX: 0.004 + (i % 5) * 0.0018,
+  speedY: -0.006 - (i % 4) * 0.0022,
+  size: 1.1 + (i % 3) * 0.65,
+  cyan: i % 4 === 0,
+  phase: i * 1.17,
+}));
+
 export function setViewZoom(n: number) {
   zoom = Math.max(0.35, Math.min(1.75, n));
 }
@@ -597,7 +617,7 @@ export function renderWorld(
   time: number,
 ) {
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
+  ctx.imageSmoothingQuality = currentGfxQuality === "perf" ? "medium" : "high";
   ctx.imageSmoothingQuality = "high";
   ctx.clearRect(0, 0, viewW, viewH);
   const sky = ctx.createLinearGradient(0, 0, 0, viewH);
@@ -1225,6 +1245,52 @@ export function renderWorld(
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, viewW, viewH);
 
+  // Multi-layer 3D atmosphere: volumetric light shafts + Zero-GC ember pool + depth vignette (Ultra / High)
+  if (currentGfxQuality !== "perf") {
+    ctx.save();
+    const shaftAlpha = currentGfxQuality === "ultra" ? 0.055 : 0.032;
+    const gShaft = ctx.createLinearGradient(0, 0, viewW * 0.65, viewH * 0.85);
+    gShaft.addColorStop(0, `rgba(212, 162, 76, ${shaftAlpha})`);
+    gShaft.addColorStop(0.55, `rgba(56, 189, 248, ${shaftAlpha * 0.55})`);
+    gShaft.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = gShaft;
+    ctx.beginPath();
+    ctx.moveTo(viewW * 0.04, 0);
+    ctx.lineTo(viewW * 0.28, 0);
+    ctx.lineTo(viewW * 0.62, viewH);
+    ctx.lineTo(viewW * 0.34, viewH);
+    ctx.closePath();
+    ctx.fill();
+    if (currentGfxQuality === "ultra") {
+      ctx.beginPath();
+      ctx.moveTo(viewW * 0.56, 0);
+      ctx.lineTo(viewW * 0.72, 0);
+      ctx.lineTo(viewW * 0.96, viewH);
+      ctx.lineTo(viewW * 0.78, viewH);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const count = currentGfxQuality === "ultra" ? 36 : 16;
+    const sec = time * 0.001;
+    for (let i = 0; i < count; i++) {
+      const p = WORLD_EMBER_POOL[i];
+      const px = (((p.u + sec * p.speedX) % 1) + 1) % 1 * viewW;
+      const py = (((p.v + sec * p.speedY) % 1) + 1) % 1 * viewH;
+      const pulse = 0.35 + 0.45 * Math.sin(sec * 1.9 + p.phase);
+      ctx.fillStyle = p.cyan
+        ? `rgba(56, 189, 248, ${pulse * 0.55})`
+        : `rgba(230, 188, 104, ${pulse * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(px, py, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const vig = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, Math.min(viewW, viewH) * 0.34, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.74);
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(7, 4, 9, 0.34)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, viewW, viewH);
+    ctx.restore();
+  }
   const box = MINI_BOX;
   const ox = 12;
   const oy = viewH - box - 12;
