@@ -81,11 +81,16 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                       🔮 Reliquiar-Schmiede ({allOwnedArts.length})
                       {(() => {
                         const disc = getReliquaryDiscount(state, state.turn);
-                        return disc.discountPct > 0 ? (
+                        if (disc.discountPct <= 0) return null;
+                        const parts: string[] = [];
+                        if (disc.edictActive) parts.push("Raffinations-Edikt");
+                        if (disc.oathActive) parts.push("Eiserner Zehnt");
+                        if (disc.campaignActive) parts.push("Akt II Sezierung");
+                        return (
                           <span className="ml-2 rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
-                            −{disc.discountPct}% Rabatt ({disc.edictActive && disc.oathActive ? "Edikt + Schwur" : disc.edictActive ? "Raffinations-Edikt" : "Eiserner Zehnt"})
+                            −{disc.discountPct}% Rabatt ({parts.join(" + ")})
                           </span>
-                        ) : null;
+                        );
                       })()}
                     </button>
                     <button className="btn btn-tiny" onClick={() => onClose()}>

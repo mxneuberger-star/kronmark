@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
-import { playSound, setAmbient, setBattleZone, type SoundKind } from "@/game/sound";
+import { playSound, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
 import { ArenaPhysics25D } from "@/game/physics25d";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
 import {
@@ -177,6 +177,9 @@ import {
   getSevenSealsSummary,
   recordExpeditionChronicle,
   sealPleromaRift,
+  getCampaignState,
+  isSiegeWallBlocked,
+  getSiegeCoverReduction,
   inSight,
   terrainAt,
   ORIGIN_DOCTRINES,
@@ -197,6 +200,7 @@ import { WorldMapHudOverlay, type PriorityAlert } from "@/components/WorldMapHud
 import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
+import { CampaignModal } from "@/components/CampaignModal";
 
 type Action =
   | { type: "move"; x: number; y: number }
@@ -508,10 +512,13 @@ const GRID_TILE_STYLE: Record<GridTileSurface, { fill: string; stroke: string }>
   rubble: { fill: "rgba(87, 83, 78, 0.42)", stroke: "rgba(168, 162, 158, 0.55)" },
 };
 
+const SOUND_KIND_SET = new Set<string>(SOUND_KINDS);
+
 function propSfxOf(kind: CombatPropKind): SoundKind {
   if (kind === "oil_barrel") return "oilbarrel";
   if (kind === "water_cask") return "waterbarrel";
   if (kind === "rune_pylon") return "chainlightning";
+  if (kind === "siege_gate") return "wallSlam";
   return "pillar";
 }
 
@@ -533,6 +540,7 @@ export function Kronmark() {
   const [showEco, setShowEco] = useState(false);
   const [showReliquary, setShowReliquary] = useState(false);
   const [showWorldIntel, setShowWorldIntel] = useState(false);
+  const [showCampaign, setShowCampaign] = useState(false);
   const [relTab, setRelTab] = useState<"evo" | "forge">("evo");
   const [transTarget, setTransTarget] = useState<ArtId | "">("");
   const [transSac, setTransSac] = useState<ArtId | "">("");
@@ -703,16 +711,36 @@ export function Kronmark() {
         engine.spawnDebrisBurst(kx, ky, 10, "slag", dirX, 0.85);
       }
     }
+    if (activeAnim.gateBreachedNow && c.siegeState) {
+      const gx = 32 + c.siegeState.wallCol * 64 + 32;
+      const gy = 38 + c.siegeState.gateRow * 36 + 18;
+      engine.spawnDebrisBurst(gx, gy, 28, "metal", 1, 1.35);
+      engine.spawnDebrisBurst(gx, gy, 24, "wood", -1, 1.25);
+      engine.spawnDebrisBurst(gx, gy, 18, "slag", 0, 1.15);
+      engine.spawnShockwave(gx, gy, "#f59e0b", 150, 360);
+      engine.spawnShockwave(gx, gy, "#ef4444", 110, 280);
+      engine.triggerFinisherSlowmo(240);
+      sfxStinger("gateBreach", "wallSlam");
+    }
     const targetAfter = activeAnim.targetIdx != null ? stateRef.current.combat?.units[activeAnim.targetIdx] : null;
     const isFinisher =
       Boolean(targetAfter && targetAfter.count <= 0) ||
       Boolean(activeAnim.knockback && (activeAnim.knockback.collision === "wall" || activeAnim.knockback.collision === "prop") && activeAnim.knockback.impactDmgTarget > 0);
     if (isFinisher) {
       engine.triggerFinisherSlowmo(260);
+      sfxStinger("finisherHit", "e33HeavyImpact");
       setFinisherActive(true);
       window.setTimeout(() => setFinisherActive(false), 540);
     }
   }, [activeAnim]);
+  const prevOpenedSealsRef = useRef<number>(getSevenSealsSummary(state).openedSeals);
+  useEffect(() => {
+    const opened = getSevenSealsSummary(state).openedSeals;
+    if (opened > prevOpenedSealsRef.current) {
+      sfxStinger("sealOpen", "bloodmoon");
+    }
+    prevOpenedSealsRef.current = opened;
+  }, [state]);
   const chronicleSavedRef = useRef<string | null>(null);
   useEffect(() => {
     if (state.mode !== "victory") return;
@@ -877,6 +905,9 @@ export function Kronmark() {
       uiSfx: override?.uiSfx ?? uiSfxRef.current,
       combatSfx: override?.combatSfx ?? combatSfxRef.current,
     });
+  };
+  const sfxStinger = (preferred: string, fallback: SoundKind) => {
+    sfx((SOUND_KIND_SET.has(preferred) ? preferred : fallback) as SoundKind);
   };
   const stateRef = useRef(state);
   const hoverRef = useRef(hover);
@@ -1383,6 +1414,21 @@ export function Kronmark() {
             }}
           >
             🕊️ Welt
+          </button>
+          <button
+            className={`btn btn-tiny ${showCampaign ? "btn-primary" : ""}`}
+            title="3-Akt-Kampagne & verzweigte Entscheidungen"
+            disabled={state.mode !== "map" && state.mode !== "town"}
+            onClick={() => {
+              sfx("click");
+              setShowCampaign((v) => !v);
+              setShowWorldIntel(false);
+              setShowTechTree(false);
+              setShowEco(false);
+              setShowReliquary(false);
+            }}
+          >
+            📜 Kampagne{getCampaignState(state).pendingAct != null ? " !" : ""}
           </button>
           <button className="btn btn-tiny" onClick={toggleFullscreen}>
             {isFullscreen ? "Fenster" : "Vollbild"}
@@ -2170,6 +2216,17 @@ export function Kronmark() {
               onClick: () => { sfx("click"); setShowReliquary(true); },
             });
           }
+          const campaignSt = getCampaignState(state);
+          if (campaignSt.pendingAct != null) {
+            const roman = campaignSt.pendingAct === 1 ? "I" : campaignSt.pendingAct === 2 ? "II" : "III";
+            alerts.push({
+              id: "campaign-act",
+              icon: "📜",
+              label: `Akt ${roman} entscheiden`,
+              tone: "gold",
+              onClick: () => { sfx("click"); setShowCampaign(true); },
+            });
+          }
           const openRift = getSevenSealsSummary(state).activeRifts.find((r) => !r.sealed);
           if (openRift) {
             alerts.push({
@@ -2231,12 +2288,21 @@ export function Kronmark() {
             </button>
           );
         })()}
+        {showCampaign && (state.mode === "map" || state.mode === "town") && (
+          <CampaignModal
+            state={state}
+            onClose={() => setShowCampaign(false)}
+            onReplaceGame={(game) => dispatch({ type: "replace", game })}
+            sfx={sfx}
+            onChoiceSealed={() => sfxStinger("sealClose", "decree")}
+          />
+        )}
         {showWorldIntel && (state.mode === "map" || state.mode === "town") && (
           <WorldIntelModal
             state={state}
             onClose={() => setShowWorldIntel(false)}
             onSealRift={(riftId) => {
-              sfx("spec");
+              sfxStinger("sealClose", "spec");
               dispatch({ type: "seal_rift", riftId });
             }}
             onFocusTile={(x, y) => {
@@ -3587,7 +3653,37 @@ export function Kronmark() {
                   <h2 className="font-display text-2xl">
                     {state.combat.kind === "siege" ? "🏰 Belagerung" : "Feldschlacht"} · Runde {state.combat.round}
                   </h2>
-                  {state.combat.kind === "siege" && state.combat.siegeWall && (
+                  {state.combat.kind === "siege" && state.combat.siegeState?.isSiege ? (() => {
+                    const sg = state.combat!.siegeState!;
+                    const pct = sg.gateMaxHp > 0 ? Math.max(0, Math.min(100, Math.round((sg.gateHp / sg.gateMaxHp) * 100))) : 0;
+                    return (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <span className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-semibold ${
+                          sg.gateBreached
+                            ? "border-amber-400/80 bg-amber-950/60 text-amber-200"
+                            : "border-crimson/70 bg-crimson/25 text-red-100"
+                        }`}>
+                          {sg.gateBreached
+                            ? `🔥 ${sg.fortressName}: TORHAUS DURCHBROCHEN!`
+                            : `🏰 ${sg.fortressName} · Torhaus ${sg.gateHp}/${sg.gateMaxHp} TP`}
+                        </span>
+                        {!sg.gateBreached && (
+                          <span className="inline-flex items-center gap-1.5 rounded border border-gold/40 bg-black/50 px-2 py-0.5 text-[11px] text-parchment">
+                            <span className="inline-block h-2 w-20 overflow-hidden rounded-full bg-stone-800">
+                              <span
+                                className={`block h-full transition-all duration-300 ${pct > 40 ? "bg-amber-500" : "bg-red-500"}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </span>
+                            <span>{pct}%</span>
+                          </span>
+                        )}
+                        <span className="inline-block rounded border border-sky-400/50 bg-sky-950/40 px-2 py-0.5 text-xs text-sky-200">
+                          🛡 Wehrgang: −{Math.round(sg.wallCoverPct * 100)} % Fernkampf-Schaden
+                        </span>
+                      </div>
+                    );
+                  })() : state.combat.kind === "siege" && state.combat.siegeWall && (
                     <p className="mt-1 mr-1.5 inline-block border border-crimson/70 bg-crimson/20 px-2 py-0.5 text-xs text-red-200">
                       🏰 Festungsmauer: +2 Verteidigung für Garnison
                     </p>
@@ -3950,6 +4046,10 @@ export function Kronmark() {
                             const rc = reachMap.get(key);
                             const st = GRID_TILE_STYLE[tile.surface];
                             const hazard = tile.surface === "fire" || tile.surface === "oil" || tile.surface === "electrified";
+                            const sg = state.combat!.siegeState?.isSiege ? state.combat!.siegeState : null;
+                            const isWallBlocked = Boolean(sg && isSiegeWallBlocked(state.combat!, tile.x, tile.y));
+                            const isGateTile = Boolean(sg && tile.x === sg.wallCol && tile.y === sg.gateRow);
+                            const isCoverZone = Boolean(sg && tile.x > sg.wallCol);
                             const x0 = gx(tile.x);
                             const y0 = gy(tile.y);
                             return (
@@ -3971,18 +4071,71 @@ export function Kronmark() {
                                   width={62}
                                   height={34}
                                   rx={3}
-                                  fill={rc ? (hazard ? "rgba(249, 115, 22, 0.24)" : "rgba(56, 189, 248, 0.16)") : st.fill}
+                                  fill={
+                                    isWallBlocked && !isGateTile
+                                      ? "rgba(28, 25, 23, 0.94)"
+                                      : isGateTile && sg && !sg.gateBreached
+                                        ? "rgba(69, 26, 3, 0.88)"
+                                        : isGateTile && sg && sg.gateBreached
+                                          ? "rgba(124, 45, 18, 0.36)"
+                                          : rc
+                                            ? (hazard ? "rgba(249, 115, 22, 0.24)" : "rgba(56, 189, 248, 0.16)")
+                                            : isCoverZone && tile.surface === "none"
+                                              ? "rgba(14, 116, 144, 0.10)"
+                                              : st.fill
+                                  }
                                   stroke={
                                     hoverGridCell?.x === tile.x && hoverGridCell?.y === tile.y
                                       ? "#fbbf24"
-                                      : rc
-                                        ? hazard
-                                          ? "#f97316"
-                                          : "#38bdf8"
-                                        : st.stroke
+                                      : isWallBlocked && !isGateTile
+                                        ? "rgba(168, 162, 158, 0.72)"
+                                        : isGateTile && sg
+                                          ? (sg.gateBreached ? "#f97316" : "#f59e0b")
+                                          : rc
+                                            ? hazard
+                                              ? "#f97316"
+                                              : "#38bdf8"
+                                            : isCoverZone && tile.surface === "none"
+                                              ? "rgba(56, 189, 248, 0.24)"
+                                              : st.stroke
                                   }
-                                  strokeWidth={rc ? 1.35 : 0.75}
+                                  strokeWidth={isWallBlocked || isGateTile ? 1.5 : rc ? 1.35 : 0.75}
                                 />
+                                {isWallBlocked && !isGateTile && (
+                                  <g pointerEvents="none">
+                                    <rect x={x0 + 5} y={y0 + 5} width={14} height={6} rx={1} fill="rgba(120, 113, 108, 0.65)" />
+                                    <rect x={x0 + 25} y={y0 + 5} width={14} height={6} rx={1} fill="rgba(120, 113, 108, 0.65)" />
+                                    <rect x={x0 + 45} y={y0 + 5} width={14} height={6} rx={1} fill="rgba(120, 113, 108, 0.65)" />
+                                    <line x1={x0 + 4} y1={y0 + 20} x2={x0 + 60} y2={y0 + 20} stroke="rgba(168, 162, 158, 0.35)" strokeWidth="1" />
+                                    <text x={x0 + 32} y={y0 + 30} textAnchor="middle" fontSize="7.5" fontWeight="700" fill="rgba(214, 211, 209, 0.72)">
+                                      MAUER
+                                    </text>
+                                  </g>
+                                )}
+                                {isGateTile && sg && (
+                                  <g pointerEvents="none">
+                                    {sg.gateBreached ? (
+                                      <text x={x0 + 32} y={y0 + 31} textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#fb923c">
+                                        🔥 BRESCHE
+                                      </text>
+                                    ) : (
+                                      <>
+                                        <rect x={x0 + 6} y={y0 + 4} width={52} height={4} rx={2} fill="rgba(0,0,0,0.75)" />
+                                        <rect
+                                          x={x0 + 6}
+                                          y={y0 + 4}
+                                          width={Math.max(0, Math.round(52 * (sg.gateHp / Math.max(1, sg.gateMaxHp))))}
+                                          height={4}
+                                          rx={2}
+                                          fill={sg.gateHp / Math.max(1, sg.gateMaxHp) > 0.4 ? "#f59e0b" : "#ef4444"}
+                                        />
+                                        <text x={x0 + 32} y={y0 + 32} textAnchor="middle" fontSize="7" fontWeight="800" fill="#fde68a">
+                                          TOR {sg.gateHp}/{sg.gateMaxHp}
+                                        </text>
+                                      </>
+                                    )}
+                                  </g>
+                                )}
                                 {gfxQuality !== "perf" && (tile.surface === "fire" || tile.surface === "electrified" || tile.surface === "oil") && (
                                   <ellipse
                                     cx={x0 + 32}
@@ -4499,6 +4652,7 @@ export function Kronmark() {
                                   <text x="320" y="21.5" textAnchor="middle" fontSize="10" fontWeight="700" fill="#f8fafc">
                                     {COMBAT_PROPS[pv.propKind].icon} {pv.dmg > 0 ? `−${pv.dmg} TP` : "Effekt"}
                                     {pv.killed > 0 ? ` (☠${pv.killed})` : ""}
+                                    {pv.gateBreachedNow ? " · 🔥 TORBRUCH!" : pv.gateHpRemaining != null ? ` · Tor ${pv.gateHpRemaining} TP` : ""}
                                     {pv.chainIds.length > 0 ? ` · ⛓ Kette ×${pv.chainIds.length + 1}` : ""}
                                     {pv.surface !== "none" ? ` → ${SURFACE_INFO[pv.surface].name}` : ""}
                                   </text>
@@ -4775,8 +4929,17 @@ export function Kronmark() {
                         const look = side === 1 ? preview(state, i) : null;
                         const spLook = armedSpell && u.count > 0 ? spellPreview(state, armedSpell, i) : null;
                         const abLook = armedAbility && side === 1 && u.count > 0 ? abilityPreview(state, i) : null;
+                        const siegeCover = side === 1 && u.count > 0 ? getSiegeCoverReduction(state.combat!, u, true) : 0;
                         return (
                           <li key={i} className="relative">
+                            {siegeCover > 0 && (
+                              <span
+                                className="pointer-events-none absolute -top-2 right-2 z-10 rounded border border-sky-400/70 bg-sky-950/90 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200 shadow"
+                                title="Wehrgang-Deckung gegen Fernkampf"
+                              >
+                                🛡 −{Math.round(siegeCover * 100)} %
+                              </span>
+                            )}
                             {combatPopups
                               .filter((p) => p.idx === i)
                               .map((p) => (
