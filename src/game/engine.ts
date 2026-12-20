@@ -680,15 +680,43 @@ export interface SiegeBattleState {
   bastionTier: number;
 }
 
+export const CALDER_BOSS_SPEC = {
+  auraByDifficulty: {
+    relaxed: { attack: 0, defense: 0 },
+    kronmark: { attack: 1, defense: 1 },
+    iron: { attack: 2, defense: 2 },
+  },
+  enrageThresholdPct: 0.5,
+  enrageAttackBonus: 1,
+  enrageInitBonus: 1,
+  minXpReward: 36,
+  extraRunePylons: {
+    relaxed: 1,
+    kronmark: 1,
+    iron: 2,
+  },
+} as const;
+
+export interface CalderBossState {
+  isBoss: true;
+  lordName: string;
+  phase: 1 | 2;
+  enraged: boolean;
+  enrageThresholdPower: number;
+  auraAttackBonus: number;
+  auraDefenseBonus: number;
+}
+
 export interface Combat {
   units: Combatant[];
   order: number[];
   cursor: number;
   round: number;
   log: string[];
-  kind: "monster" | "hero" | "siege";
+  kind: "monster" | "hero" | "siege" | "lord";
   siegeWall?: boolean;
   siegeState?: SiegeBattleState | null;
+  bossState?: CalderBossState | null;
   monsterIndex: number | null;
   destX: number;
   destY: number;
@@ -1754,7 +1782,7 @@ export function moveOf(h: Hero) {
 }
 
 function heroForSide(g: Game, side: 0 | 1): Hero | null {
-  if (g.combat?.kind === "monster" && side === 1) return null;
+  if ((g.combat?.kind === "monster" || g.combat?.kind === "lord") && side === 1) return null;
   const player = side === 0 ? g.turn : otherIndex(g.turn);
   return g.players[player].hero;
 }
@@ -1950,7 +1978,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const defWounded = def.topHp < defMaxUnitHp;
   if (owner?.doctrine === "ash_inquisitor" && defWounded) day1DmgBonus += 0.1;
   heroPct += Math.min(0.15, day1DmgBonus);
-  const attPlayerIdx = g.combat?.kind === "monster" && att.side === 1 ? null : (att.side === 0 ? g.turn : otherIndex(g.turn));
+  const attPlayerIdx = (g.combat?.kind === "monster" || g.combat?.kind === "lord") && att.side === 1 ? null : (att.side === 0 ? g.turn : otherIndex(g.turn));
   const attTech = attPlayerIdx != null ? getTechBonuses(g, attPlayerIdx) : null;
   const defHeroForFlank = heroForSide(g, def.side);
   if (isFlanking(g.combat, att, def, defHeroForFlank)) {
@@ -2319,16 +2347,20 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     c.initialEnemyArmy ??
     (c.kind === "hero"
       ? g.players[foe].hero.army.map((s) => ({ ...s }))
-      : c.monsterIndex != null && g.monsters[c.monsterIndex]
-        ? g.monsters[c.monsterIndex].army.map((s) => ({ ...s }))
-        : []);
+      : c.kind === "lord"
+        ? (g.lord?.army ?? []).map((s) => ({ ...s }))
+        : c.monsterIndex != null && g.monsters[c.monsterIndex]
+          ? g.monsters[c.monsterIndex].army.map((s) => ({ ...s }))
+          : []);
   const summaryEnemyName =
     c.enemyName ??
     (c.kind === "monster" && c.monsterIndex != null
       ? (g.monsters[c.monsterIndex]?.name ?? "Gegner")
       : c.kind === "siege"
         ? (c.siegeState?.fortressName ?? townAt(g, c.destX, c.destY)?.name ?? "Festung")
-        : g.players[foe].hero.name);
+        : c.kind === "lord"
+          ? (g.lord?.name ?? "Fürst Calder")
+          : g.players[foe].hero.name);
   const summaryFlanking = Boolean(c.coopFlankingBonus ?? hasCoopFlankingBonus(g, c.destX, c.destY, me));
   const summaryGateBreached = c.siegeState ? Boolean(c.siegeState.gateBreached) : undefined;
   const summaryTurnCount = Math.max(1, c.round);
@@ -2338,13 +2370,15 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     const beforeFoe =
       c.kind === "hero"
         ? g.players[foe].hero.army.reduce((sum, st) => sum + st.count, 0)
-        : c.monsterIndex != null && g.monsters[c.monsterIndex]
-          ? g.monsters[c.monsterIndex].army.reduce((sum, st) => sum + st.count, 0)
-          : 0;
+        : c.kind === "lord"
+          ? (g.lord?.army ?? []).reduce((sum, st) => sum + st.count, 0)
+          : c.monsterIndex != null && g.monsters[c.monsterIndex]
+            ? g.monsters[c.monsterIndex].army.reduce((sum, st) => sum + st.count, 0)
+            : 0;
     const fallen = Math.max(1, beforeMe + beforeFoe - survivors);
     g.bloodToll = (g.bloodToll ?? 0) + fallen;
     const scars = g.scars ? [...g.scars] : [];
-    const heavy = c.kind === "hero" || fallen >= 10;
+    const heavy = c.kind === "hero" || c.kind === "lord" || fallen >= 10;
     const existing = scars.findIndex((sc) => sc.x === c.destX && sc.y === c.destY);
     const entry: BattleScar = { x: c.destX, y: c.destY, side: result === "win" ? me : foe, heavy, day: g.day };
     if (existing >= 0) scars[existing] = entry;
@@ -2386,6 +2420,13 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
         pruneInvalidTradeRoutes(g);
         syncSupplyRoutes(g);
         pushLog(g, `${town.name} ist erstürmt.`);
+      }
+    } else if (c.kind === "lord") {
+      if (g.lord) {
+        g.lord.alive = false;
+        g.lord.army = [];
+        pushLog(g, `${g.players[me].hero.name} schlägt ${g.lord.name} auf dem Schlachtfeld. Der Fürst fällt.`);
+        pushCalderReaction(g, "defeat", { x: c.destX, y: c.destY });
       }
     } else {
       const town = townAt(g, c.destX, c.destY);
@@ -2447,6 +2488,12 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
   if (c.kind === "siege") {
     const town = townAt(g, c.destX, c.destY);
     if (town) town.garrison = armyOf(c.units, 1);
+  } else if (c.kind === "lord" && g.lord) {
+    const survivingLordArmy = armyOf(c.units, 1);
+    g.lord.army = survivingLordArmy.length > 0 ? survivingLordArmy : [{ unitId: "pike", count: 1 }];
+    if (result === "lose") {
+      pushLog(g, `${g.lord.name} wirft ${g.players[me].hero.name} zurück.`);
+    }
   }
   let afterPlayerArmy: Stack[] = [];
   if (result === "lose") {
@@ -2480,19 +2527,81 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
   };
 }
 
+export function getCalderBossPhase(
+  c: Pick<Combat, "kind" | "units" | "initialFoePower" | "bossState"> | null | undefined,
+): 1 | 2 {
+  if (!c || c.kind !== "lord") return 1;
+  if (c.bossState?.enraged || c.bossState?.phase === 2) return 2;
+  const basePow = Math.max(0, c.initialFoePower ?? 0);
+  if (basePow <= 0) return 1;
+  const threshold = c.bossState?.enrageThresholdPower ?? Math.max(1, Math.floor(basePow * CALDER_BOSS_SPEC.enrageThresholdPct));
+  const remPow = power(armyOf(c.units, 1));
+  return remPow > 0 && remPow <= threshold ? 2 : 1;
+}
+
+export function getCalderBossBonuses(g: Pick<Game, "combat" | "difficulty">): {
+  active: boolean;
+  phase: 1 | 2;
+  enraged: boolean;
+  attack: number;
+  defense: number;
+  initBonus: number;
+} {
+  const c = g.combat;
+  if (!c || c.kind !== "lord") {
+    return { active: false, phase: 1, enraged: false, attack: 0, defense: 0, initBonus: 0 };
+  }
+  const diff = g.difficulty ?? "kronmark";
+  const fallbackAura = CALDER_BOSS_SPEC.auraByDifficulty[diff];
+  const auraAtk = c.bossState ? c.bossState.auraAttackBonus : fallbackAura.attack;
+  const auraDef = c.bossState ? c.bossState.auraDefenseBonus : fallbackAura.defense;
+  const enraged = Boolean(c.bossState?.enraged);
+  return {
+    active: true,
+    phase: enraged ? 2 : 1,
+    enraged,
+    attack: auraAtk + (enraged ? CALDER_BOSS_SPEC.enrageAttackBonus : 0),
+    defense: auraDef,
+    initBonus: enraged ? CALDER_BOSS_SPEC.enrageInitBonus : 0,
+  };
+}
+
+function syncCalderBossPhase(c: Combat): boolean {
+  if (c.kind !== "lord" || !c.bossState || c.bossState.enraged) return false;
+  const remPow = power(armyOf(c.units, 1));
+  if (remPow <= 0 || remPow > c.bossState.enrageThresholdPower) return false;
+  c.bossState.phase = 2;
+  c.bossState.enraged = true;
+  for (const u of c.units) {
+    if (u.side === 1 && u.count > 0) {
+      u.haste = (u.haste ?? 0) + CALDER_BOSS_SPEC.enrageInitBonus;
+    }
+  }
+  c.log = [
+    `Phase II — Archonten-Zorn: ${c.bossState.lordName} entfesselt die Reserve-Siegel (+${CALDER_BOSS_SPEC.enrageAttackBonus} ANG, +${CALDER_BOSS_SPEC.enrageInitBonus} Init).`,
+    ...c.log,
+  ].slice(0, 8);
+  return true;
+}
+
 function sideBonus(g: Game, side: 0 | 1, stat: "attack" | "defense") {
+  let val = 0;
+  if (g.combat?.props?.some((p) => p.intact && p.allyAura && p.side === side)) {
+    val += 1;
+  }
+  if (side === 1 && g.combat?.kind === "lord") {
+    const boss = getCalderBossBonuses(g);
+    val += stat === "attack" ? boss.attack : boss.defense;
+  }
   const hero = heroForSide(g, side);
-  if (!hero) return 0;
+  if (!hero) return val;
   const pIdx = side === 0 ? g.turn : otherIndex(g.turn);
   const tb = getTechBonuses(g, pIdx);
-  let val = stat === "attack" ? attackOf(hero) + tb.attack : defenseOf(hero) + tb.defense;
+  val += stat === "attack" ? attackOf(hero) + tb.attack : defenseOf(hero) + tb.defense;
   if (stat === "defense" && hero.doctrine === "iron_technocrat" && (g.combat?.round ?? 1) === 1) {
     val += 1;
   }
   if (stat === "attack" && hero.doctrine === "blood_mercenary") {
-    val += 1;
-  }
-  if (g.combat?.props?.some((p) => p.intact && p.allyAura && p.side === side)) {
     val += 1;
   }
   if (stat === "attack" && g.combat?.fortressContext?.unrestMoralePenalty && g.combat.fortressContext.owner === pIdx) {
@@ -2652,6 +2761,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     finishCombat(g, "win");
     return;
   }
+  syncCalderBossPhase(c);
   if (att.count > 0 && !att.moraleDone) {
     const m = combatMoraleOf(g, c, att.side);
     if (m > 0 && moraleRoll(g.seed, c.round, att.unitId, att.side, m) === "high") {
@@ -3788,6 +3898,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
     finishCombat(g, "win");
     return g;
   }
+  syncCalderBossPhase(c);
   return g;
 }
 
@@ -3927,12 +4038,35 @@ function beginCombat(
       ? (g.monsters[monsterIndex]?.name ?? "Gegner")
       : kind === "siege"
         ? (siegeState?.fortressName ?? townAt(g, destX, destY)?.name ?? "Festung")
-        : g.players[otherIndex(g.turn)].hero.name;
+        : kind === "lord"
+          ? (g.lord?.name ?? "Fürst Calder")
+          : g.players[otherIndex(g.turn)].hero.name;
+  let bossState: CalderBossState | null = null;
+  if (kind === "lord") {
+    const diff = g.difficulty ?? "kronmark";
+    const aura = CALDER_BOSS_SPEC.auraByDifficulty[diff];
+    const foePow = power(enemy);
+    bossState = {
+      isBoss: true,
+      lordName: enemyName,
+      phase: 1,
+      enraged: false,
+      enrageThresholdPower: Math.max(1, Math.floor(foePow * CALDER_BOSS_SPEC.enrageThresholdPct)),
+      auraAttackBonus: aura.attack,
+      auraDefenseBonus: aura.defense,
+    };
+    const pylonCount = CALDER_BOSS_SPEC.extraRunePylons[diff];
+    for (let i = 0; i < pylonCount; i++) {
+      props.push({ id: `boss-pylon-${i}`, kind: "rune_pylon", side: 1, intact: true });
+    }
+  }
   const startLogLine = siegeState
     ? `Belagerung von ${siegeState.fortressName}: Festungsmauer (Spalte ${siegeState.wallCol + 1}) & Torhaus (${siegeState.gateMaxHp} LP).`
-    : terrainNote
-      ? `Das Feld ist offen (${terrainNote}).`
-      : "Das Feld ist offen.";
+    : bossState
+      ? `${bossState.lordName} stellt sich zur 9×5-Boss-Schlacht (Phase I · Aura +${bossState.auraAttackBonus}/+${bossState.auraDefenseBonus}).`
+      : terrainNote
+        ? `Das Feld ist offen (${terrainNote}).`
+        : "Das Feld ist offen.";
   const combatLog = [
     ...(coopFlankingBonus ? ["Flankierende Verbündete (+1 Moral): Partner steht in Gefechtsnähe."] : []),
     ...(fortressContext?.summaryLabels.length
@@ -3940,6 +4074,7 @@ function beginCombat(
       : []),
     startLogLine,
   ];
+  const basePrize = enemy.reduce((sum, s) => sum + s.count * Math.max(1, Math.round(UNITS[s.unitId].health / 4)), 0);
   g.combat = {
     units,
     order: orderOf(units),
@@ -3949,13 +4084,14 @@ function beginCombat(
     log: combatLog,
     kind,
     ...(siegeState ? { siegeState } : {}),
+    ...(bossState ? { bossState } : {}),
     monsterIndex,
     destX,
     destY,
     standX,
     standY,
     waitPhase: false,
-    prize: enemy.reduce((sum, s) => sum + s.count * Math.max(1, Math.round(UNITS[s.unitId].health / 4)), 0),
+    prize: kind === "lord" ? Math.max(CALDER_BOSS_SPEC.minXpReward, basePrize) : basePrize,
     relicUsed: false,
     guardUsed: false,
     volley: false,
@@ -4052,7 +4188,8 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     hero.x = prev.x;
     hero.y = prev.y;
     recordMove();
-    meetLord(g, g.turn);
+    beginCombat(g, "lord", g.lord.army, null, dest.x, dest.y, prev.x, prev.y);
+    pushLog(g, `${g.lord.name} stellt sich ${hero.name} zur Schlacht.`);
     return g;
   }
   if (town && town.lordHold) {
@@ -5364,59 +5501,7 @@ function thin(army: Stack[], keep: number): Stack[] {
   return out;
 }
 
-function meetLord(g: Game, player: 0 | 1) {
-  const lord = g.lord;
-  if (!lord?.alive) return;
-  const hero = g.players[player].hero;
-  const beforeHeroArmy = hero.army.map((s) => ({ ...s }));
-  const beforeLordArmy = lord.army.map((s) => ({ ...s }));
-  const flanking = hasCoopFlankingBonus(g, lord.x, lord.y, player);
-  const ap = Math.max(1, power(hero.army));
-  const dp = Math.max(1, power(lord.army));
-  if (ap >= dp) {
-    const levelBefore = hero.level;
-    const survivors = thin(hero.army, Math.max(0.45, 1 - (dp / ap) * 0.5));
-    hero.army = survivors.length > 0 ? survivors : [{ unitId: "pike", count: 4 }];
-    hero.x = lord.x;
-    hero.y = lord.y;
-    hero.xp += 36;
-    lord.alive = false;
-    lord.army = [];
-    pushLog(g, `${hero.name} schlägt ${lord.name}. Der Fürst weicht ins Lager.`);
-    if (g.coop) checkWinner(g);
-    if (!g.winner) tryLevel(g);
-    g.lastCombatSummary = {
-      battleId: nextBattleId(g),
-      victor: "player",
-      enemyName: lord.name,
-      playerLosses: diffArmyLosses(beforeHeroArmy, survivors),
-      enemyLosses: diffArmyLosses(beforeLordArmy, []),
-      xpGained: 36,
-      leveledUp: hero.level > levelBefore,
-      loot: {},
-      flankingBonus: flanking,
-      turnCount: 1,
-      quickCombat: true,
-    };
-    return;
-  }
-  lord.army = thin(lord.army, Math.max(0.4, 1 - (ap / dp) * 0.45));
-  pushLog(g, `${lord.name} wirft ${hero.name} zurück.`);
-  wipeHero(g, player);
-  g.lastCombatSummary = {
-    battleId: nextBattleId(g),
-    victor: "enemy",
-    enemyName: lord.name,
-    playerLosses: diffArmyLosses(beforeHeroArmy, []),
-    enemyLosses: diffArmyLosses(beforeLordArmy, lord.army),
-    xpGained: 0,
-    leveledUp: false,
-    loot: {},
-    flankingBonus: flanking,
-    turnCount: 1,
-    quickCombat: true,
-  };
-}
+
 
 const lordTerrainCostCache = new WeakMap<Terrain[], Uint8Array>();
 
@@ -8410,6 +8495,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     finishCombat(g, "win");
     return g;
   }
+  syncCalderBossPhase(c);
   advance(c, g.seed, g);
   return g;
 }
@@ -9090,6 +9176,7 @@ export function triggerArenaProp(state: Game, propId: string): Game {
     finishCombat(g, "win");
     return g;
   }
+  syncCalderBossPhase(c);
   advance(c, g.seed, g);
   return g;
 }
@@ -9721,7 +9808,7 @@ export function pickApproachCell(c: Combat, att: Combatant, def: Combatant): Com
 function fireStepDamage(g: Game, u: Combatant): number {
   const maxHp = unitHealth(u.unitId, u.upgraded, u.branch);
   let dmg = Math.max(2, Math.min(15, Math.round(maxHp * 0.08)));
-  const pIdx = g.combat?.kind === "monster" && u.side === 1 ? null : (u.side === 0 ? g.turn : otherIndex(g.turn));
+  const pIdx = (g.combat?.kind === "monster" || g.combat?.kind === "lord") && u.side === 1 ? null : (u.side === 0 ? g.turn : otherIndex(g.turn));
   if (pIdx != null) {
     const red = getTechBonuses(g, pIdx).surfaceDamageReductionPct;
     if (red > 0) dmg = Math.max(1, Math.round(dmg * (1 - red)));
@@ -9831,7 +9918,7 @@ export function resolveSurfaceChain(
   };
   if (!c.grid || startIdx < 0 || startIdx >= c.grid.length) return result;
 
-  const actorPlayerIdx = c.kind === "monster" && actorSide === 1 ? null : (actorSide === 0 ? g.turn : otherIndex(g.turn));
+  const actorPlayerIdx = (c.kind === "monster" || c.kind === "lord") && actorSide === 1 ? null : (actorSide === 0 ? g.turn : otherIndex(g.turn));
   const actorTech = actorPlayerIdx != null ? getTechBonuses(g, actorPlayerIdx) : null;
   const fireTtl = Math.min(3, 2 + (actorTech?.fireExtraTtl ?? 0));
 
@@ -9851,7 +9938,7 @@ export function resolveSurfaceChain(
         continue;
       }
       let dmg = baseDmg;
-      const uPlayerIdx = c.kind === "monster" && u.side === 1 ? null : (u.side === 0 ? g.turn : otherIndex(g.turn));
+      const uPlayerIdx = (c.kind === "monster" || c.kind === "lord") && u.side === 1 ? null : (u.side === 0 ? g.turn : otherIndex(g.turn));
       if (uPlayerIdx != null) {
         const red = getTechBonuses(g, uPlayerIdx).surfaceDamageReductionPct;
         if (red > 0) dmg = Math.max(1, Math.round(dmg * (1 - red)));

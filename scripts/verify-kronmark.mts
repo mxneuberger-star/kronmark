@@ -18,6 +18,9 @@ import {
   attackTarget,
   evaluateCombatCombo,
   COMBAT_COMBO_SPEC,
+  CALDER_BOSS_SPEC,
+  getCalderBossPhase,
+  getCalderBossBonuses,
   waitTurn,
   aiStrike,
   aiEvaluateTarget,
@@ -2738,16 +2741,19 @@ function totalHp(u: Combatant) {
   gVic.terrain[gVic.players[0].hero.y * gVic.w + gVic.players[0].hero.x] = "grass";
   gVic.terrain[gVic.lord!.y * gVic.w + gVic.lord!.x] = "grass";
   gVic.seen[0][gVic.lord!.y * gVic.w + gVic.lord!.x] = true;
-  const gWon = tryMove(gVic, gVic.lord!.x, gVic.lord!.y);
+  const gEngaged = tryMove(gVic, gVic.lord!.x, gVic.lord!.y);
+  const gWon = gEngaged.mode === "combat" ? autoResolveCombat(gEngaged) : gEngaged;
   const summ = coopSummary(gWon);
   check(
-    "Pass 13 Koop-Sieg & Save-Invarianz: Calder-Sieg gewinnt gemeinsam, Koop- & Legacy-Saves laden sauber",
-    gWon.mode === "victory" &&
+    "Pass 13 Koop-Sieg & Save-Invarianz: Calder-9x5-Bosskampf & Sieg gewinnt gemeinsam, Koop- & Legacy-Saves laden sauber",
+    gEngaged.mode === "combat" &&
+      gEngaged.combat?.kind === "lord" &&
+      gWon.mode === "victory" &&
       summ.outcome === "victory" &&
       isCoop(savedCoop) &&
       savedCoop.seen[0] === savedCoop.seen[1] &&
       !isCoop(savedLegacy),
-    `mode=${gWon.mode}, outcome=${summ.outcome}, savedCoop=${isCoop(savedCoop)}, legacy=${isCoop(savedLegacy)}`
+    `engaged=${gEngaged.mode}/${gEngaged.combat?.kind}, mode=${gWon.mode}, outcome=${summ.outcome}, savedCoop=${isCoop(savedCoop)}, legacy=${isCoop(savedLegacy)}`
   );
 
   // 160. lastMove-Telemetrie bei tryMove()
@@ -6999,7 +7005,211 @@ function totalHp(u: Combatant) {
       JSON.stringify({ roundtrip: loaded?.combat?.lastAction?.comboId, legacyOk: loadedLegacy !== null })
     );
   }
-}
 
+  // 257-262: Fürst Calder 9×5-Bosskampf (Phase I/II Archonten-Zorn, 100 % Parität, Persistenz & Save/Load)
+  {
+    const engageCalder = (
+      seed: number,
+      diff: "relaxed" | "kronmark" | "iron" = "kronmark",
+      coop = false,
+      heroArmy?: { unitId: "pike" | "bow" | "rider" | "wyrm" | "ogre" | "wolf" | "bandit"; count: number }[],
+      lordArmy?: { unitId: "pike" | "bow" | "rider" | "wyrm" | "ogre" | "wolf" | "bandit"; count: number }[],
+    ) => {
+      const g = newGame(seed, "foe", 60, diff, undefined, coop);
+      g.mode = "map";
+      const h = g.players[0].hero;
+      const lord = g.lord!;
+      lord.alive = true;
+      lord.army = lordArmy ?? [
+        { unitId: "pike", count: 16 },
+        { unitId: "bow", count: 12 },
+      ];
+      if (heroArmy) h.army = heroArmy;
+      const hx = Math.max(0, lord.x - 1);
+      const hy = lord.y;
+      h.x = hx;
+      h.y = hy;
+      h.mp = Math.max(12, h.maxMp);
+      h.mana = 20;
+      h.maxMana = 20;
+      g.terrain[hy * g.w + hx] = "grass";
+      g.terrain[lord.y * g.w + lord.x] = "grass";
+      g.monsters = g.monsters.filter((m) => !(m.x === hx && m.y === hy) && !(m.x === lord.x && m.y === lord.y));
+      g.seen[0][hy * g.w + hx] = true;
+      g.seen[0][lord.y * g.w + lord.x] = true;
+      return tryMove(g, lord.x, lord.y);
+    };
+
+    // 257. Boss-Kampf-Start, Aura, Pylone & Schwierigkeits-Skalierung
+    const gBossK = engageCalder(311, "kronmark");
+    const gBossI = engageCalder(311, "iron");
+    const pylonsK = (gBossK.combat?.props ?? []).filter((p) => p.kind === "rune_pylon" && p.side === 1 && p.intact).length;
+    const pylonsI = (gBossI.combat?.props ?? []).filter((p) => p.kind === "rune_pylon" && p.side === 1 && p.intact).length;
+    const bonK = getCalderBossBonuses(gBossK);
+    const bonI = getCalderBossBonuses(gBossI);
+    check(
+      "Calder 9x5 Boss-Start: kind='lord', Phase I, Schwierigkeits-Aura & Archonten-Pylone",
+      gBossK.mode === "combat" &&
+        gBossK.combat?.kind === "lord" &&
+        gBossK.combat.enemyName === "Fürst Calder" &&
+        gBossK.combat.bossState?.phase === 1 &&
+        gBossK.combat.bossState?.enraged === false &&
+        bonK.active &&
+        bonK.attack === CALDER_BOSS_SPEC.auraByDifficulty.kronmark.attack &&
+        bonI.attack === CALDER_BOSS_SPEC.auraByDifficulty.iron.attack &&
+        pylonsK >= CALDER_BOSS_SPEC.extraRunePylons.kronmark &&
+        pylonsI >= CALDER_BOSS_SPEC.extraRunePylons.iron &&
+        (gBossK.combat.grid?.length ?? 0) === 45,
+      JSON.stringify({ mode: gBossK.mode, kind: gBossK.combat?.kind, bonK, bonI, pylonsK, pylonsI })
+    );
+
+    // 258. 100 % Parität in Phase I: preview()===strike(), abilityPreview()===useUnitAbility(), spellPreview()===castSpell()
+    const gP1 = engageCalder(
+      313,
+      "kronmark",
+      false,
+      [
+        { unitId: "bow", count: 14 },
+        { unitId: "pike", count: 18 },
+      ],
+      [
+        { unitId: "pike", count: 20 },
+        { unitId: "bow", count: 10 },
+      ],
+    );
+    gP1.players[0].hero.spells = ["bolt"];
+    gP1.combat!.order = [0, 1, 2, 3];
+    gP1.combat!.cursor = 0;
+    const foeIdx = gP1.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+    const pvBasic = preview(gP1, foeIdx)!;
+    const afterBasic = attackTarget(gP1, foeIdx);
+    const pvAb = abilityPreview(gP1, foeIdx)!;
+    const afterAb = useUnitAbility(gP1, foeIdx);
+    const pvSp = spellPreview(gP1, "bolt", foeIdx)!;
+    const afterSp = castSpell(gP1, "bolt", foeIdx);
+    check(
+      "Calder Boss Phase I Parität: preview===strike, abilityPreview===useUnitAbility & spellPreview===castSpell 1:1",
+      pvBasic.hit === afterBasic.combat?.lastAction?.dmg &&
+        (pvBasic.back ?? 0) === afterBasic.combat?.lastAction?.backDmg &&
+        pvAb.hit === afterAb.combat?.lastAction?.dmg &&
+        pvSp.dmg === afterSp.combat?.lastAction?.dmg,
+      JSON.stringify({
+        basic: [pvBasic.hit, afterBasic.combat?.lastAction?.dmg, pvBasic.back ?? 0, afterBasic.combat?.lastAction?.backDmg],
+        ab: [pvAb.hit, afterAb.combat?.lastAction?.dmg],
+        sp: [pvSp.dmg, afterSp.combat?.lastAction?.dmg],
+      })
+    );
+
+    // 259. Phase-II-Übergang (Archonten-Zorn <= 50 % Armeestärke) & 100 % Parität in Phase II
+    const gEnrStart = engageCalder(
+      317,
+      "kronmark",
+      false,
+      [
+        { unitId: "bow", count: 60 },
+        { unitId: "pike", count: 20 },
+      ],
+      [
+        { unitId: "pike", count: 8 },
+        { unitId: "ogre", count: 6 },
+      ],
+    );
+    gEnrStart.combat!.order = [0, 1, 2, 3];
+    gEnrStart.combat!.cursor = 0;
+    const ogreIdx = gEnrStart.combat!.units.findIndex((u) => u.side === 1 && u.unitId === "ogre");
+    const pikeIdx = gEnrStart.combat!.units.findIndex((u) => u.side === 1 && u.unitId === "pike");
+    const pikeHasteBefore = gEnrStart.combat!.units[pikeIdx].haste;
+    const gAfterTrigger = attackTarget(gEnrStart, ogreIdx);
+    const bonAfter = getCalderBossBonuses(gAfterTrigger);
+    gAfterTrigger.combat!.order = [1, pikeIdx];
+    gAfterTrigger.combat!.cursor = 0;
+    gAfterTrigger.combat!.units[1].acted = false;
+    gAfterTrigger.combat!.units[pikeIdx].retaliated = false;
+    const pvP2 = preview(gAfterTrigger, pikeIdx)!;
+    const afterP2 = attackTarget(gAfterTrigger, pikeIdx);
+    check(
+      "Calder Phase II (Archonten-Zorn): Enrage bei <= 50 % Stärke (+1 ANG, +1 Init) & 100 % Parität in Phase II",
+      gAfterTrigger.combat?.bossState?.phase === 2 &&
+        gAfterTrigger.combat?.bossState?.enraged === true &&
+        getCalderBossPhase(gAfterTrigger.combat) === 2 &&
+        bonAfter.attack === CALDER_BOSS_SPEC.auraByDifficulty.kronmark.attack + CALDER_BOSS_SPEC.enrageAttackBonus &&
+        gAfterTrigger.combat!.units[pikeIdx].haste === pikeHasteBefore + CALDER_BOSS_SPEC.enrageInitBonus &&
+        pvP2.hit === afterP2.combat?.lastAction?.dmg &&
+        (pvP2.back ?? 0) === afterP2.combat?.lastAction?.backDmg,
+      JSON.stringify({
+        bossState: gAfterTrigger.combat?.bossState,
+        bonAfter,
+        hasteDelta: gAfterTrigger.combat!.units[pikeIdx].haste - pikeHasteBefore,
+        p2Parity: [pvP2.hit, afterP2.combat?.lastAction?.dmg, pvP2.back ?? 0, afterP2.combat?.lastAction?.backDmg],
+      })
+    );
+
+    // 260. Rückzug (flee): Persistiert Calders dezimierte Restarmee auf der Weltkarte
+    const gFleeSetup = engageCalder(319, "kronmark", false, [{ unitId: "bow", count: 14 }]);
+    const initLordUnits = gFleeSetup.lord!.army.reduce((s, st) => s + st.count, 0);
+    gFleeSetup.combat!.order = [0, 1, 2];
+    gFleeSetup.combat!.cursor = 0;
+    const fTarget = gFleeSetup.combat!.units.findIndex((u) => u.side === 1 && u.count > 0);
+    const gDamaged = attackTarget(gFleeSetup, fTarget);
+    const gFled = fleeCombat(gDamaged);
+    const afterFleeLordUnits = gFled.lord!.army.reduce((s, st) => s + st.count, 0);
+    check(
+      "Calder Rückzug-Persistenz: fleeCombat() hält Calder lebendig & übernimmt dezimierte Restarmee auf Weltkarte",
+      gFled.mode === "map" &&
+        gFled.lord!.alive === true &&
+        afterFleeLordUnits > 0 &&
+        afterFleeLordUnits < initLordUnits &&
+        gFled.players[0].hero.x === gFleeSetup.combat!.standX &&
+        gFled.players[0].hero.y === gFleeSetup.combat!.standY,
+      JSON.stringify({ mode: gFled.mode, alive: gFled.lord?.alive, initLordUnits, afterFleeLordUnits })
+    );
+
+    // 261. Sieg über Calder: lord.alive=false, >= 36 XP, schwere Schlachtnarbe & Koop-Sieg
+    const gCoopBoss = engageCalder(323, "kronmark", true, [{ unitId: "wyrm", count: 16 }]);
+    const lordPos = { x: gCoopBoss.lord!.x, y: gCoopBoss.lord!.y };
+    const gCoopDone = autoResolveCombat(gCoopBoss);
+    const scarAtLord = (gCoopDone.scars ?? []).find((sc) => sc.x === lordPos.x && sc.y === lordPos.y);
+    check(
+      "Calder Boss-Sieg: lord.alive=false, >= 36 XP, schwere Schlachtnarbe & Koop-Sieg",
+      gCoopDone.lord!.alive === false &&
+        gCoopDone.lord!.army.length === 0 &&
+        (gCoopDone.lastCombatSummary?.xpGained ?? 0) >= CALDER_BOSS_SPEC.minXpReward &&
+        scarAtLord?.heavy === true &&
+        gCoopDone.mode === "victory",
+      JSON.stringify({
+        alive: gCoopDone.lord?.alive,
+        xpGained: gCoopDone.lastCombatSummary?.xpGained,
+        scarHeavy: scarAtLord?.heavy,
+        mode: gCoopDone.mode,
+      })
+    );
+
+    // 262. Save/Load kronmark-v2 Roundtrip, Alt-Save ohne bossState & Seed-Determinismus
+    const gDetA = engageCalder(331, "iron");
+    const gDetB = engageCalder(331, "iron");
+    const rawBoss = serializeSave(gDetA);
+    const loadedBoss = deserializeSave(rawBoss);
+    const legacyBossObj = JSON.parse(rawBoss);
+    if (legacyBossObj.combat) delete legacyBossObj.combat.bossState;
+    const loadedLegacyBoss = deserializeSave(JSON.stringify(legacyBossObj));
+    const legacyBon = loadedLegacyBoss ? getCalderBossBonuses(loadedLegacyBoss) : null;
+    check(
+      "Calder Boss Save/Load & Determinismus: kronmark-v2 Roundtrip, Alt-Save ohne bossState & 100 % Seed-Identität",
+      loadedBoss !== null &&
+        loadedBoss.combat?.kind === "lord" &&
+        loadedBoss.combat.bossState?.phase === 1 &&
+        loadedLegacyBoss !== null &&
+        legacyBon?.active === true &&
+        legacyBon.attack === CALDER_BOSS_SPEC.auraByDifficulty.iron.attack &&
+        JSON.stringify(gDetA.combat) === JSON.stringify(gDetB.combat),
+      JSON.stringify({
+        rtKind: loadedBoss?.combat?.kind,
+        rtPhase: loadedBoss?.combat?.bossState?.phase,
+        legacyBon,
+        detEq: JSON.stringify(gDetA.combat) === JSON.stringify(gDetB.combat),
+      })
+    );
+  }
+}
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
