@@ -52,6 +52,12 @@ import {
   type RiggedModelInstance,
 } from "./gltfAssets";
 import { getGrimdarkEnvMap } from "./pbrTextures";
+import {
+  loadCc0PbrSet,
+  loadEnvGlb,
+  loadTwilightEnvironment,
+  type Cc0PbrTextures,
+} from "./pbrEnvLoader";
 import { DEFAULT_ZONE_ID, ZONE_BY_ID, type ZoneConfig, type ZoneId } from "../world/zones";
 
 export const OVERWORLD_TILE_SIZE = 3.2;
@@ -131,138 +137,36 @@ function makeCanvasPair(
   return { map: setup(cA, true), bumpMap: setup(cB, false) };
 }
 
-/** Crisp 512x512 tiled grass/moss/soil/pebble terrain micro-detail PBR map (neutral-bright so vertexColors stay vivid). */
+/** Lightweight instant-paint terrain fallback (replaced async by CC0 Poly Haven forest_grass PBR). */
 function createTerrainDetailMaps(aniso: number): PbrMapPair {
-  return makeCanvasPair(512, 52, 52, aniso, (a, b, s) => {
-    a.fillStyle = "#9aa391";
-    a.fillRect(0, 0, s, s);
-    b.fillStyle = "#787878";
-    b.fillRect(0, 0, s, s);
-    // Layered organic moss & loam patches
+  return makeCanvasPair(128, 40, 40, aniso, (a, b, s) => {
+    a.fillStyle = "#9aa391"; a.fillRect(0, 0, s, s);
+    b.fillStyle = "#787878"; b.fillRect(0, 0, s, s);
     for (let i = 0; i < 420; i++) {
-      const x = hash2d(i, 1, 7) * s;
-      const y = hash2d(i, 2, 7) * s;
-      const r = 6 + hash2d(i, 3, 7) * 24;
-      const v = 148 + Math.floor(hash2d(i, 4, 7) * 76);
-      a.fillStyle = `rgba(${v - 6},${v + 4},${v - 10},0.28)`;
-      b.fillStyle = `rgba(${v},${v},${v},0.24)`;
-      for (const ox of [-s, 0, s]) {
-        for (const oy of [-s, 0, s]) {
-          if (x + ox + r < 0 || x + ox - r > s || y + oy + r < 0 || y + oy - r > s) continue;
-          a.beginPath(); a.arc(x + ox, y + oy, r, 0, Math.PI * 2); a.fill();
-          b.beginPath(); b.arc(x + ox, y + oy, r, 0, Math.PI * 2); b.fill();
-        }
-      }
-    }
-    // Crisp high-frequency grass-blade strokes & heather micro-tufts
-    for (let i = 0; i < 4600; i++) {
-      const x = hash2d(i, 5, 19) * s;
-      const y = hash2d(i, 6, 19) * s;
-      const len = 4 + hash2d(i, 7, 19) * 11;
-      const ang = (hash2d(i, 8, 19) - 0.5) * 1.4 - Math.PI * 0.5;
-      const light = hash2d(i, 9, 19);
-      const l = Math.floor(82 + light * 145);
-      a.strokeStyle = light > 0.65 ? `rgba(${l},${Math.min(255, l + 16)},${l - 18},0.72)` : `rgba(${l - 18},${l - 8},${l - 22},0.65)`;
-      a.lineWidth = 1.1 + light * 0.9;
-      a.beginPath(); a.moveTo(x, y); a.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); a.stroke();
-      const bv = Math.floor(90 + light * 155);
-      b.strokeStyle = `rgba(${bv},${bv},${bv},0.75)`;
-      b.lineWidth = 1.2;
-      b.beginPath(); b.moveTo(x, y); b.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); b.stroke();
-    }
-    // Fine flint pebbles & grit speckles
-    for (let i = 0; i < 700; i++) {
-      const x = hash2d(i, 11, 31) * s;
-      const y = hash2d(i, 12, 31) * s;
-      const r = 1.2 + hash2d(i, 13, 31) * 2.4;
-      const c = 155 + Math.floor(hash2d(i, 14, 31) * 70);
-      a.fillStyle = `rgba(${c},${c - 4},${c - 10},0.55)`;
-      a.fillRect(x, y, r, r);
-      b.fillStyle = "rgba(235,235,235,0.6)";
-      b.fillRect(x, y, r, r);
+      const x = hash2d(i, 5, 19) * s, y = hash2d(i, 6, 19) * s, l = Math.floor(110 + hash2d(i, 9, 19) * 110);
+      a.fillStyle = `rgba(${l - 8},${l + 8},${l - 14},0.55)`; a.fillRect(x, y, 3, 6);
+      b.fillStyle = `rgba(${l},${l},${l},0.6)`; b.fillRect(x, y, 3, 6);
     }
   });
 }
 
-/** Crisp 512x512 Westphalian granite & sandstone cobblestone plaza/boulevard PBR map. */
-function createCobbleMaps(aniso: number): PbrMapPair {
-  return makeCanvasPair(512, 4, 4, aniso, (a, b, s) => {
-    a.fillStyle = "#2b2f36";
-    a.fillRect(0, 0, s, s);
-    b.fillStyle = "#202020";
-    b.fillRect(0, 0, s, s);
-    const rows = 16;
-    const rowH = s / rows;
+/** Lightweight instant-paint masonry/cobble fallback (replaced async by CC0 cobblestone & sandstone PBR). */
+function createMasonryFallbackMaps(aniso: number, rx: number, ry: number, rows: number, cols: number, baseRgb: [number, number, number], mortar: string): PbrMapPair {
+  return makeCanvasPair(128, rx, ry, aniso, (a, b, s) => {
+    a.fillStyle = mortar; a.fillRect(0, 0, s, s);
+    b.fillStyle = "#242424"; b.fillRect(0, 0, s, s);
+    const rh = s / rows, cw = s / cols;
     for (let r = 0; r < rows; r++) {
-      const cols = 10 + (r % 2);
-      const colW = s / cols;
-      const shift = (r % 2) * (colW * 0.48);
+      const shift = (r % 2) * (cw * 0.5);
       for (let c = -1; c <= cols; c++) {
-        const px = c * colW + shift;
-        const py = r * rowH;
-        const h1 = hash2d(c + 17, r + 3, 41);
-        const h2 = hash2d(c + 5, r + 11, 47);
-        const warm = h2 > 0.62;
-        const base = 112 + Math.floor(h1 * 56);
-        const cr = warm ? Math.min(220, base + 22) : base;
-        const cg = warm ? Math.min(212, base + 14) : base + 2;
-        const cb = warm ? base - 2 : base + 10;
-        const pad = 2.6;
-        const w = colW - pad * 2;
-        const h = rowH - pad * 2;
-        a.fillStyle = `rgb(${cr},${cg},${cb})`;
-        a.fillRect(px + pad, py + pad, w, h);
-        // Top-left stone bevel highlight & bottom shadow
-        a.fillStyle = `rgba(255,250,235,0.22)`;
-        a.fillRect(px + pad, py + pad, w, 3);
-        a.fillStyle = `rgba(12,15,20,0.34)`;
-        a.fillRect(px + pad, py + pad + h - 3, w, 3);
-        const bv = 165 + Math.floor(h1 * 72);
+        const h1 = hash2d(c + 9, r + 3, 41);
+        const k = 0.85 + h1 * 0.3;
+        a.fillStyle = `rgb(${Math.min(255, Math.floor(baseRgb[0] * k))},${Math.min(255, Math.floor(baseRgb[1] * k))},${Math.min(255, Math.floor(baseRgb[2] * k))})`;
+        a.fillRect(c * cw + shift + 1.5, r * rh + 1.5, cw - 3, rh - 3);
+        const bv = 165 + Math.floor(h1 * 70);
         b.fillStyle = `rgb(${bv},${bv},${bv})`;
-        b.fillRect(px + pad + 1, py + pad + 1, w - 2, h - 2);
+        b.fillRect(c * cw + shift + 1.5, r * rh + 1.5, cw - 3, rh - 3);
       }
-    }
-  });
-}
-
-/** Crisp 512x512 Westphalian Baumberger sandstone coursed ashlar masonry PBR map. */
-function createSandstoneMaps(aniso: number): PbrMapPair {
-  return makeCanvasPair(512, 2, 2, aniso, (a, b, s) => {
-    a.fillStyle = "#5c5142";
-    a.fillRect(0, 0, s, s);
-    b.fillStyle = "#262626";
-    b.fillRect(0, 0, s, s);
-    const rows = 12;
-    const rowH = s / rows;
-    for (let r = 0; r < rows; r++) {
-      const cols = 6;
-      const colW = s / cols;
-      const shift = (r % 2) * (colW * 0.5);
-      for (let c = -1; c <= cols; c++) {
-        const px = c * colW + shift;
-        const py = r * rowH;
-        const h1 = hash2d(c + 9, r + 2, 61);
-        const cr = 188 + Math.floor(h1 * 34);
-        const cg = 170 + Math.floor(h1 * 30);
-        const cb = 136 + Math.floor(h1 * 26);
-        const pad = 2.4;
-        a.fillStyle = `rgb(${cr},${cg},${cb})`;
-        a.fillRect(px + pad, py + pad, colW - pad * 2, rowH - pad * 2);
-        a.fillStyle = "rgba(255,248,230,0.18)";
-        a.fillRect(px + pad, py + pad, colW - pad * 2, 3);
-        a.fillStyle = "rgba(45,38,28,0.2)";
-        a.fillRect(px + pad, py + rowH - pad - 3, colW - pad * 2, 3);
-        const bv = 175 + Math.floor(h1 * 65);
-        b.fillStyle = `rgb(${bv},${bv},${bv})`;
-        b.fillRect(px + pad, py + pad, colW - pad * 2, rowH - pad * 2);
-      }
-    }
-    // Subtle rainwater & mineral weathering grain
-    for (let i = 0; i < 650; i++) {
-      const x = hash2d(i, 1, 67) * s;
-      const y = hash2d(i, 2, 67) * s;
-      a.fillStyle = hash2d(i, 3, 67) > 0.5 ? "rgba(70,60,45,0.14)" : "rgba(245,235,212,0.14)";
-      a.fillRect(x, y, 3, 8 + hash2d(i, 4, 67) * 14);
     }
   });
 }
@@ -347,29 +251,15 @@ function createCyberPanelMaps(aniso: number): PbrMapPair {
   });
 }
 
-/** Crisp 256x256 gnarled dark tree-bark PBR map. */
+/** Lightweight instant-paint bark fallback (replaced async by CC0 Poly Haven pine_bark PBR). */
 function createBarkMaps(aniso: number): PbrMapPair {
-  return makeCanvasPair(256, 2, 3, aniso, (a, b, s) => {
-    a.fillStyle = "#6c5744";
-    a.fillRect(0, 0, s, s);
-    b.fillStyle = "#707070";
-    b.fillRect(0, 0, s, s);
-    for (let i = 0; i < 180; i++) {
-      const x = hash2d(i, 1, 97) * s;
-      const w = 3 + hash2d(i, 2, 97) * 7;
-      const v = 55 + Math.floor(hash2d(i, 3, 97) * 115);
-      a.fillStyle = `rgb(${v + 18},${v + 4},${v - 10})`;
-      a.fillRect(x, 0, w, s);
-      b.fillStyle = `rgb(${v + 45},${v + 45},${v + 45})`;
-      b.fillRect(x, 0, w, s);
-    }
-    for (let i = 0; i < 420; i++) {
-      const x = hash2d(i, 4, 101) * s;
-      const y = hash2d(i, 5, 101) * s;
-      a.fillStyle = "rgba(24,18,12,0.45)";
-      a.fillRect(x, y, 2, 12 + hash2d(i, 6, 101) * 26);
-      b.fillStyle = "rgba(20,20,20,0.55)";
-      b.fillRect(x, y, 2, 14 + hash2d(i, 6, 101) * 26);
+  return makeCanvasPair(128, 2, 3, aniso, (a, b, s) => {
+    a.fillStyle = "#6c5744"; a.fillRect(0, 0, s, s);
+    b.fillStyle = "#707070"; b.fillRect(0, 0, s, s);
+    for (let i = 0; i < 72; i++) {
+      const x = hash2d(i, 1, 97) * s, w = 2 + hash2d(i, 2, 97) * 4, v = 60 + Math.floor(hash2d(i, 3, 97) * 100);
+      a.fillStyle = `rgb(${v + 16},${v + 4},${v - 10})`; a.fillRect(x, 0, w, s);
+      b.fillStyle = `rgb(${v + 40},${v + 40},${v + 40})`; b.fillRect(x, 0, w, s);
     }
   });
 }
@@ -799,6 +689,7 @@ export class Overworld3DEngine {
   private flickerLights: PointLight[] = [];
 
   private terrainMesh: Mesh;
+  private terrainMat: MeshStandardMaterial;
   private terrainGeo: PlaneGeometry;
   private outerSkirtMesh: Mesh;
   private skirtMat: MeshStandardMaterial;
@@ -810,6 +701,7 @@ export class Overworld3DEngine {
   private moteBaseY: Float32Array;
 
   private worldContentGroup = new Group();
+  private envPropsGroup = new Group();
   private unitsGroup = new Group();
   private pathGroup = new Group();
   private hoverRing: Mesh;
@@ -824,7 +716,23 @@ export class Overworld3DEngine {
   private rockMat: MeshStandardMaterial;
   private stoneMat: MeshStandardMaterial;
   private sandstoneMat: MeshStandardMaterial;
+  private sandstoneWarmMat: MeshStandardMaterial;
+  private sandstonePaleMat: MeshStandardMaterial;
+  private ruinSandstoneMat: MeshStandardMaterial;
   private cobbleMat: MeshStandardMaterial;
+  private cc0GrassLoaded = false;
+  private cc0BarkLoaded = false;
+  private envGlbTemplates: { boulder: Group | null; trunk: Group | null; lantern: Group | null } = {
+    boulder: null,
+    trunk: null,
+    lantern: null,
+  };
+  private lanternCoreGeo = new SphereGeometry(0.08, 8, 8);
+  private lampPostGeo = new CylinderGeometry(0.032, 0.06, 1.18, 6);
+  private lampBaseGeo = new CylinderGeometry(0.10, 0.14, 0.12, 8);
+  private glbBoulderSpots: Array<{ x: number; y: number; z: number; scale: number; rotY: number; tiltX: number; tiltZ: number }> = [];
+  private glbTrunkSpots: Array<{ x: number; y: number; z: number; scale: number; rotY: number }> = [];
+  private glbLanternSpots: Array<{ x: number; y: number; z: number; rotY: number }> = [];
   private slateRoofMat: MeshStandardMaterial;
   private copperMat: MeshStandardMaterial;
   private cyberPanelMat: MeshStandardMaterial;
@@ -910,8 +818,8 @@ export class Overworld3DEngine {
     // High-anisotropy PBR textures (Poly Haven rock + crisp procedural terrain/cobble/sandstone/slate/cyber/foliage/bark)
     const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
     const terrainPbr = createTerrainDetailMaps(aniso);
-    const cobblePbr = createCobbleMaps(aniso);
-    const sandstonePbr = createSandstoneMaps(aniso);
+    const cobblePbr = createMasonryFallbackMaps(aniso, 3, 3, 8, 6, [132, 138, 146], "#2b2f36");
+    const sandstonePbr = createMasonryFallbackMaps(aniso, 2, 2, 6, 4, [204, 185, 150], "#5c5142");
     const slateRoofPbr = createSlateRoofMaps(aniso);
     const cyberPbr = createCyberPanelMaps(aniso);
     const barkPbr = createBarkMaps(aniso);
@@ -930,11 +838,23 @@ export class Overworld3DEngine {
     });
     this.sandstoneMat = new MeshStandardMaterial({
       map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.18,
-      roughness: 0.82, metalness: 0.05, color: new Color(0xc8b99c),
+      roughness: 0.82, metalness: 0.05, color: new Color(0xd6c7aa),
+    });
+    this.sandstoneWarmMat = new MeshStandardMaterial({
+      map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.18,
+      roughness: 0.84, metalness: 0.05, color: new Color(0xc7b390),
+    });
+    this.sandstonePaleMat = new MeshStandardMaterial({
+      map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.16,
+      roughness: 0.80, metalness: 0.05, color: new Color(0xe2d5bc),
+    });
+    this.ruinSandstoneMat = new MeshStandardMaterial({
+      map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.22,
+      roughness: 0.90, metalness: 0.06, color: new Color(0x7e776c),
     });
     this.cobbleMat = new MeshStandardMaterial({
       map: cobblePbr.map, bumpMap: cobblePbr.bumpMap, bumpScale: 0.24,
-      roughness: 0.78, metalness: 0.08, color: new Color(0xb2bac6),
+      roughness: 0.78, metalness: 0.08, color: new Color(0xc2cad6),
     });
     this.slateRoofMat = new MeshStandardMaterial({
       map: slateRoofPbr.map, bumpMap: slateRoofPbr.bumpMap, bumpScale: 0.16,
@@ -982,13 +902,11 @@ export class Overworld3DEngine {
     this.terrainGeo.rotateX(-Math.PI / 2);
     const vCount = this.terrainGeo.attributes.position.count;
     this.terrainGeo.setAttribute("color", new Float32BufferAttribute(new Float32Array(vCount * 3), 3));
-    this.terrainMesh = new Mesh(
-      this.terrainGeo,
-      new MeshStandardMaterial({
-        map: terrainPbr.map, bumpMap: terrainPbr.bumpMap, bumpScale: 0.48,
-        roughness: 0.88, metalness: 0.04, vertexColors: true,
-      })
-    );
+    this.terrainMat = new MeshStandardMaterial({
+      map: terrainPbr.map, bumpMap: terrainPbr.bumpMap, bumpScale: 0.48,
+      roughness: 0.88, metalness: 0.04, vertexColors: true,
+    });
+    this.terrainMesh = new Mesh(this.terrainGeo, this.terrainMat);
     this.terrainMesh.receiveShadow = true;
     this.scene.add(this.terrainMesh);
 
@@ -1040,6 +958,7 @@ export class Overworld3DEngine {
     this.scene.add(this.motes);
 
     this.scene.add(this.worldContentGroup);
+    this.scene.add(this.envPropsGroup);
     this.scene.add(this.unitsGroup);
     this.scene.add(this.pathGroup);
 
@@ -1063,8 +982,126 @@ export class Overworld3DEngine {
     this.syncState(this.state, true);
     this.updateCameraTransform();
     this.bindInput();
+    this.loadCc0EnvironmentAssets(renderer, aniso);
     this.lastTs = performance.now();
     this.loop(this.lastTs);
+  }
+
+  /** Async upgrade: Real CC0 Poly Haven Twilight HDRI IBL, photographic PBR maps, and sculpted GLB props. */
+  private loadCc0EnvironmentAssets(renderer: KronmarkRendererHandle["renderer"], aniso: number) {
+    // 1. Real Twilight HDRI IBL
+    loadTwilightEnvironment(renderer).then((envTex) => {
+      if (this.disposed || !envTex) return;
+      this.scene.environment = envTex;
+      this.scene.environmentIntensity = 0.9;
+    });
+
+    const applyPbr = (mat: MeshStandardMaterial, pbr: Cc0PbrTextures, nx: number, ny = nx, roughness?: number) => {
+      mat.map = pbr.map;
+      mat.normalMap = pbr.normalMap;
+      mat.normalScale.set(nx, ny);
+      mat.roughnessMap = pbr.roughnessMap;
+      mat.bumpMap = null;
+      if (roughness !== undefined) mat.roughness = roughness;
+      mat.needsUpdate = true;
+    };
+
+    // 2. Real Photographic CC0 PBR Texture Sets (parallel)
+    Promise.all([
+      loadCc0PbrSet("forest_grass", { repeatX: 40, repeatY: 40, anisotropy: aniso }),
+      loadCc0PbrSet("cobblestone", { repeatX: 3, repeatY: 3, anisotropy: aniso }),
+      loadCc0PbrSet("sandstone", { repeatX: 2, repeatY: 2, anisotropy: aniso }),
+      loadCc0PbrSet("pine_bark", { repeatX: 2, repeatY: 3, anisotropy: aniso }),
+      loadCc0PbrSet("basalt_cliff", { repeatX: 2, repeatY: 2, anisotropy: aniso }),
+      loadCc0PbrSet("basalt_cliff", { repeatX: 12, repeatY: 12, anisotropy: aniso }),
+    ]).then(([grassPbr, cobblePbr, sandstonePbr, barkPbr, basaltPbr, skirtBasaltPbr]) => {
+      if (this.disposed) return;
+      if (grassPbr) {
+        applyPbr(this.terrainMat, grassPbr, 1.25, 1.25, 0.92);
+        this.cc0GrassLoaded = true;
+      }
+      if (cobblePbr) {
+        applyPbr(this.cobbleMat, cobblePbr, 1.45, 1.45, 0.86);
+        this.cobbleMat.color.setHex(0xd8e0ea);
+      }
+      if (sandstonePbr) {
+        applyPbr(this.sandstoneMat, sandstonePbr, 1.35, 1.35, 0.86);
+        applyPbr(this.sandstoneWarmMat, sandstonePbr, 1.35, 1.35, 0.88);
+        applyPbr(this.sandstonePaleMat, sandstonePbr, 1.25, 1.25, 0.84);
+        applyPbr(this.ruinSandstoneMat, sandstonePbr, 1.5, 1.5, 0.92);
+      }
+      if (barkPbr) {
+        applyPbr(this.barkMat, barkPbr, 1.4, 1.4, 0.94);
+        this.cc0BarkLoaded = true;
+      }
+      if (basaltPbr) {
+        applyPbr(this.rockMat, basaltPbr, 1.65, 1.65, 0.90);
+        applyPbr(this.stoneMat, basaltPbr, 1.3, 1.3, 0.84);
+      }
+      if (skirtBasaltPbr) {
+        applyPbr(this.skirtMat, skirtBasaltPbr, 1.35, 1.35, 0.95);
+      }
+      this.applyZoneAtmosphere();
+    });
+
+    // 3. Real Sculpted CC0 GLB Environment Props (loaded once, cloned deterministically)
+    Promise.all([
+      loadEnvGlb("boulder_rock", { targetHeight: 1.15, castShadow: true, receiveShadow: true }),
+      loadEnvGlb("dead_tree_trunk", { targetHeight: 1.05, castShadow: true, receiveShadow: true }),
+      loadEnvGlb("iron_lantern", { targetHeight: 0.48, castShadow: true, receiveShadow: false }),
+    ]).then(([boulder, trunk, lantern]) => {
+      if (this.disposed) return;
+      this.envGlbTemplates = { boulder, trunk, lantern };
+      if (boulder) this.glbLoadedCount++;
+      if (trunk) this.glbLoadedCount++;
+      if (lantern) this.glbLoadedCount++;
+      this.populateEnvGlbProps();
+    });
+  }
+
+  /** Deterministically clones & places sculpted CC0 GLB boulders, fallen trunks, and glowing street lanterns. */
+  private populateEnvGlbProps() {
+    this.envPropsGroup.clear();
+    const { boulder, trunk, lantern } = this.envGlbTemplates;
+
+    if (boulder) {
+      for (const sp of this.glbBoulderSpots) {
+        const inst = boulder.clone(true);
+        inst.position.set(sp.x, sp.y, sp.z);
+        inst.rotation.set(sp.tiltX, sp.rotY, sp.tiltZ);
+        inst.scale.setScalar(sp.scale);
+        this.envPropsGroup.add(inst);
+      }
+    }
+
+    if (trunk) {
+      for (const sp of this.glbTrunkSpots) {
+        const inst = trunk.clone(true);
+        inst.position.set(sp.x, sp.y, sp.z);
+        inst.rotation.set(0, sp.rotY, 0);
+        inst.scale.setScalar(sp.scale);
+        this.envPropsGroup.add(inst);
+      }
+    }
+
+    if (lantern) {
+      for (const sp of this.glbLanternSpots) {
+        const lamp = new Group();
+        lamp.position.set(sp.x, sp.y, sp.z);
+        lamp.rotation.set(0, sp.rotY, 0);
+        const base = new Mesh(this.lampBaseGeo, this.ironMat);
+        base.position.y = 0.06;
+        const post = new Mesh(this.lampPostGeo, this.ironMat);
+        post.position.y = 0.65;
+        post.castShadow = true;
+        const head = lantern.clone(true);
+        head.position.y = 1.22;
+        const core = new Mesh(this.lanternCoreGeo, this.emberMat);
+        core.position.set(0, 1.44, 0);
+        lamp.add(base, post, head, core);
+        this.envPropsGroup.add(lamp);
+      }
+    }
   }
 
   public tileToWorld(gx: number, gy: number): [number, number] {
@@ -1244,6 +1281,13 @@ export class Overworld3DEngine {
     this.stoneMat.color.setHex(z.stoneTint);
     this.slateMat.color.setHex(z.slateTint);
     this.barkMat.color.setHex(z.barkTint);
+    if (this.cc0BarkLoaded) this.barkMat.color.multiplyScalar(1.65);
+    if (this.cc0GrassLoaded) {
+      const lift = z.architecture === "alien" ? 1.32 : 1.52;
+      this.terrainMat.color.setRGB(lift, lift, lift);
+    } else {
+      this.terrainMat.color.setHex(0xffffff);
+    }
     this.emberMat.color.setHex(z.emberColor);
     this.emberMat.emissive.setHex(z.emberEmissive);
     for (let i = 0; i < 3; i++) this.pineMats[i].color.setHex(z.pineTints[i]);
@@ -1392,6 +1436,9 @@ export class Overworld3DEngine {
     const edgeRocks: Array<{ x: number; y: number; z: number; s: number; rot: number }> = [];
     const zoneSpires: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number; tilt: number }> = [];
     const zoneRuins: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number }> = [];
+    this.glbBoulderSpots = [];
+    this.glbTrunkSpots = [];
+    this.glbLanternSpots = [];
 
     for (let gy = minY; gy <= maxY; gy++) {
       for (let gx = minX; gx <= maxX; gx++) {
@@ -1489,6 +1536,23 @@ export class Overworld3DEngine {
               }
             }
           }
+          // Sculpted weathered fallen tree trunk at forest borders
+          if (
+            this.glbTrunkSpots.length < 14 &&
+            (this.hasNeighborTerrain(gx, gy, "grass") || this.hasNeighborTerrain(gx, gy, "road") || this.hasNeighborTerrain(gx, gy, "sand")) &&
+            hash2d(gx, gy, 151) > 0.56
+          ) {
+            const tx = wx + (hash2d(gx, gy, 152) - 0.5) * OVERWORLD_TILE_SIZE * 0.65;
+            const tz = wz + (hash2d(gx, gy, 153) - 0.5) * OVERWORLD_TILE_SIZE * 0.65;
+            const ty = this.terrainHeight(tx, tz);
+            if (ty > SEA_LEVEL + 0.14 && !nearTownPlaza(tx, tz)) {
+              this.glbTrunkSpots.push({
+                x: tx, y: ty - 0.06, z: tz,
+                scale: 0.75 + hash2d(gx, gy, 154) * 0.55,
+                rotY: hash2d(gx, gy, 155) * Math.PI * 2,
+              });
+            }
+          }
           // Understory ferns / grass tufts on forest floor
           for (let k = 0; k < 3; k++) {
             const gx2 = wx + (hash2d(gx, gy, 110 + k * 3) - 0.5) * OVERWORLD_TILE_SIZE * 0.92;
@@ -1559,7 +1623,19 @@ export class Overworld3DEngine {
             const rz = wz + (hash2d(gx, gy, 73) - 0.5) * OVERWORLD_TILE_SIZE * 0.72;
             const ry = this.terrainHeight(rx, rz);
             if (ry > SEA_LEVEL + 0.06) {
-              edgeRocks.push({ x: rx, y: ry - 0.14, z: rz, s: 0.42 + hash2d(gx, gy, 74) * 0.55, rot: hash2d(gx, gy, 75) * 6.28 });
+              const rScale = 0.48 + hash2d(gx, gy, 74) * 0.62;
+              const rRot = hash2d(gx, gy, 75) * 6.28;
+              if (this.glbBoulderSpots.length < 28 && hash2d(gx, gy, 163) > 0.32) {
+                this.glbBoulderSpots.push({
+                  x: rx, y: ry - 0.10, z: rz,
+                  scale: rScale * 1.15,
+                  rotY: rRot,
+                  tiltX: (hash2d(gx, gy, 164) - 0.5) * 0.22,
+                  tiltZ: (hash2d(gx, gy, 165) - 0.5) * 0.22,
+                });
+              } else {
+                edgeRocks.push({ x: rx, y: ry - 0.14, z: rz, s: rScale, rot: rRot });
+              }
             }
           }
         } else if (terr === "road") {
@@ -1572,7 +1648,12 @@ export class Overworld3DEngine {
           if (rn >= 3) {
             const bx = wx + 1.15;
             const bz = wz + 1.15;
-            this.worldContentGroup.add(this.buildWroughtBrazier(bx, this.terrainHeight(bx, bz), bz));
+            const by = this.terrainHeight(bx, bz);
+            if (this.glbLanternSpots.length < 22) {
+              this.glbLanternSpots.push({ x: bx, y: by - 0.04, z: bz, rotY: hash2d(gx, gy, 171) * Math.PI * 2 });
+            } else {
+              this.worldContentGroup.add(this.buildWroughtBrazier(bx, by, bz));
+            }
           }
         }
       }
@@ -1780,9 +1861,7 @@ export class Overworld3DEngine {
     // 3b. Contrasting Outer Districts: Broken Masonry Ruins (L-shaped walls + rubble + rafters) & Multi-Tier Cyberpunk Skyline
     if (zoneRuins.length > 0) {
       const ruinGeo = createRuinWallGeo();
-      const ruinMat = this.sandstoneMat.clone();
-      ruinMat.color = new Color(0x6e685e);
-      const mRuins = new InstancedMesh(ruinGeo, ruinMat, zoneRuins.length);
+      const mRuins = new InstancedMesh(ruinGeo, this.ruinSandstoneMat, zoneRuins.length);
       mRuins.castShadow = mRuins.receiveShadow = true;
       const beamGeo = new BoxGeometry(1.15, 0.08, 0.09);
       const mBeams = new InstancedMesh(beamGeo, this.ironMat, zoneRuins.length);
@@ -1892,11 +1971,39 @@ export class Overworld3DEngine {
       }
     }
 
+    // Sculpted boulders accenting ruins
+    for (let i = 0; i < zoneRuins.length && this.glbBoulderSpots.length < 28; i += 3) {
+      const r = zoneRuins[i];
+      this.glbBoulderSpots.push({
+        x: r.x + 0.92, y: r.y - 0.08, z: r.z + 0.72,
+        scale: 0.55 + (i % 3) * 0.16,
+        rotY: r.rot + 0.7,
+        tiltX: 0.08,
+        tiltZ: -0.06,
+      });
+    }
+
     // 4. Monumental Dark-Fantasy / Sci-Fi Landmarks
     for (const town of this.state.towns) {
       if (town.x < minX || town.x > maxX || town.y < minY || town.y > maxY) continue;
       this.worldContentGroup.add(this.buildCastleLandmark(town));
       this.landmarkCount++;
+      // Sculpted wrought-iron street lanterns along Prinzipalmarkt / Domplatz promenade & steps
+      if (arch === "muenster") {
+        const [twx, twz] = this.tileToWorld(town.x, town.y);
+        const twy = this.terrainHeight(twx, twz) + 0.48;
+        const offsets: Array<[number, number, number]> = [
+          [-1.32, 3.12, 0.2],
+          [1.32, 3.12, -0.2],
+          [-1.96, 1.56, Math.PI / 2],
+          [1.96, 1.56, -Math.PI / 2],
+        ];
+        for (const [ox, oz, ry] of offsets) {
+          if (this.glbLanternSpots.length < 26) {
+            this.glbLanternSpots.push({ x: twx + ox, y: twy, z: twz + oz, rotY: ry });
+          }
+        }
+      }
     }
     for (const mine of this.state.mines) {
       if (mine.x < minX || mine.x > maxX || mine.y < minY || mine.y > maxY) continue;
@@ -1952,6 +2059,8 @@ export class Overworld3DEngine {
         }
       }
     }
+
+    this.populateEnvGlbProps();
   }
 
   /** Monumental Zone-Aware Town Landmark: Kronmark Citadel, Sektor Muenster (St.-Paulus-Dom + Prinzipalmarkt), or Kepler-IX Orbital Outpost. */
@@ -2029,10 +2138,8 @@ export class Overworld3DEngine {
   /** Sektor Muenster (Westfalen-Kronmark): Monumental twin-tower St.-Paulus-Dom + Prinzipalmarkt stepped-gable arcade facades (Stufengiebel & Bogengaenge). */
   private buildMuensterLandmark(g: Group, town: Town, accentHex: string, glowMat: MeshStandardMaterial, winMat: MeshBasicMaterial): Group {
     const recessMat = new MeshStandardMaterial({ color: 0x10141c, roughness: 0.95, metalness: 0.05 });
-    const sandstoneWarm = this.sandstoneMat.clone();
-    sandstoneWarm.color = new Color(0xbba886);
-    const sandstonePale = this.sandstoneMat.clone();
-    sandstonePale.color = new Color(0xd0c2a6);
+    const sandstoneWarm = this.sandstoneWarmMat;
+    const sandstonePale = this.sandstonePaleMat;
 
     // 0. Grand tiered Cobblestone Domplatz & Prinzipalmarkt Plaza Plinth with cut sandstone curbs & entrance steps
     addBox(g, 6.8, 0.72, 6.4, this.rockMat, 0, -0.08, 0.2, true);
@@ -2139,13 +2246,7 @@ export class Overworld3DEngine {
     addGableHouse(2.52, 0.92, -Math.PI / 2, 1.08, 1);
     addGableHouse(2.52, -0.24, -Math.PI / 2, 0.96, 2);
 
-    // Warm wrought-iron street lanterns flanking the Domplatz steps & promenade
-    g.add(
-      this.buildWroughtBrazier(-0.92, 0.48, 2.98),
-      this.buildWroughtBrazier(0.92, 0.48, 2.98),
-      this.buildWroughtBrazier(-1.72, 0.48, 1.56),
-      this.buildWroughtBrazier(1.72, 0.48, 1.56)
-    );
+    // Sculpted CC0 iron_lantern streetlamps are placed along the Domplatz promenade in rebuildWorldContent
     if (this.flickerLights.length < 4) {
       const pl = new PointLight(0xffb454, 5.2, 24, 1.45);
       pl.position.set(0, 3.2, 2.4);
@@ -2570,6 +2671,10 @@ export class Overworld3DEngine {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     this.cleanupInput();
+    this.envPropsGroup.clear();
+    this.lanternCoreGeo.dispose();
+    this.lampPostGeo.dispose();
+    this.lampBaseGeo.dispose();
     disposeObject3D(this.scene);
     this.handle.dispose();
   }
