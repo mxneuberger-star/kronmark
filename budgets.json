@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "project": "kronmark",
+  "measuredAt": "2026-12-20",
+  "baselineCommit": "480f92f",
+  "headroomRule": "max +10% over measured baseline (hard target ceilings kept where stricter)",
+  "metrics": {
+    "clientBundleTotalRawBytes": {
+      "measured": 1004542,
+      "limit": 1104996,
+      "unit": "bytes",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "npm run build -> .vercel/output/static/assets/*",
+      "breakdown": {
+        "indexJsRawBytes": 441359,
+        "routesJsRawBytes": 487798,
+        "stylesCssRawBytes": 75385
+      }
+    },
+    "clientBundleTotalGzipBytes": {
+      "measured": 299526,
+      "limit": 329479,
+      "unit": "bytes",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "gzip -c .vercel/output/static/assets/* | wc -c",
+      "breakdown": {
+        "indexJsGzipBytes": 137824,
+        "routesJsGzipBytes": 148435,
+        "stylesCssGzipBytes": 13267
+      }
+    },
+    "publicGameAssetsTotalBytes": {
+      "measured": 4740924,
+      "limit": 5215016,
+      "unit": "bytes",
+      "headroomPct": 10,
+      "fileCount": 76,
+      "status": "measured",
+      "command": "du -sb public/game"
+    },
+    "saveSize256FreshBytes": {
+      "measured": 121105,
+      "limit": 133216,
+      "unit": "bytes",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "serializeSave(startGame(newGame(7,'foe',256,'kronmark',{gameMode:'solo'})))"
+    },
+    "saveSize256Day30SoloBytes": {
+      "measured": 127837,
+      "limit": 140621,
+      "unit": "bytes",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "serializeSave() after 30 Solo days on 256x256"
+    },
+    "saveSize256Day30CoopBytes": {
+      "measured": 106311,
+      "limit": 116942,
+      "unit": "bytes",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "serializeSave() after 30 Coop days on 256x256"
+    },
+    "newGame256InitMs": {
+      "measured": 31.69,
+      "limit": 34.86,
+      "unit": "ms",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "startGame(newGame(7,'foe',256,'kronmark',{gameMode:'solo'}))"
+    },
+    "saveSerialize256Ms": {
+      "measured": 4.27,
+      "limit": 4.70,
+      "unit": "ms",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "serializeSave(gSolo256)"
+    },
+    "saveDeserialize256Ms": {
+      "measured": 6.01,
+      "limit": 6.61,
+      "unit": "ms",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "deserializeSave(saveFresh256)"
+    },
+    "dailyAi64SoloAvgMs": {
+      "measured": 0.794,
+      "limit": 0.873,
+      "hardTargetMs": 5.0,
+      "p95MeasuredMs": 1.098,
+      "maxMeasuredMs": 1.353,
+      "unit": "ms",
+      "headroomPct": 10,
+      "status": "measured",
+      "command": "30 warmed Solo endTurn() days on 64x64"
+    },
+    "dailyAi256SoloAvgMs": {
+      "measured": 6.456,
+      "freezeLimit": 7.102,
+      "hardTargetMs": 5.0,
+      "p95MeasuredMs": 12.069,
+      "maxMeasuredMs": 15.807,
+      "unit": "ms",
+      "headroomPct": 10,
+      "status": "measured_over_target",
+      "note": "Aktuell 6.456 ms (> 5.0 ms Ziel). Freeze-Limit (+10%) verhindert weitere Regression; Optimierung als Tech-Debt-Eintrag empfohlen.",
+      "command": "30 warmed Solo endTurn() days on 256x256"
+    },
+    "dailyAi256CoopAvgMs": {
+      "measured": 9.367,
+      "freezeLimit": 10.304,
+      "hardTargetMs": 5.0,
+      "p95MeasuredMs": 14.999,
+      "maxMeasuredMs": 16.228,
+      "unit": "ms",
+      "headroomPct": 10,
+      "status": "measured_over_target",
+      "note": "Umfasst P1-endTurn + P2-endTurn + Tages-KI auf 256x256. Freeze-Limit (+10%) bis zur Optimierung auf <= 5 ms.",
+      "command": "30 warmed Coop full-day cycles on 256x256"
+    },
+    "nodeHeapDelta256Mb": {
+      "measured": 35.28,
+      "limit": 38.81,
+      "unit": "MiB",
+      "headroomPct": 10,
+      "status": "measured_partial",
+      "note": "Nur Node-JS-Heap-Delta fuer 1x 256x256 Game-State; Browser-Gesamtspeicher inkl. GPU-Texturen ist nicht geprueft.",
+      "command": "process.memoryUsage().heapUsed delta around newGame(256)"
+    },
+    "browserLoadToPlayableMs": {
+      "measured": null,
+      "targetLimit": 2500,
+      "unit": "ms",
+      "status": "nicht geprueft",
+      "reason": "Headless ohne Browser-Rendering/Netzwerk-Waterfall; Messung erfordert echten Browser-Lauf."
+    },
+    "browserTotalMemoryMb": {
+      "measured": null,
+      "targetLimit": 250,
+      "unit": "MiB",
+      "status": "nicht geprueft",
+      "reason": "Headless ohne Browser-Renderer/GPU-Texturspeicher; Messung erfordert Chrome DevTools Memory-Snapshot."
+    },
+    "frameBudget60FpsByPreset": {
+      "status": "nicht geprueft",
+      "reason": "Headless ohne Browser-Canvas/GPU-Context; echte Frametimes muessen im Browser je Grafikstufe gemessen werden.",
+      "presets": {
+        "3D Ultra": {
+          "targetFrameMs": 16.67,
+          "measuredAvgMs": null,
+          "measuredP99Ms": null
+        },
+        "3D Hoch": {
+          "targetFrameMs": 16.67,
+          "measuredAvgMs": null,
+          "measuredP99Ms": null
+        },
+        "Leistung": {
+          "targetFrameMs": 16.67,
+          "measuredAvgMs": null,
+          "measuredP99Ms": null
+        }
+      }
+    }
+  }
+}

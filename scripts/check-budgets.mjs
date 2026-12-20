@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+// Budget-Check (Befehl D Punkt 4): prüft messbare Build-/Asset-Grenzen aus budgets.json.
+// Deterministisch: sortierte Dateilisten, keine Zufalls-/Zeitquellen. Exit 1 bei Überschreitung.
+import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+
+const root = new URL("..", import.meta.url).pathname;
+const budgets = JSON.parse(readFileSync(join(root, "budgets.json"), "utf8"));
+const m = budgets.metrics;
+
+function walk(dir) {
+  const out = [];
+  for (const name of readdirSync(dir).sort()) {
+    const p = join(dir, name);
+    const s = statSync(p);
+    if (s.isDirectory()) out.push(...walk(p));
+    else if (s.isFile()) out.push(p);
+  }
+  return out;
+}
+
+let failed = 0;
+function check(label, value, limit) {
+  const ok = value <= limit;
+  if (!ok) failed++;
+  const pct = ((value / limit) * 100).toFixed(1);
+  console.log((ok ? "PASS " : "FAIL ") + label + ": " + value + " <= " + limit + " (" + pct + "% des Limits)");
+}
+
+const assetsDir = join(root, ".vercel/output/static/assets");
+if (!existsSync(assetsDir)) {
+  console.error("FAIL: .vercel/output/static/assets fehlt — zuerst npm run build ausführen.");
+  process.exit(1);
+}
+const assetFiles = walk(assetsDir).filter((f) => /\.(js|css)$/.test(f));
+let raw = 0;
+let gz = 0;
+for (const f of assetFiles) {
+  const buf = readFileSync(f);
+  raw += buf.length;
+  gz += gzipSync(buf, { level: 9 }).length;
+}
+check("clientBundleTotalRawBytes (" + assetFiles.length + " js/css)", raw, m.clientBundleTotalRawBytes.limit);
+check("clientBundleTotalGzipBytes", gz, m.clientBundleTotalGzipBytes.limit);
+
+const gameFiles = walk(join(root, "public/game"));
+const gameBytes = gameFiles.reduce((a, f) => a + statSync(f).size, 0);
+check("publicGameAssetsTotalBytes (" + gameFiles.length + " Dateien)", gameBytes, m.publicGameAssetsTotalBytes.limit);
+
+const skipped = Object.entries(m).filter(([, v]) => v.status === "nicht geprueft").map(([k]) => k);
+console.log("nicht geprüft (Browser/GPU, siehe budgets.md): " + skipped.join(", "));
+console.log(failed ? "check-budgets: " + failed + " Budget(s) überschritten" : "check-budgets: alle Budgets eingehalten");
+process.exit(failed ? 1 : 0);
