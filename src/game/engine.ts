@@ -942,7 +942,7 @@ export interface WeekEventDef {
 }
 
 const WEEK_POOL: WeekEventDef[] = [
-  { id: "harvest", title: "Woche der Ernte", blurb: "+25 % Goldeinkommen für beide Seiten." },
+  { id: "harvest", title: "Woche des Eisenzolls", blurb: "+25 % Goldeinkommen für beide Seiten." },
   { id: "muster", title: "Woche der Rüstung", blurb: "+20 % Wochenwuchs in allen Städten." },
   { id: "march", title: "Woche der Straßen", blurb: "+2 Marschpunkte beim Tageswechsel." },
   { id: "crown", title: "Woche der Krone", blurb: "+1 Angriff für Kronen-Truppen im Kampf." },
@@ -5703,7 +5703,7 @@ export function newGame(
           x: wonders[0].x,
           y: wonders[0].y,
           kind: "wonder",
-          title: "Kristallkrater",
+          title: "Pleroma-Krater",
           text: "Ein uraltes Naturwunder. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?",
           used: false,
         },
@@ -5712,7 +5712,7 @@ export function newGame(
           x: wonders[1].x,
           y: wonders[1].y,
           kind: "wonder",
-          title: "Sonnenspitze",
+          title: "Obelisk der Kalten Sonne",
           text: "Ein uraltes Naturwunder. Weihe (+1 Ang/+1 Vert & Sicht) oder Schatz bergen?",
           used: false,
         },

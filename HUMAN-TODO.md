@@ -7,3 +7,7 @@
 
 ## 2. Lizenz-/Herkunfts-Klärung (falls beim Audit in Schritt 6 unklare Assets auftauchen)
 - **Status:** Noch keine offenen Fälle vor dem Voll-Audit.
+
+## 3. Menschlicher Playtest-Plan (Befehl C Punkt 4)
+- **Quelle:** `playtest-profiles-spec.md`, Abschnitt 5 „Checkliste: Menschlicher Playtest-Plan“ (5 Leitfragen zu den ersten 5 Spielminuten + Messpunkte Spaß/Klarheit/Schwierigkeit).
+- **Status:** Bereit zur Durchführung mit echten Testern; Ergebnisse in `playtest-report.md`.

@@ -12,6 +12,15 @@
 ## Laufender Auftrag
 - **Pass 21:** Solo-Modus, UX- & Flow-Polish, Koop-Balance (in Arbeit)
 
+## Budget-Vorsorge (Max-Entscheidung 6)
+1. Vite `manualChunks` (vendor/content) — direkt nach dem Tages-KI-Pass
+2. Lazy-Loading `RealmModal`, `ReliquaryModal`, `WorldIntelModal`, `CampaignModal`, `TownPanorama` (gdfhBot)
+3. Initial-Chunk ins Budget-Gate aufnehmen, Ziel ≤ 80 % des Gates
+4. engine.ts- & Kronmark.tsx-Modul-Split erst nach Freigabe (Details tech-debt.md)
+
+## Max-Entscheidungen 2026-12-20
+- Tages-KI-256×256-Pass vor Pass 23 · Lore-Cleanup umgesetzt · nur weiche Merges (UI/Pacing) · itch.io-Monsterpack pausiert
+
 ## Scope-Schnitt-Liste (was fliegt zuerst raus)
 - *(wird in Schritt 2 auf Basis des Team-Brainstorms & der Design-Pillars ausgefüllt)*
 

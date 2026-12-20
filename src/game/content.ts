@@ -344,7 +344,7 @@ export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string }> 
   ledger: { name: "Kassenbuch", slot: "relic", blurb: "+300 Gold am Tag. Mit Güter einmal sofort Gold." },
   string: { name: "Bogensehne", slot: "relic", blurb: "Mit Bogenkunst +15% Fernkampf und einmal Salve." },
   banner: { name: "Pikenbanner", slot: "relic", blurb: "Piken +25%. Mit Angriff +10% dazu. Einmal Ansturm." },
-  clover: { name: "Klee", slot: "relic", blurb: "Ein Rang Glück. Mit Glück den nächsten Treffer erzwingen." },
+  clover: { name: "Schicksals-Siegel", slot: "relic", blurb: "Ein Rang Fügung. Erzwingt beim nächsten Hieb einen kritischen Treffer." },
   ring: { name: "Runenring", slot: "relic", blurb: "+1 Angriff und +4 Max-Mana (mit Zauberbuch). Passiv." },
 };
 
@@ -420,10 +420,10 @@ export const PSY_SPEC = {
 } as const;
 
 export const SPELLS: Record<SpellId, SpellDef> = {
-  haste: { id: "haste", name: "Eile", cost: 3, target: "ally", school: "arcane", blurb: "+2 Initiative für einen eigenen Haufen." },
+  haste: { id: "haste", name: "Äther-Takt", cost: 3, target: "ally", school: "arcane", blurb: "+2 Initiative für einen eigenen Haufen." },
   slow: { id: "slow", name: "Langsam", cost: 3, target: "enemy", school: "arcane", blurb: "−2 Initiative für einen feindlichen Haufen." },
   bolt: { id: "bolt", name: "Blitz", cost: 4, target: "enemy", school: "arcane", blurb: "24 direkter Schaden auf einen feindlichen Haufen." },
-  bless: { id: "bless", name: "Segen", cost: 3, target: "ally", school: "arcane", blurb: "+25% Schaden auf den nächsten Hieb." },
+  bless: { id: "bless", name: "Albedo-Siegel", cost: 3, target: "ally", school: "arcane", blurb: "+25% Schaden auf den nächsten Hieb." },
   ward: { id: "ward", name: "Schutzschild", cost: 3, target: "ally", school: "arcane", blurb: "−25% erlittener Schaden beim nächsten Treffer." },
   shatter: { id: "shatter", name: "Rüstungsbruch", cost: 3, target: "enemy", school: "arcane", blurb: "Macht Ziel bloß und löst Schild & Deckung." },
   psy_mind_rend: {
@@ -568,7 +568,7 @@ export const PLAYABLE_FACTIONS: Record<PlayableFactionId, PlayableFactionDef> = 
     id: "ash",
     name: "Aschezirkel",
     title: "Runenmagier & Blut-Alchemisten",
-    blurb: "+1 Angriff, +10 Mana & Start-Zauberbuch inkl. Psionik (Eile, Blitz, Segen, Langsam, Gedankenriss, Telekinese).",
+    blurb: "+1 Angriff, +10 Mana & Start-Zauberbuch inkl. Psionik (Äther-Takt, Blitz, Albedo-Siegel, Langsam, Gedankenriss, Telekinese).",
     color: "#a855f7",
     attackBonus: 1,
     defenseBonus: 0,
@@ -624,7 +624,7 @@ export const HERO_ORIGIN_IDS: readonly HeroOriginId[] = ["warlord", "runemage", 
 
 export const HERO_ORIGINS: Record<HeroOriginId, HeroOriginDef> = {
   warlord: { id: "warlord", name: "Kriegsherr", blurb: "+2 Angriff ab Tag 1 für wuchtige Erstschläge." },
-  runemage: { id: "runemage", name: "Runenmagier", blurb: "+10 Max-Mana & startet sofort mit Blitz, Segen, Gedankenriss und Geistbarriere." },
+  runemage: { id: "runemage", name: "Runenmagier", blurb: "+10 Max-Mana & startet sofort mit Blitz, Albedo-Siegel, Gedankenriss und Geistbarriere." },
   treasurer: { id: "treasurer", name: "Schatzmeister", blurb: "+1.000 Gold, +4 Holz & +4 Erz für schnellen Stadtausbau." },
   pathfinder: { id: "pathfinder", name: "Späher", blurb: "+3 Bewegung & Kundschaften I ab dem ersten Zug." },
 };
@@ -1899,7 +1899,7 @@ export const GNOSIS_CORES: Record<GnosisCoreId, GnosisCoreDef> = {
   },
   blood_sigil: {
     id: "blood_sigil",
-    name: "Blut-Sigil",
+    name: "Blut-Sigille",
     cost: { gold: 150, crystal: 1 },
     blurb: "+12 % Schaden gegen blutende/bloßgelegte Ziele; bei Kill heilt der Träger 5 % Max-LP (max. 10 %/Rd.).",
   },
