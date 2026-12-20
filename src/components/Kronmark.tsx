@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from "react";
 import { Coins, Gem, Mountain, Sparkles, Trees } from "lucide-react";
-import { playSound, setAmbient, type SoundKind } from "@/game/sound";
+import { playSound, setAmbient, setBattleZone, type SoundKind } from "@/game/sound";
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
@@ -373,6 +373,34 @@ function playBlip(ctxRef: { current: AudioContext | null }, freq: number, enable
   }
 }
 
+
+const INTRO_SCENES = [
+  {
+    bg: "/game/title-bg.jpg",
+    kicker: "CHRONIK DER KRONMARK · AKT I",
+    title: "EIN REICH AUS EISEN, ASCHE UND ALTEM LICHT",
+    body: "Die Reaktoren der alten Zitadellen glühen schwach unter dem Ruß. Zwischen zerborstenen Bastionen und verrosteten Relais kämpfen die letzten Häuser um jedes Feld.",
+  },
+  {
+    bg: "/game/combat-bg-ashfog.jpg",
+    kicker: "CHRONIK DER KRONMARK · AKT II",
+    title: "FÜRST CALDER RÜCKT VOR",
+    body: "Aus den Aschewüsten marschiert die eiserne Legion. Keine Verhandlung, kein Rückzug — wer die Provinz-Minen verliert, verhungert vor dem Winter.",
+  },
+  {
+    bg: "/game/forge-bg.jpg",
+    kicker: "CHRONIK DER KRONMARK · AKT III",
+    title: "SCHMIEDE, RUNEN & KOOP-BÜNDNIS",
+    body: "Präge Runen in gehärteten Stahl, treibe Handel mit wandernden Karawanen oder schmiede im 2-Spieler-Koop ein unzerbrechliches Bündnis gegen die Belagerung.",
+  },
+  {
+    bg: "/game/combat-bg-runestone.jpg",
+    kicker: "CHRONIK DER KRONMARK · BEREIT ZUM MARSCH",
+    title: "ÜBERNIMM DAS KOMMANDO",
+    body: "Rundenbasierte Härte. Jede Flanke, jede Fähigkeit und jeder Marschpunkt entscheidet über das Überleben deiner Festung.",
+  },
+] as const;
+
 export function Kronmark() {
   const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3));
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
@@ -428,6 +456,11 @@ export function Kronmark() {
   const [stance, setStance] = useState<Stance>("foe");
   const [coopMode, setCoopMode] = useState(false);
   const [coopFlash, setCoopFlash] = useState(false);
+  const [introOpen, setIntroOpen] = useState(false);
+  const [introIdx, setIntroIdx] = useState(0);
+  const [fastAnim, setFastAnim] = useState(false);
+  const [lastAutosaveAt, setLastAutosaveAt] = useState<string | null>(null);
+  const tabFocusRef = useRef<"hero" | "town">("hero");
   const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
   const [mapSize, setMapSize] = useState<number>(MAP_W);
   const zoomRef = useRef(1);
@@ -484,6 +517,48 @@ export function Kronmark() {
     setAmbient(active, Math.min(0.45, volume * 0.45), mode);
     return () => setAmbient(false, 0, "normal");
   }, [soundOn, ambientOn, volume, state.mode, state.day, state.seed]);
+
+  useEffect(() => {
+    const zone = soundOn && state.mode === "combat" ? (state.combat?.arenaMod ?? null) : null;
+    setBattleZone(zone, Math.min(0.38, volume * 0.38));
+    return () => setBattleZone(null, 0);
+  }, [soundOn, volume, state.mode, state.combat?.arenaMod]);
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem("kronmark-intro-seen")) {
+        setIntroOpen(true);
+        setIntroIdx(0);
+      }
+      const meta = getAutosaveMeta();
+      if (meta?.savedAt) {
+        const d = new Date(meta.savedAt);
+        setLastAutosaveAt(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!introOpen) return;
+    const t = window.setTimeout(() => {
+      if (introIdx < INTRO_SCENES.length - 1) {
+        setIntroIdx((i) => i + 1);
+      } else {
+        try { localStorage.setItem("kronmark-intro-seen", "1"); } catch {}
+        setIntroOpen(false);
+      }
+    }, 5200);
+    return () => window.clearTimeout(t);
+  }, [introOpen, introIdx]);
+
+  useEffect(() => {
+    if (state.mode === "map" && state.day >= 1) {
+      const now = new Date();
+      setLastAutosaveAt(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+    }
+  }, [state.day, state.turn, state.mode]);
 
   const sfx = (kind: SoundKind, override?: { enabled?: boolean; volume?: number; uiSfx?: boolean; combatSfx?: boolean }) => {
     playSound(kind, {
@@ -676,6 +751,43 @@ export function Kronmark() {
           camRef.current = nextCam;
         }
       }
+      if (e.key === "Escape") {
+        setIntroOpen((was) => {
+          if (was) {
+            try { localStorage.setItem("kronmark-intro-seen", "1"); } catch {}
+          }
+          return false;
+        });
+      }
+      if (document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
+        if ((e.key === " " || e.key === "Enter") && stateRef.current.mode === "handoff") {
+          e.preventDefault();
+          dispatch({ type: "seat" });
+          return;
+        }
+        if (e.key === "Tab" && stateRef.current.mode === "map") {
+          e.preventDefault();
+          const el = wrapRef.current;
+          if (el) {
+            const r = el.getBoundingClientRect();
+            const st = stateRef.current;
+            const ownTown = st.towns.find((t) => t.owner === st.turn);
+            const focusTown = tabFocusRef.current === "hero" && ownTown;
+            tabFocusRef.current = focusTown ? "town" : "hero";
+            const pt = focusTown && ownTown
+              ? cameraOn(ownTown.x, ownTown.y, r.width, r.height)
+              : cameraOn(st.players[st.turn].hero.x, st.players[st.turn].hero.y, r.width, r.height);
+            if (smoothAnimRef.current) camTargetRef.current = pt;
+            else {
+              camTargetRef.current = null;
+              camRef.current = pt;
+            }
+          }
+          return;
+        }
+        if (e.key === "1") setFastAnim(false);
+        if (e.key === "2") setFastAnim(true);
+      }
       if (e.key === "Enter" && stateRef.current.mode === "map") dispatch({ type: "end" });
       const dir =
         e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : e.key === "ArrowDown" ? [0, 1] : null;
@@ -826,8 +938,8 @@ export function Kronmark() {
         </button>
         <div className="absolute top-24 right-3 z-40 flex flex-col gap-2">
           <button
-            className="btn btn-tiny"
-            title="Kamera auf eigenen Helden zentrieren (Pos1)"
+            className={`btn btn-tiny ${player.hero.mp > 0 && state.mode === "map" ? "border-sky-400/75 text-sky-200" : ""}`}
+            title="Kamera auf eigenen Helden zentrieren (Pos1 / Tab)"
             disabled={state.mode === "title"}
             onClick={() => {
               const w = wrapRef.current?.clientWidth ?? 900;
@@ -838,7 +950,7 @@ export function Kronmark() {
               sfx("click");
             }}
           >
-            Held
+            Held · {player.hero.mp} MP
           </button>
           <button
             className={`btn btn-tiny ${state.towns.some((t) => t.owner === state.turn && !t.builtToday) ? "btn-primary" : ""}`}
@@ -874,9 +986,24 @@ export function Kronmark() {
           <button className={`btn btn-tiny ${yieldLens ? "btn-primary" : ""}`} title="Ertrags-Linse umschalten (Taste Y)" onClick={() => setYieldLens((v) => !v)}>
             {yieldLens ? "Erträge an" : "Erträge aus"}
           </button>
+          <button
+            className={`btn btn-tiny ${fastAnim ? "btn-primary" : ""}`}
+            title="Kampf- & Animations-Tempo umschalten (Tasten 1 / 2)"
+            onClick={() => { sfx("click"); setFastAnim((v) => !v); }}
+          >
+            {fastAnim ? "⚡ Tempo 2×" : "Tempo 1×"}
+          </button>
           <button className="btn btn-tiny" onClick={() => setMenu((v) => !v)}>
             {menu ? "Leiste zu" : "Leiste auf"}
           </button>
+          {lastAutosaveAt && state.mode !== "title" && (
+            <span
+              className="rounded border border-gold-dim/40 bg-ink/85 px-2 py-0.5 text-center text-[10px] text-muted"
+              title="Letzte automatische Sicherung"
+            >
+              💾 {lastAutosaveAt}
+            </span>
+          )}
           <button
             className="btn btn-tiny"
             onClick={() => {
@@ -1064,6 +1191,71 @@ export function Kronmark() {
             </div>
           </div>
         )}
+        {introOpen && (() => {
+          const sc = INTRO_SCENES[introIdx] ?? INTRO_SCENES[0];
+          const closeIntro = () => {
+            try { localStorage.setItem("kronmark-intro-seen", "1"); } catch {}
+            sfx("transition");
+            setIntroOpen(false);
+          };
+          const nextScene = () => {
+            sfx("transition");
+            if (introIdx < INTRO_SCENES.length - 1) setIntroIdx((i) => i + 1);
+            else closeIntro();
+          };
+          return (
+            <div
+              className="fixed inset-0 z-[95] flex flex-col justify-between overflow-hidden bg-black p-6 sm:p-10"
+              onClick={nextScene}
+            >
+              <div
+                key={introIdx}
+                className="intro-kenburns pointer-events-none absolute inset-0 bg-cover bg-center opacity-55"
+                style={{ backgroundImage: `url("${sc.bg}")` }}
+              />
+              <div
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    "radial-gradient(circle at 50% 40%, rgba(10,7,12,0.28) 0%, rgba(5,3,7,0.92) 85%), repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0px, rgba(255,255,255,0.018) 1px, transparent 1px, transparent 3px)",
+                }}
+              />
+              <div className="relative z-10 flex items-center justify-between gap-3">
+                <span className="text-[11px] font-semibold tracking-[0.26em] text-gold/90 uppercase">
+                  {sc.kicker}
+                </span>
+                <button
+                  className="btn btn-tiny border-gold/60 bg-black/75 text-parchment"
+                  onClick={(e) => { e.stopPropagation(); closeIntro(); }}
+                >
+                  Überspringen (Esc)
+                </button>
+              </div>
+              <div key={`txt-${introIdx}`} className="intro-text-in relative z-10 mx-auto max-w-2xl text-center">
+                <h1 className="font-display text-2xl tracking-[0.08em] text-parchment drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)] sm:text-4xl">
+                  {sc.title}
+                </h1>
+                <div className="mx-auto my-3 h-px w-32 bg-gradient-to-r from-transparent via-gold/80 to-transparent" />
+                <p className="text-sm leading-relaxed text-parchment/90 sm:text-base">
+                  {sc.body}
+                </p>
+              </div>
+              <div className="relative z-10 flex items-center justify-between gap-4">
+                <div className="flex gap-2">
+                  {INTRO_SCENES.map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`h-1.5 rounded-full transition-all ${idx === introIdx ? "w-8 bg-gold" : idx < introIdx ? "w-4 bg-gold/50" : "w-4 bg-white/20"}`}
+                    />
+                  ))}
+                </div>
+                <span className="text-xs text-muted">
+                  Klicken für weiter · {introIdx + 1}/{INTRO_SCENES.length}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
         {state.mode === "title" && (
           <div
             className="absolute inset-0 flex items-center justify-center overflow-auto bg-ink bg-cover bg-center p-3 sm:p-5"
@@ -1285,6 +1477,24 @@ export function Kronmark() {
                       </div>
                     </div>
                   </div>
+                  <div className="mt-2 flex items-center gap-3 rounded border border-gold-dim/45 bg-black/55 p-2.5">
+                    <img
+                      src={`/game/faction-${startFaction}.jpg`}
+                      alt={PLAYABLE_FACTIONS[startFaction].name}
+                      className="h-14 w-14 rounded border border-gold/60 object-cover shadow-[0_0_12px_rgba(0,0,0,0.9)]"
+                    />
+                    <div className="min-w-0 flex-1 text-left text-xs">
+                      <p className="truncate font-display text-sm text-gold">
+                        {heroSigil} {heroNameInput.trim() || "Kommandant der Mark"} · {PLAYABLE_FACTIONS[startFaction].name}
+                      </p>
+                      <p className="truncate text-parchment/90">
+                        Herkunft: {HERO_ORIGINS[startOrigin].name} · {coopMode ? "🤝 2-Spieler-Koop gegen Fürst Calder" : "⚔ 1v1 Hotseat"}
+                      </p>
+                      <p className="truncate text-[11px] text-muted">
+                        Merkmale: {startTraits.length ? startTraits.map((t) => HERO_TRAITS[t].name).join(", ") : "Keine gewählt"}
+                      </p>
+                    </div>
+                  </div>
                   <div className="mt-2 flex flex-wrap gap-2 border-t border-gold-dim/30 pt-3">
                     <button
                       className="btn btn-primary"
@@ -1307,6 +1517,16 @@ export function Kronmark() {
                       }}
                     >
                       ⚔ Feldzug beginnen
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        sfx("calderDrum");
+                        setIntroIdx(0);
+                        setIntroOpen(true);
+                      }}
+                    >
+                      ▶ Intro
                     </button>
                     <button className="btn" onClick={() => setShowMainMenu(true)}>
                       ☰ Hauptmenü

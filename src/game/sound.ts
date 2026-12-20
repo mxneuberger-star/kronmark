@@ -3,6 +3,8 @@ export interface SoundSettings {
   volume: number; // 0..1
   uiSfx?: boolean;
   combatSfx?: boolean;
+  chainHops?: number;
+  playerIndex?: number;
 }
 
 export type SoundKind =
@@ -67,6 +69,13 @@ export type SoundKind =
   | "freeze"
   | "coopPing"
   | "coopTransfer"
+  | "oilbarrel"
+  | "waterbarrel"
+  | "chainlightning"
+  | "pillar"
+  | "turnswitch"
+  | "mapping"
+  | "transfer"
   | "error";
 
 export const SOUND_KINDS: readonly SoundKind[] = [
@@ -76,7 +85,7 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
   "season", "tribute", "provoke", "burn", "bleed",
   "branch", "altar", "crypt", "caravan", "mercenary",
-  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "error",
+  "ritual", "curse", "relicforge", "boss", "siegehorn", "hover", "transition", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "rune", "merchant", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "coopPing", "coopTransfer", "oilbarrel", "waterbarrel", "chainlightning", "pillar", "turnswitch", "mapping", "transfer", "error",
 ] as const;
 
 let ctx: AudioContext | null = null;
@@ -107,6 +116,103 @@ function getNoiseBuffer(audio: AudioContext): AudioBuffer {
   return buf;
 }
 
+// ── 3-Bus-Mixer, Master-Limiter & Voice-Cap (Anti-Clipping für Kettenreaktionen) ──
+let buses: { sfx: GainNode; ui: GainNode; amb: GainNode; master: GainNode } | null = null;
+let busesCtx: AudioContext | null = null;
+let activeVoices = 0;
+const MAX_ACTIVE_VOICES = 24;
+
+function getBus(audio: AudioContext, kind: "sfx" | "ui" | "amb"): AudioNode {
+  if (!buses || busesCtx !== audio) {
+    const limiter = audio.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.25;
+    const master = audio.createGain();
+    master.gain.value = 0.9;
+    master.connect(limiter);
+    limiter.connect(audio.destination);
+    const mk = (g: number) => {
+      const n = audio.createGain();
+      n.gain.value = g;
+      n.connect(master);
+      return n;
+    };
+    buses = { sfx: mk(1.0), ui: mk(0.8), amb: mk(1.0), master };
+    busesCtx = audio;
+  }
+  return buses[kind];
+}
+
+function duckAmbient(audio: AudioContext, depth: number, holdSec: number) {
+  if (!buses) return;
+  const now = audio.currentTime;
+  buses.amb.gain.cancelScheduledValues(now);
+  buses.amb.gain.setTargetAtTime(depth, now, 0.03);
+  buses.amb.gain.setTargetAtTime(1.0, now + holdSec, 0.6);
+}
+
+const jit = (x: number, p: number) => x * (1 + (Math.random() * 2 - 1) * p);
+
+const lastHits = new Map<SoundKind, number[]>();
+const lastPlayTime = new Map<SoundKind, number>();
+const KIND_COOLDOWN: Partial<Record<SoundKind, number>> = {
+  oilbarrel: 0.09,
+  pillar: 0.15,
+  shatterObj: 0.15,
+  waterbarrel: 0.06,
+  splash: 0.06,
+  steam: 0.12,
+  hover: 0.04,
+  click: 0.04,
+};
+
+function chainFactor(audio: AudioContext, kind: SoundKind): number {
+  const now = audio.currentTime;
+  const arr = (lastHits.get(kind) ?? []).filter((t) => now - t < 0.4);
+  arr.push(now);
+  lastHits.set(kind, arr);
+  return Math.max(0.25, Math.pow(0.7, arr.length - 1));
+}
+
+function noiseSweep(
+  audio: AudioContext,
+  duration: number,
+  gainPeak: number,
+  filterType: BiquadFilterType,
+  fromHz: number,
+  toHz: number,
+  q = 1.0,
+  delay = 0,
+  attack = 0.015,
+  busKind: "sfx" | "ui" = "sfx"
+) {
+  if (activeVoices >= MAX_ACTIVE_VOICES && gainPeak < 0.085) return;
+  const now = audio.currentTime + delay;
+  const src = audio.createBufferSource();
+  src.buffer = getNoiseBuffer(audio);
+  src.loop = true;
+  src.playbackRate.value = 0.9 + Math.random() * 0.2;
+  const filter = audio.createBiquadFilter();
+  filter.type = filterType;
+  filter.frequency.setValueAtTime(fromHz, now);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(30, toHz), now + duration);
+  filter.Q.setValueAtTime(q, now);
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(Math.max(0.0001, gainPeak), now + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(getBus(audio, busKind));
+  activeVoices++;
+  src.onended = () => { activeVoices = Math.max(0, activeVoices - 1); };
+  src.start(now);
+  src.stop(now + duration + 0.02);
+}
+
 function tone(
   audio: AudioContext,
   freq: number,
@@ -115,8 +221,10 @@ function tone(
   type: OscillatorType = "triangle",
   delay = 0,
   endFreq?: number,
-  cutoffHz = 1800
+  cutoffHz = 1800,
+  busKind: "sfx" | "ui" = "sfx"
 ) {
+  if (activeVoices >= MAX_ACTIVE_VOICES && gainPeak < 0.085) return;
   const now = audio.currentTime + delay;
   const osc = audio.createOscillator();
   const filter = audio.createBiquadFilter();
@@ -134,7 +242,9 @@ function tone(
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
   osc.connect(filter);
   filter.connect(gain);
-  gain.connect(audio.destination);
+  gain.connect(getBus(audio, busKind));
+  activeVoices++;
+  osc.onended = () => { activeVoices = Math.max(0, activeVoices - 1); };
   osc.start(now);
   osc.stop(now + duration + 0.03);
 }
@@ -146,8 +256,10 @@ function noiseBurst(
   filterType: BiquadFilterType,
   freqHz: number,
   q = 1.4,
-  delay = 0
+  delay = 0,
+  busKind: "sfx" | "ui" = "sfx"
 ) {
+  if (activeVoices >= MAX_ACTIVE_VOICES && gainPeak < 0.085) return;
   const now = audio.currentTime + delay;
   const src = audio.createBufferSource();
   src.buffer = getNoiseBuffer(audio);
@@ -161,12 +273,14 @@ function noiseBurst(
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(audio.destination);
+  gain.connect(getBus(audio, busKind));
+  activeVoices++;
+  src.onended = () => { activeVoices = Math.max(0, activeVoices - 1); };
   src.start(now);
   src.stop(now + duration + 0.02);
 }
 
-const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale"]);
+const COMBAT_SOUNDS = new Set<SoundKind>(["hit", "crit", "kill", "shatter", "spell", "wait", "ward", "morale", "ability", "flank", "shieldwall", "flankblock", "dotTick", "calderDrum", "ignite", "splash", "electrify", "shatterObj", "steam", "freeze", "oilbarrel", "waterbarrel", "chainlightning", "pillar"]);
 
 /**
  * Grimdark / Diablo- & Warhammer-40k-inspiriertes Layer-Klangprofil:
@@ -180,6 +294,12 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
 
   const audio = getAudioContext();
   if (!audio) return;
+  const cd = KIND_COOLDOWN[kind];
+  if (cd) {
+    const prev = lastPlayTime.get(kind) ?? -999;
+    if (audio.currentTime - prev < cd) return;
+    lastPlayTime.set(kind, audio.currentTime);
+  }
   const v = Math.min(1, Math.max(0, settings.volume)) * 0.28;
 
   switch (kind) {
@@ -494,6 +614,76 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 659, 0.09, v * 0.48, "triangle", 0, 880, 2800);
       tone(audio, 988, 0.14, v * 0.48, "sine", 0.06, 1318, 3400);
       break;
+    case "oilbarrel": {
+      const c = chainFactor(audio, kind);
+      const w = v * c;
+      noiseBurst(audio, 0.05, w * 0.75, "highpass", 2600, 0.8);
+      noiseSweep(audio, 0.9, w * 0.55, "lowpass", jit(2400, 0.08), 180, 0.9);
+      tone(audio, jit(70, 0.07), 0.55, w * 0.9, "sine", 0, 28, 300);
+      tone(audio, jit(140, 0.08), 0.3, w * 0.5, "sawtooth", 0.005, 45, 700);
+      for (const d of [0.35, 0.55, 0.8]) {
+        noiseBurst(audio, 0.12, w * 0.12, "bandpass", jit(1400, 0.3), 1.6, d + (Math.random() * 2 - 1) * 0.06);
+      }
+      duckAmbient(audio, 0.45, 1.1);
+      break;
+    }
+    case "waterbarrel": {
+      const c = chainFactor(audio, kind);
+      const w = v * c;
+      tone(audio, jit(180, 0.08), 0.08, w * 0.55, "triangle", 0, 75, 950);
+      noiseSweep(audio, 0.48, w * 0.52, "bandpass", jit(1450, 0.1), 420, 1.2, 0.02);
+      noiseBurst(audio, 0.22, w * 0.25, "highpass", 2100, 1.0, 0.08);
+      break;
+    }
+    case "chainlightning": {
+      const hops = Math.min(6, Math.max(1, settings.chainHops ?? 3));
+      tone(audio, 220, 0.25, v * 0.25, "sawtooth", 0, 880, 2400);
+      noiseBurst(audio, 0.2, v * 0.12, "bandpass", 3000, 4);
+      let t = 0.22;
+      for (let k = 0; k < hops; k++) {
+        const g = Math.pow(0.82, k);
+        const p = Math.pow(1.06, k);
+        noiseBurst(audio, 0.04, v * 0.7 * g, "highpass", 3000 * p, 0.9, t);
+        tone(audio, 1760 * p, 0.09, v * 0.35 * g, "square", t, 220 * p, 5000);
+        noiseBurst(audio, 0.12, v * 0.25 * g, "bandpass", 2200 * p, 6, t + 0.01);
+        if (k === 0 || k === hops - 1) tone(audio, 58, 0.4, v * 0.6, "sawtooth", t, 36, 260);
+        t += Math.max(0.07, 0.11 * Math.pow(0.92, k)) + Math.random() * 0.025;
+      }
+      duckAmbient(audio, 0.45, t + 0.3);
+      break;
+    }
+    case "pillar": {
+      const c = chainFactor(audio, kind);
+      const w = v * c;
+      tone(audio, jit(92, 0.07), 0.34, w * 0.85, "sawtooth", 0, 34, 480);
+      noiseSweep(audio, 0.52, w * 0.6, "lowpass", jit(1500, 0.1), 220, 1.0, 0.01);
+      for (const d of [0.16, 0.28, 0.42]) {
+        noiseBurst(audio, 0.09, w * 0.24, "bandpass", jit(820, 0.25), 1.5, d);
+      }
+      duckAmbient(audio, 0.45, 0.65);
+      break;
+    }
+    case "turnswitch": {
+      const off = [0, 3, 5, 7][settings.playerIndex ?? 0] ?? 0;
+      const b = 146.8 * Math.pow(2, off / 12);
+      tone(audio, b, 0.22, v * 0.5, "sawtooth", 0, b, 900, "ui");
+      tone(audio, b * 1.189, 0.22, v * 0.42, "triangle", 0.09, undefined, 1400, "ui");
+      tone(audio, b * 1.498, 0.4, v * 0.45, "triangle", 0.18, undefined, 1700, "ui");
+      tone(audio, b * 2, 0.45, v * 0.18, "sine", 0.18, undefined, 2400, "ui");
+      noiseBurst(audio, 0.05, v * 0.12, "bandpass", 2400, 2.0, 0.18, "ui");
+      duckAmbient(audio, 0.7, 0.7);
+      break;
+    }
+    case "mapping":
+      tone(audio, 880, 0.1, v * 0.45, "sine", 0, 1175, 3200, "ui");
+      tone(audio, 1318, 0.16, v * 0.38, "triangle", 0.07, 1568, 3400, "ui");
+      break;
+    case "transfer":
+      tone(audio, 523.3, 0.09, v * 0.4, "triangle", 0, undefined, 2200, "ui");
+      tone(audio, 659.3, 0.09, v * 0.38, "triangle", 0.07, undefined, 2400, "ui");
+      tone(audio, 784, 0.28, v * 0.42, "sine", 0.14, 830, 2500, "ui");
+      noiseBurst(audio, 0.04, v * 0.12, "highpass", 3200, 1.2, 0.14, "ui");
+      break;
     case "victory":
       tone(audio, 147, 0.18, v * 0.85, "sawtooth", 0, 147, 980);
       tone(audio, 220, 0.18, v * 0.8, "triangle", 0.14, 220, 1300);
@@ -540,9 +730,235 @@ export function setAmbient(enabled: boolean, volume = 0.25, mode: "normal" | "bl
     osc1.connect(filter);
     osc2.connect(filter);
     filter.connect(gain);
-    gain.connect(audio.destination);
+    gain.connect(getBus(audio, "amb"));
     osc1.start();
     osc2.start();
     ambientNodes = { osc1, osc2, gain };
+  } catch {}
+}
+
+// ── 5 Kampfgebiet-Ambient-Drones (Fade-in 3 s, Crossfade 4 s, Fade-out 2 s) ──
+export type BattleZone = "ruinen" | "blutboden" | "runenstein" | "anhoehe" | "aschenebel";
+export type ArenaZoneInput = BattleZone | "ruins" | "bloodground" | "runestone" | "highground" | "ashfog";
+
+const ARENA_ALIAS: Record<ArenaZoneInput, BattleZone> = {
+  ruinen: "ruinen",
+  ruins: "ruinen",
+  blutboden: "blutboden",
+  bloodground: "blutboden",
+  runenstein: "runenstein",
+  runestone: "runenstein",
+  anhoehe: "anhoehe",
+  highground: "anhoehe",
+  aschenebel: "aschenebel",
+  ashfog: "aschenebel",
+};
+
+interface DroneOsc {
+  type: OscillatorType;
+  freq: number;
+  gain: number;
+  detune?: number;
+  lfo?: { rate: number; depth: number; target: "detune" | "gain" };
+}
+interface DroneNoise {
+  type: BiquadFilterType;
+  freq: number;
+  q: number;
+  gain: number;
+  lfo?: { rate: number; depth: number; target: "freq" | "gain" };
+}
+interface DronePreset {
+  factor: number;
+  cutoff: number;
+  q: number;
+  cutoffLfo?: { rate: number; depth: number };
+  ampLfo?: { rate: number; depth: number };
+  oscs: DroneOsc[];
+  noise: DroneNoise[];
+}
+
+export const DRONE_PRESETS: Record<BattleZone, DronePreset> = {
+  ruinen: {
+    factor: 1.0, cutoff: 240, q: 0.9, cutoffLfo: { rate: 0.071, depth: 40 },
+    oscs: [
+      { type: "sine", freq: 55.0, gain: 0.55 },
+      { type: "triangle", freq: 82.4, gain: 0.35, detune: -7, lfo: { rate: 0.043, depth: 6, target: "detune" } },
+      { type: "sine", freq: 110.0, gain: 0.15, detune: 5 },
+    ],
+    noise: [{ type: "bandpass", freq: 420, q: 0.7, gain: 0.06, lfo: { rate: 0.031, depth: 0.03, target: "gain" } }],
+  },
+  blutboden: {
+    factor: 0.95, cutoff: 200, q: 1.6, cutoffLfo: { rate: 0.057, depth: 35 }, ampLfo: { rate: 0.9, depth: 0.12 },
+    oscs: [
+      { type: "sawtooth", freq: 49.0, gain: 0.4 },
+      { type: "sawtooth", freq: 51.9, gain: 0.25, detune: 3 },
+      { type: "sine", freq: 24.5, gain: 0.3 },
+    ],
+    noise: [{ type: "lowpass", freq: 180, q: 1.0, gain: 0.05 }],
+  },
+  runenstein: {
+    factor: 0.85, cutoff: 700, q: 0.7,
+    oscs: [
+      { type: "sine", freq: 65.4, gain: 0.45 },
+      { type: "sine", freq: 98.0, gain: 0.3 },
+      { type: "triangle", freq: 155.6, gain: 0.12, lfo: { rate: 0.067, depth: 9, target: "detune" } },
+      { type: "sine", freq: 523.3, gain: 0.0125, lfo: { rate: 0.11, depth: 0.0125, target: "gain" } },
+    ],
+    noise: [],
+  },
+  anhoehe: {
+    factor: 0.9, cutoff: 320, q: 0.8,
+    oscs: [
+      { type: "triangle", freq: 73.4, gain: 0.4 },
+      { type: "sine", freq: 110.0, gain: 0.25 },
+      { type: "sine", freq: 146.8, gain: 0.1, detune: 4 },
+    ],
+    noise: [{ type: "bandpass", freq: 800, q: 0.5, gain: 0.12, lfo: { rate: 0.09, depth: 350, target: "freq" } }],
+  },
+  aschenebel: {
+    factor: 0.9, cutoff: 170, q: 1.1, cutoffLfo: { rate: 0.049, depth: 30 },
+    oscs: [
+      { type: "sawtooth", freq: 41.2, gain: 0.35 },
+      { type: "triangle", freq: 61.7, gain: 0.25, detune: -9 },
+      { type: "sine", freq: 87.3, gain: 0.08 },
+    ],
+    noise: [
+      { type: "highpass", freq: 2200, q: 0.7, gain: 0.015, lfo: { rate: 0.6, depth: 0.01, target: "gain" } },
+      { type: "lowpass", freq: 300, q: 0.7, gain: 0.08 },
+    ],
+  },
+};
+
+interface ActiveDrone {
+  zone: BattleZone;
+  gain: GainNode;
+  stoppers: Array<() => void>;
+}
+let activeDrone: ActiveDrone | null = null;
+
+export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void {
+  if (typeof window === "undefined") return;
+  const audio = getAudioContext();
+  if (!audio) return;
+  const now = audio.currentTime;
+
+  const targetZone = zone ? ARENA_ALIAS[zone] : null;
+  if (activeDrone && activeDrone.zone === targetZone && targetZone) {
+    const preset = DRONE_PRESETS[targetZone];
+    const targetGain = Math.max(0.01, Math.min(0.12, volume * 0.08)) * preset.factor;
+    activeDrone.gain.gain.setTargetAtTime(targetGain, now, 0.5);
+    return;
+  }
+
+  if (activeDrone) {
+    const old = activeDrone;
+    activeDrone = null;
+    try {
+      old.gain.gain.cancelScheduledValues(now);
+      old.gain.gain.setTargetAtTime(0.0001, now, targetZone ? 1.2 : 0.6);
+      setTimeout(() => {
+        for (const fn of old.stoppers) {
+          try { fn(); } catch {}
+        }
+        try { old.gain.disconnect(); } catch {}
+      }, targetZone ? 5000 : 2600);
+    } catch {}
+  }
+
+  if (!targetZone || volume <= 0) return;
+
+  try {
+    const preset = DRONE_PRESETS[targetZone];
+    const stoppers: Array<() => void> = [];
+    const droneGain = audio.createGain();
+    const targetGain = Math.max(0.01, Math.min(0.12, volume * 0.08)) * preset.factor;
+    droneGain.gain.setValueAtTime(0.0001, now);
+    droneGain.gain.setTargetAtTime(targetGain, now, 1.0);
+    droneGain.connect(getBus(audio, "amb"));
+
+    const masterFilter = audio.createBiquadFilter();
+    masterFilter.type = "lowpass";
+    masterFilter.frequency.setValueAtTime(preset.cutoff, now);
+    masterFilter.Q.setValueAtTime(preset.q, now);
+    masterFilter.connect(droneGain);
+
+    if (preset.cutoffLfo) {
+      const lfo = audio.createOscillator();
+      const lfoGain = audio.createGain();
+      lfo.type = "sine";
+      lfo.frequency.value = preset.cutoffLfo.rate;
+      lfoGain.gain.value = preset.cutoffLfo.depth;
+      lfo.connect(lfoGain);
+      lfoGain.connect(masterFilter.frequency);
+      lfo.start(now);
+      stoppers.push(() => lfo.stop());
+    }
+
+    if (preset.ampLfo) {
+      const lfo = audio.createOscillator();
+      const lfoGain = audio.createGain();
+      lfo.type = "sine";
+      lfo.frequency.value = preset.ampLfo.rate;
+      lfoGain.gain.value = targetGain * preset.ampLfo.depth;
+      lfo.connect(lfoGain);
+      lfoGain.connect(droneGain.gain);
+      lfo.start(now);
+      stoppers.push(() => lfo.stop());
+    }
+
+    for (const o of preset.oscs) {
+      const osc = audio.createOscillator();
+      const g = audio.createGain();
+      osc.type = o.type;
+      osc.frequency.value = o.freq;
+      if (o.detune != null) osc.detune.value = o.detune;
+      g.gain.value = o.gain;
+      if (o.lfo) {
+        const lfo = audio.createOscillator();
+        const lg = audio.createGain();
+        lfo.type = "sine";
+        lfo.frequency.value = o.lfo.rate;
+        lg.gain.value = o.lfo.depth;
+        lfo.connect(lg);
+        lg.connect(o.lfo.target === "detune" ? osc.detune : g.gain);
+        lfo.start(now);
+        stoppers.push(() => lfo.stop());
+      }
+      osc.connect(g);
+      g.connect(masterFilter);
+      osc.start(now);
+      stoppers.push(() => osc.stop());
+    }
+
+    for (const n of preset.noise) {
+      const src = audio.createBufferSource();
+      src.buffer = getNoiseBuffer(audio);
+      src.loop = true;
+      const f = audio.createBiquadFilter();
+      f.type = n.type;
+      f.frequency.value = n.freq;
+      f.Q.value = n.q;
+      const g = audio.createGain();
+      g.gain.value = n.gain;
+      if (n.lfo) {
+        const lfo = audio.createOscillator();
+        const lg = audio.createGain();
+        lfo.type = "sine";
+        lfo.frequency.value = n.lfo.rate;
+        lg.gain.value = n.lfo.depth;
+        lfo.connect(lg);
+        lg.connect(n.lfo.target === "freq" ? f.frequency : g.gain);
+        lfo.start(now);
+        stoppers.push(() => lfo.stop());
+      }
+      src.connect(f);
+      f.connect(g);
+      g.connect(droneGain);
+      src.start(now);
+      stoppers.push(() => src.stop());
+    }
+
+    activeDrone = { zone: targetZone, gain: droneGain, stoppers };
   } catch {}
 }
