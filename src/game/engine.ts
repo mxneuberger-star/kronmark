@@ -2474,10 +2474,11 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     afterPlayerArmy = [];
   } else {
     const retreated = armyOf(c.units, 0)
-      .map((s) => ({ ...s, count: Math.floor(s.count * 0.7) }))
+      .map((s) => ({ ...s, count: Math.floor(s.count * FLEE_SPEC.retainRatio) }))
       .filter((s) => s.count > 0);
     afterPlayerArmy = retreated;
-    g.players[me].hero.army = retreated.length > 0 ? retreated : [{ unitId: "pike", count: 4 }];
+    g.players[me].hero.army =
+      retreated.length > 0 ? retreated : [{ unitId: FLEE_SPEC.fallbackUnitId, count: FLEE_SPEC.fallbackCount }];
     g.players[me].hero.x = c.standX;
     g.players[me].hero.y = c.standY;
     pushLog(g, `${g.players[me].hero.name} bricht den Kampf ab.`);
@@ -4281,11 +4282,84 @@ export function aiStrike(state: Game): Game {
   }
 }
 
+export const FLEE_SPEC = {
+  /** Anteil jeder überlebenden Truppe, der den Rückzug übersteht (Math.floor(count * retainRatio)). */
+  retainRatio: 0.7,
+  /** Notfall-Resttruppe, falls alle Stapel beim Rückzug auf 0 fallen. */
+  fallbackUnitId: "pike" as const,
+  fallbackCount: 4,
+} as const;
+
+export interface FleePreviewResult {
+  /** Immer true im aktiven Kampf (fleeCombat ist jederzeit möglich). */
+  allowed: boolean;
+  /** Überlebende Heldenarmee nach dem Rückzug (inkl. Notfall-Piken, falls alle Stapel auf 0 fallen). */
+  survivingArmy: Stack[];
+  /** true, wenn alle Stapel beim Rückzug auf 0 fallen und die Notfall-Resttruppe greift. */
+  usedFallbackArmy: boolean;
+  /** Verluste ausschließlich durch den 30-%-Rückzugsabzug (bezogen auf aktuell lebende Stapel). */
+  retreatLosses: CombatSummaryLoss[];
+  /** Summe der durch den Rückzug selbst verlorenen Einheiten. */
+  retreatLossesTotal: number;
+  /** Gesamtverluste des Spielers seit Kampfbeginn (identisch zu lastCombatSummary.playerLosses). */
+  totalPlayerLosses: CombatSummaryLoss[];
+  /** Verluste des Gegners seit Kampfbeginn (identisch zu lastCombatSummary.enemyLosses). */
+  enemyLosses: CombatSummaryLoss[];
+  /** true bei Belagerung oder Fürst Calder (Gegnerverluste bleiben dauerhaft bestehen). */
+  enemyLossesPersist: boolean;
+  /** Kartenkoordinaten, auf die der Held zurückweicht (identisch zu hero.x / hero.y nach fleeCombat). */
+  returnPos: { x: number; y: number };
+  /** Gesamtzahl der Einheiten des Helden nach dem Rückzug. */
+  survivingUnitsTotal: number;
+  /** Knappe deutsche Zusammenfassung für Tooltip/Bestätigung. */
+  summaryDe: string;
+}
+
 export function fleeCombat(state: Game): Game {
   if (state.mode !== "combat") return state;
   const g = cloneGame(state);
   finishCombat(g, "flee");
   return g;
+}
+
+/** Deterministische, pure Vorschau für fleeCombat(). Single Source of Truth: simuliert fleeCombat() auf einer Kopie. Garantiert fleePreview() === fleeCombat(). */
+export function fleePreview(state: Game): FleePreviewResult | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const me = state.turn;
+  const c0 = state.combat;
+  const after = fleeCombat(state);
+  const summary = after.lastCombatSummary;
+  if (!summary) return null;
+  const currentArmy = armyOf(c0.units, 0);
+  const retreated = currentArmy
+    .map((s) => ({ ...s, count: Math.floor(s.count * FLEE_SPEC.retainRatio) }))
+    .filter((s) => s.count > 0);
+  const usedFallbackArmy = retreated.length === 0;
+  const survivingArmy = after.players[me].hero.army.map((s) => ({ ...s }));
+  const retreatLosses = diffArmyLosses(currentArmy, retreated);
+  const retreatLossesTotal = retreatLosses.reduce((sum, l) => sum + l.lost, 0);
+  const totalPlayerLosses = summary.playerLosses.map((l) => ({ ...l }));
+  const enemyLosses = summary.enemyLosses.map((l) => ({ ...l }));
+  const enemyLossesPersist = c0.kind === "siege" || (c0.kind === "lord" && Boolean(state.lord));
+  const returnPos = { x: after.players[me].hero.x, y: after.players[me].hero.y };
+  const survivingUnitsTotal = survivingArmy.reduce((sum, s) => sum + s.count, 0);
+  const persistNote = enemyLossesPersist && enemyLosses.length > 0 ? " · Feindverluste bleiben" : "";
+  const summaryDe = usedFallbackArmy
+    ? `Rückzug: −${retreatLossesTotal} Mann · Nottruppe ${FLEE_SPEC.fallbackCount} ${UNITS[FLEE_SPEC.fallbackUnitId].name} · Feld (${returnPos.x},${returnPos.y})${persistNote}`
+    : `Rückzug: −${retreatLossesTotal} Mann · ${survivingUnitsTotal} verbleiben · Feld (${returnPos.x},${returnPos.y})${persistNote}`;
+  return {
+    allowed: true,
+    survivingArmy,
+    usedFallbackArmy,
+    retreatLosses,
+    retreatLossesTotal,
+    totalPlayerLosses,
+    enemyLosses,
+    enemyLossesPersist,
+    returnPos,
+    survivingUnitsTotal,
+    summaryDe,
+  };
 }
 
 export interface GearLine {

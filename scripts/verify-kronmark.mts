@@ -23,6 +23,9 @@ import {
   getCalderBossBonuses,
   waitTurn,
   waitPreview,
+  FLEE_SPEC,
+  fleeCombat,
+  fleePreview,
   activeUnit,
   aiStrike,
   aiEvaluateTarget,
@@ -9409,6 +9412,130 @@ function totalHp(u: Combatant) {
   check("Warte-Vorschau = waitTurn (niemand sonst zieht -> nicht erlaubt, gleicher Grund)", !ps.allowed && ps.reasonDe === as.note && !as.combat!.units[0].waited, JSON.stringify(ps));
   const m = startMapGame();
   check("Warte-Vorschau: außerhalb des Kampfes null", waitPreview(m) === null);
+}
+
+// Rückzugs-Vorschau: fleePreview() === fleeCombat()
+{
+  // 1. Standard-Rückzug (Monsterkampf): pure, deterministisch & 100 % Parität zu fleeCombat
+  const g = startMapGame();
+  g.mode = "combat";
+  const c = makeCombat([makeUnit(0, "pike", 10), makeUnit(0, "bow", 3), makeUnit(1, "wolf", 6)], [0, 1, 2]);
+  c.kind = "monster";
+  c.standX = 2;
+  c.standY = 3;
+  c.initialPlayerArmy = [{ unitId: "pike", count: 12 }, { unitId: "bow", count: 4 }];
+  c.initialEnemyArmy = [{ unitId: "wolf", count: 8 }];
+  g.combat = c;
+  const snap = JSON.stringify(g);
+  const p = fleePreview(g)!;
+  const a = fleeCombat(g);
+  check(
+    "Rückzugs-Vorschau: pure (Zustand unverändert) & deterministisch",
+    JSON.stringify(g) === snap && JSON.stringify(fleePreview(g)) === JSON.stringify(p),
+  );
+  check(
+    "Rückzugs-Vorschau = fleeCombat (Armee, 30-%-Abzug, Gesamtverluste, Rückkehrfeld, keine Persistenz)",
+    p.allowed &&
+      !p.usedFallbackArmy &&
+      p.retreatLossesTotal === 4 &&
+      p.survivingUnitsTotal === 9 &&
+      JSON.stringify(p.survivingArmy) === JSON.stringify(a.players[0].hero.army) &&
+      JSON.stringify(p.totalPlayerLosses) === JSON.stringify(a.lastCombatSummary!.playerLosses) &&
+      JSON.stringify(p.enemyLosses) === JSON.stringify(a.lastCombatSummary!.enemyLosses) &&
+      p.returnPos.x === a.players[0].hero.x &&
+      p.returnPos.y === a.players[0].hero.y &&
+      !p.enemyLossesPersist &&
+      !/[\u{1F300}-\u{1FAFF}]/u.test(p.summaryDe),
+    JSON.stringify(p),
+  );
+
+  // 2. Notfall-Resttruppe (1-Mann-Stapel fällt durch 30-%-Abzug auf 0 -> 4 Piken)
+  const gFb = startMapGame();
+  gFb.mode = "combat";
+  const cFb = makeCombat([makeUnit(0, "pike", 1), makeUnit(1, "wolf", 5)], [0, 1]);
+  cFb.standX = 1;
+  cFb.standY = 1;
+  cFb.initialPlayerArmy = [{ unitId: "pike", count: 5 }];
+  cFb.initialEnemyArmy = [{ unitId: "wolf", count: 5 }];
+  gFb.combat = cFb;
+  const pFb = fleePreview(gFb)!;
+  const aFb = fleeCombat(gFb);
+  check(
+    "Rückzugs-Vorschau = fleeCombat (Notfall-Resttruppe bei Totalverlust durch Rückzugsabzug)",
+    pFb.usedFallbackArmy &&
+      pFb.retreatLossesTotal === 1 &&
+      pFb.survivingUnitsTotal === FLEE_SPEC.fallbackCount &&
+      JSON.stringify(pFb.survivingArmy) === JSON.stringify(aFb.players[0].hero.army) &&
+      pFb.survivingArmy.length === 1 &&
+      pFb.survivingArmy[0].unitId === FLEE_SPEC.fallbackUnitId &&
+      pFb.survivingArmy[0].count === FLEE_SPEC.fallbackCount &&
+      pFb.summaryDe.includes("Nottruppe"),
+    JSON.stringify(pFb),
+  );
+
+  // 3. Belagerungs-Rückzug: Gegnerverluste bleiben in Stadtgarnison bestehen
+  const gSiege = startMapGame();
+  const targetTown = gSiege.towns[0];
+  gSiege.mode = "combat";
+  const cSiege = makeCombat([makeUnit(0, "pike", 10), makeUnit(1, "wolf", 3)], [0, 1]);
+  cSiege.kind = "siege";
+  cSiege.destX = targetTown.x;
+  cSiege.destY = targetTown.y;
+  cSiege.standX = 0;
+  cSiege.standY = 0;
+  cSiege.initialPlayerArmy = [{ unitId: "pike", count: 10 }];
+  cSiege.initialEnemyArmy = [{ unitId: "wolf", count: 7 }];
+  gSiege.combat = cSiege;
+  const pSiege = fleePreview(gSiege)!;
+  const aSiege = fleeCombat(gSiege);
+  check(
+    "Rückzugs-Vorschau = fleeCombat (Belagerung: Feindverluste bleiben bestehen)",
+    pSiege.enemyLossesPersist &&
+      pSiege.enemyLosses.length === 1 &&
+      pSiege.enemyLosses[0].lost === 4 &&
+      aSiege.towns[0].garrison.length === 1 &&
+      aSiege.towns[0].garrison[0].count === 3 &&
+      pSiege.summaryDe.includes("Feindverluste bleiben"),
+    JSON.stringify(pSiege),
+  );
+
+  // 4. Fürst-Calder-Rückzug: Gegnerverluste bleiben bei g.lord bestehen
+  const gLord = startMapGame();
+  gLord.lord = {
+    name: "Fürst Calder",
+    x: 4,
+    y: 4,
+    alive: true,
+    army: [{ unitId: "wolf", count: 10 }],
+    attack: 5,
+    defense: 5,
+    morale: 0,
+    luck: 0,
+    level: 5,
+    power: 100,
+    actedDay: 0,
+    taunts: [],
+  } as typeof gLord.lord;
+  gLord.mode = "combat";
+  const cLord = makeCombat([makeUnit(0, "pike", 10), makeUnit(1, "wolf", 4)], [0, 1]);
+  cLord.kind = "lord";
+  cLord.initialPlayerArmy = [{ unitId: "pike", count: 10 }];
+  cLord.initialEnemyArmy = [{ unitId: "wolf", count: 10 }];
+  gLord.combat = cLord;
+  const pLord = fleePreview(gLord)!;
+  const aLord = fleeCombat(gLord);
+  check(
+    "Rückzugs-Vorschau = fleeCombat (Fürst Calder: Feindverluste bleiben bestehen)",
+    pLord.enemyLossesPersist &&
+      pLord.enemyLosses[0]?.lost === 6 &&
+      aLord.lord!.army[0].count === 4 &&
+      JSON.stringify(pLord.enemyLosses) === JSON.stringify(aLord.lastCombatSummary!.enemyLosses),
+    JSON.stringify(pLord),
+  );
+
+  // 5. Außerhalb des Kampfes -> null
+  const gMap = startMapGame();
+  check("Rückzugs-Vorschau: außerhalb des Kampfes null", fleePreview(gMap) === null);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
