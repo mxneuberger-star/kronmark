@@ -1,5 +1,5 @@
 import type { GfxQuality } from "./draw";
-import { drawRiggedSprite, profileForUnit } from "./spriteRig";
+import { drawRiggedSprite } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
 import type { Terrain } from "./engine";
 
@@ -108,19 +108,6 @@ function backdropForTerrain(terrain: Terrain, isSiege: boolean): string {
   }
 }
 
-const NATIVE_FACING: Record<string, 1 | -1> = {
-  bow: 1,
-  pike: 1,
-  alchemist: -1,
-  rider: 1,
-  wolf: 1,
-  bandit: 1,
-  ogre: 1,
-  automaton: 1,
-  inquisitor: 1,
-  wyrm: 1,
-};
-
 const UNIT_SCALE: Record<string, number> = {
   wyrm: 1.32,
   ogre: 1.18,
@@ -198,6 +185,7 @@ interface UnitAnim {
   attack: AttackAnim | null;
   hitT: number;
   hitDur: number;
+  hitDelay: number;
   recoilDir: 1 | -1;
 }
 
@@ -300,7 +288,7 @@ export class CombatArena25D {
   private ensureAnim(key: string): UnitAnim {
     let a = this.unitAnims.get(key);
     if (!a) {
-      a = { move: null, attack: null, hitT: 0, hitDur: 0.32, recoilDir: 1 };
+      a = { move: null, attack: null, hitT: 0, hitDur: 0.38, hitDelay: 0, recoilDir: 1 };
       this.unitAnims.set(key, a);
     }
     return a;
@@ -337,7 +325,7 @@ export class CombatArena25D {
           startRow = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * mu;
         }
         const dist = Math.hypot(u.col - startCol, u.row - startRow);
-        const dur = this.reducedMotion ? 0.12 : Math.max(0.28, Math.min(0.62, 0.22 + dist * 0.085));
+        const dur = this.reducedMotion ? 0.14 : Math.max(0.45, Math.min(0.92, 0.30 + dist * 0.15));
         anim.move = {
           fromCol: startCol,
           fromRow: startRow,
@@ -494,42 +482,48 @@ export class CombatArena25D {
           dx: (dx / dist) * lungeDist,
           dy: (dy / dist) * Math.min(26, lungeDist * 0.48),
           t: 0,
-          dur: 0.42,
+          dur: 0.54,
         };
       } else if (act.kind === "ranged" || act.ranged || act.kind === "ability") {
-        // Grounded draw/brace -> release stance
+        // Full 6-frame grounded bow draw -> hold -> release -> follow-through
         anim.attack = {
           kind: "ranged",
           dx: (dx / dist) * 10,
           dy: 0,
           t: 0,
-          dur: 0.30,
+          dur: 0.58,
         };
       }
     }
 
     const isProj = act.kind === "spell" || act.kind === "ranged" || Boolean(act.ranged);
+    let impactDelay = 0.18;
     if (isProj && fromPos && toPos) {
       const pKind = this.resolveProjectileKind(act);
-      const dur = pKind === "lightning" ? 0.38 : pKind === "arrow" ? 0.30 : 0.36;
+      const dur = pKind === "lightning" ? 0.56 : pKind === "arrow" ? 0.32 : 0.38;
+      // Delay arrow launch until the archer's bowstring release frame (~0.26s)
+      const launchDelay = act.kind === "spell" ? 0 : pKind === "arrow" ? 0.26 : 0.18;
+      impactDelay = pKind === "lightning" ? 0.08 : launchDelay + dur * 0.85;
       this.projectiles.push({
         kind: pKind,
         sx: fromPos.x + attackDir * 16,
         sy: fromPos.y - this.height * 0.11,
         tx: toPos.x,
         ty: toPos.y - this.height * 0.10,
-        t: 0,
+        t: -launchDelay,
         dur,
       });
-      this.bursts.push({ kind: pKind, x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -dur * 0.85, dur: 0.36 });
+      this.bursts.push({ kind: pKind, x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -impactDelay, dur: 0.38 });
     } else if (toPos) {
-      this.bursts.push({ kind: "melee", x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -0.09, dur: 0.28 });
+      impactDelay = 0.20;
+      this.bursts.push({ kind: "melee", x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -impactDelay, dur: 0.30 });
     }
 
     if (target && toPos) {
       const tAnim = this.ensureAnim(target.key);
-      tAnim.hitDur = 0.32;
-      tAnim.hitT = 0.32;
+      tAnim.hitDur = 0.44;
+      tAnim.hitT = 0.44;
+      tAnim.hitDelay = impactDelay;
       tAnim.recoilDir = attackDir;
 
       if ((act.dmg ?? 0) > 0) {
@@ -608,10 +602,12 @@ export class CombatArena25D {
         a.attack.t += dt;
         if (a.attack.t >= a.attack.dur) a.attack = null;
       }
-      if (a.hitT > 0) {
+      if (a.hitDelay > 0) {
+        a.hitDelay = Math.max(0, a.hitDelay - dt);
+      } else if (a.hitT > 0) {
         a.hitT = Math.max(0, a.hitT - dt);
       }
-      if (!a.move && !a.attack && a.hitT <= 0) {
+      if (!a.move && !a.attack && a.hitT <= 0 && a.hitDelay <= 0) {
         this.unitAnims.delete(k);
       }
     }
@@ -819,34 +815,19 @@ export class CombatArena25D {
     }
 
     // All CC0 sheets face RIGHT (+1) natively: side 0 faces right (+1), side 1 faces left (-1)
-    const drawn = drawAnimatedSheet(ctx, {
+    // During spell cast, play clean arcane channel stance ("hit" raised-arms frames, zero melee sword slash!)
+    drawAnimatedSheet(ctx, {
       sheetId,
       x: groundX,
       y: groundY,
       targetBodyH,
       flipX: side === 0 ? 1 : -1,
-      state: castT > 0 ? "attack" : "idle",
+      state: castT > 0 ? "hit" : "idle",
       timeSec: now / 1000,
       phase: side * 2.1,
       actionProgress: castProgress,
       reducedMotion: this.reducedMotion,
     });
-    if (!drawn) {
-      const img = loadImg(side === 0 ? "game/hero-red.png" : "game/hero-blue.png");
-      if (img) {
-        drawRiggedSprite(ctx, {
-          img,
-          x: groundX,
-          y: groundY,
-          drawH: this.height * 0.25,
-          flipX: -1,
-          profile: "quadruped",
-          state: "idle",
-          timeSec: now / 1000,
-          reducedMotion: this.reducedMotion,
-        });
-      }
-    }
     ctx.restore();
   }
 
@@ -888,7 +869,7 @@ export class CombatArena25D {
     const targetBodyH = this.height * 0.168 * c.scale * unitScale;
     const desiredFacing: 1 | -1 = d.side === 0 ? 1 : -1;
 
-    const drawn = drawAnimatedSheet(ctx, {
+    drawAnimatedSheet(ctx, {
       sheetId: d.unitId,
       x: c.x,
       y: c.y,
@@ -899,22 +880,6 @@ export class CombatArena25D {
       actionProgress: u,
       reducedMotion: this.reducedMotion,
     });
-    if (!drawn) {
-      const img = loadImg(`game/${d.unitId}.webp`);
-      if (!img) return;
-      drawRiggedSprite(ctx, {
-        img,
-        x: c.x,
-        y: c.y,
-        drawH: this.height * 0.22 * c.scale * unitScale,
-        flipX: desiredFacing === (NATIVE_FACING[d.unitId] ?? 1) ? 1 : -1,
-        profile: profileForUnit(d.unitId),
-        state: "death",
-        timeSec: d.t,
-        actionProgress: u,
-        reducedMotion: this.reducedMotion,
-      });
-    }
   }
 
   private renderUnit(ctx: CanvasRenderingContext2D, u: CombatUnitSync, now: number): UnitScreenPos {
@@ -958,7 +923,7 @@ export class CombatArena25D {
     }
 
     let isHitFlash = false;
-    if (anim && anim.hitT > 0) {
+    if (anim && anim.hitDelay <= 0 && anim.hitT > 0) {
       const hu = anim.hitT / Math.max(0.01, anim.hitDur); // 1 -> 0
       const prog = 1 - hu;
       // Grounded 3px micro-recoil strictly along the floor (feet stay locked on groundY!)
@@ -1006,7 +971,7 @@ export class CombatArena25D {
     const desiredFacing: 1 | -1 = moveFacing ?? (u.side === 0 ? 1 : -1);
     preloadSpriteSheet(u.unitId);
 
-    const drawn = drawAnimatedSheet(ctx, {
+    drawAnimatedSheet(ctx, {
       sheetId: u.unitId,
       x,
       y,
@@ -1019,23 +984,6 @@ export class CombatArena25D {
       hitFlash: isHitFlash,
       reducedMotion: this.reducedMotion,
     });
-
-    if (!drawn) {
-      const img = loadImg(`game/${u.unitId}.webp`);
-      if (img) {
-        drawRiggedSprite(ctx, {
-          img,
-          x,
-          y,
-          drawH: this.height * 0.225 * basePos.scale * unitScale,
-          flipX: desiredFacing === (NATIVE_FACING[u.unitId] ?? 1) ? 1 : -1,
-          profile: profileForUnit(u.unitId),
-          state: "idle",
-          timeSec: now / 1000,
-          reducedMotion: this.reducedMotion,
-        });
-      }
-    }
 
     return {
       key: u.key,
@@ -1052,6 +1000,7 @@ export class CombatArena25D {
     };
 
     for (const p of this.projectiles) {
+      if (p.t < 0) continue;
       const u = Math.max(0, Math.min(1, p.t / p.dur));
       const x = p.sx + (p.tx - p.sx) * u;
       const arc = p.kind === "arrow" ? -Math.sin(u * Math.PI) * 54 : p.kind === "fireball" ? -Math.sin(u * Math.PI) * 24 : 0;
@@ -1072,6 +1021,21 @@ export class CombatArena25D {
 
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
+
+        // 0. Dynamic arena-wide blue-white lighting flash + wide ground illumination around struck hex
+        if (u < 0.42) {
+          const flashAlpha = Math.sin(Math.min(1, u / 0.14) * Math.PI * 0.5) * Math.max(0, 1 - u / 0.42) * 0.24;
+          ctx.fillStyle = `rgba(186, 230, 253, ${flashAlpha.toFixed(3)})`;
+          ctx.fillRect(0, 0, this.width, this.height);
+        }
+        const wideGround = ctx.createRadialGradient(p.tx, groundY, 10, p.tx, groundY, 210);
+        wideGround.addColorStop(0, `rgba(186, 230, 253, ${(0.55 * fade).toFixed(2)})`);
+        wideGround.addColorStop(0.45, `rgba(56, 189, 248, ${(0.28 * fade).toFixed(2)})`);
+        wideGround.addColorStop(1, "rgba(14, 165, 233, 0)");
+        ctx.fillStyle = wideGround;
+        ctx.beginPath();
+        ctx.ellipse(p.tx, groundY, 210, 74, 0, 0, Math.PI * 2);
+        ctx.fill();
 
         // 1. Atmospheric sky flash cloud glow at top of strike
         const skyGlow = ctx.createRadialGradient(skyX, 18, 6, skyX, 18, 150);

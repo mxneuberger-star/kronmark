@@ -13,6 +13,8 @@ export interface SheetMeta {
   cols: number;
   rows: Record<AnimState, number>;
   footAnchorY: number;
+  /** Exact per-frame bottom opaque pixel fraction (0..1) for 0px foot grounding on every frame */
+  frameFootY?: Record<AnimState, number[]>;
   centerAnchorX: number;
   bodyHeightFrac: number;
   isFlying: boolean;
@@ -51,6 +53,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9661,
     "centerAnchorX": 0.43,
     "bodyHeightFrac": 0.6949,
+    "frameFootY": {"idle":[0.9661,0.9661,0.9661,0.9661,0.9661,0.9661,0.9661,0.9661],"walk":[0.9661,0.8983,0.9322,0.9661,0.9661,0.8305,0.9322,0.9661],"attack":[0.9661,0.9661,0.9661,0.9661],"hit":[0.9661,0.9661,0.9661,0.9661],"death":[0.9661,0.9661,0.9661,0.9661,0.9661,0.9661]},
     "isFlying": false
   },
   "bow": {
@@ -69,6 +72,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9592,
     "centerAnchorX": 0.2857,
     "bodyHeightFrac": 0.7347,
+    "frameFootY": {"idle":[0.9592,0.9592,0.9592,0.9592,0.9592,0.9592,0.9592,0.9592,0.9592,0.9592],"walk":[0.9592,0.9388,0.9592,0.9592,0.9592,0.9184,0.9592,0.9592],"attack":[0.9592,0.9592,0.9592,0.9592,0.9592,0.9592],"hit":[0.9592,0.9592,0.9592],"death":[0.9592,0.9592,0.9592,0.9592,0.9592,0.9592,0.9592,0.9592,0.9592,0.9592]},
     "isFlying": false
   },
   "rider": {
@@ -87,6 +91,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.96,
     "centerAnchorX": 0.4091,
     "bodyHeightFrac": 0.68,
+    "frameFootY": {"idle":[0.96,0.96,0.96,0.96,0.96,0.96,0.96,0.96,0.96,0.96,0.96],"walk":[0.96,0.9067,0.92,0.96,0.96,0.88,0.88,0.9733],"attack":[0.96,0.96,0.96,0.96,0.96,0.96,0.96],"hit":[0.96,0.96,0.96,0.96],"death":[0.96,0.96,0.96,0.96,0.96,0.96,0.96,0.96,0.96,0.96,0.96]},
     "isFlying": false
   },
   "wolf": {
@@ -105,6 +110,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9111,
     "centerAnchorX": 0.5577,
     "bodyHeightFrac": 0.5333,
+    "frameFootY": {"idle":[0.9111,0.9111,0.9111,0.9111,0.9111,0.9111],"walk":[0.9111,0.9111,0.9111,0.9111,0.9111],"attack":[0.9556,0.9556,0.9111,0.9111,0.9111,0.9556],"hit":[0.9556,0.9111,0.9111],"death":[0.9111,0.9111,0.9111,0.9111]},
     "isFlying": false
   },
   "bandit": {
@@ -123,6 +129,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.971,
     "centerAnchorX": 0.4396,
     "bodyHeightFrac": 0.6087,
+    "frameFootY": {"idle":[0.971,0.971,0.971,0.971,0.971,0.971,0.971,0.971],"walk":[0.971,0.8841,0.971,0.971,0.971,0.8841,0.971,0.971],"attack":[0.971,0.971,0.971,0.971,0.971],"hit":[0.971,0.971,0.971],"death":[0.971,0.971,0.971,0.971,0.971,0.971,0.971,0.971]},
     "isFlying": false
   },
   "ogre": {
@@ -141,6 +148,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9683,
     "centerAnchorX": 0.5928,
     "bodyHeightFrac": 0.7143,
+    "frameFootY": {"idle":[0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683],"walk":[0.9683,0.9524,0.9683,0.9683,0.9683,0.9683,0.9365,0.9683],"attack":[0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683],"hit":[0.9683,0.9683,0.9683],"death":[0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683]},
     "isFlying": false
   },
   "wyrm": {
@@ -159,6 +167,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.7778,
     "centerAnchorX": 0.4906,
     "bodyHeightFrac": 0.7333,
+    "frameFootY": {"idle":[0.7556,0.7556,0.6889,0.7111,0.7111,0.7333,0.7556,0.7778],"walk":[0.7556,0.7556,0.6889,0.7111,0.7111,0.7333,0.7556,0.7778],"attack":[0.7556,0.7556,0.6667,0.6667,0.6444,0.6667,0.7333,0.7333],"hit":[0.7556,0.8,0.6667,0.6444],"death":[0.7556,0.9111,0.9556,0.9556]},
     "isFlying": true
   },
   "alchemist": {
@@ -177,6 +186,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9862,
     "centerAnchorX": 0.3852,
     "bodyHeightFrac": 0.7172,
+    "frameFootY": {"idle":[0.9862,0.9862,0.9862,0.9862,0.9862,0.9862,0.9862,0.9862],"walk":[0.9862,0.9862,0.9862,0.9862,0.9862,0.9862,0.9862,0.9655],"attack":[0.9862,0.9862,0.9862,0.9862,0.9862,0.9862,0.9862,0.9862],"hit":[0.9862,0.9862,0.9862],"death":[0.9862,0.9862,0.9862,0.9862,0.9862,0.9862,0.9862]},
     "isFlying": false
   },
   "automaton": {
@@ -195,6 +205,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9692,
     "centerAnchorX": 0.4318,
     "bodyHeightFrac": 0.6,
+    "frameFootY": {"idle":[0.9692,0.9692,0.9692,0.9692,0.9692,0.9692,0.9692,0.9692,0.9692,0.9692,0.9692],"walk":[0.9692,0.8462,0.9385,0.9692,0.9692,0.9077,0.9538,0.9692],"attack":[0.9692,0.9692,0.9692,0.9692,0.9692,0.9692],"hit":[0.9692,0.9692,0.9692,0.9692],"death":[0.9692,0.9692,0.9692,0.9692,0.9692,0.9692,0.9692,0.9692,0.9692]},
     "isFlying": false
   },
   "inquisitor": {
@@ -213,6 +224,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9726,
     "centerAnchorX": 0.2876,
     "bodyHeightFrac": 0.7945,
+    "frameFootY": {"idle":[0.9452,0.9589,0.9726,0.9726,0.9726,0.9589,0.9589,0.9589],"walk":[0.9589,0.9589,0.9589,0.9589,0.9589,0.9589,0.9589,0.9589],"attack":[0.9452,0.9589,0.9589,0.9589,0.9452,0.9589,0.9589,0.9589],"hit":[0.9452,0.9041,0.9041,0.9041],"death":[0.9041,0.9452,0.9589,0.9726,0.9726]},
     "isFlying": false
   },
   "hero-red": {
@@ -231,6 +243,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9767,
     "centerAnchorX": 0.4426,
     "bodyHeightFrac": 0.9419,
+    "frameFootY": {"idle":[0.9767,0.9767,0.9767,0.9767,0.9767,0.9767],"walk":[0.907,0.9419,0.9767,0.9767,0.907,0.9419,0.9767,0.9767],"attack":[0.9767,0.9767,0.9767,0.9767,0.9767,0.9767],"hit":[0.9767,0.9767,0.9767,0.9767],"death":[0.9767,0.9767,0.9767,0.9767,0.9767,0.9767,0.9767,0.9767,0.9767,0.9767,0.9767]},
     "isFlying": false
   },
   "hero-blue": {
@@ -249,6 +262,7 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
     "footAnchorY": 0.9722,
     "centerAnchorX": 0.3695,
     "bodyHeightFrac": 0.75,
+    "frameFootY": {"idle":[0.9722,0.9722,0.9722,0.9722,0.9722,0.9722,0.9722,0.9722],"walk":[0.9722,0.9722,0.9722,0.8472,0.9722,0.9722,0.9722,0.8889],"attack":[0.9722,0.9722,0.9722,0.9722],"hit":[0.9722,0.9722,0.9722,0.9722],"death":[0.9722,0.9722,0.9722,0.9722,0.9722,0.9722]},
     "isFlying": false
   }
 };
@@ -366,7 +380,10 @@ export function drawAnimatedSheet(ctx: CanvasRenderingContext2D, p: SheetDrawPar
   const sx = frameIdx * meta.frameW;
   const sy = rowIdx * meta.frameH;
   const destX = -meta.centerAnchorX * drawW;
-  const destY = -meta.footAnchorY * drawH;
+  const footFrac = meta.isFlying
+    ? meta.footAnchorY
+    : (meta.frameFootY?.[state]?.[frameIdx] ?? meta.footAnchorY);
+  const destY = -footFrac * drawH;
 
   ctx.save();
   ctx.imageSmoothingEnabled = false;
@@ -406,4 +423,8 @@ export function drawAnimatedSheet(ctx: CanvasRenderingContext2D, p: SheetDrawPar
 
   ctx.restore();
   return true;
+}
+
+if (typeof window !== "undefined") {
+  preloadAllSpriteSheets();
 }

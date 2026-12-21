@@ -790,11 +790,14 @@ function smoothPos(key: string, tx: number, ty: number, dt: number): LerpPos {
     cur.y = ty;
     return cur;
   }
-  const alpha = Math.min(1, Math.max(0.08, dt * 11));
-  cur.x += dx * alpha;
-  cur.y += dy * alpha;
-  if (Math.abs(tx - cur.x) < 0.005) cur.x = tx;
-  if (Math.abs(ty - cur.y) < 0.005) cur.y = ty;
+  const dist = Math.hypot(dx, dy);
+  const step = Math.min(dist, Math.max(0.015, dt * 3.6));
+  if (dist > 0.0001) {
+    cur.x += (dx / dist) * step;
+    cur.y += (dy / dist) * step;
+  }
+  if (Math.abs(tx - cur.x) < 0.008) cur.x = tx;
+  if (Math.abs(ty - cur.y) < 0.008) cur.y = ty;
   return cur;
 }
 
@@ -1104,7 +1107,7 @@ export function renderWorld(
           ctx.fill();
           preloadAllSpriteSheets();
           const mSheetId = beastSheetId(monster.name);
-          const mDrawn = drawAnimatedSheet(ctx, {
+          drawAnimatedSheet(ctx, {
             sheetId: mSheetId,
             x: cx,
             y: foot,
@@ -1114,21 +1117,7 @@ export function renderWorld(
             timeSec: time / 1000,
             phase: hash(x, y) % 10,
           });
-          const beast = mDrawn ? true : sheet(beastSrc(monster.name));
-          if (beast) {
-            if (!mDrawn && beast !== true) {
-              drawRiggedSprite(ctx, {
-                img: beast,
-                x: cx,
-                y: foot,
-                drawH: th() * 1.25,
-                flipX: 1,
-                profile: beastProfile(monster.name),
-                state: "idle",
-                timeSec: time / 1000,
-                phase: hash(x, y) % 10,
-              });
-            }
+          {
             nameplate(ctx, cx, foot + 2, monster.name.split(" ")[0]);
             if (showYields) {
               const heroPow = Math.max(1, power(game.players[game.turn].hero.army));
@@ -1235,7 +1224,7 @@ export function renderWorld(
             ctx.fill();
             ctx.restore();
 
-            const heroDrawn = drawAnimatedSheet(ctx, {
+            drawAnimatedSheet(ctx, {
               sheetId: i === 0 ? "hero-red" : "hero-blue",
               x: hcx,
               y: hfoot,
@@ -1245,22 +1234,6 @@ export function renderWorld(
               timeSec: time / 1000,
               phase: i * 1.7,
             });
-            if (!heroDrawn) {
-              const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
-              if (hero) {
-                const nativeFacing: 1 | -1 = i === 0 ? -1 : 1;
-                drawRiggedSprite(ctx, {
-                  img: hero,
-                  x: hcx,
-                  y: hfoot,
-                  drawH: th() * 1.9,
-                  flipX: desiredFacing === nativeFacing ? 1 : -1,
-                  profile: "quadruped",
-                  state: "idle",
-                  timeSec: time / 1000,
-                });
-              }
-            }
           }
         });
         const site = siteMap.get(tileKey);
