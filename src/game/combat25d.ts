@@ -81,7 +81,7 @@ function loadImg(rel: string): HTMLImageElement | null {
 }
 
 function propSpriteRel(kind: string): string | null {
-  if (kind === "oil_barrel") return null;
+  if (kind === "oil_barrel") return "game/props/oil_barrel.webp";
   if (kind === "crumbling_pillar" || kind === "pillar") return "game/props/pillar.webp";
   if (kind === "water_cask" || kind === "water_barrel") return "game/props/water_cask.webp";
   if (kind === "cover_barricade" || kind === "barricade") return "game/props/cover_barricade.webp";
@@ -643,35 +643,13 @@ export class CombatArena25D {
     ctx.fill();
 
     if (p.kind === "oil_barrel") {
-      ctx.save();
-      ctx.translate(c.x, c.y);
-      const w = size * 0.46;
-      const h = size * 0.62;
-      const wood = ctx.createLinearGradient(-w / 2, -h, w / 2, 0);
-      wood.addColorStop(0, "#4a3321");
-      wood.addColorStop(0.5, "#6b4a2f");
-      wood.addColorStop(1, "#2f1f14");
-      ctx.fillStyle = wood;
+      const glow = ctx.createRadialGradient(c.x, c.y - size * 0.28, size * 0.06, c.x, c.y - size * 0.28, size * 0.56);
+      glow.addColorStop(0, "rgba(245, 158, 11, 0.26)");
+      glow.addColorStop(1, "rgba(245, 158, 11, 0)");
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.ellipse(0, -h * 0.5, w * 0.56, h * 0.52, 0, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y - size * 0.28, size * 0.56, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#1c1410";
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.strokeStyle = "#7c8594";
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(-w * 0.52, -h * 0.72);
-      ctx.lineTo(w * 0.52, -h * 0.72);
-      ctx.moveTo(-w * 0.52, -h * 0.28);
-      ctx.lineTo(w * 0.52, -h * 0.28);
-      ctx.stroke();
-      ctx.fillStyle = "#f59e0b";
-      ctx.beginPath();
-      ctx.arc(0, -h * 0.5, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      return;
     }
 
     const rel = propSpriteRel(p.kind);

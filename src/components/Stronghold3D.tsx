@@ -203,6 +203,8 @@ export default function Stronghold3D({
           if (!b) return null;
           const owned = town.buildings.includes(b.id);
           const isSel = selectedId === b.id;
+          const prereqOk = !b.requires || b.requires.every((req) => town.buildings.includes(req));
+          const buildableNow = !owned && !town.builtToday && prereqOk && canPay(player.resources, b.cost);
           return (
             <button
               key={b.id}
@@ -220,27 +222,32 @@ export default function Stronghold3D({
               }`}
             >
               <div
-                className={`relative overflow-hidden rounded-[2px] border p-0.5 shadow-[0_6px_22px_rgba(0,0,0,0.85)] ${
+                className={`relative overflow-hidden rounded-[2px] border p-0.5 shadow-[0_8px_24px_rgba(0,0,0,0.9)] ${
                   owned
                     ? isSel
-                      ? "border-amber-300 bg-[#1a130b]/90 ring-1 ring-amber-400/60"
-                      : "border-amber-500/70 bg-[#120e12]/85 group-hover:border-amber-300"
-                    : "border-slate-500/50 bg-[#0d1018]/75 opacity-75 group-hover:opacity-100 group-hover:border-amber-400/70"
+                      ? "border-amber-300 bg-[#1a130b]/95 ring-1 ring-amber-400/70"
+                      : "border-amber-500/80 bg-[#140f12]/90 group-hover:border-amber-300"
+                    : buildableNow
+                      ? "border-amber-400/65 bg-[#151116]/92 opacity-95 group-hover:opacity-100 group-hover:border-amber-300"
+                      : "border-amber-200/30 bg-[#120e14]/88 opacity-90 group-hover:opacity-100 group-hover:border-amber-300/80"
                 }`}
               >
                 <img
                   src={shAsset(`game/buildings/${b.id}.webp`)}
                   alt={b.name}
-                  className={`h-14 w-20 object-cover ${owned ? "" : "grayscale brightness-75"}`}
+                  className={`h-14 w-20 object-cover ${owned ? "" : "grayscale brightness-90 contrast-110"}`}
                 />
               </div>
               <span
-                className={`whitespace-nowrap rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold tracking-wide shadow-md ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide shadow-[0_3px_12px_rgba(0,0,0,0.92)] ${
                   owned
-                    ? "border-amber-400/70 bg-[#140e0a]/95 text-amber-100"
-                    : "border-slate-600/60 bg-[#0c1018]/90 text-slate-300"
+                    ? "border-amber-400/80 bg-[#1a120b]/95 text-amber-100"
+                    : buildableNow
+                      ? "border-amber-400/60 bg-[#171216]/95 text-[#f7e9cb]"
+                      : "border-amber-200/35 bg-[#141016]/95 text-[#e6dac3]"
                 }`}
               >
+                {buildableNow && <span className="inline-block size-1.5 rounded-full bg-amber-400" />}
                 {b.name}
               </span>
             </button>
@@ -408,7 +415,7 @@ export default function Stronghold3D({
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span>Gebäude ({town.buildings.length}/{BUILDINGS.length})</span>
-                  <span>Klick fokussiert in 3D</span>
+                  <span>Klick wählt Gebäude</span>
                 </div>
                 {BUILDINGS.map((b) => {
                   const owned = town.buildings.includes(b.id);

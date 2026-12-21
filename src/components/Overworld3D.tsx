@@ -301,7 +301,8 @@ const Overworld3D = memo(function Overworld3D({
           hoverTileRef.current,
           reachSetRef.current,
           pathRef.current,
-          now
+          now,
+          { showCanvasMinimap: false }
         );
       }
     };

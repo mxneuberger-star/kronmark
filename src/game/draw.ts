@@ -65,23 +65,85 @@ const YIELD_SHORT: Record<string, string> = {
   crystal: "Krist.",
   gems: "Edelst.",
 };
-function yieldBadge(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, bg: string) {
+type DeferredLabel = {
+  kind: "badge" | "plate";
+  x: number;
+  y: number;
+  text: string;
+  bg?: string;
+  priority: number;
+};
+let deferredLabels: DeferredLabel[] = [];
+
+function yieldBadge(_ctx: CanvasRenderingContext2D, x: number, y: number, text: string, bg: string, priority = 2) {
   if (zoom < 0.55) return;
-  ctx.font = "600 10px Source Sans 3, sans-serif";
+  deferredLabels.push({ kind: "badge", x, y, text, bg, priority });
+}
+
+function flushDeferredLabels(ctx: CanvasRenderingContext2D, viewW: number, viewH: number) {
+  if (deferredLabels.length === 0) return;
+  deferredLabels.sort((a, b) => b.priority - a.priority || a.y - b.y);
+  const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+  const offsets = [0, -17, 17, -34, 34, -51, 51];
+  ctx.save();
   ctx.textAlign = "center";
-  let w = textWidthCache.get(text);
-  if (w === undefined) {
-    w = ctx.measureText(text).width;
-    if (textWidthCache.size > 400) textWidthCache.clear();
-    textWidthCache.set(text, w);
+  for (const item of deferredLabels) {
+    const isBadge = item.kind === "badge";
+    ctx.font = isBadge ? "600 10px Source Sans 3, sans-serif" : "600 11px Source Sans 3, sans-serif";
+    const cacheKey = (isBadge ? "b:" : "p:") + item.text;
+    let w = textWidthCache.get(cacheKey);
+    if (w === undefined) {
+      w = ctx.measureText(item.text).width;
+      if (textWidthCache.size > 500) textWidthCache.clear();
+      textWidthCache.set(cacheKey, w);
+    }
+    const padX = isBadge ? 5 : 6;
+    const h = isBadge ? 14 : 16;
+    const rw = w + padX * 2;
+    const cx = Math.max(rw * 0.5 + 8, Math.min(viewW - rw * 0.5 - 8, item.x));
+    const baseTop = isBadge ? item.y - 11 : item.y;
+    let chosenTop = baseTop;
+    for (const dy of offsets) {
+      const top = Math.max(50, Math.min(viewH - 82 - h, baseTop + dy));
+      const box = { x1: cx - rw * 0.5 - 2, y1: top - 1, x2: cx + rw * 0.5 + 2, y2: top + h + 1 };
+      let hit = false;
+      for (const p of placed) {
+        if (box.x1 < p.x2 && box.x2 > p.x1 && box.y1 < p.y2 && box.y2 > p.y1) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) {
+        chosenTop = top;
+        placed.push(box);
+        break;
+      }
+      if (dy === offsets[offsets.length - 1]) {
+        chosenTop = top;
+        placed.push(box);
+      }
+    }
+    const rx = cx - rw * 0.5;
+    if (isBadge) {
+      ctx.fillStyle = item.bg ?? "rgba(28, 22, 16, 0.88)";
+      ctx.fillRect(rx, chosenTop, rw, h);
+      ctx.strokeStyle = "rgba(240, 212, 140, 0.65)";
+      ctx.lineWidth = 0.85;
+      ctx.strokeRect(rx + 0.5, chosenTop + 0.5, rw - 1, h - 1);
+      ctx.fillStyle = "#f9efd6";
+      ctx.fillText(item.text, cx, chosenTop + 10.5);
+    } else {
+      ctx.fillStyle = "rgba(9, 6, 10, 0.90)";
+      ctx.fillRect(rx, chosenTop, rw, h);
+      ctx.strokeStyle = "rgba(212, 162, 76, 0.62)";
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(rx + 0.5, chosenTop + 0.5, rw - 1, h - 1);
+      ctx.fillStyle = "#f4e8ce";
+      ctx.fillText(item.text, cx, chosenTop + 12);
+    }
   }
-  ctx.fillStyle = bg;
-  ctx.fillRect(x - w / 2 - 4, y - 10, w + 8, 13);
-  ctx.strokeStyle = "rgba(240, 212, 140, 0.55)";
-  ctx.lineWidth = 0.8;
-  ctx.strokeRect(x - w / 2 - 4, y - 10, w + 8, 13);
-  ctx.fillStyle = "#f7ebd0";
-  ctx.fillText(text, x, y);
+  ctx.restore();
+  deferredLabels = [];
 }
 function tw() {
   return BASE_W * zoom;
@@ -329,20 +391,9 @@ function blit(ctx: CanvasRenderingContext2D, img: HTMLImageElement, footX: numbe
   ctx.drawImage(img, footX - w / 2, footY - height, w, height);
 }
 
-function nameplate(ctx: CanvasRenderingContext2D, x: number, y: number, text: string) {
+function nameplate(_ctx: CanvasRenderingContext2D, x: number, y: number, text: string, priority = 1) {
   if (zoom < 0.55) return;
-  ctx.font = "600 11px Source Sans 3, sans-serif";
-  ctx.textAlign = "center";
-  const w = ctx.measureText(text).width;
-  const rx = x - w / 2 - 6;
-  const rw = w + 12;
-  ctx.fillStyle = "rgba(9, 6, 10, 0.86)";
-  ctx.fillRect(rx, y, rw, 16);
-  ctx.strokeStyle = "rgba(212, 162, 76, 0.52)";
-  ctx.lineWidth = 0.9;
-  ctx.strokeRect(rx + 0.5, y + 0.5, rw - 1, 15);
-  ctx.fillStyle = "#f4e8ce";
-  ctx.fillText(text, x, y + 12);
+  deferredLabels.push({ kind: "plate", x, y, text, priority });
 }
 
 function beastSrc(name: string) {
@@ -731,7 +782,9 @@ export function renderWorld(
   reach: Set<string>,
   path: PathNode[],
   time: number,
+  options?: { showCanvasMinimap?: boolean },
 ) {
+  deferredLabels = [];
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = currentGfxQuality === "perf" ? "medium" : "high";
   ctx.clearRect(0, 0, viewW, viewH);
@@ -928,7 +981,7 @@ export function renderWorld(
           if (showYields) {
             const bg = town.owner === 0 ? "rgba(136, 42, 34, 0.86)" : "rgba(34, 72, 118, 0.86)";
             const tag = town.owner === game.turn ? (town.builtToday ? `${town.name} · Gebaut` : `${town.name} · Bauen frei`) : town.name;
-            yieldBadge(ctx, cx, foot - th() * 2.45, tag, bg);
+            yieldBadge(ctx, cx, foot - th() * 2.45, tag, bg, 5);
           }
           if (zoom >= 0.45) {
             const flk = 0.72 + 0.28 * Math.sin(time / 110 + x * 2.1);
@@ -1112,7 +1165,7 @@ export function renderWorld(
                 ctx.stroke();
               }
               blit(ctx, hero, cx, foot + bob, th() * 1.9);
-              nameplate(ctx, hcx, hfoot + 2, pl.hero.name);
+              nameplate(ctx, hcx, hfoot + 4, pl.hero.name, 6);
             }
           }
         });
@@ -1712,6 +1765,11 @@ function getColdIndustrialVignette(w: number, h: number): HTMLCanvasElement | nu
     const vigCanvas = getColdIndustrialVignette(viewW, viewH);
     if (vigCanvas) ctx.drawImage(vigCanvas, 0, 0);
     ctx.restore();
+  }
+  flushDeferredLabels(ctx, viewW, viewH);
+
+  if (options?.showCanvasMinimap === false) {
+    return;
   }
   const box = MINI_BOX;
   const ox = 12;
