@@ -30,7 +30,7 @@ const ROW_INDEX: Record<AnimState, number> = {
 
 const STATE_FPS: Record<AnimState, number> = {
   idle: 8,
-  walk: 11,
+  walk: 13,
   attack: 12,
   hit: 10,
   death: 10,

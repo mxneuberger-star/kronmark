@@ -325,7 +325,7 @@ export class CombatArena25D {
           startRow = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * mu;
         }
         const dist = Math.hypot(u.col - startCol, u.row - startRow);
-        const dur = this.reducedMotion ? 0.14 : Math.max(0.45, Math.min(0.92, 0.30 + dist * 0.15));
+        const dur = this.reducedMotion ? 0.14 : Math.max(0.55, Math.min(1.0, 0.36 + dist * 0.16));
         anim.move = {
           fromCol: startCol,
           fromRow: startRow,
@@ -469,7 +469,7 @@ export class CombatArena25D {
 
     const attackDir: 1 | -1 = fromPos && toPos ? (toPos.x >= fromPos.x ? 1 : -1) : actor?.side === 0 ? 1 : -1;
 
-    if (actor && toPos && fromPos) {
+    if (act.kind !== "spell" && actor && toPos && fromPos) {
       const anim = this.ensureAnim(actor.key);
       const dx = toPos.x - fromPos.x;
       const dy = toPos.y - fromPos.y;
@@ -485,13 +485,13 @@ export class CombatArena25D {
           dur: 0.54,
         };
       } else if (act.kind === "ranged" || act.ranged || act.kind === "ability") {
-        // Full 6-frame grounded bow draw -> hold -> release -> follow-through
+        // Full 6-frame grounded bow draw -> hold -> release -> follow-through (planted in place, zero forward bump)
         anim.attack = {
           kind: "ranged",
-          dx: (dx / dist) * 10,
+          dx: 0,
           dy: 0,
           t: 0,
-          dur: 0.58,
+          dur: 0.52,
         };
       }
     }
@@ -500,9 +500,9 @@ export class CombatArena25D {
     let impactDelay = 0.18;
     if (isProj && fromPos && toPos) {
       const pKind = this.resolveProjectileKind(act);
-      const dur = pKind === "lightning" ? 0.56 : pKind === "arrow" ? 0.32 : 0.38;
+      const dur = pKind === "lightning" ? 0.56 : pKind === "arrow" ? 0.22 : 0.34;
       // Delay arrow launch until the archer's bowstring release frame (~0.26s)
-      const launchDelay = act.kind === "spell" ? 0 : pKind === "arrow" ? 0.26 : 0.18;
+      const launchDelay = act.kind === "spell" ? 0 : pKind === "arrow" ? 0.20 : 0.16;
       impactDelay = pKind === "lightning" ? 0.08 : launchDelay + dur * 0.85;
       this.projectiles.push({
         kind: pKind,
@@ -537,7 +537,7 @@ export class CombatArena25D {
           color: act.isCritOrKill ? "#fde047" : "#f87171",
           x: toPos.x,
           y: toPos.y - this.height * 0.19,
-          t: 0,
+          t: -impactDelay,
           dur: 1.05,
           big: Boolean(act.isCritOrKill),
         });
@@ -793,25 +793,45 @@ export class CombatArena25D {
     const targetBodyH = this.height * 0.21;
     const castProgress = castT > 0 ? 1 - castT / 0.62 : 0;
     const castPhase = castT > 0 ? Math.sin(castProgress * Math.PI) : 0;
-    const surgeX = (side === 0 ? 1 : -1) * castPhase * 10;
-    const groundX = pos.x + surgeX;
+    const groundX = pos.x;
     const groundY = pos.y;
 
     ctx.save();
     if (castT > 0) {
-      const rg = ctx.createRadialGradient(groundX, groundY - targetBodyH * 0.5, 8, groundX, groundY - targetBodyH * 0.5, targetBodyH * 0.9);
-      rg.addColorStop(0, `rgba(96, 198, 255, ${(0.62 * castPhase).toFixed(2)})`);
-      rg.addColorStop(1, "rgba(96, 198, 255, 0)");
+      const rg = ctx.createRadialGradient(groundX, groundY - targetBodyH * 0.52, 8, groundX, groundY - targetBodyH * 0.52, targetBodyH * 0.95);
+      rg.addColorStop(0, `rgba(125, 211, 252, ${(0.65 * castPhase).toFixed(2)})`);
+      rg.addColorStop(0.55, `rgba(250, 204, 21, ${(0.24 * castPhase).toFixed(2)})`);
+      rg.addColorStop(1, "rgba(56, 189, 248, 0)");
       ctx.fillStyle = rg;
       ctx.beginPath();
-      ctx.arc(groundX, groundY - targetBodyH * 0.5, targetBodyH * 0.9, 0, Math.PI * 2);
+      ctx.arc(groundX, groundY - targetBodyH * 0.52, targetBodyH * 0.95, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.9 * castPhase).toFixed(2)})`;
-      ctx.lineWidth = 2.4;
+      // Glowing golden-cyan arcane rune circle locked to the hero's ground plane
+      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.92 * castPhase).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.ellipse(groundX, groundY, targetBodyH * 0.44, targetBodyH * 0.11, 0, 0, Math.PI * 2);
+      ctx.ellipse(groundX, groundY, targetBodyH * 0.46, targetBodyH * 0.12, 0, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.strokeStyle = `rgba(250, 204, 21, ${(0.75 * castPhase).toFixed(2)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(groundX, groundY, targetBodyH * 0.34, targetBodyH * 0.085, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rising arcane rune sparks around hero's outstretched hands
+      for (let k = 0; k < 10; k++) {
+        const ang = (k / 10) * Math.PI * 2 + castProgress * 4.5;
+        const rad = targetBodyH * (0.28 + 0.18 * Math.sin(k * 2.1 + castProgress * 6));
+        const sx = groundX + Math.cos(ang) * rad;
+        const sy = groundY - targetBodyH * (0.18 + ((castProgress * 1.4 + k * 0.13) % 0.85));
+        ctx.fillStyle = k % 2 === 0
+          ? `rgba(186, 230, 253, ${(0.92 * castPhase).toFixed(2)})`
+          : `rgba(253, 224, 71, ${(0.88 * castPhase).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.2 + (k % 2), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // All CC0 sheets face RIGHT (+1) natively: side 0 faces right (+1), side 1 faces left (-1)
@@ -928,7 +948,7 @@ export class CombatArena25D {
       const prog = 1 - hu;
       // Grounded 3px micro-recoil strictly along the floor (feet stay locked on groundY!)
       const kick = Math.sin(Math.min(1, prog * 3) * Math.PI * 0.5) * hu;
-      ox += anim.recoilDir * 3.5 * kick;
+      ox += anim.recoilDir * 2.4 * kick;
       isHitFlash = hu > 0.45;
       if (animState === "idle") {
         animState = "hit";
@@ -1320,6 +1340,7 @@ export class CombatArena25D {
 
   private renderFloaters(ctx: CanvasRenderingContext2D): void {
     for (const f of this.floaters) {
+      if (f.t < 0) continue;
       const u = Math.max(0, Math.min(1, f.t / f.dur));
       const alpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
       const y = f.y - u * 44;

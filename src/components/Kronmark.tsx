@@ -931,7 +931,7 @@ export function Kronmark() {
     }
     const unit = activeUnit(state.combat);
     if (!unit || unit.side !== 1) return;
-    const timer = window.setTimeout(() => dispatch({ type: "ai" }), 520);
+    const timer = window.setTimeout(() => dispatch({ type: "ai" }), 950);
     return () => window.clearTimeout(timer);
   }, [state.mode, state.combat]);
 
