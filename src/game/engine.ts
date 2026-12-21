@@ -7554,8 +7554,54 @@ export function chooseHeroSpec(state: Game, spec: HeroSpec): Game {
   return g;
 }
 
+export const GARRISON_PREVIEW_SPEC = {
+  minTransferCount: 1,
+  minHeroArmyWarriors: 1,
+} as const;
+
+export type GarrisonDirection = "to_garrison" | "to_hero";
+
+export type GarrisonPreviewStatus = "ready" | "no_matching_stack" | "last_hero_warrior";
+
+export interface GarrisonPreviewResult {
+  allowed: boolean;
+  status: GarrisonPreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  heroName: string;
+  unitId: UnitId;
+  unitLabelDe: string;
+  toGarrison: boolean;
+  direction: GarrisonDirection;
+  requestedCount: number;
+  transferCount: number;
+  sourceStackCountBefore: number;
+  sourceStackCountAfter: number;
+  maxTransferable: number;
+  willMergeWithExisting: boolean;
+  willEmptySourceStack: boolean;
+  destStackCountBefore: number;
+  destStackCountAfter: number;
+  destStackRankBefore: VetRank | null;
+  destStackRankAfter: VetRank | null;
+  destStackXpAfter: number;
+  heroTotalUnitsBefore: number;
+  heroTotalUnitsAfter: number;
+  garrisonTotalUnitsBefore: number;
+  garrisonTotalUnitsAfter: number;
+  heroStackCountBefore: number;
+  heroStackCountAfter: number;
+  garrisonStackCountBefore: number;
+  garrisonStackCountAfter: number;
+  summaryDe: string;
+}
+
+const GARRISON_NO_STACK_NOTE = "Kein passender Haufen vorhanden.";
+const GARRISON_LAST_WARRIOR_NOTE = "Mindestens 1 Krieger muss beim Helden bleiben.";
+
 export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolean, count?: number): Game {
-  if (state.mode !== "town" || state.focusTown == null) return state;
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
   const town0 = state.towns.find((t) => t.id === state.focusTown);
   if (!town0 || town0.owner !== state.turn || !nearTown(state, town0)) return state;
   const g = cloneGame(state);
@@ -7565,12 +7611,12 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
   const src = toGarrison ? army : town.garrison;
   const dst = toGarrison ? town.garrison : army;
   const idx = src.findIndex((s) => s.unitId === unitId && s.count > 0);
-  if (idx < 0) return noted(state, "Kein passender Haufen vorhanden.");
+  if (idx < 0) return noted(state, GARRISON_NO_STACK_NOTE);
   const st = src[idx];
-  const moveN = Math.max(1, Math.min(count ?? st.count, st.count));
+  const moveN = Math.max(GARRISON_PREVIEW_SPEC.minTransferCount, Math.min(count ?? st.count, st.count));
   if (toGarrison) {
     const remainingTotal = army.reduce((sum, s) => sum + s.count, 0) - moveN;
-    if (remainingTotal <= 0) return noted(state, "Mindestens 1 Krieger muss beim Helden bleiben.");
+    if (remainingTotal < GARRISON_PREVIEW_SPEC.minHeroArmyWarriors) return noted(state, GARRISON_LAST_WARRIOR_NOTE);
   }
   st.count -= moveN;
   const match = dst.find((s) => s.unitId === unitId && (s.vet ?? 0) === (st.vet ?? 0) && !!s.upgraded === !!st.upgraded);
@@ -7596,6 +7642,169 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
   if (st.count <= 0) src.splice(idx, 1);
   pushLog(g, `${moveN}× ${unitLabel(unitId, st.upgraded)} ${toGarrison ? "in die Stadt-Garnison verlegt" : "ins Heer übernommen"}.`);
   return g;
+}
+
+/** Deterministische, pure Vorschau für transferGarrison(state, unitId, toGarrison, count) in der 3D-Festung. Single Source of Truth: simuliert transferGarrison() auf einer Kopie und garantiert 100 % Parität (garrisonPreview() === transferGarrison()). */
+export function garrisonPreview(
+  state: Game,
+  unitId: UnitId,
+  toGarrison: boolean,
+  count?: number,
+): GarrisonPreviewResult | null {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+
+  const side = state.turn;
+  const hero = state.players[side].hero;
+  const armyBefore = hero.army;
+  const garrisonBefore = town.garrison ?? [];
+  const srcBefore = toGarrison ? armyBefore : garrisonBefore;
+  const dstBefore = toGarrison ? garrisonBefore : armyBefore;
+  const direction: GarrisonDirection = toGarrison ? "to_garrison" : "to_hero";
+
+  const heroTotalUnitsBefore = armyBefore.reduce((sum, s) => sum + s.count, 0);
+  const garrisonTotalUnitsBefore = garrisonBefore.reduce((sum, s) => sum + s.count, 0);
+  const heroStackCountBefore = armyBefore.length;
+  const garrisonStackCountBefore = garrisonBefore.length;
+
+  const st = srcBefore.find((s) => s.unitId === unitId && s.count > 0);
+  if (!st) {
+    const label = unitLabel(unitId, false);
+    return {
+      allowed: false,
+      status: "no_matching_stack",
+      reasonDe: GARRISON_NO_STACK_NOTE,
+      townId: town.id,
+      townName: town.name,
+      heroName: hero.name,
+      unitId,
+      unitLabelDe: label,
+      toGarrison,
+      direction,
+      requestedCount: count ?? 0,
+      transferCount: 0,
+      sourceStackCountBefore: 0,
+      sourceStackCountAfter: 0,
+      maxTransferable: 0,
+      willMergeWithExisting: false,
+      willEmptySourceStack: false,
+      destStackCountBefore: 0,
+      destStackCountAfter: 0,
+      destStackRankBefore: null,
+      destStackRankAfter: null,
+      destStackXpAfter: 0,
+      heroTotalUnitsBefore,
+      heroTotalUnitsAfter: heroTotalUnitsBefore,
+      garrisonTotalUnitsBefore,
+      garrisonTotalUnitsAfter: garrisonTotalUnitsBefore,
+      heroStackCountBefore,
+      heroStackCountAfter: heroStackCountBefore,
+      garrisonStackCountBefore,
+      garrisonStackCountAfter: garrisonStackCountBefore,
+      summaryDe: `Garnison (${label}): ${GARRISON_NO_STACK_NOTE}`,
+    };
+  }
+
+  const label = unitLabel(unitId, st.upgraded);
+  const requestedCount = count ?? st.count;
+  const moveN = Math.max(GARRISON_PREVIEW_SPEC.minTransferCount, Math.min(requestedCount, st.count));
+  const maxTransferable = toGarrison
+    ? Math.max(0, Math.min(st.count, heroTotalUnitsBefore - GARRISON_PREVIEW_SPEC.minHeroArmyWarriors))
+    : st.count;
+  const matchBefore = dstBefore.find(
+    (s) => s.unitId === unitId && (s.vet ?? 0) === (st.vet ?? 0) && !!s.upgraded === !!st.upgraded,
+  );
+  const destStackCountBefore = matchBefore?.count ?? 0;
+  const destStackRankBefore: VetRank | null = matchBefore
+    ? (matchBefore.rank ?? rankForXp(matchBefore.xp ?? 0))
+    : null;
+
+  if (toGarrison && heroTotalUnitsBefore - moveN < GARRISON_PREVIEW_SPEC.minHeroArmyWarriors) {
+    return {
+      allowed: false,
+      status: "last_hero_warrior",
+      reasonDe: GARRISON_LAST_WARRIOR_NOTE,
+      townId: town.id,
+      townName: town.name,
+      heroName: hero.name,
+      unitId,
+      unitLabelDe: label,
+      toGarrison,
+      direction,
+      requestedCount,
+      transferCount: 0,
+      sourceStackCountBefore: st.count,
+      sourceStackCountAfter: st.count,
+      maxTransferable,
+      willMergeWithExisting: matchBefore != null,
+      willEmptySourceStack: false,
+      destStackCountBefore,
+      destStackCountAfter: destStackCountBefore,
+      destStackRankBefore,
+      destStackRankAfter: destStackRankBefore,
+      destStackXpAfter: matchBefore?.xp ?? 0,
+      heroTotalUnitsBefore,
+      heroTotalUnitsAfter: heroTotalUnitsBefore,
+      garrisonTotalUnitsBefore,
+      garrisonTotalUnitsAfter: garrisonTotalUnitsBefore,
+      heroStackCountBefore,
+      heroStackCountAfter: heroStackCountBefore,
+      garrisonStackCountBefore,
+      garrisonStackCountAfter: garrisonStackCountBefore,
+      summaryDe: `Garnison (${label}): ${GARRISON_LAST_WARRIOR_NOTE}`,
+    };
+  }
+
+  const after = transferGarrison(state, unitId, toGarrison, count);
+  const townAfter = after.towns.find((t) => t.id === town.id)!;
+  const armyAfter = after.players[side].hero.army;
+  const garrisonAfter = townAfter.garrison ?? [];
+  const dstAfter = toGarrison ? garrisonAfter : armyAfter;
+  const matchAfter = dstAfter.find(
+    (s) => s.unitId === unitId && (s.vet ?? 0) === (st.vet ?? 0) && !!s.upgraded === !!st.upgraded,
+  );
+  const heroTotalUnitsAfter = armyAfter.reduce((sum, s) => sum + s.count, 0);
+  const garrisonTotalUnitsAfter = garrisonAfter.reduce((sum, s) => sum + s.count, 0);
+  const sourceStackCountAfter = st.count - moveN;
+  const willEmptySourceStack = sourceStackCountAfter <= 0;
+  const summaryDe = toGarrison
+    ? `${moveN}× ${label} in Garnison (${heroTotalUnitsBefore} -> ${heroTotalUnitsAfter} Heer, ${garrisonTotalUnitsBefore} -> ${garrisonTotalUnitsAfter} Garnison).`
+    : `${moveN}× ${label} ins Heer (${garrisonTotalUnitsBefore} -> ${garrisonTotalUnitsAfter} Garnison, ${heroTotalUnitsBefore} -> ${heroTotalUnitsAfter} Heer).`;
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    heroName: hero.name,
+    unitId,
+    unitLabelDe: label,
+    toGarrison,
+    direction,
+    requestedCount,
+    transferCount: moveN,
+    sourceStackCountBefore: st.count,
+    sourceStackCountAfter,
+    maxTransferable,
+    willMergeWithExisting: matchBefore != null,
+    willEmptySourceStack,
+    destStackCountBefore,
+    destStackCountAfter: matchAfter?.count ?? 0,
+    destStackRankBefore,
+    destStackRankAfter: matchAfter ? (matchAfter.rank ?? rankForXp(matchAfter.xp ?? 0)) : null,
+    destStackXpAfter: matchAfter?.xp ?? 0,
+    heroTotalUnitsBefore,
+    heroTotalUnitsAfter,
+    garrisonTotalUnitsBefore,
+    garrisonTotalUnitsAfter,
+    heroStackCountBefore,
+    heroStackCountAfter: armyAfter.length,
+    garrisonStackCountBefore,
+    garrisonStackCountAfter: garrisonAfter.length,
+    summaryDe,
+  };
 }
 
 export function townCanRecruitUnit(town: Town, unitId: UnitId): boolean {

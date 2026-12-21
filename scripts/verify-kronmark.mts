@@ -113,6 +113,8 @@ import {
   DIFFICULTIES,
   HERO_SPECS,
   chooseHeroSpec,
+  GARRISON_PREVIEW_SPEC,
+  garrisonPreview,
   transferGarrison,
   relicSetBonus,
   SEASONS,
@@ -11331,6 +11333,185 @@ function totalHp(u: Combatant) {
       FORGE_COST.gold === FORGE_PREVIEW_SPEC.goldCost &&
       FORGE_COST.gems === FORGE_PREVIEW_SPEC.gemsCost &&
       Object.keys(FORGE_COST).length === 2,
+  );
+}
+
+// === Deterministische Garnisons-Vorschau (GARRISON_PREVIEW_SPEC, garrisonPreview) = transferGarrison ===
+{
+  const hasEmoji = (s: string) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(s);
+  const makeGarrisonTownState = (seed: number): Game => {
+    let g = newGame(seed, "foe", 60, "kronmark", { gameMode: "solo" });
+    g = startGame(g);
+    const ownTown = g.towns.find((t) => t.owner === 0)!;
+    g.players[0].hero.x = ownTown.x;
+    g.players[0].hero.y = ownTown.y;
+    g.players[0].hero.army = [
+      { unitId: "pike", count: 10, xp: 40, rank: 2 },
+      { unitId: "bow", count: 6 },
+    ];
+    ownTown.garrison = [{ unitId: "pike", count: 4, xp: 100, rank: 2 }];
+    return openTown(g);
+  };
+
+  // 1. Null-Guards & transferGarrison-Winner-Guard
+  const g1 = makeGarrisonTownState(4701);
+  const g1Map: Game = { ...g1, mode: "map" };
+  const g1Won: Game = { ...g1, winner: 0 };
+  const g1Far = structuredClone(g1);
+  g1Far.players[0].hero.x += 5;
+  g1Far.players[0].hero.y += 5;
+  const g1Foreign = structuredClone(g1);
+  const foreign = g1Foreign.towns.find((t) => t.owner !== 0);
+  if (foreign) g1Foreign.focusTown = foreign.id;
+  check(
+    "Garnisons-Vorschau: Null-Guards (außerhalb Stadt, winner, fern, fremde Stadt) & transferGarrison-Winner-Guard",
+    garrisonPreview(g1Map, "pike", true, 2) === null &&
+      garrisonPreview(g1Won, "pike", true, 2) === null &&
+      transferGarrison(g1Won, "pike", true, 2) === g1Won &&
+      garrisonPreview(g1Far, "pike", true, 2) === null &&
+      (foreign == null || garrisonPreview(g1Foreign, "pike", true, 2) === null),
+  );
+
+  // 2. Parität toGarrison = true (Teil-Verlegung inkl. Merge, gewichteter XP & pure)
+  const g2 = makeGarrisonTownState(4702);
+  const snap2 = JSON.stringify(g2);
+  const p2 = garrisonPreview(g2, "pike", true, 6)!;
+  const a2 = transferGarrison(g2, "pike", true, 6);
+  const town2After = a2.towns.find((t) => t.id === g2.focusTown)!;
+  const garPike2 = town2After.garrison!.find((s) => s.unitId === "pike")!;
+  const heroPike2 = a2.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  check(
+    "Garnisons-Vorschau = transferGarrison (Einlagern + Merge: Anzahl, XP, Rang, Gesamtstärke, pure)",
+    p2 != null &&
+      p2.allowed &&
+      p2.status === "ready" &&
+      p2.reasonDe === null &&
+      p2.direction === "to_garrison" &&
+      p2.transferCount === 6 &&
+      p2.sourceStackCountBefore === 10 &&
+      p2.sourceStackCountAfter === heroPike2.count &&
+      p2.maxTransferable === 10 &&
+      p2.willMergeWithExisting &&
+      !p2.willEmptySourceStack &&
+      p2.destStackCountBefore === 4 &&
+      p2.destStackCountAfter === garPike2.count &&
+      p2.destStackXpAfter === (garPike2.xp ?? 0) &&
+      p2.destStackRankAfter === (garPike2.rank ?? 1) &&
+      p2.heroTotalUnitsBefore === 16 &&
+      p2.heroTotalUnitsAfter === a2.players[0].hero.army.reduce((s, u) => s + u.count, 0) &&
+      p2.garrisonTotalUnitsBefore === 4 &&
+      p2.garrisonTotalUnitsAfter === town2After.garrison!.reduce((s, u) => s + u.count, 0) &&
+      p2.heroStackCountAfter === a2.players[0].hero.army.length &&
+      p2.garrisonStackCountAfter === town2After.garrison!.length &&
+      JSON.stringify(g2) === snap2,
+    JSON.stringify({ destCount: [p2?.destStackCountAfter, garPike2.count], xp: [p2?.destStackXpAfter, garPike2.xp] }),
+  );
+
+  // 3. Parität toGarrison = true (vollständigen Haufen auslagern, neuer Garnisons-Slot)
+  const g3 = makeGarrisonTownState(4703);
+  const p3 = garrisonPreview(g3, "bow", true)!;
+  const a3 = transferGarrison(g3, "bow", true);
+  const town3After = a3.towns.find((t) => t.id === g3.focusTown)!;
+  check(
+    "Garnisons-Vorschau = transferGarrison (kompletten Haufen einlagern, neuer Garnisons-Haufen)",
+    p3 != null &&
+      p3.allowed &&
+      p3.transferCount === 6 &&
+      !p3.willMergeWithExisting &&
+      p3.willEmptySourceStack &&
+      p3.sourceStackCountAfter === 0 &&
+      p3.destStackCountBefore === 0 &&
+      p3.destStackCountAfter === 6 &&
+      p3.heroStackCountBefore === 2 &&
+      p3.heroStackCountAfter === a3.players[0].hero.army.length &&
+      p3.heroStackCountAfter === 1 &&
+      p3.garrisonStackCountBefore === 1 &&
+      p3.garrisonStackCountAfter === town3After.garrison!.length &&
+      p3.garrisonStackCountAfter === 2,
+  );
+
+  // 4. Parität toGarrison = false (aus Garnison ins Heer übernehmen + Merge)
+  const g4 = makeGarrisonTownState(4704);
+  const p4 = garrisonPreview(g4, "pike", false, 4)!;
+  const a4 = transferGarrison(g4, "pike", false, 4);
+  const town4After = a4.towns.find((t) => t.id === g4.focusTown)!;
+  const heroPike4 = a4.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  check(
+    "Garnisons-Vorschau = transferGarrison (Auslagern ins Heer + Merge + Garnison geleert)",
+    p4 != null &&
+      p4.allowed &&
+      p4.direction === "to_hero" &&
+      p4.transferCount === 4 &&
+      p4.maxTransferable === 4 &&
+      p4.willMergeWithExisting &&
+      p4.willEmptySourceStack &&
+      p4.destStackCountBefore === 10 &&
+      p4.destStackCountAfter === heroPike4.count &&
+      p4.destStackXpAfter === (heroPike4.xp ?? 0) &&
+      p4.garrisonTotalUnitsAfter === 0 &&
+      p4.garrisonStackCountAfter === town4After.garrison!.length &&
+      p4.garrisonStackCountAfter === 0 &&
+      p4.heroTotalUnitsAfter === 20,
+  );
+
+  // 5. Sperrgrund no_matching_stack (beide Richtungen)
+  const g5 = makeGarrisonTownState(4705);
+  const p5In = garrisonPreview(g5, "rider", true, 1)!;
+  const a5In = transferGarrison(g5, "rider", true, 1);
+  const p5Out = garrisonPreview(g5, "bow", false, 1)!;
+  const a5Out = transferGarrison(g5, "bow", false, 1);
+  check(
+    "Garnisons-Vorschau: Sperrgrund no_matching_stack (Parität zu transferGarrison().note)",
+    p5In != null &&
+      !p5In.allowed &&
+      p5In.status === "no_matching_stack" &&
+      p5In.reasonDe === a5In.note &&
+      p5In.maxTransferable === 0 &&
+      p5Out != null &&
+      !p5Out.allowed &&
+      p5Out.status === "no_matching_stack" &&
+      p5Out.reasonDe === a5Out.note &&
+      p5Out.maxTransferable === 0,
+  );
+
+  // 6. Sperrgrund last_hero_warrior & maxTransferable-Schranke
+  const g6 = makeGarrisonTownState(4706);
+  g6.players[0].hero.army = [{ unitId: "pike", count: 5 }];
+  const p6Blocked = garrisonPreview(g6, "pike", true)!;
+  const a6Blocked = transferGarrison(g6, "pike", true);
+  const p6Max = garrisonPreview(g6, "pike", true, p6Blocked.maxTransferable)!;
+  const a6Max = transferGarrison(g6, "pike", true, p6Blocked.maxTransferable);
+  const g6Solo = structuredClone(g6);
+  g6Solo.players[0].hero.army = [{ unitId: "pike", count: GARRISON_PREVIEW_SPEC.minHeroArmyWarriors }];
+  const p6Solo = garrisonPreview(g6Solo, "pike", true, 1)!;
+  check(
+    "Garnisons-Vorschau: Sperrgrund last_hero_warrior & exakte maxTransferable-Schranke",
+    p6Blocked != null &&
+      !p6Blocked.allowed &&
+      p6Blocked.status === "last_hero_warrior" &&
+      p6Blocked.reasonDe === a6Blocked.note &&
+      p6Blocked.maxTransferable === 4 &&
+      p6Max.allowed &&
+      p6Max.transferCount === 4 &&
+      p6Max.heroTotalUnitsAfter === GARRISON_PREVIEW_SPEC.minHeroArmyWarriors &&
+      a6Max.players[0].hero.army.reduce((s, u) => s + u.count, 0) === GARRISON_PREVIEW_SPEC.minHeroArmyWarriors &&
+      !p6Solo.allowed &&
+      p6Solo.status === "last_hero_warrior" &&
+      p6Solo.maxTransferable === 0,
+  );
+
+  // 7. Determinismus, Emoji-Freiheit & kronmark-v2 Save/Load-Parität
+  const g7 = makeGarrisonTownState(4707);
+  const p7Before = garrisonPreview(g7, "pike", true, 5)!;
+  const g7Reloaded = deserializeSave(serializeSave(g7))!;
+  const p7After = garrisonPreview(g7Reloaded, "pike", true, 5)!;
+  const all = [p2, p3, p4, p5In, p5Out, p6Blocked, p6Max, p6Solo, p7Before];
+  check(
+    "Garnisons-Vorschau: deterministisch, ohne Emojis & kronmark-v2 Save/Load-Parität",
+    JSON.stringify(p7Before) === JSON.stringify(garrisonPreview(g7, "pike", true, 5)) &&
+      g7Reloaded != null &&
+      JSON.stringify(p7Before) === JSON.stringify(p7After) &&
+      all.every((p) => p != null && !hasEmoji(p.summaryDe) && (p.reasonDe == null || !hasEmoji(p.reasonDe))),
   );
 }
 
