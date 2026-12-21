@@ -376,19 +376,99 @@ function paintGround(
   ctx.restore();
 }
 
-function blit(ctx: CanvasRenderingContext2D, img: HTMLImageElement, footX: number, footY: number, height: number) {
-  const scale = height / img.naturalHeight;
+const footAnchorCache = new WeakMap<HTMLImageElement, number>();
+
+/**
+ * Computes and caches the exact vertical ratio (0..1 from top) of the lowest
+ * solid opaque pixel row in a sprite so boots/hooves/paws/bases sit with 0px
+ * gap on their ground plane and contact shadow.
+ */
+export function getSpriteFootAnchorY(img: HTMLImageElement): number {
+  const cached = footAnchorCache.get(img);
+  if (cached !== undefined) return cached;
+  if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0 || typeof document === "undefined") {
+    return 0.94;
+  }
+  try {
+    const scanH = Math.min(128, img.naturalHeight);
+    const scanW = Math.max(1, Math.round((img.naturalWidth / img.naturalHeight) * scanH));
+    const c = document.createElement("canvas");
+    c.width = scanW;
+    c.height = scanH;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    if (!g) return 0.94;
+    g.clearRect(0, 0, scanW, scanH);
+    g.drawImage(img, 0, 0, scanW, scanH);
+    const data = g.getImageData(0, 0, scanW, scanH).data;
+    const minRowPixels = Math.max(2, Math.floor(scanW * 0.02));
+    let bottomRow = scanH;
+    for (let y = scanH - 1; y >= 0; y--) {
+      let solid = 0;
+      const rowOff = y * scanW * 4;
+      for (let x = 0; x < scanW; x++) {
+        if (data[rowOff + x * 4 + 3] > 90) {
+          solid++;
+          if (solid >= minRowPixels) break;
+        }
+      }
+      if (solid >= minRowPixels) {
+        bottomRow = y + 1;
+        break;
+      }
+    }
+    const ratio = Math.max(0.5, Math.min(1.0, bottomRow / scanH));
+    footAnchorCache.set(img, ratio);
+    return ratio;
+  } catch {
+    footAnchorCache.set(img, 0.94);
+    return 0.94;
+  }
+}
+
+interface BlitOpts {
+  breath?: number;
+  lean?: number;
+  flipX?: 1 | -1;
+  noShadow?: boolean;
+  stepLift?: number;
+}
+
+function blit(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  footX: number,
+  footY: number,
+  height: number,
+  opts?: BlitOpts,
+) {
+  const scale = height / Math.max(1, img.naturalHeight);
   const w = img.naturalWidth * scale;
-  const rx = Math.max(12, w * 0.34);
-  ctx.fillStyle = "rgba(6, 4, 8, 0.22)";
-  ctx.beginPath();
-  ctx.ellipse(footX + 5, footY + 3, rx * 1.28, 6.8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "rgba(6, 4, 8, 0.54)";
-  ctx.beginPath();
-  ctx.ellipse(footX + 2, footY + 1.5, rx * 0.88, 4.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.drawImage(img, footX - w / 2, footY - height, w, height);
+  const footAnchorY = getSpriteFootAnchorY(img);
+  if (!opts?.noShadow) {
+    const rx = Math.max(11, w * 0.32);
+    ctx.fillStyle = "rgba(6, 4, 8, 0.24)";
+    ctx.beginPath();
+    ctx.ellipse(footX + 3, footY + 0.5, rx * 1.18, 5.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(6, 4, 8, 0.56)";
+    ctx.beginPath();
+    ctx.ellipse(footX + 1, footY, rx * 0.82, 3.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const breath = opts?.breath ?? 0;
+  const lean = opts?.lean ?? 0;
+  const flipX = opts?.flipX ?? 1;
+  const stepLift = opts?.stepLift ?? 0;
+  if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0) {
+    ctx.save();
+    ctx.translate(footX, footY - stepLift);
+    if (lean !== 0) ctx.rotate(lean);
+    ctx.scale(flipX * (1 - breath * 0.5), 1 + breath);
+    ctx.drawImage(img, -w / 2, -height * footAnchorY, w, height);
+    ctx.restore();
+  } else {
+    ctx.drawImage(img, footX - w / 2, footY - height * footAnchorY, w, height);
+  }
 }
 
 function nameplate(_ctx: CanvasRenderingContext2D, x: number, y: number, text: string, priority = 1) {
@@ -1062,8 +1142,8 @@ export function renderWorld(
           ctx.fill();
           const beast = sheet(beastSrc(monster.name));
           if (beast) {
-            const breath = Math.sin(time / 340 + (hash(x, y) % 10)) * 1.4;
-            blit(ctx, beast, cx, foot + breath, th() * 1.25);
+            const breath = Math.sin(time / 520 + (hash(x, y) % 10)) * 0.012;
+            blit(ctx, beast, cx, foot, th() * 1.25, { breath });
             nameplate(ctx, cx, foot + 2, monster.name.split(" ")[0]);
             if (showYields) {
               const heroPow = Math.max(1, power(game.players[game.turn].hero.army));
@@ -1090,8 +1170,8 @@ export function renderWorld(
           if (chest) blit(ctx, chest, cx, foot, th() * 0.85);
           if (found?.art) {
             const relic = sheet(`/game/art-${found.art}.png`);
-            const hoverY = Math.sin(time / 280 + x) * 2.2;
-            if (relic) blit(ctx, relic, cx, foot - th() * 0.35 + hoverY, th() * 0.7);
+            const hoverY = Math.sin(time / 380 + x) * 1.6;
+            if (relic) blit(ctx, relic, cx, foot - th() * 0.38 + hoverY, th() * 0.68, { noShadow: true });
           }
         }
         game.players.forEach((pl, i) => {
@@ -1099,7 +1179,11 @@ export function renderWorld(
             const sp = smoothPos(`hero-${i}`, x, y, dt);
             const spIso = iso(sp.x, sp.y, cam);
             const hcx = spIso.x;
-            const hfoot = spIso.y - liftOf(terrainAt(game, Math.round(sp.x), Math.round(sp.y))) + th() * 0.62;
+            const hfoot = spIso.y - liftOf(terrainAt(game, Math.round(sp.x), Math.round(sp.y))) + th() / 2 + 2;
+            const moveDx = x - sp.x;
+            const moveDy = y - sp.y;
+            const moveMag = Math.hypot(moveDx, moveDy);
+            const isMoving = moveMag > 0.025;
             if (i === game.turn) {
               const flicker = 0.92 + 0.08 * Math.sin(time / 140) + 0.05 * Math.cos(time / 230);
               const torch = ctx.createRadialGradient(hcx, hfoot - th() * 0.45, 4, hcx, hfoot - th() * 0.35, tw() * 1.15 * flicker);
@@ -1114,7 +1198,7 @@ export function renderWorld(
               ctx.strokeStyle = `rgba(246, 216, 132, ${ring.toFixed(2)})`;
               ctx.lineWidth = 2;
               ctx.beginPath();
-              ctx.ellipse(hcx, hfoot + 1, tw() * 0.24, th() * 0.22, 0, 0, Math.PI * 2);
+              ctx.ellipse(hcx, hfoot, tw() * 0.24, th() * 0.18, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
             if (game.coop && i !== game.turn) {
@@ -1122,21 +1206,24 @@ export function renderWorld(
               ctx.strokeStyle = `rgba(56, 189, 248, ${allyRing.toFixed(2)})`;
               ctx.lineWidth = 2.2;
               ctx.beginPath();
-              ctx.ellipse(hcx, hfoot + 1, tw() * 0.26, th() * 0.23, 0, 0, Math.PI * 2);
+              ctx.ellipse(hcx, hfoot, tw() * 0.26, th() * 0.19, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
             const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
             if (hero) {
-              const bob = Math.sin(time / 260 + i * 1.4) * 2.2;
-              // Faction fluttering pennant behind hero
+              const breath = isMoving ? 0 : Math.sin(time / 520 + i * 1.4) * 0.011;
+              const stepLift = isMoving ? Math.abs(Math.sin(time / 95)) * 2.2 : 0;
+              const isoMoveX = moveDx - moveDy;
+              const lean = isMoving ? Math.sign(isoMoveX || 1) * 0.04 : 0;
+              // Faction fluttering pennant anchored cleanly to hero ground plane
               const px = hcx + (i === 0 ? -tw() * 0.24 : tw() * 0.24);
-              const py = hfoot - th() * 1.35 + bob;
-              const wave = Math.sin(time / 210 + i * 2) * 3.5;
+              const py = hfoot - th() * 1.32 - stepLift;
+              const wave = Math.sin(time / 210 + i * 2) * 3.2;
               ctx.save();
               ctx.strokeStyle = "#d4a24c";
               ctx.lineWidth = 1.6;
               ctx.beginPath();
-              ctx.moveTo(px, foot - th() * 0.2);
+              ctx.moveTo(px, hfoot - th() * 0.18 - stepLift);
               ctx.lineTo(px, py);
               ctx.stroke();
               ctx.fillStyle = i === 0 ? "rgba(185, 28, 36, 0.92)" : "rgba(38, 114, 198, 0.92)";
@@ -1149,23 +1236,17 @@ export function renderWorld(
               ctx.closePath();
               ctx.fill();
               ctx.restore();
-              if (currentGfxQuality !== "perf") {
-                ctx.fillStyle = "rgba(6, 4, 8, 0.24)";
-                ctx.beginPath();
-                ctx.ellipse(hcx + 2, hfoot + 3, tw() * 0.3, th() * 0.2, 0, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillStyle = "rgba(6, 4, 8, 0.62)";
-                ctx.beginPath();
-                ctx.ellipse(hcx, hfoot + 1, tw() * 0.19, th() * 0.12, 0, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.strokeStyle = i === 0 ? "rgba(56, 189, 248, 0.56)" : "rgba(159, 24, 28, 0.62)";
-                ctx.lineWidth = 1.5;
-                ctx.beginPath();
-                ctx.ellipse(hcx, hfoot - th() * 0.08, tw() * 0.21, th() * 0.14, 0, Math.PI * 1.06, Math.PI * 1.94);
-                ctx.stroke();
-              }
-              blit(ctx, hero, cx, foot + bob, th() * 1.9);
-              nameplate(ctx, hcx, hfoot + 4, pl.hero.name, 6);
+              // Single crisp grounded contact shadow right under the hooves
+              ctx.fillStyle = "rgba(6, 4, 8, 0.28)";
+              ctx.beginPath();
+              ctx.ellipse(hcx + 2, hfoot + 0.5, tw() * 0.27, th() * 0.15, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "rgba(6, 4, 8, 0.62)";
+              ctx.beginPath();
+              ctx.ellipse(hcx, hfoot, tw() * 0.19, th() * 0.10, 0, 0, Math.PI * 2);
+              ctx.fill();
+              blit(ctx, hero, hcx, hfoot, th() * 1.9, { breath, lean, stepLift, noShadow: true });
+              nameplate(ctx, hcx, hfoot + 6, pl.hero.name, 6);
             }
           }
         });
@@ -1309,30 +1390,29 @@ export function renderWorld(
           const mp = smoothPos(`merch-${merch.id}`, x, y, dt);
           const mIso = iso(mp.x, mp.y, cam);
           const mcx = mIso.x;
-          const mfoot = mIso.y - liftOf(terrainAt(game, Math.round(mp.x), Math.round(mp.y))) + th() * 0.62;
+          const mfoot = mIso.y - liftOf(terrainAt(game, Math.round(mp.x), Math.round(mp.y))) + th() / 2 + 2;
           const glow = 0.32 + 0.16 * Math.sin(time / 290 + x + y);
           ctx.fillStyle = `rgba(251, 191, 36, ${glow.toFixed(2)})`;
           ctx.beginPath();
-          ctx.ellipse(mcx, mfoot, tw() * 0.28, th() * 0.2, 0, 0, Math.PI * 2);
+          ctx.ellipse(mcx, mfoot, tw() * 0.26, th() * 0.16, 0, 0, Math.PI * 2);
           ctx.fill();
-          const mbob = Math.sin(time / 340 + x) * 1.8;
           const caravanImg = sheet("/game/merchant-caravan.png");
           if (caravanImg) {
             const cw = tw() * 0.72;
-            const ch = cw * (caravanImg.height / Math.max(1, caravanImg.width));
-            ctx.drawImage(caravanImg, mcx - cw / 2, mfoot - ch * 0.86 + mbob, cw, ch);
+            const ch = cw * (caravanImg.naturalHeight / Math.max(1, caravanImg.naturalWidth));
+            blit(ctx, caravanImg, mcx, mfoot, ch);
           } else {
             ctx.fillStyle = "#5c2d16";
             ctx.strokeStyle = "#fbbf24";
             ctx.lineWidth = 1.4;
             ctx.beginPath();
-            ctx.roundRect(cx - tw() * 0.18, foot - th() * 0.48 + mbob, tw() * 0.36, th() * 0.36, 5);
+            ctx.roundRect(mcx - tw() * 0.18, mfoot - th() * 0.42, tw() * 0.36, th() * 0.36, 5);
             ctx.fill();
             ctx.stroke();
             ctx.fillStyle = "#fef3c7";
             ctx.font = "700 11px Source Sans 3, sans-serif";
             ctx.textAlign = "center";
-            ctx.fillText("⚖", cx, foot - th() * 0.22 + mbob);
+            ctx.fillText("⚖", mcx, mfoot - th() * 0.18);
           }
           nameplate(ctx, mcx, mfoot + 2, `⚖ ${merch.name} (-${merch.discountPct}%)`);
         }
@@ -1340,9 +1420,9 @@ export function renderWorld(
         if (lord?.alive && lord.x === x && lord.y === y && (live || lord.stance !== "foe")) {
           const mark = sheet("/game/bandit.png");
           if (mark) {
-            const lbob = Math.sin(time / 300) * 1.8;
-            blit(ctx, mark, cx, foot + lbob, th() * 1.7);
-            nameplate(ctx, cx, foot + 2, lord.name);
+            const breath = Math.sin(time / 520 + 1.1) * 0.012;
+            blit(ctx, mark, cx, foot, th() * 1.7, { breath });
+            nameplate(ctx, cx, foot + 4, lord.name);
           }
         }
         if (!live) {

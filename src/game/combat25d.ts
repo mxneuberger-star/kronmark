@@ -1,4 +1,4 @@
-import type { GfxQuality } from "./draw";
+import { getSpriteFootAnchorY, type GfxQuality } from "./draw";
 import type { Terrain } from "./engine";
 
 export const ARENA_COLS = 9;
@@ -148,6 +148,17 @@ interface ImpactBurst {
   kind: ProjKind | "melee";
   x: number;
   y: number;
+  dir: 1 | -1;
+  t: number;
+  dur: number;
+}
+
+interface DustPuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
   t: number;
   dur: number;
 }
@@ -162,12 +173,39 @@ interface FloatingText {
   big: boolean;
 }
 
+interface MoveAnim {
+  fromCol: number;
+  fromRow: number;
+  toCol: number;
+  toRow: number;
+  t: number;
+  dur: number;
+  lastStepIdx: number;
+}
+
+interface AttackAnim {
+  kind: "melee" | "ranged";
+  dx: number;
+  dy: number;
+  t: number;
+  dur: number;
+}
+
 interface UnitAnim {
-  lungeT: number;
-  lungeDx: number;
-  lungeDy: number;
-  hitFlash: number;
-  recoilX: number;
+  move: MoveAnim | null;
+  attack: AttackAnim | null;
+  hitT: number;
+  hitDur: number;
+  recoilDir: 1 | -1;
+}
+
+interface DyingUnit {
+  unitId: string;
+  side: 0 | 1;
+  col: number;
+  row: number;
+  t: number;
+  dur: number;
 }
 
 export class CombatArena25D {
@@ -189,12 +227,15 @@ export class CombatArena25D {
   private fpsAt = performance.now();
 
   private units: CombatUnitSync[] = [];
+  private prevUnits = new Map<string, CombatUnitSync>();
   private activeKey: string | null = null;
   private props: CombatPropSync[] = [];
   private reachable: ReadonlyMap<string, number> = new Map();
   private hoverCell: { x: number; y: number; mode: "move" | "attack" | "spell" } | null = null;
 
   private unitAnims = new Map<string, UnitAnim>();
+  private dyingUnits: DyingUnit[] = [];
+  private dustPuffs: DustPuff[] = [];
   private heroCastT = 0;
   private enemyHeroCastT = 0;
   private shakeT = 0;
@@ -253,12 +294,65 @@ export class CombatArena25D {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  private ensureAnim(key: string): UnitAnim {
+    let a = this.unitAnims.get(key);
+    if (!a) {
+      a = { move: null, attack: null, hitT: 0, hitDur: 0.32, recoilDir: 1 };
+      this.unitAnims.set(key, a);
+    }
+    return a;
+  }
+
   public syncUnits(units: CombatUnitSync[], activeKey: string | null): void {
-    this.units = units;
-    this.activeKey = activeKey;
+    const hadPrev = this.prevUnits.size > 0;
     for (const u of units) {
       loadImg(`game/${u.unitId}.webp`);
+      if (!hadPrev) continue;
+      const prev = this.prevUnits.get(u.key);
+      if (!prev) continue;
+
+      if (prev.alive && !u.alive && !this.reducedMotion) {
+        // Trigger clean grounded collapse death animation
+        const pos = this.cellCenter(prev.col, prev.row);
+        this.dyingUnits.push({
+          unitId: prev.unitId,
+          side: prev.side,
+          col: prev.col,
+          row: prev.row,
+          t: 0,
+          dur: 0.55,
+        });
+        this.spawnDust(pos.x, pos.y, 4);
+      } else if (prev.alive && u.alive && (prev.col !== u.col || prev.row !== u.row)) {
+        // Start smooth grounded walk interpolation from current visual position
+        const anim = this.ensureAnim(u.key);
+        let startCol = prev.col;
+        let startRow = prev.row;
+        if (anim.move) {
+          const mu = Math.min(1, anim.move.t / Math.max(0.01, anim.move.dur));
+          startCol = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * mu;
+          startRow = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * mu;
+        }
+        const dist = Math.hypot(u.col - startCol, u.row - startRow);
+        const dur = this.reducedMotion ? 0.12 : Math.max(0.28, Math.min(0.62, 0.22 + dist * 0.085));
+        anim.move = {
+          fromCol: startCol,
+          fromRow: startRow,
+          toCol: u.col,
+          toRow: u.row,
+          t: 0,
+          dur,
+          lastStepIdx: -1,
+        };
+      }
     }
+
+    this.prevUnits.clear();
+    for (const u of units) {
+      this.prevUnits.set(u.key, { ...u });
+    }
+    this.units = units;
+    this.activeKey = activeKey;
   }
 
   public syncProps(props: CombatPropSync[]): void {
@@ -308,6 +402,22 @@ export class CombatArena25D {
     return this.gridToScreen(col + 0.5, row + 0.55);
   }
 
+  private spawnDust(x: number, y: number, count = 2): void {
+    if (this.reducedMotion || this.quality === "perf") return;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.random() - 0.5) * Math.PI;
+      this.dustPuffs.push({
+        x: x + (Math.random() - 0.5) * 14,
+        y: y + (Math.random() - 0.5) * 4,
+        vx: Math.sin(ang) * (12 + Math.random() * 14),
+        vy: -(4 + Math.random() * 8),
+        r: 4 + Math.random() * 4,
+        t: 0,
+        dur: 0.34 + Math.random() * 0.14,
+      });
+    }
+  }
+
   public pickCell(clientX: number, clientY: number, rect: DOMRect): { x: number; y: number } | null {
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
@@ -354,8 +464,8 @@ export class CombatArena25D {
     const target = act.targetKey ? this.units.find((u) => u.key === act.targetKey) : null;
 
     if (act.kind === "spell") {
-      if (!actor || actor.side === 0) this.heroCastT = 0.65;
-      else this.enemyHeroCastT = 0.65;
+      if (!actor || actor.side === 0) this.heroCastT = 0.62;
+      else this.enemyHeroCastT = 0.62;
     }
 
     const fromPos =
@@ -366,21 +476,33 @@ export class CombatArena25D {
           : null;
     const toPos = target ? this.cellCenter(target.col, target.row) : null;
 
+    const attackDir: 1 | -1 = fromPos && toPos ? (toPos.x >= fromPos.x ? 1 : -1) : actor?.side === 0 ? 1 : -1;
+
     if (actor && toPos && fromPos) {
-      const anim = this.unitAnims.get(actor.key) ?? { lungeT: 0, lungeDx: 0, lungeDy: 0, hitFlash: 0, recoilX: 0 };
+      const anim = this.ensureAnim(actor.key);
       const dx = toPos.x - fromPos.x;
       const dy = toPos.y - fromPos.y;
       const dist = Math.max(1, Math.hypot(dx, dy));
       if (act.kind === "melee") {
-        anim.lungeT = 0.34;
-        anim.lungeDx = (dx / dist) * Math.min(72, dist * 0.45);
-        anim.lungeDy = (dy / dist) * Math.min(34, dist * 0.3);
-      } else if (act.kind === "ranged" || act.ranged) {
-        anim.lungeT = 0.22;
-        anim.lungeDx = -(dx / dist) * 14;
-        anim.lungeDy = 0;
+        // Crisp 3-beat grounded melee lunge along the floor plane
+        const lungeDist = Math.min(54, Math.max(24, dist * 0.38));
+        anim.attack = {
+          kind: "melee",
+          dx: (dx / dist) * lungeDist,
+          dy: (dy / dist) * Math.min(26, lungeDist * 0.48),
+          t: 0,
+          dur: 0.42,
+        };
+      } else if (act.kind === "ranged" || act.ranged || act.kind === "ability") {
+        // Grounded draw/brace -> release stance
+        anim.attack = {
+          kind: "ranged",
+          dx: (dx / dist) * 10,
+          dy: 0,
+          t: 0,
+          dur: 0.30,
+        };
       }
-      this.unitAnims.set(actor.key, anim);
     }
 
     const isProj = act.kind === "spell" || act.kind === "ranged" || Boolean(act.ranged);
@@ -389,23 +511,23 @@ export class CombatArena25D {
       const dur = pKind === "lightning" ? 0.22 : pKind === "arrow" ? 0.28 : 0.34;
       this.projectiles.push({
         kind: pKind,
-        sx: fromPos.x,
+        sx: fromPos.x + attackDir * 16,
         sy: fromPos.y - this.height * 0.11,
         tx: toPos.x,
         ty: toPos.y - this.height * 0.10,
         t: 0,
         dur,
       });
-      this.bursts.push({ kind: pKind, x: toPos.x, y: toPos.y - this.height * 0.10, t: -dur * 0.85, dur: 0.36 });
+      this.bursts.push({ kind: pKind, x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -dur * 0.85, dur: 0.36 });
     } else if (toPos) {
-      this.bursts.push({ kind: "melee", x: toPos.x, y: toPos.y - this.height * 0.10, t: 0, dur: 0.30 });
+      this.bursts.push({ kind: "melee", x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -0.09, dur: 0.28 });
     }
 
     if (target && toPos) {
-      const tAnim = this.unitAnims.get(target.key) ?? { lungeT: 0, lungeDx: 0, lungeDy: 0, hitFlash: 0, recoilX: 0 };
-      tAnim.hitFlash = 0.32;
-      tAnim.recoilX = target.side === 1 ? 16 : -16;
-      this.unitAnims.set(target.key, tAnim);
+      const tAnim = this.ensureAnim(target.key);
+      tAnim.hitDur = 0.32;
+      tAnim.hitT = 0.32;
+      tAnim.recoilDir = attackDir;
 
       if ((act.dmg ?? 0) > 0) {
         const label = act.killedAll
@@ -426,8 +548,8 @@ export class CombatArena25D {
     }
 
     if (act.isCritOrKill && !this.reducedMotion) {
-      this.shakeT = 0.22;
-      this.shakeAmp = 5;
+      this.shakeT = 0.20;
+      this.shakeAmp = 4.5;
     }
   }
 
@@ -458,14 +580,45 @@ export class CombatArena25D {
     if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
 
     for (const [k, a] of this.unitAnims) {
-      a.lungeT = Math.max(0, a.lungeT - dt);
-      a.hitFlash = Math.max(0, a.hitFlash - dt);
-      a.recoilX *= Math.exp(-12 * dt);
-      if (a.lungeT <= 0 && a.hitFlash <= 0 && Math.abs(a.recoilX) < 0.3) {
+      if (a.move) {
+        a.move.t += dt;
+        const u = Math.min(1, a.move.t / Math.max(0.01, a.move.dur));
+        const dist = Math.hypot(a.move.toCol - a.move.fromCol, a.move.toRow - a.move.fromRow);
+        const steps = Math.max(2, Math.round(dist * 2));
+        const stepIdx = Math.floor(u * steps);
+        if (stepIdx > a.move.lastStepIdx && u < 0.96) {
+          a.move.lastStepIdx = stepIdx;
+          const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          const colF = a.move.fromCol + (a.move.toCol - a.move.fromCol) * ease;
+          const rowF = a.move.fromRow + (a.move.toRow - a.move.fromRow) * ease;
+          const p = this.gridToScreen(colF + 0.5, rowF + 0.55);
+          this.spawnDust(p.x, p.y, 1);
+        }
+        if (a.move.t >= a.move.dur) a.move = null;
+      }
+      if (a.attack) {
+        a.attack.t += dt;
+        if (a.attack.t >= a.attack.dur) a.attack = null;
+      }
+      if (a.hitT > 0) {
+        a.hitT = Math.max(0, a.hitT - dt);
+      }
+      if (!a.move && !a.attack && a.hitT <= 0) {
         this.unitAnims.delete(k);
       }
     }
 
+    for (let i = this.dyingUnits.length - 1; i >= 0; i--) {
+      this.dyingUnits[i].t += dt;
+      if (this.dyingUnits[i].t >= this.dyingUnits[i].dur) this.dyingUnits.splice(i, 1);
+    }
+    for (let i = this.dustPuffs.length - 1; i >= 0; i--) {
+      const d = this.dustPuffs[i];
+      d.t += dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.t >= d.dur) this.dustPuffs.splice(i, 1);
+    }
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       this.projectiles[i].t += dt;
       if (this.projectiles[i].t >= this.projectiles[i].dur) this.projectiles.splice(i, 1);
@@ -487,8 +640,8 @@ export class CombatArena25D {
 
     ctx.save();
     if (this.shakeT > 0) {
-      const s = (this.shakeT / 0.22) * this.shakeAmp;
-      ctx.translate(Math.sin(now * 0.08) * s, Math.cos(now * 0.11) * s * 0.6);
+      const s = (this.shakeT / 0.20) * this.shakeAmp;
+      ctx.translate(Math.sin(now * 0.08) * s, Math.cos(now * 0.11) * s * 0.5);
     }
 
     const bg = loadImg(backdropForTerrain(this.terrain, this.isSiege));
@@ -513,23 +666,48 @@ export class CombatArena25D {
     ctx.fillRect(0, 0, W, H);
 
     this.renderGrid(ctx, now);
+    this.renderDust(ctx);
     this.renderHeroFlank(ctx, 0, now);
     if (this.hasEnemyHero) {
       this.renderHeroFlank(ctx, 1, now);
     }
 
+    // Depth-sort all ground entities by their live screen Y for clean overlap during movement
+    type DrawItem = { sortY: number; draw: () => void };
+    const drawList: DrawItem[] = [];
     const projected: UnitScreenPos[] = [];
-    for (let row = 0; row < ARENA_ROWS; row++) {
-      for (const p of this.props) {
-        if (!p.intact || p.row !== row) continue;
-        this.renderProp(ctx, p);
-      }
-      for (const u of this.units) {
-        if (!u.alive || u.row !== row) continue;
-        const pos = this.renderUnit(ctx, u, now);
-        projected.push(pos);
-      }
+
+    for (const p of this.props) {
+      if (!p.intact) continue;
+      const c = this.cellCenter(p.col, p.row);
+      drawList.push({ sortY: c.y, draw: () => this.renderProp(ctx, p) });
     }
+    for (const d of this.dyingUnits) {
+      const c = this.cellCenter(d.col, d.row);
+      drawList.push({ sortY: c.y - 1, draw: () => this.renderDyingUnit(ctx, d) });
+    }
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      const anim = this.unitAnims.get(u.key);
+      let sortY = this.cellCenter(u.col, u.row).y;
+      if (anim?.move) {
+        const mu = Math.min(1, anim.move.t / Math.max(0.01, anim.move.dur));
+        const ease = mu < 0.5 ? 2 * mu * mu : 1 - Math.pow(-2 * mu + 2, 2) / 2;
+        const rowF = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * ease;
+        const colF = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * ease;
+        sortY = this.gridToScreen(colF + 0.5, rowF + 0.55).y;
+      }
+      drawList.push({
+        sortY,
+        draw: () => {
+          const pos = this.renderUnit(ctx, u, now);
+          projected.push(pos);
+        },
+      });
+    }
+
+    drawList.sort((a, b) => a.sortY - b.sortY);
+    for (const item of drawList) item.draw();
 
     this.renderProjectiles(ctx);
     this.renderBursts(ctx);
@@ -593,53 +771,81 @@ export class CombatArena25D {
     }
   }
 
+  private renderDust(ctx: CanvasRenderingContext2D): void {
+    for (const d of this.dustPuffs) {
+      const u = Math.min(1, d.t / d.dur);
+      const alpha = (1 - u) * 0.34;
+      ctx.fillStyle = `rgba(214, 196, 166, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r * (0.7 + u * 1.1), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   private renderHeroFlank(ctx: CanvasRenderingContext2D, side: 0 | 1, now: number): void {
     const img = loadImg(side === 0 ? "game/hero-red.png" : "game/hero-blue.png");
     const castT = side === 0 ? this.heroCastT : this.enemyHeroCastT;
     const pos = this.gridToScreen(side === 0 ? -0.78 : ARENA_COLS + 0.78, 2.35);
     const drawH = this.height * 0.265;
     const drawW = img ? drawH * (img.naturalWidth / Math.max(1, img.naturalHeight)) : drawH * 0.85;
-    const bob = this.reducedMotion ? 0 : Math.sin(now / 620 + side * 2.1) * 2.2;
-    const surgeX = castT > 0 ? (side === 0 ? 1 : -1) * Math.sin((castT / 0.65) * Math.PI) * 18 : 0;
+    const castPhase = castT > 0 ? Math.sin((castT / 0.62) * Math.PI) : 0;
+    const surgeX = (side === 0 ? 1 : -1) * castPhase * 14;
+    const castLean = (side === 0 ? 1 : -1) * castPhase * 0.032;
+    const groundX = pos.x + surgeX;
+    const groundY = pos.y;
 
     ctx.save();
-    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+    // Ground contact shadow locked directly under the hooves
+    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
     ctx.beginPath();
-    ctx.ellipse(pos.x + surgeX, pos.y + 4, drawW * 0.36, drawH * 0.085, 0, 0, Math.PI * 2);
+    ctx.ellipse(groundX, groundY + 1, drawW * 0.42, drawH * 0.095, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
+    ctx.beginPath();
+    ctx.ellipse(groundX, groundY, drawW * 0.31, drawH * 0.068, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (castT > 0) {
-      const a = Math.sin((castT / 0.65) * Math.PI);
-      const rg = ctx.createRadialGradient(pos.x + surgeX, pos.y - drawH * 0.45, 8, pos.x + surgeX, pos.y - drawH * 0.45, drawH * 0.65);
-      rg.addColorStop(0, `rgba(96, 198, 255, ${(0.55 * a).toFixed(2)})`);
+      const rg = ctx.createRadialGradient(groundX, groundY - drawH * 0.42, 8, groundX, groundY - drawH * 0.42, drawH * 0.62);
+      rg.addColorStop(0, `rgba(96, 198, 255, ${(0.52 * castPhase).toFixed(2)})`);
       rg.addColorStop(1, "rgba(96, 198, 255, 0)");
       ctx.fillStyle = rg;
       ctx.beginPath();
-      ctx.arc(pos.x + surgeX, pos.y - drawH * 0.45, drawH * 0.65, 0, Math.PI * 2);
+      ctx.arc(groundX, groundY - drawH * 0.42, drawH * 0.62, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.85 * a).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.85 * castPhase).toFixed(2)})`;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.ellipse(pos.x + surgeX, pos.y + 2, drawW * 0.44, drawH * 0.12, 0, 0, Math.PI * 2);
+      ctx.ellipse(groundX, groundY, drawW * 0.42, drawH * 0.10, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     if (img) {
-      ctx.translate(pos.x + surgeX, pos.y + bob);
-      ctx.scale(-1, 1);
-      ctx.drawImage(img, -drawW * 0.5, -drawH * 0.92, drawW, drawH);
+      const footAnchorY = getSpriteFootAnchorY(img);
+      const s = this.reducedMotion ? 0 : Math.sin(now / 580 + side * 2.1);
+      const breathY = 1 + s * 0.010;
+      const breathX = 1 - s * 0.005;
+      ctx.translate(groundX, groundY);
+      if (castLean !== 0) ctx.rotate(castLean);
+      // hero-red.png faces left (-1), hero-blue.png faces right (+1) -> scale(-1, 1) faces both toward arena center
+      ctx.scale(-breathX, breathY);
+      ctx.drawImage(img, -drawW * 0.5, -drawH * footAnchorY, drawW, drawH);
     }
     ctx.restore();
   }
 
   private renderProp(ctx: CanvasRenderingContext2D, p: CombatPropSync): void {
     const c = this.cellCenter(p.col, p.row);
-    const size = this.height * 0.13 * c.scale;
+    const size = this.height * 0.135 * c.scale;
 
-    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
     ctx.beginPath();
-    ctx.ellipse(c.x, c.y + 2, size * 0.38, size * 0.14, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x, c.y + 1, size * 0.42, size * 0.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, size * 0.32, size * 0.10, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (p.kind === "oil_barrel") {
@@ -656,41 +862,147 @@ export class CombatArena25D {
     const img = rel ? loadImg(rel) : null;
     if (img) {
       const dw = size * (img.naturalWidth / Math.max(1, img.naturalHeight));
-      ctx.drawImage(img, c.x - dw * 0.5, c.y - size * 0.88, dw, size);
+      const footAnchorY = getSpriteFootAnchorY(img);
+      ctx.drawImage(img, c.x - dw * 0.5, c.y - size * footAnchorY, dw, size);
     }
   }
 
+  private renderDyingUnit(ctx: CanvasRenderingContext2D, d: DyingUnit): void {
+    const c = this.cellCenter(d.col, d.row);
+    const u = Math.min(1, d.t / Math.max(0.01, d.dur));
+    const ease = 1 - Math.pow(1 - u, 2);
+    const img = loadImg(`game/${d.unitId}.webp`);
+    if (!img) return;
+
+    const unitScale = UNIT_SCALE[d.unitId] ?? 1.0;
+    const drawH = this.height * 0.225 * c.scale * unitScale;
+    const drawW = drawH * (img.naturalWidth / Math.max(1, img.naturalHeight));
+    const footAnchorY = getSpriteFootAnchorY(img);
+
+    const desiredFacing: 1 | -1 = d.side === 0 ? 1 : -1;
+    const nativeFacing: 1 | -1 = NATIVE_FACING[d.unitId] ?? 1;
+    const flipX = desiredFacing === nativeFacing ? 1 : -1;
+    const fallDir = d.side === 0 ? -1 : 1;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - Math.pow(u, 1.4));
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, drawW * (0.34 + ease * 0.14), drawH * 0.075, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(c.x, c.y + ease * 4);
+    ctx.rotate(fallDir * ease * 1.12);
+    ctx.scale(flipX, 1 - ease * 0.18);
+    ctx.drawImage(img, -drawW * 0.5, -drawH * footAnchorY, drawW, drawH);
+    ctx.restore();
+  }
+
   private renderUnit(ctx: CanvasRenderingContext2D, u: CombatUnitSync, now: number): UnitScreenPos {
-    const c = this.cellCenter(u.col, u.row);
     const isActive = u.key === this.activeKey;
     const anim = this.unitAnims.get(u.key);
     const phase = (u.col * 1.7 + u.row * 2.3) % 6.28;
 
-    let ox = 0;
-    let oy = 0;
-    if (anim) {
-      if (anim.lungeT > 0) {
-        const p = Math.sin((anim.lungeT / 0.34) * Math.PI);
-        ox += anim.lungeDx * p;
-        oy += anim.lungeDy * p;
+    // 1. Grounded position (with smooth walk interpolation if moving)
+    let basePos = this.cellCenter(u.col, u.row);
+    let stepLift = 0;
+    let leanRad = 0;
+    let moveFacing: 1 | -1 | null = null;
+    let isMoving = false;
+
+    if (anim?.move) {
+      isMoving = true;
+      const mu = Math.min(1, anim.move.t / Math.max(0.01, anim.move.dur));
+      const ease = mu < 0.5 ? 2 * mu * mu : 1 - Math.pow(-2 * mu + 2, 2) / 2;
+      const colF = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * ease;
+      const rowF = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * ease;
+      basePos = this.gridToScreen(colF + 0.5, rowF + 0.55);
+
+      const dist = Math.hypot(anim.move.toCol - anim.move.fromCol, anim.move.toRow - anim.move.fromRow);
+      const steps = Math.max(2, Math.round(dist * 2));
+      if (!this.reducedMotion) {
+        // Weighty, grounded stride cadence (max 2.8px, zero pogo-hopping)
+        stepLift = Math.abs(Math.sin(mu * steps * Math.PI)) * 2.8;
+        const dirSign = anim.move.toCol >= anim.move.fromCol ? 1 : -1;
+        leanRad += dirSign * 0.045;
       }
-      ox += anim.recoilX;
+      if (Math.abs(anim.move.toCol - anim.move.fromCol) > 0.05) {
+        moveFacing = anim.move.toCol >= anim.move.fromCol ? 1 : -1;
+      }
     }
 
-    const x = c.x + ox;
-    const y = c.y + oy;
+    // 2. Grounded Attack (3-beat melee lunge OR ranged brace) & Hit Recoil
+    let ox = 0;
+    let oy = 0;
+    let braceScaleX = 1;
+    let braceScaleY = 1;
+
+    if (anim?.attack) {
+      const au = Math.min(1, anim.attack.t / Math.max(0.01, anim.attack.dur));
+      const dirSign = anim.attack.dx >= 0 ? 1 : -1;
+      if (anim.attack.kind === "melee") {
+        // Beat 1 (0..0.22): grounded wind-up pull back
+        // Beat 2 (0.22..0.52): fast decisive lunge along ground plane
+        // Beat 3 (0.52..1.00): smooth grounded settle back to tile
+        if (au < 0.22) {
+          const w = Math.sin((au / 0.22) * Math.PI * 0.5);
+          ox -= dirSign * 7 * w;
+          leanRad -= dirSign * 0.055 * w;
+        } else if (au < 0.52) {
+          const l = (au - 0.22) / 0.30;
+          const easeOut = 1 - Math.pow(1 - l, 2.5);
+          ox += -dirSign * 7 * (1 - easeOut) + anim.attack.dx * easeOut;
+          oy += anim.attack.dy * easeOut;
+          leanRad += dirSign * 0.085 * easeOut;
+        } else {
+          const r = (au - 0.52) / 0.48;
+          const easeInOut = r < 0.5 ? 2 * r * r : 1 - Math.pow(-2 * r + 2, 2) / 2;
+          const rem = 1 - easeInOut;
+          ox += anim.attack.dx * rem;
+          oy += anim.attack.dy * rem;
+          leanRad += dirSign * 0.085 * rem;
+        }
+      } else {
+        // Ranged / Ability: grounded draw/brace -> crisp release -> settle
+        if (au < 0.38) {
+          const b = Math.sin((au / 0.38) * Math.PI * 0.5);
+          ox -= dirSign * 5 * b;
+          braceScaleX = 1 + 0.025 * b;
+          braceScaleY = 1 - 0.015 * b;
+          leanRad -= dirSign * 0.025 * b;
+        } else {
+          const r = (au - 0.38) / 0.62;
+          const follow = Math.sin(r * Math.PI) * (1 - r);
+          ox += dirSign * 4 * follow;
+          leanRad += dirSign * 0.02 * follow;
+        }
+      }
+    }
+
+    let isHitFlash = false;
+    if (anim && anim.hitT > 0) {
+      const hu = anim.hitT / Math.max(0.01, anim.hitDur); // 1 -> 0
+      const kick = Math.sin(Math.min(1, (1 - hu) * 2.4) * Math.PI * 0.5) * hu;
+      ox += anim.recoilDir * 13 * kick;
+      leanRad += anim.recoilDir * 0.065 * kick;
+      isHitFlash = hu > 0.35;
+    }
+
+    const x = basePos.x + ox;
+    const y = basePos.y + oy;
     const unitScale = UNIT_SCALE[u.unitId] ?? 1.0;
-    const drawH = this.height * 0.225 * c.scale * unitScale;
+    const drawH = this.height * 0.225 * basePos.scale * unitScale;
     const img = loadImg(`game/${u.unitId}.webp`);
     const drawW = img ? drawH * (img.naturalWidth / Math.max(1, img.naturalHeight)) : drawH * 0.8;
 
+    // Active-turn gold ring locked directly at the feet on the floor plane
     if (isActive) {
       const pulse = 0.72 + 0.28 * Math.sin(now / 210);
       ctx.save();
       ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.ellipse(x, y + 3, drawW * 0.38, drawH * 0.10, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y, drawW * 0.38, drawH * 0.09, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = `rgba(250, 204, 21, ${(0.14 * pulse).toFixed(2)})`;
       ctx.fill();
@@ -698,29 +1010,40 @@ export class CombatArena25D {
     }
 
     ctx.save();
-    ctx.fillStyle = "rgba(0, 0, 0, 0.56)";
+    // Two-stage contact shadow centered directly under the boots/hooves/paws (0px gap!)
+    ctx.fillStyle = "rgba(0, 0, 0, 0.26)";
     ctx.beginPath();
-    ctx.ellipse(x, y + 3, drawW * 0.34, drawH * 0.085, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 1, drawW * 0.39, drawH * 0.088, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
+    ctx.beginPath();
+    ctx.ellipse(x, y, drawW * 0.31, drawH * 0.066, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = u.side === 0 ? "rgba(56, 189, 248, 0.45)" : "rgba(248, 113, 113, 0.48)";
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.ellipse(x, y + 3, drawW * 0.34, drawH * 0.085, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y, drawW * 0.33, drawH * 0.072, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    const breath = this.reducedMotion ? 1 : 1 + Math.sin(now / 480 + phase) * 0.016;
-    const desiredFacing: 1 | -1 = u.side === 0 ? 1 : -1;
+    // Bottom-anchored idle breathing: feet stay 100% locked to (x, y), ZERO vertical float!
+    const s = this.reducedMotion || isMoving ? 0 : Math.sin(now / 520 + phase);
+    const breathY = (1 + s * 0.012) * braceScaleY;
+    const breathX = (1 - s * 0.006) * braceScaleX;
+
+    const desiredFacing: 1 | -1 = moveFacing ?? (u.side === 0 ? 1 : -1);
     const nativeFacing: 1 | -1 = NATIVE_FACING[u.unitId] ?? 1;
     const flipX = desiredFacing === nativeFacing ? 1 : -1;
 
-    ctx.translate(x, y);
-    ctx.scale(flipX, breath);
+    ctx.translate(x, y - stepLift);
+    if (leanRad !== 0) ctx.rotate(leanRad);
+    ctx.scale(flipX * breathX, breathY);
     if (img) {
-      if (anim && anim.hitFlash > 0) {
-        ctx.filter = "brightness(1.85) saturate(1.3)";
+      const footAnchorY = getSpriteFootAnchorY(img);
+      if (isHitFlash) {
+        ctx.filter = "brightness(1.85) saturate(1.25)";
       }
-      ctx.drawImage(img, -drawW * 0.5, -drawH * 0.91, drawW, drawH);
+      ctx.drawImage(img, -drawW * 0.5, -drawH * footAnchorY, drawW, drawH);
       ctx.filter = "none";
     }
     ctx.restore();
@@ -737,7 +1060,7 @@ export class CombatArena25D {
     for (const p of this.projectiles) {
       const u = Math.max(0, Math.min(1, p.t / p.dur));
       const x = p.sx + (p.tx - p.sx) * u;
-      const arc = p.kind === "arrow" ? -Math.sin(u * Math.PI) * 58 : p.kind === "fireball" ? -Math.sin(u * Math.PI) * 26 : 0;
+      const arc = p.kind === "arrow" ? -Math.sin(u * Math.PI) * 54 : p.kind === "fireball" ? -Math.sin(u * Math.PI) * 24 : 0;
       const y = p.sy + (p.ty - p.sy) * u + arc;
 
       ctx.save();
@@ -761,7 +1084,7 @@ export class CombatArena25D {
         ctx.stroke();
       } else if (p.kind === "fireball") {
         const tailX = p.sx + (p.tx - p.sx) * Math.max(0, u - 0.16);
-        const tailY = p.sy + (p.ty - p.sy) * Math.max(0, u - 0.16) - Math.sin(Math.max(0, u - 0.16) * Math.PI) * 26;
+        const tailY = p.sy + (p.ty - p.sy) * Math.max(0, u - 0.16) - Math.sin(Math.max(0, u - 0.16) * Math.PI) * 24;
         const grad = ctx.createLinearGradient(tailX, tailY, x, y);
         grad.addColorStop(0, "rgba(239, 68, 68, 0)");
         grad.addColorStop(0.5, "rgba(249, 115, 22, 0.75)");
@@ -800,7 +1123,7 @@ export class CombatArena25D {
       } else {
         const uPrev = Math.max(0, u - 0.05);
         const px = p.sx + (p.tx - p.sx) * uPrev;
-        const py = p.sy + (p.ty - p.sy) * uPrev - Math.sin(uPrev * Math.PI) * 58;
+        const py = p.sy + (p.ty - p.sy) * uPrev - Math.sin(uPrev * Math.PI) * 54;
         const ang = Math.atan2(y - py, x - px);
 
         ctx.strokeStyle = "rgba(186, 230, 253, 0.45)";
@@ -843,21 +1166,41 @@ export class CombatArena25D {
       if (b.t < 0) continue;
       const u = Math.max(0, Math.min(1, b.t / b.dur));
       const alpha = 1 - u;
-      const r = 14 + u * 48;
       ctx.save();
-      const color =
-        b.kind === "fireball"
-          ? `rgba(251, 146, 60, ${(alpha * 0.85).toFixed(2)})`
-          : b.kind === "lightning"
-            ? `rgba(56, 189, 248, ${(alpha * 0.9).toFixed(2)})`
-            : b.kind === "psionic"
-              ? `rgba(217, 70, 239, ${(alpha * 0.85).toFixed(2)})`
-              : `rgba(254, 226, 226, ${(alpha * 0.8).toFixed(2)})`;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3.5 * alpha;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
-      ctx.stroke();
+      if (b.kind === "melee") {
+        // Sharp curved weapon slash arc across the target
+        ctx.translate(b.x, b.y);
+        ctx.scale(b.dir, 1);
+        const sweepStart = -1.15 + u * 0.55;
+        const sweepEnd = sweepStart + 1.55 * (1 - u * 0.35);
+        const radius = 34 + u * 16;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = `rgba(248, 113, 113, ${(alpha * 0.72).toFixed(2)})`;
+        ctx.lineWidth = 10 * alpha;
+        ctx.beginPath();
+        ctx.arc(-10, 0, radius, sweepStart, sweepEnd);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(255, 248, 232, ${(alpha * 0.96).toFixed(2)})`;
+        ctx.lineWidth = 4.2 * alpha;
+        ctx.beginPath();
+        ctx.arc(-10, 0, radius, sweepStart + 0.08, sweepEnd - 0.05);
+        ctx.stroke();
+      } else {
+        const r = 14 + u * 48;
+        const color =
+          b.kind === "fireball"
+            ? `rgba(251, 146, 60, ${(alpha * 0.85).toFixed(2)})`
+            : b.kind === "lightning"
+              ? `rgba(56, 189, 248, ${(alpha * 0.9).toFixed(2)})`
+              : b.kind === "psionic"
+                ? `rgba(217, 70, 239, ${(alpha * 0.85).toFixed(2)})`
+                : `rgba(254, 226, 226, ${(alpha * 0.8).toFixed(2)})`;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3.5 * alpha;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
