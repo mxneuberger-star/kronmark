@@ -70,13 +70,13 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       className={`btn btn-tiny ${relTab === "evo" ? "btn-primary" : ""}`}
-                      onClick={() => { sfx("click"); setRelTab("evo"); }}
+                      onClick={() => { setRelTab("evo"); }}
                     >
                       🛡️ Evolution {evolvableCount > 0 ? `(${evolvableCount} bereit!)` : ""}
                     </button>
                     <button
                       className={`btn btn-tiny ${relTab === "forge" ? "btn-primary" : ""}`}
-                      onClick={() => { sfx("click"); setRelTab("forge"); }}
+                      onClick={() => { setRelTab("forge"); }}
                     >
                       🔮 Reliquiar-Schmiede ({allOwnedArts.length})
                       {(() => {

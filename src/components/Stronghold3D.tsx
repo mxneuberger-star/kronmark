@@ -147,8 +147,7 @@ export default function Stronghold3D({
         setSelectedId(id);
         setTab("build");
         setDockOpen(true);
-        onSfx("click");
-      },
+        },
       onHoverBuilding: (id) => setHoveredId(id),
       onQualityAutoDrop,
     });
@@ -207,7 +206,6 @@ export default function Stronghold3D({
           <button
             className="flex items-center gap-1.5 border border-amber-400/35 bg-[#121724]/90 px-2.5 py-1 text-xs font-medium text-amber-100 transition hover:border-amber-300 hover:bg-amber-500/15"
             onClick={() => {
-              onSfx("click");
               onDispatch({ type: "leave" });
             }}
           >
@@ -257,7 +255,6 @@ export default function Stronghold3D({
                       : "text-slate-400 hover:text-slate-200")
                   }
                   onClick={() => {
-                    onSfx("click");
                     setPreviewTier(t);
                   }}
                 >
@@ -340,7 +337,6 @@ export default function Stronghold3D({
                       : "border-transparent text-slate-400 hover:text-slate-200")
                   }
                   onClick={() => {
-                    onSfx("click");
                     setTab(id);
                   }}
                 >
@@ -564,7 +560,6 @@ export default function Stronghold3D({
                           className="border border-amber-400/70 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
                           disabled={!open || pool <= 0}
                           onClick={() => {
-                            onSfx("click");
                             onDispatch({ type: "hire", id, count: qty });
                           }}
                         >

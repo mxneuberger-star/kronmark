@@ -199,10 +199,6 @@ const KIND_COOLDOWN: Partial<Record<SoundKind, number>> = {
   waterbarrel: 0.06,
   splash: 0.06,
   steam: 0.12,
-  hover: 0.04,
-  click: 0.04,
-  edhover: 0.06,
-  edselect: 0.12,
   debrisWood: 0.08,
   debrisMetal: 0.08,
   wallSlam: 0.1,
@@ -389,6 +385,7 @@ function triggerPsyResonanceLayer(audio: AudioContext, v: number, delay = 0, sca
  * Tiefpass-Oszillatoren + Sub-Bass + gefilterte Rausch-Bursts (Stahl, Stein, Blut, Amboss).
  */
 export function playSound(kind: SoundKind, settings: SoundSettings): void {
+  if (kind === "click" || kind === "hover" || kind === "edhover" || kind === "edselect") return;
   if (!settings.enabled || settings.volume <= 0) return;
   const isCombat = COMBAT_SOUNDS.has(kind);
   if (isCombat && settings.combatSfx === false) return;
@@ -405,10 +402,6 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
   const v = Math.min(1, Math.max(0, settings.volume)) * 0.28;
 
   switch (kind) {
-    case "click":
-      tone(audio, 270, 0.048, v * 0.6, "triangle", 0, 155, 1100);
-      noiseBurst(audio, 0.022, v * 0.25, "bandpass", 1800, 2.5);
-      break;
     case "step":
       tone(audio, 112, 0.075, v * 0.68, "sine", 0, 56, 620);
       noiseBurst(audio, 0.045, v * 0.3, "lowpass", 680, 1.0, 0.005);
@@ -638,9 +631,6 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 98, 0.48, v * 0.92, "sawtooth", 0, 104, 680);
       tone(audio, 147, 0.44, v * 0.74, "triangle", 0.06, 155, 980);
       break;
-    case "hover":
-      tone(audio, 740, 0.03, v * 0.2, "sine", 0, 820, 2600);
-      break;
     case "transition":
       noiseBurst(audio, 0.15, v * 0.18, "bandpass", 920, 1.0);
       tone(audio, 196, 0.17, v * 0.34, "triangle", 0, 247, 1100);
@@ -834,15 +824,6 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       duckAmbient(audio, 0.3, 2.0);
       break;
     }
-    case "edhover":
-      tone(audio, jit(1760, 0.02), 0.03, v * 0.18, "sine", 0, 1660, 3200, "ui");
-      noiseBurst(audio, 0.012, v * 0.06, "highpass", 4200, 1.0, 0, "ui");
-      break;
-    case "edselect":
-      tone(audio, 392, 0.08, v * 0.3, "triangle", 0, undefined, 1600, "ui");
-      tone(audio, 587.3, 0.2, v * 0.28, "triangle", 0.05, undefined, 1800, "ui");
-      noiseBurst(audio, 0.02, v * 0.08, "bandpass", 2000, 2.0, 0, "ui");
-      break;
     case "e33Windup":
       // Gespannter Kamera-Snap-Zoom + Anticipation-Swell vor dem Durchzug (65 ms Beat)
       noiseSweep(audio, 0.14, v * 0.34, "bandpass", 320, 2600, 1.4, 0, 0.11);

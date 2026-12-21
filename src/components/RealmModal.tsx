@@ -95,13 +95,13 @@ export const RealmModal = memo(function RealmModal({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       className={`btn btn-tiny ${ecoTab === "fortress" ? "btn-primary" : ""}`}
-                      onClick={() => { sfx("click"); setEcoTab("fortress"); }}
+                      onClick={() => { setEcoTab("fortress"); }}
                     >
                       🏰 Festung &amp; Provinz
                     </button>
                     <button
                       className={`btn btn-tiny ${ecoTab === "market" ? "btn-primary" : ""}`}
-                      onClick={() => { sfx("click"); setEcoTab("market"); }}
+                      onClick={() => { setEcoTab("market"); }}
                     >
                       ⚖️ Handel &amp; Markt ({routes.length})
                     </button>
@@ -117,7 +117,7 @@ export const RealmModal = memo(function RealmModal({
                       <button
                         key={t.id}
                         className={`btn btn-tiny ${activeTown?.id === t.id ? "btn-primary" : ""}`}
-                        onClick={() => { sfx("click"); setEcoTownId(t.id); setEcoPickSlot(null); }}
+                        onClick={() => { setEcoTownId(t.id); setEcoPickSlot(null); }}
                       >
                         🏰 {t.name}
                       </button>
@@ -162,7 +162,6 @@ export const RealmModal = memo(function RealmModal({
                               className={`btn btn-tiny flex flex-col items-start text-left ${active ? "btn-primary" : ""}`}
                               style={{ padding: "6px 8px", height: "auto" }}
                               onClick={() => {
-                                sfx("click");
                                 onReplaceGame(setTownTax(state, activeTown.id, tid));
                               }}
                             >
@@ -195,7 +194,6 @@ export const RealmModal = memo(function RealmModal({
                               className={`btn btn-tiny flex flex-col items-start text-left ${active ? "btn-primary" : ""}`}
                               style={{ padding: "6px 8px", height: "auto", opacity: locked ? 0.5 : 1 }}
                               onClick={() => {
-                                sfx("click");
                                 onReplaceGame(setProvinceEdict(state, activeTown.id, eid));
                               }}
                             >
@@ -234,7 +232,7 @@ export const RealmModal = memo(function RealmModal({
                                     <button
                                       className="btn btn-tiny btn-primary w-full"
                                       disabled={sum.activeBuildSlot !== null}
-                                      onClick={() => { sfx("click"); setEcoPickSlot(meta.index); }}
+                                      onClick={() => { setEcoPickSlot(meta.index); }}
                                     >
                                       {sum.activeBuildSlot !== null ? "⏳ Ausbau läuft bereits" : "+ Gebäude-Kette errichten"}
                                     </button>
@@ -282,7 +280,6 @@ export const RealmModal = memo(function RealmModal({
                                       <button
                                         className="btn btn-tiny"
                                         onClick={() => {
-                                          sfx("click");
                                           onReplaceGame(cancelSlotBuild(state, activeTown.id, meta.index));
                                         }}
                                       >
@@ -307,7 +304,6 @@ export const RealmModal = memo(function RealmModal({
                                       <button
                                         className="btn btn-tiny text-red-300"
                                         onClick={() => {
-                                          sfx("click");
                                           onReplaceGame(demolishSlotBuilding(state, activeTown.id, meta.index));
                                         }}
                                       >
@@ -334,20 +330,20 @@ export const RealmModal = memo(function RealmModal({
                           {isCoop(state) && (
                             <button
                               className="btn btn-tiny"
-                              onClick={() => { sfx("click"); onReplaceGame(setTradeDiplomacy(state, "pact")); }}
+                              onClick={() => { onReplaceGame(setTradeDiplomacy(state, "pact")); }}
                             >
                               🤝 Koop-Handelspakt (+20 %)
                             </button>
                           )}
                           <button
                             className="btn btn-tiny"
-                            onClick={() => { sfx("click"); onReplaceGame(setTradeDiplomacy(state, "embargo")); }}
+                            onClick={() => { onReplaceGame(setTradeDiplomacy(state, "embargo")); }}
                           >
                             ⛔ Embargo
                           </button>
                           <button
                             className="btn btn-tiny"
-                            onClick={() => { sfx("click"); onReplaceGame(setTradeDiplomacy(state, "lift_embargo")); }}
+                            onClick={() => { onReplaceGame(setTradeDiplomacy(state, "lift_embargo")); }}
                           >
                             ✓ Embargo aufheben
                           </button>
@@ -373,7 +369,6 @@ export const RealmModal = memo(function RealmModal({
                             disabled={!pickedTarget}
                             onClick={() => {
                               if (!pickedTarget) return;
-                              sfx("click");
                               onReplaceGame(establishTradeRoute(state, activeTown.id, pickedTarget.id, 1));
                             }}
                           >
@@ -408,14 +403,14 @@ export const RealmModal = memo(function RealmModal({
                                     <button
                                       key={lv}
                                       className={`btn btn-tiny ${r.escortLevel === lv ? "btn-primary" : ""}`}
-                                      onClick={() => { sfx("click"); onReplaceGame(setTradeRouteEscort(state, r.id, lv)); }}
+                                      onClick={() => { onReplaceGame(setTradeRouteEscort(state, r.id, lv)); }}
                                     >
                                       🛡 {lv}
                                     </button>
                                   ))}
                                   <button
                                     className="btn btn-tiny text-red-300"
-                                    onClick={() => { sfx("click"); onReplaceGame(cancelTradeRoute(state, r.id)); }}
+                                    onClick={() => { onReplaceGame(cancelTradeRoute(state, r.id)); }}
                                   >
                                     ✕
                                   </button>
@@ -456,28 +451,28 @@ export const RealmModal = memo(function RealmModal({
                                 <button
                                   className="btn btn-tiny btn-primary"
                                   disabled={q.dailyRemaining < 1 || state.players[state.turn].resources.gold < q.buyPrice}
-                                  onClick={() => { sfx("click"); onReplaceGame(tradeMarketGood(state, good, "buy", 1, activeTown.id)); }}
+                                  onClick={() => { onReplaceGame(tradeMarketGood(state, good, "buy", 1, activeTown.id)); }}
                                 >
                                   +1 Kaufen
                                 </button>
                                 <button
                                   className="btn btn-tiny"
                                   disabled={q.dailyRemaining < 1 || stock < 1}
-                                  onClick={() => { sfx("click"); onReplaceGame(tradeMarketGood(state, good, "sell", 1, activeTown.id)); }}
+                                  onClick={() => { onReplaceGame(tradeMarketGood(state, good, "sell", 1, activeTown.id)); }}
                                 >
                                   −1 Verk.
                                 </button>
                                 <button
                                   className="btn btn-tiny"
                                   disabled={q.dailyRemaining < 5 || state.players[state.turn].resources.gold < q.buyPrice * 5}
-                                  onClick={() => { sfx("click"); onReplaceGame(tradeMarketGood(state, good, "buy", 5, activeTown.id)); }}
+                                  onClick={() => { onReplaceGame(tradeMarketGood(state, good, "buy", 5, activeTown.id)); }}
                                 >
                                   +5 Kaufen
                                 </button>
                                 <button
                                   className="btn btn-tiny"
                                   disabled={q.dailyRemaining < 5 || stock < 5}
-                                  onClick={() => { sfx("click"); onReplaceGame(tradeMarketGood(state, good, "sell", 5, activeTown.id)); }}
+                                  onClick={() => { onReplaceGame(tradeMarketGood(state, good, "sell", 5, activeTown.id)); }}
                                 >
                                   −5 Verk.
                                 </button>

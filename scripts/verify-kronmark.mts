@@ -11848,5 +11848,74 @@ function totalHp(u: Combatant) {
       cSamples.every((c) => c != null && !hasEmoji(c.summaryDe) && (c.reasonDe == null || !hasEmoji(c.reasonDe))),
   );
 }
+
+// ── 2P Koop & 1v1 Hotseat Team-/Fraktions-/Helden-Setup ──
+{
+  const gCoop = newGame(
+    91,
+    "foe",
+    84,
+    "kronmark",
+    {
+      name: "Kaelen Eisenwacht",
+      faction: "ironpact",
+      origin: "treasurer",
+      gameMode: "coop",
+      coop: true,
+    },
+    true,
+    {
+      name: "Lyra Glutklinge",
+      faction: "ash",
+      origin: "runemage",
+      coop: true,
+    },
+  );
+  check(
+    "2P Koop Setup: beide Spieler erhalten gewählte Namen, Fraktionen & Herkünfte im gemeinsamen Team",
+    Boolean(gCoop.coop) &&
+      !gCoop.solo &&
+      gCoop.players[0].hero.name === "Kaelen Eisenwacht" &&
+      gCoop.players[0].hero.faction === "ironpact" &&
+      gCoop.players[0].hero.origin === "treasurer" &&
+      gCoop.players[1].hero.name === "Lyra Glutklinge" &&
+      gCoop.players[1].hero.faction === "ash" &&
+      gCoop.players[1].hero.origin === "runemage",
+  );
+
+  const gHot = newGame(
+    92,
+    "foe",
+    36,
+    "iron",
+    {
+      name: "Morwen Blutkrone",
+      faction: "wild",
+      origin: "pathfinder",
+      gameMode: "hotseat",
+      solo: false,
+      coop: false,
+    },
+    false,
+    {
+      name: "Valeria Stahlherz",
+      faction: "crown",
+      origin: "warlord",
+      coop: false,
+    },
+  );
+  check(
+    "1v1 Hotseat Setup: beide Spieler erhalten individuelle Namen, Fraktionen & Herkünfte ohne Koop-Flag",
+    !gHot.coop &&
+      !gHot.solo &&
+      gHot.players[0].hero.name === "Morwen Blutkrone" &&
+      gHot.players[0].hero.faction === "wild" &&
+      gHot.players[0].hero.origin === "pathfinder" &&
+      gHot.players[1].hero.name === "Valeria Stahlherz" &&
+      gHot.players[1].hero.faction === "crown" &&
+      gHot.players[1].hero.origin === "warlord",
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

@@ -63,7 +63,6 @@ export const CampaignModal = memo(function CampaignModal({
           <button
             className="btn btn-tiny"
             onClick={() => {
-              sfx("click");
               onClose();
             }}
           >
