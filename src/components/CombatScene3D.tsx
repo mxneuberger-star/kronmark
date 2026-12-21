@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { UNITS, type SpellId } from "@/game/content";
 import type { GfxQuality } from "@/game/draw";
 import type { Combat, CombatAction } from "@/game/engine";
-import { CombatArena3D, type CombatCameraPreset, type UnitScreenPos } from "@/game/three";
+import { CombatArena25D, type UnitScreenPos } from "@/game/combat25d";
 
 export interface CombatScene3DProps {
   combat: Combat;
@@ -28,12 +28,11 @@ export interface CombatScene3DProps {
 const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const arenaRef = useRef<CombatArena3D | null>(null);
+  const arenaRef = useRef<CombatArena25D | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
 
   const lastSeqRef = useRef(-1);
-  const [preset, setPreset] = useState<CombatCameraPreset>("side");
   const [badgePos, setBadgePos] = useState<Map<string, { x: number; y: number; visible: boolean }>>(
     () => new Map()
   );
@@ -63,14 +62,14 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
     let lastBadgeUpdate = 0;
-    const arena = new CombatArena3D({
+    const arena = new CombatArena25D({
       canvas,
       host,
       terrain: propsRef.current.combat.terrain ?? "grass",
       isSiege: propsRef.current.combat.kind === "siege" || Boolean(propsRef.current.combat.siegeWall),
+      hasEnemyHero: propsRef.current.combat.kind === "hero" || propsRef.current.combat.kind === "siege",
       quality: propsRef.current.quality,
       reducedMotion,
-      onCameraPresetChange: setPreset,
       onFrameProject: (positions: UnitScreenPos[]) => {
         const now = performance.now();
         if (now - lastBadgeUpdate < 33) return;
@@ -81,7 +80,6 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       },
     });
     arenaRef.current = arena;
-    setPreset("side");
 
     (window as unknown as Record<string, unknown>).__kronmark3d = {
       getStats: () => arena.getStats(),
@@ -164,6 +162,9 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       ranged: act.ranged,
       actorUnitId: props.combat.units[act.actorIdx]?.unitId,
       spellId: act.spellId,
+      dmg: act.dmg,
+      killed: act.killed,
+      killedAll: act.killedAll,
       isCritOrKill: Boolean(act.crit || act.killedAll || act.killed > 0),
     });
   }, [props.activeAnim, props.combat.lastAction]);
@@ -171,7 +172,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const arena = arenaRef.current;
     const host = hostRef.current;
-    if (!arena || !host || arena.isDragging) return;
+    if (!arena || !host) return;
     const cell = arena.pickCell(e.clientX, e.clientY, host.getBoundingClientRect());
     const p = propsRef.current;
     if (!cell) {
@@ -191,7 +192,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const arena = arenaRef.current;
     const host = hostRef.current;
-    if (!arena || !host || arena.consumeDragged() || (e.target as HTMLElement | null)?.closest("[data-cam-hud]")) return;
+    if (!arena || !host) return;
     const cell = arena.pickCell(e.clientX, e.clientY, host.getBoundingClientRect());
     if (!cell) return;
     const key = `${cell.x},${cell.y}`;
@@ -201,11 +202,6 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
     else if (pId !== undefined) propsRef.current.onPropClick(pId);
     else propsRef.current.onCellClick(cell.x, cell.y);
   };
-
-  const btn = (on: boolean) =>
-    `rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold tracking-wider backdrop-blur-sm ${
-      on ? "border-amber-300/90 bg-[#0d1118]/90 text-amber-200" : "border-sky-500/50 bg-[#0b1017]/80 text-slate-100"
-    }`;
 
   return (
     <div
@@ -221,33 +217,6 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       className="relative h-full w-full cursor-crosshair select-none overflow-hidden bg-[#080a10]"
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
-
-      <div
-        data-cam-hud="1"
-        style={{ top: 8, right: 8, zIndex: 20 }}
-        className="pointer-events-auto absolute flex flex-col gap-1"
-      >
-        <div className="flex items-center gap-1 rounded-sm border border-gold-dim/65 bg-[#0d1118]/90 px-1.5 py-0.5 backdrop-blur-sm">
-          <button type="button" data-cam-preset="side" onClick={() => arenaRef.current?.setCameraPreset("side")} className={btn(preset === "side")}>
-            Seitlich
-          </button>
-          <button type="button" data-cam-preset="rear" onClick={() => arenaRef.current?.setCameraPreset("rear")} className={btn(preset === "rear")}>
-            Hinter Truppen
-          </button>
-          <button type="button" data-cam-zoom="out" onClick={() => arenaRef.current?.zoomBy(0.18)} className={btn(false)}>
-            −
-          </button>
-          <button type="button" data-cam-zoom="in" onClick={() => arenaRef.current?.zoomBy(-0.18)} className={btn(false)}>
-            +
-          </button>
-          <button type="button" data-cam-reset="1" onClick={() => arenaRef.current?.setCameraPreset("reset")} className={btn(false)}>
-            Reset
-          </button>
-        </div>
-        <div className="pointer-events-none rounded-sm bg-[#0d1118]/90 px-1.5 py-0.5 text-[10px] tracking-wider text-slate-100 opacity-85">
-          Ziehen: Drehen · Rad: Zoom · WASD/Mitte: Schwenken · C: Ansicht
-        </div>
-      </div>
 
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {props.combat.units.map((u, idx) => {
@@ -267,29 +236,27 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
               className="absolute left-0 top-0 flex flex-col items-center gap-0.5"
             >
               <div
-                className={`flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold tracking-wider backdrop-blur-sm ${
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold tracking-wide shadow-[0_2px_8px_rgba(0,0,0,0.85)] ${
                   isActive
-                    ? "border-amber-300/90 bg-[#0d1118]/90 text-amber-200 shadow-[0_0_12px_rgba(245,190,90,0.45)]"
+                    ? "border-amber-300 bg-[#14100a]/95 text-amber-200 shadow-[0_0_12px_rgba(245,190,90,0.55)]"
                     : isHovered
-                      ? "border-sky-300/80 bg-[#0d1118]/90 text-sky-100"
+                      ? "border-sky-300 bg-[#0d1522]/95 text-sky-100"
                       : isPlayer
-                        ? "border-sky-500/50 bg-[#0b1017]/80 text-slate-100"
-                        : "border-red-500/50 bg-[#170b0d]/80 text-red-100"
+                        ? "border-sky-400/70 bg-[#0b1322]/90 text-slate-100"
+                        : "border-red-400/70 bg-[#1d0b0e]/90 text-red-100"
                 }`}
               >
-                <span className="tabular-nums font-bold">{u.count}</span>
-                <span className="max-w-[78px] truncate font-normal opacity-85">
-                  {u.upgraded ? def.upgradedName : def.name}
-                </span>
+                <span className="rounded-[1px] bg-black/50 px-1 tabular-nums font-bold text-amber-300">{u.count}</span>
+                <span className="font-medium">{u.upgraded ? def.upgradedName : def.name}</span>
               </div>
-              <div className="h-[3px] w-14 overflow-hidden rounded-full bg-black/80 ring-1 ring-white/10">
+              <div className="h-[4px] w-16 overflow-hidden rounded-full bg-black/85 ring-1 ring-white/15">
                 <div className={isPlayer ? "h-full bg-sky-400" : "h-full bg-red-500"} style={{ width: `${hpPct}%` }} />
               </div>
               {(u.guard || (u.bleeding ?? 0) > 0 || (u.burning ?? 0) > 0) && (
-                <div className="flex gap-1 text-[8px] font-bold uppercase tracking-widest">
-                  {u.guard && <span className="rounded-sm bg-sky-950/90 px-1 text-sky-300">SCHILD</span>}
-                  {(u.bleeding ?? 0) > 0 && <span className="rounded-sm bg-red-950/90 px-1 text-red-300">BLUTEN</span>}
-                  {(u.burning ?? 0) > 0 && <span className="rounded-sm bg-amber-950/90 px-1 text-amber-300">BRAND</span>}
+                <div className="flex gap-1 text-[9px] font-bold uppercase tracking-widest">
+                  {u.guard && <span className="rounded-[1px] bg-sky-950/95 px-1 text-sky-300">SCHILD</span>}
+                  {(u.bleeding ?? 0) > 0 && <span className="rounded-[1px] bg-red-950/95 px-1 text-red-300">BLUTEN</span>}
+                  {(u.burning ?? 0) > 0 && <span className="rounded-[1px] bg-amber-950/95 px-1 text-amber-300">BRAND</span>}
                 </div>
               )}
             </div>

@@ -158,9 +158,17 @@ type Sheet = { img: HTMLImageElement; ok: boolean; bad: boolean; at: number };
 
 const sheets = new Map<string, Sheet>();
 
+const ASSET_BASE = (((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ?? "/").replace(/\/?$/, "/");
+
+function resolveAssetUrl(src: string): string {
+  if (/^(https?:|data:|blob:)/.test(src) || (ASSET_BASE !== "/" && src.startsWith(ASSET_BASE))) return src;
+  return ASSET_BASE + src.replace(/^\/+/, "");
+}
+
 function sheet(src: string): HTMLImageElement | null {
   if (typeof Image === "undefined") return null;
-  let rec = sheets.get(src);
+  const resolved = resolveAssetUrl(src);
+  let rec = sheets.get(resolved);
   if (!rec) {
     const img = new Image();
     rec = { img, ok: false, bad: false, at: 0 };
@@ -172,12 +180,12 @@ function sheet(src: string): HTMLImageElement | null {
       rec!.bad = true;
       rec!.at = performance.now();
     };
-    img.src = src;
-    sheets.set(src, rec);
+    img.src = resolved;
+    sheets.set(resolved, rec);
   } else if (rec.bad && performance.now() - rec.at > 2500) {
     rec.bad = false;
     rec.at = performance.now();
-    rec.img.src = `${src}?v=${Math.floor(performance.now())}`;
+    rec.img.src = `${resolved}?v=${Math.floor(performance.now())}`;
   }
   return rec.ok ? rec.img : null;
 }
@@ -205,10 +213,11 @@ function groundSrc(t: Terrain, x: number, y: number) {
 }
 
 function groundTint(t: Terrain) {
-  if (t === "forest") return "rgba(8, 22, 6, 0.22)";
-  if (t === "mountain") return "rgba(8, 8, 10, 0.16)";
-  if (t === "sand") return "rgba(120, 70, 20, 0.08)";
-  if (t === "road") return "rgba(40, 22, 8, 0.08)";
+  if (t === "grass") return "rgba(12, 22, 10, 0.15)";
+  if (t === "forest") return "rgba(8, 22, 6, 0.26)";
+  if (t === "mountain") return "rgba(8, 8, 10, 0.18)";
+  if (t === "sand") return "rgba(110, 65, 20, 0.10)";
+  if (t === "road") return "rgba(56, 36, 16, 0.08)";
   return null;
 }
 
@@ -788,13 +797,26 @@ export function renderWorld(
         const pathIdx = pathIndexMap.get(key);
         if (pathIdx !== undefined) {
           const idx = pathIdx;
-          const pulse = 0.65 + 0.35 * Math.sin(time / 180 - idx * 0.6);
-          ctx.fillStyle = `rgba(248, 226, 156, ${pulse.toFixed(2)})`;
+          const isLast = idx === path.length - 1;
+          const inToday = reach.has(key);
+          const pulse = 0.72 + 0.28 * Math.sin(time / 180 - idx * 0.55);
+          const cx = p.x;
+          const cy = p.y + th() / 2;
+          if (isLast) {
+            ctx.strokeStyle = inToday ? `rgba(120, 238, 156, ${pulse.toFixed(2)})` : "rgba(186, 196, 210, 0.85)";
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, 10, 5.5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.fillStyle = inToday
+            ? `rgba(130, 238, 158, ${pulse.toFixed(2)})`
+            : `rgba(176, 186, 200, ${(0.75 * pulse).toFixed(2)})`;
           ctx.beginPath();
-          ctx.arc(p.x, p.y + th() / 2, 3.4 + pulse * 1.4, 0, Math.PI * 2);
+          ctx.arc(cx, cy, (isLast ? 4.8 : 3.5) + pulse * 1.1, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = "rgba(24, 16, 8, 0.7)";
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = "rgba(12, 16, 12, 0.85)";
+          ctx.lineWidth = 1.4;
           ctx.stroke();
         }
         if (hover && hover.x === x && hover.y === y) {

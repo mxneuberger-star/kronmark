@@ -276,12 +276,18 @@
   transition: width 180ms ease;
 }
 .km-spell-slot {
-  width: 44px;
-  height: 44px;
+  min-width: 68px;
+  height: 50px;
+  padding: 4px 8px;
   position: relative;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: linear-gradient(180deg, #1d2d4e 0%, #10192e 100%);
+  border: 1.5px solid #d4a24c;
+  box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.3), 0 3px 10px rgba(0, 0, 0, 0.78);
 }
 .km-spell-slot-armed {
   border-color: #f3ce7a !important;

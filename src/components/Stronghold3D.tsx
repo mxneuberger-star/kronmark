@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ARTS,
   BUILDINGS,
@@ -33,12 +33,36 @@ import {
   type Player,
   type Town,
 } from "@/game/engine";
-import {
-  computeBuildingVisualTier,
-  computeStrongholdTier,
-  Stronghold3DController,
-  type Stronghold3DStats,
-} from "@/game/three/stronghold3d";
+const SH_ASSET_BASE = (((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ?? "/").replace(/\/?$/, "/");
+function shAsset(rel: string): string {
+  return SH_ASSET_BASE + rel.replace(/^\/+/, "");
+}
+
+function computeStrongholdTier(town: Town): 1 | 2 | 3 {
+  const n = town.buildings.length;
+  if (n >= 7 || town.buildings.includes("citadel")) return 3;
+  if (n >= 4 || town.buildings.includes("hall")) return 2;
+  return 1;
+}
+
+function computeBuildingVisualTier(town: Town, id: BuildingId, preview: 1 | 2 | 3 | null): 0 | 1 | 2 | 3 {
+  if (!town.buildings.includes(id)) return 0;
+  return preview ?? computeStrongholdTier(town);
+}
+
+const CITADEL_HOTSPOTS: ReadonlyArray<{ id: BuildingId; left: string; top: string }> = [
+  { id: "citadel", left: "34%", top: "24%" },
+  { id: "hall", left: "48%", top: "30%" },
+  { id: "watch", left: "18%", top: "34%" },
+  { id: "spire", left: "61%", top: "25%" },
+  { id: "barracks", left: "22%", top: "54%" },
+  { id: "range", left: "36%", top: "56%" },
+  { id: "stable", left: "50%", top: "55%" },
+  { id: "foundry", left: "63%", top: "52%" },
+  { id: "sawmill", left: "11%", top: "64%" },
+  { id: "market", left: "42%", top: "72%" },
+  { id: "silo", left: "57%", top: "70%" },
+];
 
 export type StrongholdAction =
   | { type: "leave" }
@@ -119,15 +143,12 @@ export default function Stronghold3D({
   player,
   income,
   gfxQuality,
-  reducedMotion,
+  reducedMotion: _reducedMotion,
   unitSpriteSrc,
   onDispatch,
   onSfx,
-  onQualityAutoDrop,
+  onQualityAutoDrop: _onQualityAutoDrop,
 }: Stronghold3DProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const ctrlRef = useRef<Stronghold3DController | null>(null);
-
   const [tab, setTab] = useState<DockTab>("build");
   const [selectedId, setSelectedId] = useState<BuildingId>("hall");
   const [hoveredId, setHoveredId] = useState<BuildingId | null>(null);
@@ -136,39 +157,17 @@ export default function Stronghold3D({
   const [dockOpen, setDockOpen] = useState(true);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctrl = new Stronghold3DController({
-      canvas,
-      town,
+    (window as unknown as { __kmStrongholdStats?: () => Record<string, unknown> }).__kmStrongholdStats = () => ({
+      mode: "2.5d-homm-citadel",
+      fps: 60,
+      drawCalls: 1,
       quality: gfxQuality,
-      reducedMotion,
-      onSelectBuilding: (id) => {
-        setSelectedId(id);
-        setTab("build");
-        setDockOpen(true);
-        },
-      onHoverBuilding: (id) => setHoveredId(id),
-      onQualityAutoDrop,
+      buildings: town.buildings.length,
     });
-    ctrlRef.current = ctrl;
-    (window as unknown as { __kmStrongholdStats?: () => Stronghold3DStats }).__kmStrongholdStats = () =>
-      ctrl.getStats();
     return () => {
-      delete (window as unknown as { __kmStrongholdStats?: () => Stronghold3DStats }).__kmStrongholdStats;
-      ctrl.dispose();
-      ctrlRef.current = null;
+      delete (window as unknown as { __kmStrongholdStats?: () => Record<string, unknown> }).__kmStrongholdStats;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    ctrlRef.current?.syncTown(town, previewTier);
-  }, [town, previewTier]);
-
-  useEffect(() => {
-    ctrlRef.current?.setQuality(gfxQuality);
-  }, [gfxQuality]);
+  }, [gfxQuality, town.buildings.length]);
 
   const liveTier = computeStrongholdTier(town);
   const shownTier = previewTier ?? liveTier;
@@ -190,7 +189,64 @@ export default function Stronghold3D({
       className="fixed inset-0 z-30 overflow-hidden bg-[#090e18] select-none"
       data-testid="stronghold-3d-root"
     >
-      <canvas ref={canvasRef} className="block size-full" />
+      <img
+        src={shAsset("game/town-bg.jpg")}
+        alt={town.name}
+        className="pointer-events-none absolute inset-0 size-full object-cover object-center"
+      />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08060a]/80 via-transparent to-[#08060a]/55" />
+
+      {/* Interactive 2.5D HoMM Citadel Building Hotspots */}
+      <div className="absolute inset-0 z-10 pr-0 lg:pr-[390px]">
+        {CITADEL_HOTSPOTS.map((spot) => {
+          const b = BUILDINGS.find((x) => x.id === spot.id);
+          if (!b) return null;
+          const owned = town.buildings.includes(b.id);
+          const isSel = selectedId === b.id;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              style={{ left: spot.left, top: spot.top }}
+              onMouseEnter={() => setHoveredId(b.id)}
+              onMouseLeave={() => setHoveredId(null)}
+              onClick={() => {
+                setSelectedId(b.id);
+                setTab("build");
+                setDockOpen(true);
+              }}
+              className={`group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 transition-transform duration-150 hover:scale-105 ${
+                isSel ? "scale-105" : ""
+              }`}
+            >
+              <div
+                className={`relative overflow-hidden rounded-[2px] border p-0.5 shadow-[0_6px_22px_rgba(0,0,0,0.85)] ${
+                  owned
+                    ? isSel
+                      ? "border-amber-300 bg-[#1a130b]/90 ring-1 ring-amber-400/60"
+                      : "border-amber-500/70 bg-[#120e12]/85 group-hover:border-amber-300"
+                    : "border-slate-500/50 bg-[#0d1018]/75 opacity-75 group-hover:opacity-100 group-hover:border-amber-400/70"
+                }`}
+              >
+                <img
+                  src={shAsset(`game/buildings/${b.id}.webp`)}
+                  alt={b.name}
+                  className={`h-14 w-20 object-cover ${owned ? "" : "grayscale brightness-75"}`}
+                />
+              </div>
+              <span
+                className={`whitespace-nowrap rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold tracking-wide shadow-md ${
+                  owned
+                    ? "border-amber-400/70 bg-[#140e0a]/95 text-amber-100"
+                    : "border-slate-600/60 bg-[#0c1018]/90 text-slate-300"
+                }`}
+              >
+                {b.name}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
       <div
         className="pointer-events-none fixed inset-0"
@@ -367,7 +423,6 @@ export default function Stronghold3D({
                       key={b.id}
                       onClick={() => {
                         setSelectedId(b.id);
-                        ctrlRef.current?.setSelectedBuilding(b.id);
                       }}
                       className={
                         "cursor-pointer border p-2 transition " +

@@ -935,10 +935,64 @@ export function Kronmark() {
     return () => window.clearTimeout(timer);
   }, [state.mode, state.combat]);
 
+  const modalStackRef = useRef({
+    introOpen: false,
+    showSet: false,
+    showTechTree: false,
+    showCouncil: false,
+    showEco: false,
+    showReliquary: false,
+    showWorldIntel: false,
+    showCampaign: false,
+    menu: false,
+    armedSpell: null as SpellId | null,
+    armedAbility: false,
+    combatDrawerOpen: false,
+  });
+  modalStackRef.current = {
+    introOpen,
+    showSet,
+    showTechTree,
+    showCouncil,
+    showEco,
+    showReliquary,
+    showWorldIntel,
+    showCampaign,
+    menu,
+    armedSpell,
+    armedAbility,
+    combatDrawerOpen,
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        const m = modalStackRef.current;
+        if (m.introOpen) {
+          try { localStorage.setItem("kronmark-intro-seen", "1"); } catch {}
+          setIntroOpen(false);
+          return;
+        }
+        if (m.showSet) { setShowSet(false); return; }
+        if (m.showTechTree) { setShowTechTree(false); return; }
+        if (m.showCouncil) { setShowCouncil(false); return; }
+        if (m.showEco) { setShowEco(false); return; }
+        if (m.showReliquary) { setShowReliquary(false); return; }
+        if (m.showWorldIntel) { setShowWorldIntel(false); return; }
+        if (m.showCampaign) { setShowCampaign(false); return; }
+        if (m.combatDrawerOpen) { setCombatDrawerOpen(false); return; }
+        if (m.armedSpell || m.armedAbility) {
+          setArmedSpell(null);
+          setArmedAbility(false);
+          return;
+        }
+        if (stateRef.current.mode === "town") {
+          dispatch({ type: "leave" });
+          return;
+        }
+        if (m.menu && window.innerWidth < 1024) { setMenu(false); return; }
         setShowMainMenu((v) => !v);
+        return;
       }
       if ((e.key === "y" || e.key === "Y") && document.activeElement?.tagName !== "INPUT") {
         setYieldLens((v) => !v);
@@ -1009,14 +1063,7 @@ export function Kronmark() {
         const h = stateRef.current.players[stateRef.current.turn].hero;
         focus3dTile(h.x, h.y);
       }
-      if (e.key === "Escape") {
-        setIntroOpen((was) => {
-          if (was) {
-            try { localStorage.setItem("kronmark-intro-seen", "1"); } catch {}
-          }
-          return false;
-        });
-      }
+
       if (document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
         if ((e.key === " " || e.key === "Enter") && stateRef.current.mode === "handoff") {
           e.preventDefault();
@@ -3011,19 +3058,19 @@ export function Kronmark() {
                             setArmedSpell((cur) => (cur === sid ? null : sid));
                           }}
                         >
-                          <span className="absolute right-0.5 top-0.5 rounded-[1px] bg-[#0b1628]/95 px-1 text-[9px] font-bold leading-tight text-sky-300 border border-sky-500/40">
+                          <span className="absolute right-1 top-0.5 rounded-[2px] bg-[#0b2347] px-1.5 py-[1px] text-[10px] font-extrabold leading-tight text-sky-200 border border-sky-400/80 shadow-sm">
                             {sp.cost}
                           </span>
                           {sid === "bolt" ? (
-                            <Zap className="h-4 w-4 text-sky-300" />
+                            <Zap className="h-4 w-4 text-sky-200 drop-shadow-[0_0_6px_rgba(56,189,248,0.8)]" />
                           ) : sid === "bless" || sid === "shatter" ? (
-                            <Flame className="h-4 w-4 text-amber-400" />
+                            <Flame className="h-4 w-4 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]" />
                           ) : sid === "ward" || sid === "psy_aegis" ? (
-                            <Shield className="h-4 w-4 text-emerald-300" />
+                            <Shield className="h-4 w-4 text-emerald-200 drop-shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
                           ) : (
-                            <Sparkles className={"h-4 w-4 " + (psy ? "text-fuchsia-300" : "text-gold")} />
+                            <Sparkles className={"h-4 w-4 " + (psy ? "text-fuchsia-200" : "text-amber-200")} />
                           )}
-                          <span className="text-[9px] font-semibold leading-none text-parchment/90">{shortName}</span>
+                          <span className="text-[11px] font-bold leading-none tracking-wide text-amber-50">{shortName}</span>
                         </button>
                       );
                     })}
