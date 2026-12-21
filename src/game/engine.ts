@@ -2857,6 +2857,44 @@ export function waitTurn(state: Game): Game {
   return g;
 }
 
+export interface WaitPreviewResult {
+  /** true, wenn waitTurn() den Zug tatsächlich aufschiebt. */
+  allowed: boolean;
+  /** Knapper deutscher Grund, falls nicht erlaubt (identisch zu g.note nach waitTurn, sofern gesetzt). */
+  reasonDe: string | null;
+  /** Index des aktiven Haufens (oder -1). */
+  actorIdx: number;
+  /** Index des Haufens, der nach dem Warten am Zug ist (null = Kampf/Runde ohne weiteren Akteur). */
+  nextActorIdx: number | null;
+  /** Anzahl wartender Haufen nach dem Aufschub. */
+  waitersAfter: number;
+  /** Position des Wartenden in der Warte-Reihenfolge (0-basiert, nach Initiative), -1 wenn nicht erlaubt. */
+  waitSlot: number;
+  summaryDe: string;
+}
+
+/** Deterministische, pure Vorschau für waitTurn(). Single Source of Truth: simuliert waitTurn() auf einer Kopie. Garantiert waitPreview() === waitTurn(). */
+export function waitPreview(state: Game): WaitPreviewResult | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const c0 = state.combat;
+  const att = activeUnit(c0);
+  const actorIdx = att ? c0.units.indexOf(att) : -1;
+  const after = waitTurn(state);
+  const c1 = after.combat;
+  const allowed = after !== state && !!c1 && !!c1.units[actorIdx]?.waited && !c0.units[actorIdx]?.waited;
+  const reasonDe = allowed ? null : (after !== state ? after.note ?? null : !att ? "Kein Haufen am Zug." : att.side !== 0 ? "Der Feind ist am Zug." : att.waited ? "Dieser Haufen hat bereits gewartet." : "Warten nicht möglich.");
+  if (!allowed || !c1) {
+    return { allowed: false, reasonDe, actorIdx, nextActorIdx: att ? actorIdx : null, waitersAfter: c0.units.filter((u) => u.waited && u.count > 0).length, waitSlot: -1, summaryDe: reasonDe ?? "Warten nicht möglich." };
+  }
+  const nxt = activeUnit(c1);
+  const nextActorIdx = nxt ? c1.units.indexOf(nxt) : null;
+  const waiters = c1.units.map((u, i) => ({ u, i })).filter((x) => x.u.waited && x.u.count > 0).sort(byInitiative);
+  const waitSlot = waiters.findIndex((x) => x.i === actorIdx);
+  const nextName = nxt ? UNITS[nxt.unitId].name : null;
+  const summaryDe = UNITS[att!.unitId].name + " wartet · Warte-Platz " + (waitSlot + 1) + "/" + waiters.length + (nextName ? " · danach: " + nextName : "");
+  return { allowed: true, reasonDe: null, actorIdx, nextActorIdx, waitersAfter: waiters.length, waitSlot, summaryDe };
+}
+
 export function attackTarget(state: Game, target: number): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const g = cloneGame(state);

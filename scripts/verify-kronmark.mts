@@ -22,6 +22,8 @@ import {
   getCalderBossPhase,
   getCalderBossBonuses,
   waitTurn,
+  waitPreview,
+  activeUnit,
   aiStrike,
   aiEvaluateTarget,
   AI_PROP_SPEC,
@@ -9381,6 +9383,32 @@ function totalHp(u: Combatant) {
       combatMovePreview(gE, 3, 2) === null && combatMovePreview(gE, 6, 2, 1) !== null && JSON.stringify(r1) === JSON.stringify(r2),
     JSON.stringify(r1),
   );
+}
+
+// Warte-Vorschau: waitPreview() === waitTurn()
+{
+  const g = startMapGame();
+  g.mode = "combat";
+  g.combat = makeCombat([makeUnit(0, "pike", 5), makeUnit(0, "bow", 5, { haste: 1 }), makeUnit(1, "wolf", 5)], [1, 2, 0]);
+  const snap = JSON.stringify(g);
+  const p = waitPreview(g)!;
+  const a = waitTurn(g);
+  const nxt = activeUnit(a.combat!);
+  check("Warte-Vorschau: pure (Zustand unverändert) & deterministisch", JSON.stringify(g) === snap && JSON.stringify(waitPreview(g)) === JSON.stringify(p));
+  check("Warte-Vorschau = waitTurn (erlaubt, Akteur, Nachfolger, Warte-Platz)",
+    p.allowed && p.actorIdx === 1 && a.combat!.units[1].waited && p.nextActorIdx === (nxt ? a.combat!.units.indexOf(nxt) : null) &&
+      p.waitersAfter === a.combat!.units.filter((u) => u.waited).length && p.waitSlot === 0 && !/[\u{1F300}-\u{1FAFF}]/u.test(p.summaryDe), JSON.stringify(p));
+  const p2 = waitPreview(a)!;
+  const a2 = waitTurn(a);
+  check("Warte-Vorschau = waitTurn (Gegnerzug blockiert, Zustand identisch)", nxt?.side === 1 ? (!p2.allowed && a2 === a && p2.waitSlot === -1) : p2.allowed === (a2 !== a), JSON.stringify(p2));
+  const solo = startMapGame();
+  solo.mode = "combat";
+  solo.combat = makeCombat([makeUnit(0, "pike", 5)], [0]);
+  const ps = waitPreview(solo)!;
+  const as = waitTurn(solo);
+  check("Warte-Vorschau = waitTurn (niemand sonst zieht -> nicht erlaubt, gleicher Grund)", !ps.allowed && ps.reasonDe === as.note && !as.combat!.units[0].waited, JSON.stringify(ps));
+  const m = startMapGame();
+  check("Warte-Vorschau: außerhalb des Kampfes null", waitPreview(m) === null);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
