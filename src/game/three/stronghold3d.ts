@@ -38,8 +38,11 @@ import {
   createKronmarkRenderer,
   disposeObject3D,
   FramePerfGuard,
+  shouldSkipFrame,
   type KronmarkRendererHandle,
 } from "./core";
+import { getQualityConfigFromGfx, type QualityConfig } from "./quality";
+import { disposeCc0EnvCaches } from "./pbrEnvLoader";
 import {
   instantiateUnitGlb,
   type RiggedModelInstance,
@@ -229,9 +232,11 @@ export class Stronghold3DController {
 
   private rafId = 0;
   private lastTime = 0;
+  private lastRenderTs = 0;
   private elapsed = 0;
   private disposed = false;
   private quality: GfxQuality = "high";
+  private cfg: QualityConfig;
   private lastW = 0;
   private lastH = 0;
   private currentFortTier: 1 | 2 | 3 = 1;
@@ -240,6 +245,7 @@ export class Stronghold3DController {
     this.options = options;
     this.town = options.town;
     this.quality = options.quality ?? "high";
+    this.cfg = getQualityConfigFromGfx(this.quality);
 
     this.handle = createKronmarkRenderer(options.canvas, this.quality);
 
@@ -247,9 +253,10 @@ export class Stronghold3DController {
     this.scene.background = new Color(0x0a0f18);
     this.scene.fog = new FogExp2(0x0d1523, 0.0105);
 
-    const envTex = getGrimdarkEnvMap(this.handle.renderer);
-    this.scene.environment = envTex;
-    applyNightSkyEnvironment(this.scene, this.handle.renderer);
+    if (this.cfg.useEnvIbl) {
+      this.scene.environment = getGrimdarkEnvMap(this.handle.renderer);
+      applyNightSkyEnvironment(this.scene, this.handle.renderer);
+    }
 
     const w = options.canvas.clientWidth || 1280;
     const h = options.canvas.clientHeight || 720;
@@ -276,13 +283,14 @@ export class Stronghold3DController {
   }
 
   private createSharedMaterials(isPlayer: boolean): SharedMats {
-    const rockDiff = loadRepeatTex("/game/3d/textures/rock_diff.webp", 3, 3, true);
-    const rockNor = loadRepeatTex("/game/3d/textures/rock_nor.webp", 3, 3, false);
-    const rockArm = loadRepeatTex("/game/3d/textures/rock_arm.webp", 3, 3, false);
-    const basaltTex = loadRepeatTex("/game/pbr/basalt_stone.webp", 2, 2, true);
-    const metalTex = loadRepeatTex("/game/pbr/weathered_metal.webp", 2, 2, true);
-    const woodPbr = getProceduralPbr("wood", 2, 2);
-    const brassPbr = getProceduralPbr("brass", 2, 2);
+    const usePbr = this.cfg.usePbrMaps;
+    const rockDiff = usePbr ? loadRepeatTex("/game/3d/textures/rock_diff.webp", 3, 3, true) : undefined;
+    const rockNor = usePbr ? loadRepeatTex("/game/3d/textures/rock_nor.webp", 3, 3, false) : undefined;
+    const rockArm = usePbr ? loadRepeatTex("/game/3d/textures/rock_arm.webp", 3, 3, false) : undefined;
+    const basaltTex = usePbr ? loadRepeatTex("/game/pbr/basalt_stone.webp", 2, 2, true) : undefined;
+    const metalTex = usePbr ? loadRepeatTex("/game/pbr/weathered_metal.webp", 2, 2, true) : undefined;
+    const woodPbr = usePbr ? getProceduralPbr("wood", 2, 2) : null;
+    const brassPbr = usePbr ? getProceduralPbr("brass", 2, 2) : null;
 
     return {
       basalt: new MeshStandardMaterial({
@@ -399,11 +407,13 @@ export class Stronghold3DController {
     const hemi = new HemisphereLight(0x6b8cc2, 0x36281f, 1.15);
     this.scene.add(hemi);
 
-    const key = new DirectionalLight(0xffca8a, 2.75);
+    const key = new DirectionalLight(0xffca8a, this.cfg.useEnvIbl ? 2.75 : 3.1);
     key.position.set(-24, 26, 20);
-    key.castShadow = true;
-    const shadowRes = this.quality === "perf" ? 1024 : 2048;
-    key.shadow.mapSize.set(shadowRes, shadowRes);
+    key.castShadow = this.cfg.shadows;
+    if (this.cfg.shadows) {
+      const shadowRes = Math.min(this.cfg.shadowMapSize, 2048);
+      key.shadow.mapSize.set(shadowRes, shadowRes);
+    }
     key.shadow.camera.near = 4;
     key.shadow.camera.far = 80;
     key.shadow.camera.left = -26;
@@ -1270,7 +1280,7 @@ export class Stronghold3DController {
   }
 
   private buildAmbientEmbers(): void {
-    const count = 65;
+    const count = Math.max(16, Math.round(65 * this.cfg.particleScale));
     const positions = new Float32Array(count * 3);
     const baseY = new Float32Array(count);
     for (let i = 0; i < count; i++) {
@@ -1517,6 +1527,8 @@ export class Stronghold3DController {
   private loop = (now: number) => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
+    if (shouldSkipFrame(now, this.lastRenderTs, this.cfg.targetFps)) return;
+    this.lastRenderTs = now;
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
@@ -1611,7 +1623,8 @@ export class Stronghold3DController {
     window.removeEventListener("pointerup", this.onPointerUp);
     el.removeEventListener("wheel", this.onWheel);
     el.removeEventListener("contextmenu", this.onContextMenu);
-    disposeObject3D(this.scene);
+    disposeObject3D(this.scene, true);
+    disposeCc0EnvCaches();
     this.handle.dispose();
   }
 }

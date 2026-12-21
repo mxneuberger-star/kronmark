@@ -11678,5 +11678,50 @@ function totalHp(u: Combatant) {
   );
 }
 
+{
+  const { detectRecommendedQuality, getQualityConfig, gfxQualityToPreset, presetToGfxQuality } = await import("../src/game/three/quality.ts");
+  check(
+    "Grafik-Profil: Lenovo V15 G4 AMN (Athlon 7220U / Radeon 610M / 8 GB / 4 Threads) erkennt low",
+    detectRecommendedQuality({
+      deviceMemory: 8,
+      hardwareConcurrency: 4,
+      renderer: "ANGLE (AMD, AMD Radeon(TM) 610M Direct3D11 vs_5_0 ps_5_0)",
+    }) === "low",
+  );
+  check(
+    "Grafik-Profil: Software-Renderer (SwiftShader/llvmpipe) & Low-Core/RAM erkennen low",
+    detectRecommendedQuality({ deviceMemory: 16, hardwareConcurrency: 8, renderer: "Google SwiftShader" }) === "low" &&
+      detectRecommendedQuality({ deviceMemory: 16, hardwareConcurrency: 8, renderer: "llvmpipe" }) === "low" &&
+      detectRecommendedQuality({ deviceMemory: 8, hardwareConcurrency: 8, renderer: "NVIDIA RTX 4070" }) === "low" &&
+      detectRecommendedQuality({ deviceMemory: 16, hardwareConcurrency: 4, renderer: "NVIDIA RTX 4070" }) === "low",
+  );
+  check(
+    "Grafik-Profil: Mid-Tier & High-End Hardware erkennen medium bzw. high",
+    detectRecommendedQuality({ deviceMemory: 16, hardwareConcurrency: 8, renderer: "NVIDIA RTX 3060" }) === "medium" &&
+      detectRecommendedQuality({ deviceMemory: 32, hardwareConcurrency: 16, renderer: "NVIDIA GeForce RTX 4080" }) === "high",
+  );
+  const lowCfg = getQualityConfig("low");
+  const highCfg = getQualityConfig("high");
+  check(
+    "Grafik-Profil: low-Preset spart VRAM/GPU (keine Schatten/PBR/IBL/GLBs, mediump, low-power, DPR<=0.85, FPS-Cap)",
+    !lowCfg.antialias &&
+      lowCfg.powerPreference === "low-power" &&
+      lowCfg.precision === "mediump" &&
+      lowCfg.maxDpr <= 0.85 &&
+      !lowCfg.shadows &&
+      !lowCfg.usePbrMaps &&
+      !lowCfg.useEnvIbl &&
+      !lowCfg.useEnvGlbs &&
+      lowCfg.targetFps > 0 &&
+      lowCfg.targetFps <= 35 &&
+      highCfg.shadows &&
+      highCfg.usePbrMaps &&
+      highCfg.useEnvIbl &&
+      gfxQualityToPreset(presetToGfxQuality("low")) === "low" &&
+      gfxQualityToPreset(presetToGfxQuality("medium")) === "medium" &&
+      gfxQualityToPreset(presetToGfxQuality("high")) === "high",
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

@@ -61,7 +61,9 @@ const textureLoader = new TextureLoader();
 const gltfLoader = new GLTFLoader();
 
 const pbrCache = new Map<Cc0PbrSetName, Promise<Cc0PbrTextures | null>>();
+const pbrResolved = new Set<Cc0PbrTextures>();
 const envMapCache = new WeakMap<WebGLRenderer, Promise<Texture | null>>();
+const envMapResolved = new WeakMap<WebGLRenderer, Texture>();
 const glbCache = new Map<EnvGlbName, Promise<GLTF | null>>();
 
 function resolvePublicUrl(relPath: string): string {
@@ -95,10 +97,6 @@ function cloneForTiling(base: Cc0PbrTextures, repeatX: number, repeatY: number, 
   return { map, normalMap, roughnessMap };
 }
 
-/**
- * Lazy-loads a CC0 Poly Haven tiled PBR texture set (albedo, normal, roughness)
- * with caching, anisotropy=8, repeat tiling, and safe offline fallback (returns null).
- */
 export async function loadCc0PbrSet(
   name: Cc0PbrSetName,
   options: Cc0PbrLoadOptions = {},
@@ -117,11 +115,15 @@ export async function loadCc0PbrSet(
       textureLoader.loadAsync(resolvePublicUrl(`${baseDir}/normal.webp`)),
       textureLoader.loadAsync(resolvePublicUrl(`${baseDir}/roughness.webp`)),
     ])
-      .then(([map, normalMap, roughnessMap]): Cc0PbrTextures => ({
-        map: configureTiledTexture(map, true, 1, 1, 8),
-        normalMap: configureTiledTexture(normalMap, false, 1, 1, 8),
-        roughnessMap: configureTiledTexture(roughnessMap, false, 1, 1, 8),
-      }))
+      .then(([map, normalMap, roughnessMap]): Cc0PbrTextures => {
+        const set: Cc0PbrTextures = {
+          map: configureTiledTexture(map, true, 1, 1, 8),
+          normalMap: configureTiledTexture(normalMap, false, 1, 1, 8),
+          roughnessMap: configureTiledTexture(roughnessMap, false, 1, 1, 8),
+        };
+        pbrResolved.add(set);
+        return set;
+      })
       .catch(() => null);
     pbrCache.set(name, basePromise);
   }
@@ -134,11 +136,6 @@ export async function loadCc0PbrSet(
   return cloneForTiling(base, repeatX, repeatY, anisotropy);
 }
 
-/**
- * Lazy-loads the CC0 Poly Haven twilight equirectangular environment texture
- * and prefilters it via PMREMGenerator for PBR image-based lighting (IBL).
- * Cached per WebGLRenderer; returns null safely if offline or unavailable.
- */
 export function loadTwilightEnvironment(renderer: WebGLRenderer): Promise<Texture | null> {
   if (typeof document === "undefined") return Promise.resolve(null);
 
@@ -157,6 +154,7 @@ export function loadTwilightEnvironment(renderer: WebGLRenderer): Promise<Textur
 
       sourceTex.dispose();
       pmrem.dispose();
+      envMapResolved.set(renderer, envRT.texture);
       return envRT.texture;
     })
     .catch(() => null);
@@ -165,11 +163,15 @@ export function loadTwilightEnvironment(renderer: WebGLRenderer): Promise<Textur
   return promise;
 }
 
-/**
- * Lazy-loads and instantiates a compressed CC0 Poly Haven sculpted environment GLB.
- * Clones cached geometry/materials, grounds the mesh strictly at y = 0, and optionally
- * scales to targetHeight. Returns null safely if offline or unavailable.
- */
+export function disposeTwilightEnvironment(renderer: WebGLRenderer): void {
+  const tex = envMapResolved.get(renderer);
+  if (tex) {
+    tex.dispose();
+    envMapResolved.delete(renderer);
+  }
+  envMapCache.delete(renderer);
+}
+
 export async function loadEnvGlb(
   name: EnvGlbName,
   options: EnvGlbOptions = {},
@@ -220,8 +222,14 @@ export async function loadEnvGlb(
   return wrapper;
 }
 
-/** Clears cached PBR and GLB promises (for tests or renderer teardown). */
+/** Disposes cached PBR textures and clears PBR/GLB caches (for scene teardown or quality switches). */
 export function disposeCc0EnvCaches(): void {
+  for (const set of pbrResolved) {
+    set.map.dispose();
+    set.normalMap.dispose();
+    set.roughnessMap.dispose();
+  }
+  pbrResolved.clear();
   pbrCache.clear();
   glbCache.clear();
 }

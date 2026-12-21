@@ -12,6 +12,7 @@ import {
   LineBasicMaterial,
   LineSegments,
   Mesh,
+  MeshLambertMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   PMREMGenerator,
@@ -27,6 +28,7 @@ import {
 } from "three";
 import type { Terrain } from "../engine";
 import type { BiomeTheme3D } from "./biomeThemes";
+import type { QualityConfig } from "./quality";
 
 export const ARENA_COLS = 9;
 export const ARENA_ROWS = 5;
@@ -139,14 +141,17 @@ export interface ArenaEnvironment3D {
  */
 export function buildArenaEnvironment3D(
   terrain: Terrain,
-  theme: BiomeTheme3D
+  theme: BiomeTheme3D,
+  cfg?: QualityConfig
 ): ArenaEnvironment3D {
   const root = new Group();
   const brazierLights: PointLight[] = [];
+  const usePbr = cfg ? cfg.usePbrMaps : true;
+  const particleScale = cfg ? cfg.particleScale : 1;
   const reliefAmp = Math.min(0.12, Math.max(0.06, theme.reliefAmp * 0.6));
 
-  // 1. Real Poly Haven Photogrammetry PBR Ground (aerial_grass_rock 1K diffuse + normal + roughness)
-  const groundGeo = new PlaneGeometry(92, 70, 112, 88);
+  // 1. Ground mesh (lean subdivision & Lambert shading on low preset)
+  const groundGeo = new PlaneGeometry(92, 70, usePbr ? 112 : 32, usePbr ? 88 : 24);
   groundGeo.rotateX(-Math.PI / 2);
   const pos = groundGeo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
@@ -176,37 +181,42 @@ export function buildArenaEnvironment3D(
   groundGeo.setAttribute("color", new Float32BufferAttribute(colors, 3));
   groundGeo.computeVertexNormals();
 
-  const groundMat = new MeshStandardMaterial({
-    map: loadRepeatTex("/game/3d/textures/ground_diff.webp", 12, 9, true),
-    normalMap: loadRepeatTex("/game/3d/textures/ground_nor.webp", 12, 9, false),
-    normalScale: new Vector2(1.4, 1.4),
-    roughnessMap: loadRepeatTex("/game/3d/textures/ground_rough.webp", 12, 9, false),
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.08,
-  });
+  const groundMat = usePbr
+    ? new MeshStandardMaterial({
+        map: loadRepeatTex("/game/3d/textures/ground_diff.webp", 12, 9, true),
+        normalMap: loadRepeatTex("/game/3d/textures/ground_nor.webp", 12, 9, false),
+        normalScale: new Vector2(1.4, 1.4),
+        roughnessMap: loadRepeatTex("/game/3d/textures/ground_rough.webp", 12, 9, false),
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.08,
+      })
+    : new MeshLambertMaterial({ vertexColors: true, color: 0xa8b0bc });
   const groundMesh = new Mesh(groundGeo, groundMat);
-  groundMesh.receiveShadow = true;
+  groundMesh.receiveShadow = cfg ? cfg.shadows : true;
   root.add(groundMesh);
 
-  // 2. Real Poly Haven Photogrammetry Rock PBR Material (boulder_01 diff + normal + ARM)
-  const rockMat = new MeshStandardMaterial({
-    map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true),
-    normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false),
-    normalScale: new Vector2(1.3, 1.3),
-    roughnessMap: loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false),
-    color: 0x8e9299,
-    roughness: 0.88,
-    metalness: 0.12,
-  });
+  const rockMat = usePbr
+    ? new MeshStandardMaterial({
+        map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true),
+        normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false),
+        normalScale: new Vector2(1.3, 1.3),
+        roughnessMap: loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false),
+        color: 0x8e9299,
+        roughness: 0.88,
+        metalness: 0.12,
+      })
+    : new MeshLambertMaterial({ color: 0x646c7a });
 
-  const ironMat = new MeshStandardMaterial({
-    map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 1, 1, true),
-    normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 1, 1, false),
-    color: 0x3b3f4a,
-    roughness: 0.45,
-    metalness: 0.78,
-  });
+  const ironMat = usePbr
+    ? new MeshStandardMaterial({
+        map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 1, 1, true),
+        normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 1, 1, false),
+        color: 0x3b3f4a,
+        roughness: 0.45,
+        metalness: 0.78,
+      })
+    : new MeshStandardMaterial({ color: 0x323744, roughness: 0.46, metalness: 0.72 });
 
   const emberGlowMat = new MeshStandardMaterial({
     color: 0xffc066,
@@ -346,7 +356,7 @@ export function buildArenaEnvironment3D(
   }
 
   // 7. Drifting Atmospheric Embers floating across the battlefield
-  const emberCount = 140;
+  const emberCount = Math.max(24, Math.round(140 * particleScale));
   const emberPos = new Float32Array(emberCount * 3);
   const emberBaseY = new Float32Array(emberCount);
   for (let i = 0; i < emberCount; i++) {

@@ -43,14 +43,17 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import type { HeroOriginId, PlayableFactionId } from "../content";
 import type { GfxQuality } from "../draw";
 import {
+  disposeCc0EnvCaches,
   loadCc0PbrSet,
   loadEnvGlb,
   loadTwilightEnvironment,
   type Cc0PbrTextures,
 } from "./pbrEnvLoader";
+import { getQualityConfigFromGfx, type QualityConfig } from "./quality";
 import {
   createKronmarkRenderer,
   disposeObject3D,
+  shouldSkipFrame,
   type KronmarkRendererHandle,
 } from "./core";
 import { instantiateBarrelPropGlb, loadGlbAsset, type GlbModelKey } from "./gltfAssets";
@@ -176,6 +179,8 @@ export class TitleStage3DEngine {
   private disposed = false;
   private rafId = 0;
   private lastTs = 0;
+  private lastRenderTs = 0;
+  private cfg: QualityConfig;
   private elapsed = 0;
   private width = 1;
   private height = 1;
@@ -229,34 +234,39 @@ export class TitleStage3DEngine {
     this.reducedMotion = Boolean(opts.reducedMotion);
 
     const quality: GfxQuality = opts.quality ?? "ultra";
+    this.cfg = getQualityConfigFromGfx(quality);
     this.handle = createKronmarkRenderer(opts.canvas, quality);
     const { renderer } = this.handle;
-    renderer.toneMappingExposure = 1.28;
+    renderer.toneMappingExposure = this.cfg.useEnvIbl ? 1.28 : 1.36;
 
     this.scene = new Scene();
     this.scene.background = new Color(0x06070c);
     this.scene.fog = new FogExp2(0x070910, 0.052);
-    this.scene.environment = getGrimdarkEnvMap(renderer);
-    this.scene.environmentIntensity = 1.04;
-    void loadTwilightEnvironment(renderer).then((envTex) => {
-      if (this.disposed || !envTex) return;
-      this.scene.environment = envTex;
-      this.scene.environmentIntensity = 1.08;
-    });
+    if (this.cfg.useEnvIbl) {
+      this.scene.environment = getGrimdarkEnvMap(renderer);
+      this.scene.environmentIntensity = 1.04;
+      void loadTwilightEnvironment(renderer).then((envTex) => {
+        if (this.disposed || !envTex) return;
+        this.scene.environment = envTex;
+        this.scene.environmentIntensity = 1.08;
+      });
+    }
 
     this.camera = new PerspectiveCamera(38, 16 / 9, 0.1, 90);
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseLookAt);
 
     // 1. Lighting Rig (Key + Cool Moon Hemisphere + Dramatic Faction Rim + Underfill)
-    const hemi = new HemisphereLight(0x6e85ad, 0x1a1418, 0.72);
+    const hemi = new HemisphereLight(0x6e85ad, 0x1a1418, this.cfg.useEnvIbl ? 0.72 : 1.05);
     this.scene.add(hemi);
 
-    const keyLight = new DirectionalLight(0xffdfb8, 2.35);
+    const keyLight = new DirectionalLight(0xffdfb8, this.cfg.useEnvIbl ? 2.35 : 2.75);
     keyLight.position.set(-4.2, 7.6, 5.8);
-    keyLight.castShadow = true;
-    const shadowRes = this.handle.isSoftwareGl ? 1024 : 2048;
-    keyLight.shadow.mapSize.set(shadowRes, shadowRes);
+    keyLight.castShadow = this.cfg.shadows;
+    if (this.cfg.shadows) {
+      const shadowRes = Math.min(this.cfg.shadowMapSize, this.handle.isSoftwareGl ? 1024 : 2048);
+      keyLight.shadow.mapSize.set(shadowRes, shadowRes);
+    }
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 22;
     keyLight.shadow.camera.left = -6;
@@ -291,10 +301,10 @@ export class TitleStage3DEngine {
     });
     this.buildEnvironment();
     this.scene.add(this.cc0GlbGroup, this.cc0LanternFxGroup);
-    void this.upgradeCc0PbrAndProps();
+    if (this.cfg.usePbrMaps || this.cfg.useEnvGlbs) void this.upgradeCc0PbrAndProps();
 
-    // 3. Drifting Ember Particles (~140 golden/crimson sparks)
-    const emberCount = 140;
+    // 3. Drifting Ember Particles (scaled by quality profile)
+    const emberCount = Math.max(24, Math.round(140 * this.cfg.particleScale));
     const positions = new Float32Array(emberCount * 3);
     this.emberBaseY = new Float32Array(emberCount);
     this.emberSpeeds = new Float32Array(emberCount);
@@ -351,39 +361,44 @@ export class TitleStage3DEngine {
     }
     groundGeo.computeVertexNormals();
 
+    const useTex = this.cfg.usePbrMaps;
     const groundMat = new MeshStandardMaterial({
-      map: loadRepeatTex("/game/3d/textures/ground_diff.webp", 8, 7, true),
-      normalMap: loadRepeatTex("/game/3d/textures/ground_nor.webp", 8, 7, false),
-      normalScale: new Vector2(1.45, 1.45),
-      roughnessMap: loadRepeatTex("/game/3d/textures/ground_rough.webp", 8, 7, false),
-      color: 0x5c6068,
+      ...(useTex ? {
+        map: loadRepeatTex("/game/3d/textures/ground_diff.webp", 8, 7, true),
+        normalMap: loadRepeatTex("/game/3d/textures/ground_nor.webp", 8, 7, false),
+        normalScale: new Vector2(1.45, 1.45),
+        roughnessMap: loadRepeatTex("/game/3d/textures/ground_rough.webp", 8, 7, false),
+      } : {}),
+      color: useTex ? 0x5c6068 : 0x262a34,
       roughness: 0.92,
       metalness: 0.1,
     });
     this.groundMat = groundMat;
     const ground = new Mesh(groundGeo, groundMat);
-    ground.receiveShadow = true;
+    ground.receiveShadow = this.cfg.shadows;
     this.scene.add(ground);
 
-    // Photogrammetry Basalt Rock Material (upgraded async with CC0 basalt_cliff PBR)
     const rockMat = new MeshStandardMaterial({
-      map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true),
-      normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false),
-      normalScale: new Vector2(1.35, 1.35),
-      roughnessMap: loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false),
-      color: 0x6f747d,
+      ...(useTex ? {
+        map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true),
+        normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false),
+        normalScale: new Vector2(1.35, 1.35),
+        roughnessMap: loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false),
+      } : {}),
+      color: useTex ? 0x6f747d : 0x353a46,
       roughness: 0.86,
       metalness: 0.15,
     });
     this.rockMat = rockMat;
 
-    // Dedicated carved pedestal & flagstone material (upgraded async with CC0 sandstone PBR)
     const pedestalMat = new MeshStandardMaterial({
-      map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 1.5, true),
-      normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 1.5, false),
-      normalScale: new Vector2(1.45, 1.45),
-      roughnessMap: loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 1.5, false),
-      color: 0x827f7a,
+      ...(useTex ? {
+        map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 1.5, true),
+        normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 1.5, false),
+        normalScale: new Vector2(1.45, 1.45),
+        roughnessMap: loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 1.5, false),
+      } : {}),
+      color: useTex ? 0x827f7a : 0x454340,
       roughness: 0.82,
       metalness: 0.14,
     });
@@ -396,8 +411,10 @@ export class TitleStage3DEngine {
     });
 
     const ironMat = new MeshStandardMaterial({
-      map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 1, 1, true),
-      normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 1, 1, false),
+      ...(useTex ? {
+        map: loadRepeatTex("/game/3d/textures/rock_diff.webp", 1, 1, true),
+        normalMap: loadRepeatTex("/game/3d/textures/rock_nor.webp", 1, 1, false),
+      } : {}),
       color: 0x353944,
       roughness: 0.44,
       metalness: 0.82,
@@ -828,7 +845,8 @@ export class TitleStage3DEngine {
     this.handle.resize(this.width, this.height);
   }
 
-  public getStats(): TitleStage3DStats {
+  public getStats(): TitleStage3DStats & { quality: string; calls: number; triangles: number; textures: number; geometries: number } {
+    const info = this.handle.renderer.info;
     return {
       glbLoaded: this.glbLoaded,
       width: this.width,
@@ -836,12 +854,19 @@ export class TitleStage3DEngine {
       factionId: this.factionId,
       faction9Id: this.faction9Id,
       isSoftwareGl: this.handle.isSoftwareGl,
+      quality: this.cfg.preset,
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      textures: info.memory.textures,
+      geometries: info.memory.geometries,
     };
   }
 
   private loop = (ts: number) => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
+    if (shouldSkipFrame(ts, this.lastRenderTs, this.cfg.targetFps)) return;
+    this.lastRenderTs = ts;
 
     const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
@@ -930,9 +955,10 @@ export class TitleStage3DEngine {
     this.scene.remove(this.cc0GlbGroup);
     if (this.heroGroup) disposeObject3D(this.heroGroup);
     if (this.wolfGroup) disposeObject3D(this.wolfGroup);
-    disposeObject3D(this.scene);
+    disposeObject3D(this.scene, true);
     for (const tex of this.cc0Textures) tex.dispose();
     this.cc0Textures.length = 0;
+    disposeCc0EnvCaches();
     this.handle.dispose();
   }
 

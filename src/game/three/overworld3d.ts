@@ -44,8 +44,10 @@ import {
   createKronmarkRenderer,
   disposeObject3D,
   FramePerfGuard,
+  shouldSkipFrame,
   type KronmarkRendererHandle,
 } from "./core";
+import { getQualityConfigFromGfx, type QualityConfig } from "./quality";
 import {
   instantiateBarrelPropGlb,
   instantiateUnitGlb,
@@ -53,6 +55,7 @@ import {
 } from "./gltfAssets";
 import { getGrimdarkEnvMap } from "./pbrTextures";
 import {
+  disposeCc0EnvCaches,
   loadCc0PbrSet,
   loadEnvGlb,
   loadTwilightEnvironment,
@@ -359,8 +362,8 @@ function biomeColorRGB(t: Terrain | null, h: number, isRoadLink: boolean, z: Zon
 }
 
 /** Builds a gnarled tree trunk with flared exposed root buttresses. */
-function createFlaredTrunkGeo(height = 1.45): BufferGeometry {
-  const geo = new CylinderGeometry(0.08, 0.24, height, 8, 4, false);
+function createFlaredTrunkGeo(height = 1.45, low = false): BufferGeometry {
+  const geo = new CylinderGeometry(0.08, 0.24, height, low ? 5 : 8, low ? 1 : 4, false);
   geo.translate(0, height * 0.46, 0);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -378,8 +381,8 @@ function createFlaredTrunkGeo(height = 1.45): BufferGeometry {
 }
 
 /** Builds an organically serrated, drooping conifer frond tier with inner-canopy AO to sunlit-tip vertex colors (ZERO smooth cones). */
-function createSerratedBoughGeo(rBottom: number, rTop: number, h: number, seed: number, tierNorm: number): BufferGeometry {
-  const geo = new CylinderGeometry(rTop, rBottom, h, 18, 4, false);
+function createSerratedBoughGeo(rBottom: number, rTop: number, h: number, seed: number, tierNorm: number, low = false): BufferGeometry {
+  const geo = new CylinderGeometry(rTop, rBottom, h, low ? 6 : 18, low ? 1 : 4, false);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
@@ -415,22 +418,29 @@ function createSerratedBoughGeo(rBottom: number, rTop: number, h: number, seed: 
 }
 
 /** Builds a merged 5-tier serrated northern pine canopy (single InstancedMesh draw call per tint!). */
-function createPineCanopyGeo(seed: number): BufferGeometry {
-  const tiers: BufferGeometry[] = [
-    createSerratedBoughGeo(1.06, 0.30, 1.18, seed + 0.4, 0.0),
-    createSerratedBoughGeo(0.88, 0.24, 1.12, seed + 1.9, 0.25),
-    createSerratedBoughGeo(0.68, 0.18, 1.02, seed + 3.4, 0.5),
-    createSerratedBoughGeo(0.48, 0.12, 0.92, seed + 4.9, 0.75),
-    createSerratedBoughGeo(0.28, 0.02, 0.84, seed + 6.3, 1.0),
-  ];
-  const ys = [1.18, 1.82, 2.44, 3.00, 3.52];
+function createPineCanopyGeo(seed: number, low = false): BufferGeometry {
+  const tiers: BufferGeometry[] = low
+    ? [
+        createSerratedBoughGeo(1.06, 0.26, 1.35, seed + 0.4, 0.0, true),
+        createSerratedBoughGeo(0.76, 0.18, 1.25, seed + 2.4, 0.5, true),
+        createSerratedBoughGeo(0.46, 0.02, 1.15, seed + 4.9, 1.0, true),
+      ]
+    : [
+        createSerratedBoughGeo(1.06, 0.30, 1.18, seed + 0.4, 0.0),
+        createSerratedBoughGeo(0.88, 0.24, 1.12, seed + 1.9, 0.25),
+        createSerratedBoughGeo(0.68, 0.18, 1.02, seed + 3.4, 0.5),
+        createSerratedBoughGeo(0.48, 0.12, 0.92, seed + 4.9, 0.75),
+        createSerratedBoughGeo(0.28, 0.02, 0.84, seed + 6.3, 1.0),
+      ];
+  const ys = low ? [1.25, 2.25, 3.15] : [1.18, 1.82, 2.44, 3.00, 3.52];
   for (let i = 0; i < tiers.length; i++) tiers[i].translate(0, ys[i], 0);
   return mergeGeos(tiers);
 }
 
 /** Builds a gnarled forked broadleaf oak/linden trunk with exposed roots. */
-function createOakTrunkGeo(): BufferGeometry {
-  const main = createFlaredTrunkGeo(1.55);
+function createOakTrunkGeo(low = false): BufferGeometry {
+  const main = createFlaredTrunkGeo(1.55, low);
+  if (low) return main;
   const b1 = new CylinderGeometry(0.05, 0.11, 0.95, 6);
   b1.rotateZ(0.55);
   b1.translate(-0.28, 1.48, 0.12);
@@ -445,21 +455,27 @@ function createOakTrunkGeo(): BufferGeometry {
 }
 
 /** Builds a lush multi-sub-cluster Westphalian broadleaf oak/linden crown with inner-canopy AO. */
-function createOakCrownGeo(seed: number): BufferGeometry {
-  const specs: Array<[number, number, number, number, number]> = [
-    [0.0, 2.35, 0.0, 0.78, 0.88],
-    [-0.58, 1.98, 0.34, 0.62, 0.76],
-    [0.56, 2.02, -0.28, 0.64, 0.78],
-    [0.24, 1.92, 0.56, 0.56, 0.72],
-    [-0.36, 2.08, -0.52, 0.58, 0.74],
-    [0.64, 1.72, 0.24, 0.48, 0.64],
-    [-0.64, 1.74, -0.18, 0.46, 0.64],
-    [0.06, 2.74, -0.06, 0.52, 0.72],
-  ];
+function createOakCrownGeo(seed: number, low = false): BufferGeometry {
+  const specs: Array<[number, number, number, number, number]> = low
+    ? [
+        [0.0, 2.38, 0.0, 0.88, 0.88],
+        [-0.56, 1.98, 0.32, 0.66, 0.76],
+        [0.54, 2.00, -0.28, 0.66, 0.76],
+      ]
+    : [
+        [0.0, 2.35, 0.0, 0.78, 0.88],
+        [-0.58, 1.98, 0.34, 0.62, 0.76],
+        [0.56, 2.02, -0.28, 0.64, 0.78],
+        [0.24, 1.92, 0.56, 0.56, 0.72],
+        [-0.36, 2.08, -0.52, 0.58, 0.74],
+        [0.64, 1.72, 0.24, 0.48, 0.64],
+        [-0.64, 1.74, -0.18, 0.46, 0.64],
+        [0.06, 2.74, -0.06, 0.52, 0.72],
+      ];
   const clusters: BufferGeometry[] = [];
   for (let c = 0; c < specs.length; c++) {
     const [cx, cy, cz, rx, sy] = specs[c];
-    const g = new IcosahedronGeometry(rx, 1);
+    const g = new IcosahedronGeometry(rx, low ? 0 : 1);
     const p = g.attributes.position;
     const cols = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
@@ -485,12 +501,12 @@ function createOakCrownGeo(seed: number): BufferGeometry {
 }
 
 /** Builds a crisp 9-blade radiating 3D grass/heather tuft with dark root AO to sunlit tip gradient. */
-function createGrassTuftGeo(): BufferGeometry {
+function createGrassTuftGeo(low = false): BufferGeometry {
   const pos: number[] = [];
   const norm: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
-  const bladeCount = 9;
+  const bladeCount = low ? 4 : 9;
   for (let b = 0; b < bladeCount; b++) {
     const ang = (b / bladeCount) * Math.PI * 2 + (b % 3) * 0.22;
     const ca = Math.cos(ang);
@@ -670,7 +686,9 @@ export class Overworld3DEngine {
   private disposed = false;
   private rafId = 0;
   private lastTs = 0;
+  private lastRenderTs = 0;
   private elapsed = 0;
+  private cfg: QualityConfig;
 
   // Majestic Total War / AoW4 strategic twilight vista camera
   private camTarget = new Vector3(0, 0, 0);
@@ -695,7 +713,7 @@ export class Overworld3DEngine {
   private skirtMat: MeshStandardMaterial;
   private waterMesh: Mesh;
   private waterMat: MeshStandardMaterial;
-  private waterNormalTex: ReturnType<typeof loadRepeatTex>;
+  private waterNormalTex: ReturnType<typeof loadRepeatTex> | null = null;
   private motes: Points;
   private moteMat: PointsMaterial;
   private moteBaseY: Float32Array;
@@ -776,26 +794,35 @@ export class Overworld3DEngine {
     this.onTileHover = opts.onTileHover;
     this.onQualityAutoDrop = opts.onQualityAutoDrop;
 
+    this.cfg = getQualityConfigFromGfx(this.quality);
     this.handle = createKronmarkRenderer(this.canvas, this.quality);
     const renderer = this.handle.renderer;
-    renderer.toneMappingExposure = 1.28;
+    renderer.toneMappingExposure = this.cfg.useEnvIbl ? 1.28 : 1.36;
 
     this.scene = new Scene();
     this.scene.background = new Color(0x0a0f1c);
     this.scene.fog = new FogExp2(0x0d1322, 0.0088);
-    this.scene.environment = getGrimdarkEnvMap(renderer);
-    applyNightSkyEnvironment(this.scene, renderer);
+    if (this.cfg.useEnvIbl) {
+      this.scene.environment = getGrimdarkEnvMap(renderer);
+      applyNightSkyEnvironment(this.scene, renderer);
+    }
     this.skyBgTex = this.scene.background;
 
     this.camera = new PerspectiveCamera(42, 16 / 9, 0.5, 360);
 
     // Zone-driven atmospheric lighting
-    this.hemiLight = new HemisphereLight(this.zone.hemiSky, this.zone.hemiGround, this.zone.hemiIntensity);
+    this.hemiLight = new HemisphereLight(
+      this.zone.hemiSky,
+      this.zone.hemiGround,
+      this.zone.hemiIntensity * (this.cfg.useEnvIbl ? 1 : 1.28)
+    );
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new DirectionalLight(0xffdca0, 2.95);
-    this.keyLight.castShadow = this.quality !== "perf";
-    this.keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight = new DirectionalLight(0xffdca0, this.cfg.useEnvIbl ? 2.95 : 3.25);
+    this.keyLight.castShadow = this.cfg.shadows;
+    if (this.cfg.shadows) {
+      this.keyLight.shadow.mapSize.set(this.cfg.shadowMapSize, this.cfg.shadowMapSize);
+    }
     this.keyLight.shadow.camera.near = 4;
     this.keyLight.shadow.camera.far = 150;
     const d = 50;
@@ -815,57 +842,57 @@ export class Overworld3DEngine {
     this.heroLight = new PointLight(0xf6c96e, 2.4, 14, 1.6);
     this.scene.add(this.heroLight);
 
-    // High-anisotropy PBR textures (Poly Haven rock + crisp procedural terrain/cobble/sandstone/slate/cyber/foliage/bark)
-    const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
-    const terrainPbr = createTerrainDetailMaps(aniso);
-    const cobblePbr = createMasonryFallbackMaps(aniso, 3, 3, 8, 6, [132, 138, 146], "#2b2f36");
-    const sandstonePbr = createMasonryFallbackMaps(aniso, 2, 2, 6, 4, [204, 185, 150], "#5c5142");
-    const slateRoofPbr = createSlateRoofMaps(aniso);
-    const cyberPbr = createCyberPanelMaps(aniso);
-    const barkPbr = createBarkMaps(aniso);
-    const foliagePbr = createFoliageMaps(aniso);
-    const rockDiff = loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true, aniso);
-    const rockNor = loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false, aniso);
-    const rockArm = loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false, aniso);
+    const usePbr = this.cfg.usePbrMaps;
+    const aniso = Math.min(this.cfg.anisotropy, renderer.capabilities.getMaxAnisotropy() || 4);
+    const terrainPbr = usePbr ? createTerrainDetailMaps(aniso) : null;
+    const cobblePbr = usePbr ? createMasonryFallbackMaps(aniso, 3, 3, 8, 6, [132, 138, 146], "#2b2f36") : null;
+    const sandstonePbr = usePbr ? createMasonryFallbackMaps(aniso, 2, 2, 6, 4, [204, 185, 150], "#5c5142") : null;
+    const slateRoofPbr = usePbr ? createSlateRoofMaps(aniso) : null;
+    const cyberPbr = usePbr ? createCyberPanelMaps(aniso) : null;
+    const barkPbr = usePbr ? createBarkMaps(aniso) : null;
+    const foliagePbr = usePbr ? createFoliageMaps(aniso) : null;
+    const rockDiff = usePbr ? loadRepeatTex("/game/3d/textures/rock_diff.webp", 2, 2, true, aniso) : undefined;
+    const rockNor = usePbr ? loadRepeatTex("/game/3d/textures/rock_nor.webp", 2, 2, false, aniso) : undefined;
+    const rockArm = usePbr ? loadRepeatTex("/game/3d/textures/rock_arm.webp", 2, 2, false, aniso) : undefined;
 
     this.rockMat = new MeshStandardMaterial({
-      map: rockDiff, normalMap: rockNor, normalScale: new Vector2(1.75, 1.75),
-      roughnessMap: rockArm, roughness: 0.88, metalness: 0.14, color: new Color(0x798290),
+      ...(usePbr ? { map: rockDiff, normalMap: rockNor, normalScale: new Vector2(1.75, 1.75), roughnessMap: rockArm } : {}),
+      roughness: 0.88, metalness: 0.14, color: new Color(usePbr ? 0x798290 : 0x3b4250),
     });
     this.stoneMat = new MeshStandardMaterial({
-      map: rockDiff, normalMap: rockNor, normalScale: new Vector2(1.3, 1.3),
-      roughnessMap: rockArm, roughness: 0.8, metalness: 0.18, color: new Color(0x9aa2ae),
+      ...(usePbr ? { map: rockDiff, normalMap: rockNor, normalScale: new Vector2(1.3, 1.3), roughnessMap: rockArm } : {}),
+      roughness: 0.8, metalness: 0.18, color: new Color(usePbr ? 0x9aa2ae : 0x525a68),
     });
     this.sandstoneMat = new MeshStandardMaterial({
-      map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.18,
-      roughness: 0.82, metalness: 0.05, color: new Color(0xd6c7aa),
+      ...(sandstonePbr ? { map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.18 } : {}),
+      roughness: 0.82, metalness: 0.05, color: new Color(usePbr ? 0xd6c7aa : 0x9a8c72),
     });
     this.sandstoneWarmMat = new MeshStandardMaterial({
-      map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.18,
-      roughness: 0.84, metalness: 0.05, color: new Color(0xc7b390),
+      ...(sandstonePbr ? { map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.18 } : {}),
+      roughness: 0.84, metalness: 0.05, color: new Color(usePbr ? 0xc7b390 : 0x8e7c5f),
     });
     this.sandstonePaleMat = new MeshStandardMaterial({
-      map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.16,
-      roughness: 0.80, metalness: 0.05, color: new Color(0xe2d5bc),
+      ...(sandstonePbr ? { map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.16 } : {}),
+      roughness: 0.80, metalness: 0.05, color: new Color(usePbr ? 0xe2d5bc : 0xa89b84),
     });
     this.ruinSandstoneMat = new MeshStandardMaterial({
-      map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.22,
-      roughness: 0.90, metalness: 0.06, color: new Color(0x7e776c),
+      ...(sandstonePbr ? { map: sandstonePbr.map, bumpMap: sandstonePbr.bumpMap, bumpScale: 0.22 } : {}),
+      roughness: 0.90, metalness: 0.06, color: new Color(usePbr ? 0x7e776c : 0x5e5850),
     });
     this.cobbleMat = new MeshStandardMaterial({
-      map: cobblePbr.map, bumpMap: cobblePbr.bumpMap, bumpScale: 0.24,
-      roughness: 0.78, metalness: 0.08, color: new Color(0xc2cad6),
+      ...(cobblePbr ? { map: cobblePbr.map, bumpMap: cobblePbr.bumpMap, bumpScale: 0.24 } : {}),
+      roughness: 0.78, metalness: 0.08, color: new Color(usePbr ? 0xc2cad6 : 0x535a68),
     });
     this.slateRoofMat = new MeshStandardMaterial({
-      map: slateRoofPbr.map, bumpMap: slateRoofPbr.bumpMap, bumpScale: 0.16,
-      roughness: 0.56, metalness: 0.28, color: new Color(0xd0dce8),
+      ...(slateRoofPbr ? { map: slateRoofPbr.map, bumpMap: slateRoofPbr.bumpMap, bumpScale: 0.16 } : {}),
+      roughness: 0.56, metalness: 0.28, color: new Color(usePbr ? 0xd0dce8 : 0x3b485a),
     });
     this.copperMat = new MeshStandardMaterial({
       color: new Color(0x3b7668), roughness: 0.44, metalness: 0.58,
     });
     this.cyberPanelMat = new MeshStandardMaterial({
-      map: cyberPbr.map, bumpMap: cyberPbr.bumpMap, bumpScale: 0.22,
-      roughness: 0.42, metalness: 0.68, color: new Color(0xdce6f2),
+      ...(cyberPbr ? { map: cyberPbr.map, bumpMap: cyberPbr.bumpMap, bumpScale: 0.22 } : {}),
+      roughness: 0.42, metalness: 0.68, color: new Color(usePbr ? 0xdce6f2 : 0x45546a),
     });
     this.ironMat = new MeshStandardMaterial({
       color: new Color(0x2a3340), roughness: 0.36, metalness: 0.82, envMapIntensity: 1.5,
@@ -877,20 +904,21 @@ export class Overworld3DEngine {
       color: new Color(0xd4a44a), roughness: 0.32, metalness: 0.86, emissive: new Color(0x2a1b05), emissiveIntensity: 0.5,
     });
     this.barkMat = new MeshStandardMaterial({
-      map: barkPbr.map, bumpMap: barkPbr.bumpMap, bumpScale: 0.24,
+      ...(barkPbr ? { map: barkPbr.map, bumpMap: barkPbr.bumpMap, bumpScale: 0.24 } : {}),
       color: new Color(0x6e543e), roughness: 0.92, metalness: 0.04,
     });
     this.emberMat = new MeshStandardMaterial({
       color: new Color(0xffb347), emissive: new Color(0xff6b12), emissiveIntensity: 2.8, roughness: 0.2,
     });
+    const fMap = foliagePbr ? { map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.22 } : {};
     this.pineMats = [
-      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.22, color: new Color(0x244632), roughness: 0.84, metalness: 0.04, vertexColors: true }),
-      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.22, color: new Color(0x2d543a), roughness: 0.82, metalness: 0.05, vertexColors: true }),
-      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.22, color: new Color(0x213d34), roughness: 0.84, metalness: 0.05, vertexColors: true }),
+      new MeshStandardMaterial({ ...fMap, color: new Color(0x244632), roughness: 0.84, metalness: 0.04, vertexColors: true }),
+      new MeshStandardMaterial({ ...fMap, color: new Color(0x2d543a), roughness: 0.82, metalness: 0.05, vertexColors: true }),
+      new MeshStandardMaterial({ ...fMap, color: new Color(0x213d34), roughness: 0.84, metalness: 0.05, vertexColors: true }),
     ];
     this.oakMats = [
-      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.2, color: new Color(0x3a6432), roughness: 0.82, metalness: 0.04, vertexColors: true }),
-      new MeshStandardMaterial({ map: foliagePbr.map, bumpMap: foliagePbr.bumpMap, bumpScale: 0.2, color: new Color(0x4b7438), roughness: 0.8, metalness: 0.04, vertexColors: true }),
+      new MeshStandardMaterial({ ...fMap, color: new Color(0x3a6432), roughness: 0.82, metalness: 0.04, vertexColors: true }),
+      new MeshStandardMaterial({ ...fMap, color: new Color(0x4b7438), roughness: 0.8, metalness: 0.04, vertexColors: true }),
     ];
     this.grassMat = new MeshStandardMaterial({
       color: new Color(0xffffff), roughness: 0.78, metalness: 0.04, side: DoubleSide, vertexColors: true,
@@ -898,20 +926,22 @@ export class Overworld3DEngine {
 
     // Continuous sculpted heightfield terrain with crisp procedural micro-detail PBR
     const windowWorld = WINDOW_TILES * OVERWORLD_TILE_SIZE;
-    this.terrainGeo = new PlaneGeometry(windowWorld, windowWorld, TERRAIN_SEGS, TERRAIN_SEGS);
+    const terrainSegs = usePbr ? TERRAIN_SEGS : Math.min(48, TERRAIN_SEGS);
+    this.terrainGeo = new PlaneGeometry(windowWorld, windowWorld, terrainSegs, terrainSegs);
     this.terrainGeo.rotateX(-Math.PI / 2);
     const vCount = this.terrainGeo.attributes.position.count;
     this.terrainGeo.setAttribute("color", new Float32BufferAttribute(new Float32Array(vCount * 3), 3));
     this.terrainMat = new MeshStandardMaterial({
-      map: terrainPbr.map, bumpMap: terrainPbr.bumpMap, bumpScale: 0.48,
+      ...(terrainPbr ? { map: terrainPbr.map, bumpMap: terrainPbr.bumpMap, bumpScale: 0.48 } : {}),
       roughness: 0.88, metalness: 0.04, vertexColors: true,
     });
     this.terrainMesh = new Mesh(this.terrainGeo, this.terrainMat);
-    this.terrainMesh.receiveShadow = true;
+    this.terrainMesh.receiveShadow = this.cfg.shadows;
     this.scene.add(this.terrainMesh);
 
     // Vast outer rolling mountain skirt (eliminates any black void)
-    const skirtGeo = new PlaneGeometry(360, 360, 48, 48);
+    const skirtSegs = usePbr ? 48 : 18;
+    const skirtGeo = new PlaneGeometry(360, 360, skirtSegs, skirtSegs);
     skirtGeo.rotateX(-Math.PI / 2);
     const sPos = skirtGeo.attributes.position;
     for (let i = 0; i < sPos.count; i++) {
@@ -922,18 +952,19 @@ export class Overworld3DEngine {
       sPos.setY(i, hill);
     }
     skirtGeo.computeVertexNormals();
-    this.skirtMat = new MeshStandardMaterial({ map: rockDiff, normalMap: rockNor, color: new Color(this.zone.skirtColor), roughness: 0.95 });
+    this.skirtMat = new MeshStandardMaterial({ ...(usePbr ? { map: rockDiff, normalMap: rockNor } : {}), color: new Color(this.zone.skirtColor), roughness: 0.95 });
     this.outerSkirtMesh = new Mesh(skirtGeo, this.skirtMat);
     this.outerSkirtMesh.position.y = -0.35;
     this.scene.add(this.outerSkirtMesh);
 
     // Shimmering dark twilight specular water plane
-    this.waterNormalTex = loadRepeatTex("/game/3d/textures/ground_nor.webp", 28, 28, false);
+    this.waterNormalTex = usePbr ? loadRepeatTex("/game/3d/textures/ground_nor.webp", 28, 28, false) : null;
     const waterGeo = new PlaneGeometry(300, 300, 1, 1);
     waterGeo.rotateX(-Math.PI / 2);
     this.waterMat = new MeshStandardMaterial({
-      color: new Color(this.zone.waterColor), normalMap: this.waterNormalTex, normalScale: new Vector2(0.5, 0.5),
-      roughness: 0.12, metalness: 0.72, transparent: true, opacity: this.zone.waterOpacity, envMapIntensity: 2.0,
+      color: new Color(this.zone.waterColor),
+      ...(this.waterNormalTex ? { normalMap: this.waterNormalTex, normalScale: new Vector2(0.5, 0.5) } : {}),
+      roughness: 0.18, metalness: 0.65, transparent: true, opacity: this.zone.waterOpacity, envMapIntensity: 1.5,
     });
     this.waterMesh = new Mesh(waterGeo, this.waterMat);
     this.waterMesh.position.y = SEA_LEVEL;
@@ -941,7 +972,7 @@ export class Overworld3DEngine {
     this.scene.add(this.waterMesh);
 
     // Subtle atmospheric twilight embers/spores
-    const moteCount = 72;
+    const moteCount = Math.max(16, Math.round(72 * this.cfg.particleScale));
     const motePos = new Float32Array(moteCount * 3);
     this.moteBaseY = new Float32Array(moteCount);
     for (let i = 0; i < moteCount; i++) {
@@ -982,7 +1013,9 @@ export class Overworld3DEngine {
     this.syncState(this.state, true);
     this.updateCameraTransform();
     this.bindInput();
-    this.loadCc0EnvironmentAssets(renderer, aniso);
+    if (this.cfg.usePbrMaps || this.cfg.useEnvIbl || this.cfg.useEnvGlbs) {
+      this.loadCc0EnvironmentAssets(renderer, aniso);
+    }
     this.lastTs = performance.now();
     this.loop(this.lastTs);
   }
@@ -1231,7 +1264,8 @@ export class Overworld3DEngine {
     this.camera.updateProjectionMatrix();
   }
 
-  public getStats(): Overworld3DStats {
+  public getStats(): Overworld3DStats & { quality: string; calls: number; triangles: number; textures: number; geometries: number } {
+    const info = this.handle.renderer.info;
     return {
       width: this.width,
       height: this.height,
@@ -1242,6 +1276,11 @@ export class Overworld3DEngine {
       glbLoaded: this.glbLoadedCount,
       isSoftwareGl: this.handle.isSoftwareGl,
       zoneId: this.zoneId,
+      quality: this.cfg.preset,
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      textures: info.memory.textures,
+      geometries: info.memory.geometries,
     };
   }
 
@@ -1316,6 +1355,7 @@ export class Overworld3DEngine {
       nextState.mines.map((m) => String(m.x) + "," + String(m.y) + ":" + String(m.owner)).join(","),
       nextState.sites.map((s) => (s.used ? "1" : "0")).join(""),
       nextState.supplyRoutes?.length ?? 0,
+      nextState.seen[nextState.turn]?.reduce((a, b) => a + (b ? 1 : 0), 0) ?? 0,
     ].join("|");
 
     const centerTile = this.worldToTile(this.camTarget.x, this.camTarget.z) ?? { x: p0.x, y: p0.y };
@@ -1443,7 +1483,7 @@ export class Overworld3DEngine {
     for (let gy = minY; gy <= maxY; gy++) {
       for (let gx = minX; gx <= maxX; gx++) {
         const terr = this.sampleTile(gx, gy);
-        if (!terr) continue;
+        if (!terr || !this.sampleSeen(gx, gy)) continue;
         const key = String(gx) + "," + String(gy);
         const [wx, wz] = this.tileToWorld(gx, gy);
 
@@ -1660,10 +1700,21 @@ export class Overworld3DEngine {
     }
 
     const dummy = new Object3D();
+    const thinArr = <T>(arr: T[], scale: number): T[] => {
+      if (scale >= 0.99 || arr.length === 0) return arr;
+      const step = Math.max(1, Math.round(1 / Math.max(0.05, scale)));
+      return arr.filter((_, i) => i % step === 0);
+    };
+    const activeTufts = thinArr(tufts, this.cfg.grassScale);
+    if (this.cfg.treeScale < 0.99) {
+      pines.splice(0, pines.length, ...thinArr(pines, this.cfg.treeScale));
+      oaks.splice(0, oaks.length, ...thinArr(oaks, this.cfg.treeScale));
+    }
 
-    // 0. Dense Instanced 3D Meadow Grass & Heather Tufts (single draw call!)
-    if (tufts.length > 0) {
-      const tuftGeo = createGrassTuftGeo();
+    // 0. Instanced 3D Meadow Grass & Heather Tufts (single draw call!)
+    if (activeTufts.length > 0) {
+      tufts.splice(0, tufts.length, ...activeTufts);
+      const tuftGeo = createGrassTuftGeo(!this.cfg.usePbrMaps);
       const mTufts = new InstancedMesh(tuftGeo, this.grassMat, tufts.length);
       mTufts.receiveShadow = true;
       const tmpCol = new Color();
@@ -1752,7 +1803,7 @@ export class Overworld3DEngine {
     // 1. AAA Multi-Species Trees: Serrated 5-Tier Northern Pines + Gnarled Broadleaf Westphalian Oaks
     this.treeCount = pines.length + oaks.length;
     if (pines.length > 0) {
-      const trunkGeo = createFlaredTrunkGeo(1.45);
+      const trunkGeo = createFlaredTrunkGeo(1.45, !this.cfg.usePbrMaps);
       const mTrunk = new InstancedMesh(trunkGeo, this.barkMat, pines.length);
       mTrunk.castShadow = true;
       mTrunk.receiveShadow = true;
@@ -1770,7 +1821,7 @@ export class Overworld3DEngine {
       for (let idx = 0; idx < 3; idx++) {
         const list = pines.filter((tr) => tr.tint === idx);
         if (list.length === 0) continue;
-        const canopyGeo = createPineCanopyGeo(1.3 + idx * 2.1);
+        const canopyGeo = createPineCanopyGeo(1.3 + idx * 2.1, !this.cfg.usePbrMaps);
         const im = new InstancedMesh(canopyGeo, this.pineMats[idx], list.length);
         im.castShadow = true;
         im.receiveShadow = true;
@@ -1787,7 +1838,7 @@ export class Overworld3DEngine {
       }
     }
     if (oaks.length > 0) {
-      const oakTrunkGeo = createOakTrunkGeo();
+      const oakTrunkGeo = createOakTrunkGeo(!this.cfg.usePbrMaps);
       const mOakTrunk = new InstancedMesh(oakTrunkGeo, this.barkMat, oaks.length);
       mOakTrunk.castShadow = true;
       mOakTrunk.receiveShadow = true;
@@ -1805,7 +1856,7 @@ export class Overworld3DEngine {
       for (let idx = 0; idx < 2; idx++) {
         const list = oaks.filter((tr) => tr.tint === idx);
         if (list.length === 0) continue;
-        const crownGeo = createOakCrownGeo(2.5 + idx * 3.7);
+        const crownGeo = createOakCrownGeo(2.5 + idx * 3.7, !this.cfg.usePbrMaps);
         const im = new InstancedMesh(crownGeo, this.oakMats[idx], list.length);
         im.castShadow = true;
         im.receiveShadow = true;
@@ -2594,6 +2645,8 @@ export class Overworld3DEngine {
   private loop = (ts: number) => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
+    if (shouldSkipFrame(ts, this.lastRenderTs, this.cfg.targetFps)) return;
+    this.lastRenderTs = ts;
     const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
     this.elapsed += dt;
@@ -2640,8 +2693,10 @@ export class Overworld3DEngine {
     this.updateCameraTransform();
 
     if (!this.reducedMotion) {
-      this.waterNormalTex.offset.x = (this.elapsed * 0.016) % 1;
-      this.waterNormalTex.offset.y = (this.elapsed * 0.011) % 1;
+      if (this.waterNormalTex) {
+        this.waterNormalTex.offset.x = (this.elapsed * 0.016) % 1;
+        this.waterNormalTex.offset.y = (this.elapsed * 0.011) % 1;
+      }
       const mPos = this.motes.geometry.attributes.position as Float32BufferAttribute;
       for (let i = 0; i < this.moteBaseY.length; i++) {
         mPos.setY(i, this.moteBaseY[i] + Math.sin(this.elapsed * 0.85 + i * 1.7) * 0.42);
@@ -2675,7 +2730,8 @@ export class Overworld3DEngine {
     this.lanternCoreGeo.dispose();
     this.lampPostGeo.dispose();
     this.lampBaseGeo.dispose();
-    disposeObject3D(this.scene);
+    disposeObject3D(this.scene, true);
+    disposeCc0EnvCaches();
     this.handle.dispose();
   }
 }

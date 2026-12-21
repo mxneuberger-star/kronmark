@@ -564,12 +564,13 @@ export function updateUnitRig3D(
 /**
  * Creates detailed 3D Arena Props grounded strictly at y = 0 (for intact & destroyed states).
  */
-export function createArenaProp3D(kind: string, intact: boolean): Group {
+export function createArenaProp3D(kind: string, intact: boolean, usePbrMaps = true): Group {
   const g = getGeo();
   const root = new Group();
 
-  const texL = new TextureLoader();
+  const texL = usePbrMaps ? new TextureLoader() : null;
   const loadRock = (url: string, isCol: boolean) => {
+    if (!texL) return undefined;
     const t = texL.load(url);
     if (isCol) t.colorSpace = SRGBColorSpace;
     t.wrapS = RepeatWrapping;
@@ -577,31 +578,28 @@ export function createArenaProp3D(kind: string, intact: boolean): Group {
     t.repeat.set(1.5, 2.0);
     return t;
   };
-  const stonePbr = null;
-  const woodPbr = getProceduralPbr("wood", 1, 1);
-  const brassPbr = getProceduralPbr("brass", 1, 1);
+  const woodPbr = usePbrMaps ? getProceduralPbr("wood", 1, 1) : null;
+  const brassPbr = usePbrMaps ? getProceduralPbr("brass", 1, 1) : null;
 
   const stoneMat = new MeshStandardMaterial({
-    map: loadRock("/game/3d/textures/rock_diff.webp", true),
-    normalMap: loadRock("/game/3d/textures/rock_nor.webp", false),
-    normalScale: new Vector2(1.4, 1.4),
-    roughnessMap: loadRock("/game/3d/textures/rock_arm.webp", false),
-    color: 0x9ea3ad,
+    ...(usePbrMaps ? {
+      map: loadRock("/game/3d/textures/rock_diff.webp", true),
+      normalMap: loadRock("/game/3d/textures/rock_nor.webp", false),
+      normalScale: new Vector2(1.4, 1.4),
+      roughnessMap: loadRock("/game/3d/textures/rock_arm.webp", false),
+    } : {}),
+    color: usePbrMaps ? 0x9ea3ad : 0x505664,
     roughness: 0.88,
     metalness: 0.12,
   });
   const woodMat = new MeshStandardMaterial({
-    map: woodPbr?.map ?? undefined,
-    bumpMap: woodPbr?.bumpMap ?? undefined,
-    bumpScale: 0.06,
+    ...(woodPbr ? { map: woodPbr.map, bumpMap: woodPbr.bumpMap, bumpScale: 0.06 } : {}),
     color: 0x7c573a,
     roughness: 0.82,
     metalness: 0.12,
   });
   const brassMat = new MeshStandardMaterial({
-    map: brassPbr?.map ?? undefined,
-    bumpMap: brassPbr?.bumpMap ?? undefined,
-    bumpScale: 0.04,
+    ...(brassPbr ? { map: brassPbr.map, bumpMap: brassPbr.bumpMap, bumpScale: 0.04 } : {}),
     color: 0xc9a157,
     roughness: 0.35,
     metalness: 0.85,

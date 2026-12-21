@@ -209,6 +209,7 @@ import {
   type Stance,
 } from "@/game/engine";
 import type { GfxQuality, MapLens } from "@/game/draw";
+import { gfxQualityToPreset, loadSavedQuality, presetToGfxQuality, saveQuality, type QualityPreset } from "@/game/three/quality";
 import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
@@ -635,15 +636,14 @@ export function Kronmark() {
   const [mapLens, setMapLensState] = useState<MapLens>("normal");
   const [perfAutoAdjusted, setPerfAutoAdjusted] = useState<string | null>(null);
   const [finisherActive, setFinisherActive] = useState(false);
-  const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() => {
-    try {
-      const saved = localStorage.getItem("kronmark-gfx");
-      if (saved === "ultra" || saved === "high" || saved === "perf") return saved;
-    } catch {
-      /* ignore */
-    }
-    return "ultra";
-  });
+  const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() =>
+    presetToGfxQuality(loadSavedQuality())
+  );
+  const gfxPreset: QualityPreset = gfxQualityToPreset(gfxQuality);
+  const setGfxPreset = (preset: QualityPreset) => {
+    saveQuality(preset);
+    setGfxQualityState(presetToGfxQuality(preset));
+  };
   const gfxQualityRef = useRef<GfxQuality>(gfxQuality);
 
   // Combat action sound cues (3D VFX handled by CombatScene3D)
@@ -706,12 +706,7 @@ export function Kronmark() {
   }, []);
   useEffect(() => {
     gfxQualityRef.current = gfxQuality;
-    
-    try {
-      localStorage.setItem("kronmark-gfx", gfxQuality);
-    } catch {
-      /* ignore */
-    }
+    saveQuality(gfxQualityToPreset(gfxQuality));
   }, [gfxQuality]);
   const [lastAutosaveAt, setLastAutosaveAt] = useState<string | null>(null);
   const tabFocusRef = useRef<"hero" | "town">("hero");
@@ -1099,6 +1094,7 @@ export function Kronmark() {
           <>
             <Suspense fallback={<div className="fixed inset-0 bg-[#0d1320]" />}>
               <LazyOverworld3D
+                key={gfxQuality}
                 state={state}
                 zoneId={activeZoneId}
                 quality={gfxQuality}
@@ -1405,8 +1401,35 @@ export function Kronmark() {
           >
             {/* Fullscreen Live 3D Hero Diorama Stage (100vw x 100vh, unobstructed >= 65% right-center) */}
             <Suspense fallback={<div className="fixed inset-0 bg-[#05060b]" />}>
-              <LazyTitleStage3D factionId={startFaction} originId={startOrigin} />
+              <LazyTitleStage3D key={gfxQuality} factionId={startFaction} originId={startOrigin} quality={gfxQuality} />
             </Suspense>
+            <div
+              data-testid="kronmark-gfx-switcher"
+              className="pointer-events-auto fixed right-7 top-5 z-20 flex items-center gap-1 rounded-sm border border-white/12 bg-[#070910]/90 px-2.5 py-1.5 text-[10px] uppercase tracking-[0.14em] backdrop-blur-md"
+            >
+              <span className="mr-1 text-muted">Grafik</span>
+              {(
+                [
+                  ["low", "Leicht"],
+                  ["medium", "Mittel"],
+                  ["high", "Hoch"],
+                ] as const
+              ).map(([p, lbl]) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => { sfx("edselect"); setGfxPreset(p); }}
+                  className={
+                    "rounded-xs border px-2 py-0.5 font-semibold transition " +
+                    (gfxPreset === p
+                      ? "border-gold/75 bg-gold/20 text-gold"
+                      : "border-white/10 bg-black/40 text-muted hover:text-parchment")
+                  }
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
 
             {/* Asymmetric AAA Dark Vignette fading smoothly into the 3D scene */}
             <div className="km-title-vignette pointer-events-none fixed inset-0 z-[1]" />
@@ -2689,6 +2712,7 @@ export function Kronmark() {
             }
           >
             <Stronghold3D
+              key={gfxQuality}
               state={state}
               town={town}
               player={player}
@@ -2907,7 +2931,9 @@ export function Kronmark() {
                   }
                 >
                   <LazyCombatScene3D
+                    key={gfxQuality}
                     combat={state.combat}
+                    quality={gfxQuality}
                     activeUnitIdx={au ? state.combat.units.indexOf(au) : -1}
                     isPlayerTurn={isPlayerTurn}
                     reachableCells={

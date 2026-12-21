@@ -2,10 +2,26 @@ export {
   createKronmarkRenderer,
   detectSoftwareWebGL,
   disposeObject3D,
+  disposePbrTextureCache,
   FramePerfGuard,
   getPbrTexture,
+  shouldSkipFrame,
   type KronmarkRendererHandle,
 } from "./core";
+export {
+  detectRecommendedQuality,
+  getQualityConfig,
+  getQualityConfigFromGfx,
+  gfxQualityToPreset,
+  isLowQuality,
+  loadSavedQuality,
+  presetToGfxQuality,
+  QUALITY_STORAGE_KEY,
+  saveQuality,
+  type HardwareHints,
+  type QualityConfig,
+  type QualityPreset,
+} from "./quality";
 export {
   CombatArena3D,
   ARENA_COLS,

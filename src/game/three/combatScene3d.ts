@@ -45,9 +45,12 @@ import {
   createKronmarkRenderer,
   disposeObject3D,
   FramePerfGuard,
+  shouldSkipFrame,
   type KronmarkRendererHandle,
 } from "./core";
+import { getQualityConfigFromGfx, type QualityConfig } from "./quality";
 import {
+  disposeCc0EnvCaches,
   loadCc0PbrSet,
   loadEnvGlb,
   loadTwilightEnvironment,
@@ -161,9 +164,11 @@ export class CombatArena3D {
   isDragging = false;
 
   private quality: GfxQuality;
+  private cfg: QualityConfig;
   private reducedMotion: boolean;
   private rafId = 0;
   private lastTs = 0;
+  private lastRenderTs = 0;
   private elapsed = 0;
   private hitstopLeft = 0;
   private disposed = false;
@@ -175,6 +180,7 @@ export class CombatArena3D {
 
   constructor(opts: CombatArena3DOptions) {
     this.quality = opts.quality;
+    this.cfg = getQualityConfigFromGfx(this.quality);
     this.reducedMotion = Boolean(opts.reducedMotion);
     this.onQualityAutoDrop = opts.onQualityAutoDrop;
     this.onFrameProject = opts.onFrameProject;
@@ -197,21 +203,25 @@ export class CombatArena3D {
     this.reachGeo = new BufferGeometry();
     this.reachGeo.setAttribute("position", new Float32BufferAttribute(verts, 3));
 
-    try {
-      this.scene.environment = getGrimdarkEnvMap(this.handle.renderer);
-    } catch {}
-    this.scene.environmentIntensity = 0.96;
-    void loadTwilightEnvironment(this.handle.renderer).then((envTex) => {
-      if (this.disposed || !envTex) return;
-      this.scene.environment = envTex;
-      this.scene.environmentIntensity = 1.02;
-    });
+    if (this.cfg.useEnvIbl) {
+      try {
+        this.scene.environment = getGrimdarkEnvMap(this.handle.renderer);
+      } catch {}
+      this.scene.environmentIntensity = 0.96;
+      void loadTwilightEnvironment(this.handle.renderer).then((envTex) => {
+        if (this.disposed || !envTex) return;
+        this.scene.environment = envTex;
+        this.scene.environmentIntensity = 1.02;
+      });
+    }
 
-    const sun = new DirectionalLight(theme.sunHex, theme.sunIntensity * 1.15);
+    const sun = new DirectionalLight(theme.sunHex, theme.sunIntensity * (this.cfg.useEnvIbl ? 1.15 : 1.38));
     sun.position.set(theme.sunPos[0], theme.sunPos[1], theme.sunPos[2]);
-    sun.castShadow = true;
-    const shadowSize = this.handle.isSoftwareGl ? 1024 : 2048;
-    sun.shadow.mapSize.set(shadowSize, shadowSize);
+    sun.castShadow = this.cfg.shadows;
+    if (this.cfg.shadows) {
+      const shadowSize = Math.min(this.cfg.shadowMapSize, this.handle.isSoftwareGl ? 1024 : 2048);
+      sun.shadow.mapSize.set(shadowSize, shadowSize);
+    }
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 42;
     sun.shadow.camera.left = -14;
@@ -223,7 +233,7 @@ export class CombatArena3D {
     this.scene.add(sun);
 
     this.scene.add(
-      new HemisphereLight(theme.hemiSkyHex, theme.hemiGroundHex, theme.hemiIntensity * 1.15)
+      new HemisphereLight(theme.hemiSkyHex, theme.hemiGroundHex, theme.hemiIntensity * (this.cfg.useEnvIbl ? 1.15 : 1.75))
     );
 
     const rim = new DirectionalLight(theme.rimHex, theme.rimIntensity * 1.25);
@@ -234,7 +244,7 @@ export class CombatArena3D {
     fill.position.set(5, 4, 12);
     this.scene.add(fill);
 
-    const env = buildArenaEnvironment3D(opts.terrain, theme);
+    const env = buildArenaEnvironment3D(opts.terrain, theme, this.cfg);
     this.reliefAmp = env.reliefAmp;
     this.brazierLights = env.brazierLights;
     this.embers = env.embers;
@@ -268,7 +278,9 @@ export class CombatArena3D {
       this.unitGroup,
       this.vfx.root
     );
-    void this.upgradeCc0PbrAndProps(env.root, opts.terrain, Boolean(opts.isSiege));
+    if (this.cfg.usePbrMaps || this.cfg.useEnvGlbs) {
+      void this.upgradeCc0PbrAndProps(env.root, opts.terrain, Boolean(opts.isSiege));
+    }
     if (opts.host) this.bindControls(opts.host);
     this.stepCamera(0);
     this.startLoop();
@@ -463,6 +475,7 @@ export class CombatArena3D {
   getStats() {
     let glbLoaded = 0;
     for (const r of this.units.values()) if (r.glbLoaded) glbLoaded++;
+    const info = this.handle.renderer.info;
     return {
       unitCount: this.units.size,
       glbLoaded,
@@ -472,6 +485,11 @@ export class CombatArena3D {
       width: this.viewW,
       height: this.viewH,
       cameraPreset: this.preset,
+      quality: this.cfg.preset,
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      textures: info.memory.textures,
+      geometries: info.memory.geometries,
     };
   }
 
@@ -555,7 +573,7 @@ export class CombatArena3D {
           );
         }
       }
-      const mesh = createArenaProp3D(p.kind, p.intact);
+      const mesh = createArenaProp3D(p.kind, p.intact, this.cfg.usePbrMaps);
       const [wx, wy, wz] = gridToWorld(p.col, p.row, this.reliefAmp);
       mesh.position.set(wx, wy, wz);
       this.props.set(p.id, { group: mesh, intact: p.intact, kind: p.kind });
@@ -685,6 +703,8 @@ export class CombatArena3D {
     const tick = (ts: number) => {
       if (this.disposed) return;
       this.rafId = requestAnimationFrame(tick);
+      if (shouldSkipFrame(ts, this.lastRenderTs, this.cfg.targetFps)) return;
+      this.lastRenderTs = ts;
 
       const rawDt = this.lastTs ? Math.min(0.05, (ts - this.lastTs) / 1000) : 0.016;
       this.lastTs = ts;
@@ -776,9 +796,10 @@ export class CombatArena3D {
     this.reachGeo.dispose();
     this.reachMat.dispose();
     this.scene.remove(this.cc0GlbGroup);
-    disposeObject3D(this.scene);
+    disposeObject3D(this.scene, true);
     for (const tex of this.cc0Textures) tex.dispose();
     this.cc0Textures.length = 0;
+    disposeCc0EnvCaches();
     this.handle.dispose();
   }
 

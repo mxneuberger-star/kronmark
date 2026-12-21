@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { HeroOriginId, PlayableFactionId } from "@/game/content";
+import type { GfxQuality } from "@/game/draw";
 import { TitleStage3DEngine } from "@/game/three";
 import {
   FACTION9_IDS,
@@ -12,6 +13,7 @@ import {
 export interface TitleStage3DProps {
   factionId: PlayableFactionId;
   originId: HeroOriginId;
+  quality: GfxQuality;
 }
 
 const VFX_LABELS: Record<string, string> = {
@@ -25,7 +27,7 @@ const VFX_LABELS: Record<string, string> = {
  * Lazy-loaded fullscreen WebGL2 / Three.js 3D Title & Hero Diorama Stage
  * with a sleek zero-emoji 9-Faction Showcase selector anchored bottom-right.
  */
-const TitleStage3D = memo(function TitleStage3D({ factionId, originId }: TitleStage3DProps) {
+const TitleStage3D = memo(function TitleStage3D({ factionId, originId, quality }: TitleStage3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<TitleStage3DEngine | null>(null);
@@ -48,7 +50,7 @@ const TitleStage3D = memo(function TitleStage3D({ factionId, originId }: TitleSt
       factionId: initialRef.current.factionId,
       faction9Id: initialRef.current.faction9Id,
       originId: initialRef.current.originId,
-      quality: "ultra",
+      quality,
       reducedMotion,
     });
     engineRef.current = engine;

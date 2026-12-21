@@ -1,10 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { UNITS, type SpellId } from "@/game/content";
+import type { GfxQuality } from "@/game/draw";
 import type { Combat, CombatAction } from "@/game/engine";
 import { CombatArena3D, type CombatCameraPreset, type UnitScreenPos } from "@/game/three";
 
 export interface CombatScene3DProps {
   combat: Combat;
+  quality: GfxQuality;
   activeUnitIdx: number;
   isPlayerTurn: boolean;
   reachableCells: ReadonlyMap<string, number>;
@@ -66,7 +68,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       host,
       terrain: propsRef.current.combat.terrain ?? "grass",
       isSiege: propsRef.current.combat.kind === "siege" || Boolean(propsRef.current.combat.siegeWall),
-      quality: "ultra",
+      quality: propsRef.current.quality,
       reducedMotion,
       onCameraPresetChange: setPreset,
       onFrameProject: (positions: UnitScreenPos[]) => {
