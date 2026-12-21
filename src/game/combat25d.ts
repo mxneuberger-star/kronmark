@@ -1,4 +1,5 @@
-import { getSpriteFootAnchorY, type GfxQuality } from "./draw";
+import type { GfxQuality } from "./draw";
+import { drawRiggedSprite, profileForUnit, type RigState } from "./spriteRig";
 import type { Terrain } from "./engine";
 
 export const ARENA_COLS = 9;
@@ -508,7 +509,7 @@ export class CombatArena25D {
     const isProj = act.kind === "spell" || act.kind === "ranged" || Boolean(act.ranged);
     if (isProj && fromPos && toPos) {
       const pKind = this.resolveProjectileKind(act);
-      const dur = pKind === "lightning" ? 0.22 : pKind === "arrow" ? 0.28 : 0.34;
+      const dur = pKind === "lightning" ? 0.38 : pKind === "arrow" ? 0.30 : 0.36;
       this.projectiles.push({
         kind: pKind,
         sx: fromPos.x + attackDir * 16,
@@ -547,9 +548,14 @@ export class CombatArena25D {
       }
     }
 
-    if (act.isCritOrKill && !this.reducedMotion) {
-      this.shakeT = 0.20;
-      this.shakeAmp = 4.5;
+    if (!this.reducedMotion) {
+      if (act.isCritOrKill) {
+        this.shakeT = 0.22;
+        this.shakeAmp = 4.5;
+      } else if (act.kind === "melee" || (act.kind === "spell" && this.resolveProjectileKind(act) === "lightning")) {
+        this.shakeT = 0.14;
+        this.shakeAmp = 2.8;
+      }
     }
   }
 
@@ -761,10 +767,10 @@ export class CombatArena25D {
           ctx.lineWidth = 1.25;
           ctx.stroke();
         } else {
-          ctx.fillStyle = (col + row) % 2 === 0 ? "rgba(10, 10, 12, 0.07)" : "rgba(10, 10, 12, 0.13)";
+          ctx.fillStyle = (col + row) % 2 === 0 ? "rgba(8, 8, 10, 0.04)" : "rgba(8, 8, 10, 0.09)";
           ctx.fill();
-          ctx.strokeStyle = "rgba(224, 196, 136, 0.15)";
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = "rgba(210, 188, 140, 0.085)";
+          ctx.lineWidth = 0.85;
           ctx.stroke();
         }
       }
@@ -788,33 +794,23 @@ export class CombatArena25D {
     const pos = this.gridToScreen(side === 0 ? -0.78 : ARENA_COLS + 0.78, 2.35);
     const drawH = this.height * 0.265;
     const drawW = img ? drawH * (img.naturalWidth / Math.max(1, img.naturalHeight)) : drawH * 0.85;
-    const castPhase = castT > 0 ? Math.sin((castT / 0.62) * Math.PI) : 0;
-    const surgeX = (side === 0 ? 1 : -1) * castPhase * 14;
-    const castLean = (side === 0 ? 1 : -1) * castPhase * 0.032;
+    const castProgress = castT > 0 ? 1 - castT / 0.62 : 0;
+    const castPhase = castT > 0 ? Math.sin(castProgress * Math.PI) : 0;
+    const surgeX = (side === 0 ? 1 : -1) * castPhase * 12;
     const groundX = pos.x + surgeX;
     const groundY = pos.y;
 
     ctx.save();
-    // Ground contact shadow locked directly under the hooves
-    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
-    ctx.beginPath();
-    ctx.ellipse(groundX, groundY + 1, drawW * 0.42, drawH * 0.095, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
-    ctx.beginPath();
-    ctx.ellipse(groundX, groundY, drawW * 0.31, drawH * 0.068, 0, 0, Math.PI * 2);
-    ctx.fill();
-
     if (castT > 0) {
-      const rg = ctx.createRadialGradient(groundX, groundY - drawH * 0.42, 8, groundX, groundY - drawH * 0.42, drawH * 0.62);
-      rg.addColorStop(0, `rgba(96, 198, 255, ${(0.52 * castPhase).toFixed(2)})`);
+      const rg = ctx.createRadialGradient(groundX, groundY - drawH * 0.42, 8, groundX, groundY - drawH * 0.42, drawH * 0.65);
+      rg.addColorStop(0, `rgba(96, 198, 255, ${(0.58 * castPhase).toFixed(2)})`);
       rg.addColorStop(1, "rgba(96, 198, 255, 0)");
       ctx.fillStyle = rg;
       ctx.beginPath();
-      ctx.arc(groundX, groundY - drawH * 0.42, drawH * 0.62, 0, Math.PI * 2);
+      ctx.arc(groundX, groundY - drawH * 0.42, drawH * 0.65, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.85 * castPhase).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.88 * castPhase).toFixed(2)})`;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.ellipse(groundX, groundY, drawW * 0.42, drawH * 0.10, 0, 0, Math.PI * 2);
@@ -822,15 +818,20 @@ export class CombatArena25D {
     }
 
     if (img) {
-      const footAnchorY = getSpriteFootAnchorY(img);
-      const s = this.reducedMotion ? 0 : Math.sin(now / 580 + side * 2.1);
-      const breathY = 1 + s * 0.010;
-      const breathX = 1 - s * 0.005;
-      ctx.translate(groundX, groundY);
-      if (castLean !== 0) ctx.rotate(castLean);
-      // hero-red.png faces left (-1), hero-blue.png faces right (+1) -> scale(-1, 1) faces both toward arena center
-      ctx.scale(-breathX, breathY);
-      ctx.drawImage(img, -drawW * 0.5, -drawH * footAnchorY, drawW, drawH);
+      // hero-red.png faces left (-1), hero-blue.png faces right (+1) -> flipX = -1 faces both toward arena center
+      drawRiggedSprite(ctx, {
+        img,
+        x: groundX,
+        y: groundY,
+        drawH,
+        flipX: -1,
+        profile: "quadruped",
+        state: castT > 0 ? "spell" : "idle",
+        timeSec: now / 1000,
+        phase: side * 2.1,
+        actionProgress: castProgress,
+        reducedMotion: this.reducedMotion,
+      });
     }
     ctx.restore();
   }
@@ -838,15 +839,6 @@ export class CombatArena25D {
   private renderProp(ctx: CanvasRenderingContext2D, p: CombatPropSync): void {
     const c = this.cellCenter(p.col, p.row);
     const size = this.height * 0.135 * c.scale;
-
-    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y + 1, size * 0.42, size * 0.14, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y, size * 0.32, size * 0.10, 0, 0, Math.PI * 2);
-    ctx.fill();
 
     if (p.kind === "oil_barrel") {
       const glow = ctx.createRadialGradient(c.x, c.y - size * 0.28, size * 0.06, c.x, c.y - size * 0.28, size * 0.56);
@@ -861,57 +853,60 @@ export class CombatArena25D {
     const rel = propSpriteRel(p.kind);
     const img = rel ? loadImg(rel) : null;
     if (img) {
-      const dw = size * (img.naturalWidth / Math.max(1, img.naturalHeight));
-      const footAnchorY = getSpriteFootAnchorY(img);
-      ctx.drawImage(img, c.x - dw * 0.5, c.y - size * footAnchorY, dw, size);
+      drawRiggedSprite(ctx, {
+        img,
+        x: c.x,
+        y: c.y,
+        drawH: size,
+        flipX: 1,
+        profile: "prop",
+        state: "idle",
+        timeSec: 0,
+        reducedMotion: true,
+      });
     }
   }
 
   private renderDyingUnit(ctx: CanvasRenderingContext2D, d: DyingUnit): void {
     const c = this.cellCenter(d.col, d.row);
     const u = Math.min(1, d.t / Math.max(0.01, d.dur));
-    const ease = 1 - Math.pow(1 - u, 2);
     const img = loadImg(`game/${d.unitId}.webp`);
     if (!img) return;
 
     const unitScale = UNIT_SCALE[d.unitId] ?? 1.0;
     const drawH = this.height * 0.225 * c.scale * unitScale;
-    const drawW = drawH * (img.naturalWidth / Math.max(1, img.naturalHeight));
-    const footAnchorY = getSpriteFootAnchorY(img);
-
     const desiredFacing: 1 | -1 = d.side === 0 ? 1 : -1;
     const nativeFacing: 1 | -1 = NATIVE_FACING[d.unitId] ?? 1;
     const flipX = desiredFacing === nativeFacing ? 1 : -1;
-    const fallDir = d.side === 0 ? -1 : 1;
 
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, 1 - Math.pow(u, 1.4));
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y, drawW * (0.34 + ease * 0.14), drawH * 0.075, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.translate(c.x, c.y + ease * 4);
-    ctx.rotate(fallDir * ease * 1.12);
-    ctx.scale(flipX, 1 - ease * 0.18);
-    ctx.drawImage(img, -drawW * 0.5, -drawH * footAnchorY, drawW, drawH);
-    ctx.restore();
+    drawRiggedSprite(ctx, {
+      img,
+      x: c.x,
+      y: c.y,
+      drawH,
+      flipX,
+      profile: profileForUnit(d.unitId),
+      state: "death",
+      timeSec: d.t,
+      actionProgress: u,
+      reducedMotion: this.reducedMotion,
+    });
   }
 
   private renderUnit(ctx: CanvasRenderingContext2D, u: CombatUnitSync, now: number): UnitScreenPos {
     const isActive = u.key === this.activeKey;
     const anim = this.unitAnims.get(u.key);
     const phase = (u.col * 1.7 + u.row * 2.3) % 6.28;
+    const profile = profileForUnit(u.unitId);
 
-    // 1. Grounded position (with smooth walk interpolation if moving)
+    // 1. Grounded position (smooth walk/gallop interpolation with real articulated leg stride)
     let basePos = this.cellCenter(u.col, u.row);
-    let stepLift = 0;
-    let leanRad = 0;
     let moveFacing: 1 | -1 | null = null;
-    let isMoving = false;
+    let rigState: RigState = "idle";
+    let stridePhase = 0;
+    let actionProgress = 0;
 
     if (anim?.move) {
-      isMoving = true;
       const mu = Math.min(1, anim.move.t / Math.max(0.01, anim.move.dur));
       const ease = mu < 0.5 ? 2 * mu * mu : 1 - Math.pow(-2 * mu + 2, 2) / 2;
       const colF = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * ease;
@@ -919,62 +914,49 @@ export class CombatArena25D {
       basePos = this.gridToScreen(colF + 0.5, rowF + 0.55);
 
       const dist = Math.hypot(anim.move.toCol - anim.move.fromCol, anim.move.toRow - anim.move.fromRow);
-      const steps = Math.max(2, Math.round(dist * 2));
-      if (!this.reducedMotion) {
-        // Weighty, grounded stride cadence (max 2.8px, zero pogo-hopping)
-        stepLift = Math.abs(Math.sin(mu * steps * Math.PI)) * 2.8;
-        const dirSign = anim.move.toCol >= anim.move.fromCol ? 1 : -1;
-        leanRad += dirSign * 0.045;
-      }
+      const strideCycles = Math.max(1.5, dist * 1.65);
+      stridePhase = mu * strideCycles * Math.PI * 2;
+      rigState = profile === "quadruped" ? "gallop" : "walk";
+
       if (Math.abs(anim.move.toCol - anim.move.fromCol) > 0.05) {
         moveFacing = anim.move.toCol >= anim.move.fromCol ? 1 : -1;
       }
     }
 
-    // 2. Grounded Attack (3-beat melee lunge OR ranged brace) & Hit Recoil
+    // 2. Grounded Attack lunge & Hit recoil
     let ox = 0;
     let oy = 0;
-    let braceScaleX = 1;
-    let braceScaleY = 1;
 
     if (anim?.attack) {
       const au = Math.min(1, anim.attack.t / Math.max(0.01, anim.attack.dur));
       const dirSign = anim.attack.dx >= 0 ? 1 : -1;
+      actionProgress = au;
       if (anim.attack.kind === "melee") {
-        // Beat 1 (0..0.22): grounded wind-up pull back
-        // Beat 2 (0.22..0.52): fast decisive lunge along ground plane
-        // Beat 3 (0.52..1.00): smooth grounded settle back to tile
-        if (au < 0.22) {
-          const w = Math.sin((au / 0.22) * Math.PI * 0.5);
-          ox -= dirSign * 7 * w;
-          leanRad -= dirSign * 0.055 * w;
-        } else if (au < 0.52) {
-          const l = (au - 0.22) / 0.30;
-          const easeOut = 1 - Math.pow(1 - l, 2.5);
-          ox += -dirSign * 7 * (1 - easeOut) + anim.attack.dx * easeOut;
+        rigState = "melee";
+        if (au < 0.25) {
+          const w = Math.sin((au / 0.25) * Math.PI * 0.5);
+          ox -= dirSign * 6 * w;
+        } else if (au < 0.55) {
+          const l = (au - 0.25) / 0.30;
+          const easeOut = 1 - Math.pow(1 - l, 2.6);
+          ox += -dirSign * 6 * (1 - easeOut) + anim.attack.dx * easeOut;
           oy += anim.attack.dy * easeOut;
-          leanRad += dirSign * 0.085 * easeOut;
         } else {
-          const r = (au - 0.52) / 0.48;
+          const r = (au - 0.55) / 0.45;
           const easeInOut = r < 0.5 ? 2 * r * r : 1 - Math.pow(-2 * r + 2, 2) / 2;
           const rem = 1 - easeInOut;
           ox += anim.attack.dx * rem;
           oy += anim.attack.dy * rem;
-          leanRad += dirSign * 0.085 * rem;
         }
       } else {
-        // Ranged / Ability: grounded draw/brace -> crisp release -> settle
+        rigState = "ranged";
         if (au < 0.38) {
           const b = Math.sin((au / 0.38) * Math.PI * 0.5);
-          ox -= dirSign * 5 * b;
-          braceScaleX = 1 + 0.025 * b;
-          braceScaleY = 1 - 0.015 * b;
-          leanRad -= dirSign * 0.025 * b;
+          ox -= dirSign * 4 * b;
         } else {
           const r = (au - 0.38) / 0.62;
           const follow = Math.sin(r * Math.PI) * (1 - r);
-          ox += dirSign * 4 * follow;
-          leanRad += dirSign * 0.02 * follow;
+          ox += dirSign * 3.5 * follow;
         }
       }
     }
@@ -982,10 +964,14 @@ export class CombatArena25D {
     let isHitFlash = false;
     if (anim && anim.hitT > 0) {
       const hu = anim.hitT / Math.max(0.01, anim.hitDur); // 1 -> 0
-      const kick = Math.sin(Math.min(1, (1 - hu) * 2.4) * Math.PI * 0.5) * hu;
-      ox += anim.recoilDir * 13 * kick;
-      leanRad += anim.recoilDir * 0.065 * kick;
-      isHitFlash = hu > 0.35;
+      const prog = 1 - hu;
+      const kick = Math.sin(Math.min(1, prog * 2.5) * Math.PI * 0.5) * hu;
+      ox += anim.recoilDir * 12 * kick;
+      isHitFlash = hu > 0.38;
+      if (rigState === "idle") {
+        rigState = "hit";
+        actionProgress = prog;
+      }
     }
 
     const x = basePos.x + ox;
@@ -1009,44 +995,36 @@ export class CombatArena25D {
       ctx.restore();
     }
 
+    // Subtle faction ring seated beneath the AO contact shadow
     ctx.save();
-    // Two-stage contact shadow centered directly under the boots/hooves/paws (0px gap!)
-    ctx.fillStyle = "rgba(0, 0, 0, 0.26)";
-    ctx.beginPath();
-    ctx.ellipse(x, y + 1, drawW * 0.39, drawH * 0.088, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
-    ctx.beginPath();
-    ctx.ellipse(x, y, drawW * 0.31, drawH * 0.066, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = u.side === 0 ? "rgba(56, 189, 248, 0.45)" : "rgba(248, 113, 113, 0.48)";
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = u.side === 0 ? "rgba(56, 189, 248, 0.42)" : "rgba(248, 113, 113, 0.44)";
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.ellipse(x, y, drawW * 0.33, drawH * 0.072, 0, 0, Math.PI * 2);
     ctx.stroke();
-
-    // Bottom-anchored idle breathing: feet stay 100% locked to (x, y), ZERO vertical float!
-    const s = this.reducedMotion || isMoving ? 0 : Math.sin(now / 520 + phase);
-    const breathY = (1 + s * 0.012) * braceScaleY;
-    const breathX = (1 - s * 0.006) * braceScaleX;
+    ctx.restore();
 
     const desiredFacing: 1 | -1 = moveFacing ?? (u.side === 0 ? 1 : -1);
     const nativeFacing: 1 | -1 = NATIVE_FACING[u.unitId] ?? 1;
     const flipX = desiredFacing === nativeFacing ? 1 : -1;
 
-    ctx.translate(x, y - stepLift);
-    if (leanRad !== 0) ctx.rotate(leanRad);
-    ctx.scale(flipX * breathX, breathY);
     if (img) {
-      const footAnchorY = getSpriteFootAnchorY(img);
-      if (isHitFlash) {
-        ctx.filter = "brightness(1.85) saturate(1.25)";
-      }
-      ctx.drawImage(img, -drawW * 0.5, -drawH * footAnchorY, drawW, drawH);
-      ctx.filter = "none";
+      drawRiggedSprite(ctx, {
+        img,
+        x,
+        y,
+        drawH,
+        flipX,
+        profile,
+        state: rigState,
+        timeSec: now / 1000,
+        phase,
+        stridePhase,
+        actionProgress,
+        hitFlash: isHitFlash,
+        reducedMotion: this.reducedMotion,
+      });
     }
-    ctx.restore();
 
     return {
       key: u.key,
@@ -1057,6 +1035,11 @@ export class CombatArena25D {
   }
 
   private renderProjectiles(ctx: CanvasRenderingContext2D): void {
+    const hash = (n: number) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return (s - Math.floor(s)) * 2 - 1;
+    };
+
     for (const p of this.projectiles) {
       const u = Math.max(0, Math.min(1, p.t / p.dur));
       const x = p.sx + (p.tx - p.sx) * u;
@@ -1065,23 +1048,103 @@ export class CombatArena25D {
 
       ctx.save();
       if (p.kind === "lightning") {
-        const segs = 7;
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 5;
-        ctx.shadowColor = "#38bdf8";
-        ctx.shadowBlur = 14;
+        // Real multi-segment jagged forked lightning bolt + branching arcs + ground illumination flash
+        const seed = Math.floor(p.t * 28) * 19 + Math.round(p.tx);
+        const fade = u < 0.72 ? 1 : Math.max(0, 1 - (u - 0.72) / 0.28);
+        const dx = p.tx - p.sx;
+        const dy = p.ty - p.sy;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        const nx = -dy / len;
+        const ny = dx / len;
+
+        // Ground illumination flash under caster and target
+        const groundY = p.ty + this.height * 0.10;
+        const flashR = 54 + 22 * Math.sin(u * Math.PI);
+        const gFlash = ctx.createRadialGradient(p.tx, groundY, 4, p.tx, groundY, flashR);
+        gFlash.addColorStop(0, `rgba(186, 230, 253, ${(0.62 * fade).toFixed(2)})`);
+        gFlash.addColorStop(0.5, `rgba(56, 189, 248, ${(0.28 * fade).toFixed(2)})`);
+        gFlash.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = gFlash;
         ctx.beginPath();
-        ctx.moveTo(p.sx, p.sy);
-        for (let i = 1; i < segs; i++) {
+        ctx.ellipse(p.tx, groundY, flashR, flashR * 0.34, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Build primary jagged bolt (12 segments)
+        const segs = 12;
+        const pts: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i <= segs; i++) {
           const f = i / segs;
-          const jitter = (i % 2 === 0 ? 1 : -1) * 14 * Math.sin(u * 20 + i * 3);
-          ctx.lineTo(p.sx + (p.tx - p.sx) * f, p.sy + (p.ty - p.sy) * f + jitter);
+          const envelope = Math.sin(f * Math.PI); // 0 at ends, max in middle
+          const disp = i === 0 || i === segs ? 0 : hash(seed + i * 7.3) * 34 * envelope;
+          pts.push({
+            x: p.sx + dx * f + nx * disp,
+            y: p.sy + dy * f + ny * disp,
+          });
         }
-        ctx.lineTo(p.tx, p.ty);
-        ctx.stroke();
-        ctx.strokeStyle = "#f0f9ff";
-        ctx.lineWidth = 2;
-        ctx.stroke();
+
+        // Build 3 branching lightning forks splitting off along the bolt
+        const forkIndices = [3, 6, 9];
+        const forks: Array<Array<{ x: number; y: number }>> = [];
+        for (let fi = 0; fi < forkIndices.length; fi++) {
+          const idx = forkIndices[fi];
+          const origin = pts[idx];
+          const forkSide = hash(seed + fi * 41.7) >= 0 ? 1 : -1;
+          const branchLen = len * (0.16 + 0.08 * Math.abs(hash(seed + fi * 13.1)));
+          const baseAng = Math.atan2(dy, dx) + forkSide * (0.42 + 0.32 * Math.abs(hash(seed + fi * 29.3)));
+          const bPts: Array<{ x: number; y: number }> = [origin];
+          let cx = origin.x;
+          let cy = origin.y;
+          const bSegs = 4;
+          for (let s = 1; s <= bSegs; s++) {
+            const ang = baseAng + hash(seed + fi * 101 + s * 17) * 0.55;
+            cx += Math.cos(ang) * (branchLen / bSegs);
+            cy += Math.sin(ang) * (branchLen / bSegs);
+            bPts.push({ x: cx, y: cy });
+          }
+          forks.push(bPts);
+        }
+
+        const tracePath = (list: Array<{ x: number; y: number }>) => {
+          ctx.beginPath();
+          ctx.moveTo(list[0].x, list[0].y);
+          for (let i = 1; i < list.length; i++) ctx.lineTo(list[i].x, list[i].y);
+          ctx.stroke();
+        };
+
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.globalAlpha = fade;
+
+        // Pass 1: Wide electric cyan outer glow
+        ctx.strokeStyle = "rgba(14, 165, 233, 0.38)";
+        ctx.lineWidth = 14;
+        tracePath(pts);
+        ctx.lineWidth = 6.5;
+        for (const f of forks) tracePath(f);
+
+        // Pass 2: Bright sky-blue mid arc
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 5.2;
+        tracePath(pts);
+        ctx.lineWidth = 2.6;
+        for (const f of forks) tracePath(f);
+
+        // Pass 3: Incandescent white lightning core
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 2.2;
+        tracePath(pts);
+        ctx.lineWidth = 1.1;
+        for (const f of forks) tracePath(f);
+
+        // Crackling electric sparks at impact target
+        ctx.fillStyle = "#e0f2fe";
+        for (let k = 0; k < 7; k++) {
+          const ang = hash(seed + k * 53) * Math.PI;
+          const dist = 10 + Math.abs(hash(seed + k * 79)) * 34 * u;
+          ctx.beginPath();
+          ctx.arc(p.tx + Math.cos(ang) * dist, p.ty + Math.sin(ang) * dist * 0.75, 2.2 * fade, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (p.kind === "fireball") {
         const tailX = p.sx + (p.tx - p.sx) * Math.max(0, u - 0.16);
         const tailY = p.sy + (p.ty - p.sy) * Math.max(0, u - 0.16) - Math.sin(Math.max(0, u - 0.16) * Math.PI) * 24;
@@ -1121,15 +1184,24 @@ export class CombatArena25D {
         ctx.closePath();
         ctx.fill();
       } else {
-        const uPrev = Math.max(0, u - 0.05);
+        // Upgraded fast arrow/bolt with tapered motion-blur contrail & crisp fletching
+        const uTail = Math.max(0, u - 0.14);
+        const tx0 = p.sx + (p.tx - p.sx) * uTail;
+        const ty0 = p.sy + (p.ty - p.sy) * uTail - Math.sin(uTail * Math.PI) * 54;
+        const uPrev = Math.max(0, u - 0.04);
         const px = p.sx + (p.tx - p.sx) * uPrev;
         const py = p.sy + (p.ty - p.sy) * uPrev - Math.sin(uPrev * Math.PI) * 54;
         const ang = Math.atan2(y - py, x - px);
 
-        ctx.strokeStyle = "rgba(186, 230, 253, 0.45)";
-        ctx.lineWidth = 2;
+        const trail = ctx.createLinearGradient(tx0, ty0, x, y);
+        trail.addColorStop(0, "rgba(226, 232, 240, 0)");
+        trail.addColorStop(0.6, "rgba(186, 230, 253, 0.35)");
+        trail.addColorStop(1, "rgba(248, 250, 252, 0.85)");
+        ctx.strokeStyle = trail;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = "round";
         ctx.beginPath();
-        ctx.moveTo(px - Math.cos(ang) * 18, py - Math.sin(ang) * 18);
+        ctx.moveTo(tx0, ty0);
         ctx.lineTo(x, y);
         ctx.stroke();
 
@@ -1138,22 +1210,23 @@ export class CombatArena25D {
         ctx.strokeStyle = "#d6b37c";
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(-18, 0);
+        ctx.moveTo(-20, 0);
+        ctx.lineTo(13, 0);
+        ctx.stroke();
+        ctx.strokeStyle = "#f1f5f9";
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.moveTo(-17, 0);
+        ctx.lineTo(-24, -4.5);
+        ctx.moveTo(-17, 0);
+        ctx.lineTo(-24, 4.5);
+        ctx.stroke();
+        ctx.fillStyle = "#e0f2fe";
+        ctx.beginPath();
+        ctx.moveTo(20, 0);
+        ctx.lineTo(10, -4.5);
         ctx.lineTo(12, 0);
-        ctx.stroke();
-        ctx.strokeStyle = "#e2e8f0";
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(-16, 0);
-        ctx.lineTo(-22, -4);
-        ctx.moveTo(-16, 0);
-        ctx.lineTo(-22, 4);
-        ctx.stroke();
-        ctx.fillStyle = "#7dd3fc";
-        ctx.beginPath();
-        ctx.moveTo(18, 0);
-        ctx.lineTo(9, -4);
-        ctx.lineTo(9, 4);
+        ctx.lineTo(10, 4.5);
         ctx.closePath();
         ctx.fill();
       }
@@ -1168,38 +1241,73 @@ export class CombatArena25D {
       const alpha = 1 - u;
       ctx.save();
       if (b.kind === "melee") {
-        // Sharp curved weapon slash arc across the target
+        // Multi-layer curved metallic/crimson blade slash arc + directional impact sparks
         ctx.translate(b.x, b.y);
         ctx.scale(b.dir, 1);
-        const sweepStart = -1.15 + u * 0.55;
-        const sweepEnd = sweepStart + 1.55 * (1 - u * 0.35);
-        const radius = 34 + u * 16;
+        const sweepStart = -1.25 + u * 0.62;
+        const sweepEnd = sweepStart + 1.72 * (1 - u * 0.32);
+        const radius = 36 + u * 18;
         ctx.lineCap = "round";
-        ctx.strokeStyle = `rgba(248, 113, 113, ${(alpha * 0.72).toFixed(2)})`;
-        ctx.lineWidth = 10 * alpha;
+
+        // Outer crimson/gold energy smear
+        ctx.strokeStyle = `rgba(248, 113, 113, ${(alpha * 0.55).toFixed(2)})`;
+        ctx.lineWidth = 14 * alpha;
         ctx.beginPath();
         ctx.arc(-10, 0, radius, sweepStart, sweepEnd);
         ctx.stroke();
-        ctx.strokeStyle = `rgba(255, 248, 232, ${(alpha * 0.96).toFixed(2)})`;
-        ctx.lineWidth = 4.2 * alpha;
+
+        // Mid metallic steel arc
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(alpha * 0.82).toFixed(2)})`;
+        ctx.lineWidth = 6.5 * alpha;
         ctx.beginPath();
-        ctx.arc(-10, 0, radius, sweepStart + 0.08, sweepEnd - 0.05);
+        ctx.arc(-10, 0, radius + 1, sweepStart + 0.06, sweepEnd - 0.04);
         ctx.stroke();
+
+        // Razor-bright white leading edge
+        ctx.strokeStyle = `rgba(255, 252, 240, ${(alpha * 0.98).toFixed(2)})`;
+        ctx.lineWidth = 3.0 * alpha;
+        ctx.beginPath();
+        ctx.arc(-10, 0, radius + 2, sweepStart + 0.14, sweepEnd - 0.08);
+        ctx.stroke();
+
+        // Directional sparks flying off the blade impact
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(alpha * 0.95).toFixed(2)})`;
+        ctx.lineWidth = 2.0 * alpha;
+        for (let i = 0; i < 8; i++) {
+          const ang = -0.9 + i * 0.28;
+          const r0 = 8 + u * 26;
+          const r1 = r0 + 10 + (i % 3) * 6;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * r0, Math.sin(ang) * r0);
+          ctx.lineTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
+          ctx.stroke();
+        }
       } else {
-        const r = 14 + u * 48;
+        const r = 14 + u * 50;
         const color =
           b.kind === "fireball"
-            ? `rgba(251, 146, 60, ${(alpha * 0.85).toFixed(2)})`
+            ? `rgba(251, 146, 60, ${(alpha * 0.88).toFixed(2)})`
             : b.kind === "lightning"
-              ? `rgba(56, 189, 248, ${(alpha * 0.9).toFixed(2)})`
+              ? `rgba(56, 189, 248, ${(alpha * 0.92).toFixed(2)})`
               : b.kind === "psionic"
-                ? `rgba(217, 70, 239, ${(alpha * 0.85).toFixed(2)})`
-                : `rgba(254, 226, 226, ${(alpha * 0.8).toFixed(2)})`;
+                ? `rgba(217, 70, 239, ${(alpha * 0.86).toFixed(2)})`
+                : `rgba(254, 240, 138, ${(alpha * 0.88).toFixed(2)})`;
         ctx.strokeStyle = color;
-        ctx.lineWidth = 3.5 * alpha;
+        ctx.lineWidth = 3.8 * alpha;
         ctx.beginPath();
         ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
         ctx.stroke();
+
+        // Crisp impact sparks
+        ctx.strokeStyle = `rgba(248, 250, 252, ${(alpha * 0.9).toFixed(2)})`;
+        ctx.lineWidth = 1.8 * alpha;
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2 + u * 0.4;
+          ctx.beginPath();
+          ctx.moveTo(b.x + Math.cos(ang) * (r * 0.5), b.y + Math.sin(ang) * (r * 0.5));
+          ctx.lineTo(b.x + Math.cos(ang) * (r * 0.95), b.y + Math.sin(ang) * (r * 0.95));
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }

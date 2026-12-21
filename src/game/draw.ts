@@ -1,4 +1,6 @@
 import { AI_INTENT_LABELS_DE, UNITS } from "./content";
+import { drawContactShadow, drawRiggedSprite, getSpriteFootAnchorY, getSpriteMetrics, type RigProfile } from "./spriteRig";
+export { getSpriteFootAnchorY };
 import {
   MAP_H,
   MAP_W,
@@ -376,55 +378,6 @@ function paintGround(
   ctx.restore();
 }
 
-const footAnchorCache = new WeakMap<HTMLImageElement, number>();
-
-/**
- * Computes and caches the exact vertical ratio (0..1 from top) of the lowest
- * solid opaque pixel row in a sprite so boots/hooves/paws/bases sit with 0px
- * gap on their ground plane and contact shadow.
- */
-export function getSpriteFootAnchorY(img: HTMLImageElement): number {
-  const cached = footAnchorCache.get(img);
-  if (cached !== undefined) return cached;
-  if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0 || typeof document === "undefined") {
-    return 0.94;
-  }
-  try {
-    const scanH = Math.min(128, img.naturalHeight);
-    const scanW = Math.max(1, Math.round((img.naturalWidth / img.naturalHeight) * scanH));
-    const c = document.createElement("canvas");
-    c.width = scanW;
-    c.height = scanH;
-    const g = c.getContext("2d", { willReadFrequently: true });
-    if (!g) return 0.94;
-    g.clearRect(0, 0, scanW, scanH);
-    g.drawImage(img, 0, 0, scanW, scanH);
-    const data = g.getImageData(0, 0, scanW, scanH).data;
-    const minRowPixels = Math.max(2, Math.floor(scanW * 0.02));
-    let bottomRow = scanH;
-    for (let y = scanH - 1; y >= 0; y--) {
-      let solid = 0;
-      const rowOff = y * scanW * 4;
-      for (let x = 0; x < scanW; x++) {
-        if (data[rowOff + x * 4 + 3] > 90) {
-          solid++;
-          if (solid >= minRowPixels) break;
-        }
-      }
-      if (solid >= minRowPixels) {
-        bottomRow = y + 1;
-        break;
-      }
-    }
-    const ratio = Math.max(0.5, Math.min(1.0, bottomRow / scanH));
-    footAnchorCache.set(img, ratio);
-    return ratio;
-  } catch {
-    footAnchorCache.set(img, 0.94);
-    return 0.94;
-  }
-}
-
 interface BlitOpts {
   breath?: number;
   lean?: number;
@@ -432,6 +385,9 @@ interface BlitOpts {
   noShadow?: boolean;
   stepLift?: number;
 }
+
+// Track persistent hero facing on Overworld so the horse faces its travel direction smoothly
+const heroLastFacing: Record<number, 1 | -1> = { 0: 1, 1: -1 };
 
 function blit(
   ctx: CanvasRenderingContext2D,
@@ -443,17 +399,9 @@ function blit(
 ) {
   const scale = height / Math.max(1, img.naturalHeight);
   const w = img.naturalWidth * scale;
-  const footAnchorY = getSpriteFootAnchorY(img);
+  const metrics = getSpriteMetrics(img);
   if (!opts?.noShadow) {
-    const rx = Math.max(11, w * 0.32);
-    ctx.fillStyle = "rgba(6, 4, 8, 0.24)";
-    ctx.beginPath();
-    ctx.ellipse(footX + 3, footY + 0.5, rx * 1.18, 5.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(6, 4, 8, 0.56)";
-    ctx.beginPath();
-    ctx.ellipse(footX + 1, footY, rx * 0.82, 3.4, 0, 0, Math.PI * 2);
-    ctx.fill();
+    drawContactShadow(ctx, footX, footY, w, height, metrics);
   }
   const breath = opts?.breath ?? 0;
   const lean = opts?.lean ?? 0;
@@ -464,11 +412,17 @@ function blit(
     ctx.translate(footX, footY - stepLift);
     if (lean !== 0) ctx.rotate(lean);
     ctx.scale(flipX * (1 - breath * 0.5), 1 + breath);
-    ctx.drawImage(img, -w / 2, -height * footAnchorY, w, height);
+    ctx.drawImage(img, -w / 2, -height * metrics.footAnchorY, w, height);
     ctx.restore();
   } else {
-    ctx.drawImage(img, footX - w / 2, footY - height * footAnchorY, w, height);
+    ctx.drawImage(img, footX - w / 2, footY - height * metrics.footAnchorY, w, height);
   }
+}
+
+function beastProfile(name: string): RigProfile {
+  if (name.includes("Wyrm")) return "winged";
+  if (name.includes("Oger") || name.includes("Wegelager") || name.includes("Dieb")) return "biped";
+  return "quadruped";
 }
 
 function nameplate(_ctx: CanvasRenderingContext2D, x: number, y: number, text: string, priority = 1) {
@@ -1142,8 +1096,17 @@ export function renderWorld(
           ctx.fill();
           const beast = sheet(beastSrc(monster.name));
           if (beast) {
-            const breath = Math.sin(time / 520 + (hash(x, y) % 10)) * 0.012;
-            blit(ctx, beast, cx, foot, th() * 1.25, { breath });
+            drawRiggedSprite(ctx, {
+              img: beast,
+              x: cx,
+              y: foot,
+              drawH: th() * 1.25,
+              flipX: 1,
+              profile: beastProfile(monster.name),
+              state: "idle",
+              timeSec: time / 1000,
+              phase: hash(x, y) % 10,
+            });
             nameplate(ctx, cx, foot + 2, monster.name.split(" ")[0]);
             if (showYields) {
               const heroPow = Math.max(1, power(game.players[game.turn].hero.army));
@@ -1211,19 +1174,37 @@ export function renderWorld(
             }
             const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
             if (hero) {
-              const breath = isMoving ? 0 : Math.sin(time / 520 + i * 1.4) * 0.011;
-              const stepLift = isMoving ? Math.abs(Math.sin(time / 95)) * 2.2 : 0;
               const isoMoveX = moveDx - moveDy;
-              const lean = isMoving ? Math.sign(isoMoveX || 1) * 0.04 : 0;
+              if (Math.abs(isoMoveX) > 0.015) {
+                heroLastFacing[i] = isoMoveX >= 0 ? 1 : -1;
+              }
+              const desiredFacing: 1 | -1 = heroLastFacing[i] ?? (i === 0 ? 1 : -1);
+              // hero-red.png natively faces left (-1), hero-blue.png natively faces right (+1)
+              const nativeFacing: 1 | -1 = i === 0 ? -1 : 1;
+              const flipX: 1 | -1 = desiredFacing === nativeFacing ? 1 : -1;
+              const gallopPhase = (time / 1000) * 14.5 + i * 1.7;
+
+              // Subtle hoof dust puffs kicked up behind the galloping horse
+              if (isMoving) {
+                for (let d = 0; d < 3; d++) {
+                  const du = ((time / 340 + d * 0.33) % 1);
+                  const dOff = (10 + du * 24) * -desiredFacing;
+                  ctx.fillStyle = `rgba(214, 196, 166, ${((1 - du) * 0.32).toFixed(2)})`;
+                  ctx.beginPath();
+                  ctx.arc(hcx + dOff, hfoot - du * 7 + (d - 1) * 2, 2.6 + du * 3.8, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+
               // Faction fluttering pennant anchored cleanly to hero ground plane
               const px = hcx + (i === 0 ? -tw() * 0.24 : tw() * 0.24);
-              const py = hfoot - th() * 1.32 - stepLift;
-              const wave = Math.sin(time / 210 + i * 2) * 3.2;
+              const py = hfoot - th() * 1.32;
+              const wave = Math.sin(time / (isMoving ? 110 : 210) + i * 2) * (isMoving ? 5.2 : 3.2);
               ctx.save();
               ctx.strokeStyle = "#d4a24c";
               ctx.lineWidth = 1.6;
               ctx.beginPath();
-              ctx.moveTo(px, hfoot - th() * 0.18 - stepLift);
+              ctx.moveTo(px, hfoot - th() * 0.18);
               ctx.lineTo(px, py);
               ctx.stroke();
               ctx.fillStyle = i === 0 ? "rgba(185, 28, 36, 0.92)" : "rgba(38, 114, 198, 0.92)";
@@ -1236,16 +1217,19 @@ export function renderWorld(
               ctx.closePath();
               ctx.fill();
               ctx.restore();
-              // Single crisp grounded contact shadow right under the hooves
-              ctx.fillStyle = "rgba(6, 4, 8, 0.28)";
-              ctx.beginPath();
-              ctx.ellipse(hcx + 2, hfoot + 0.5, tw() * 0.27, th() * 0.15, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = "rgba(6, 4, 8, 0.62)";
-              ctx.beginPath();
-              ctx.ellipse(hcx, hfoot, tw() * 0.19, th() * 0.10, 0, 0, Math.PI * 2);
-              ctx.fill();
-              blit(ctx, hero, hcx, hfoot, th() * 1.9, { breath, lean, stepLift, noShadow: true });
+
+              drawRiggedSprite(ctx, {
+                img: hero,
+                x: hcx,
+                y: hfoot,
+                drawH: th() * 1.9,
+                flipX,
+                profile: "quadruped",
+                state: isMoving ? "gallop" : "idle",
+                timeSec: time / 1000,
+                phase: i * 1.4,
+                stridePhase: gallopPhase,
+              });
               nameplate(ctx, hcx, hfoot + 6, pl.hero.name, 6);
             }
           }
