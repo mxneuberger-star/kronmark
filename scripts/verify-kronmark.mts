@@ -243,9 +243,13 @@ import {
   REBEL_COOLDOWN_DAYS,
   getTownEconomy,
   getTownEconomySummary,
+  SLOT_BUILD_PREVIEW_SPEC,
   startSlotBuild,
+  slotBuildPreview,
   cancelSlotBuild,
+  cancelSlotBuildPreview,
   demolishSlotBuilding,
+  demolishSlotPreview,
   setProvinceEdict,
   setTownTax,
   getTradeRoutes,
@@ -11953,5 +11957,245 @@ function totalHp(u: Combatant) {
     `preview=${prevBolt?.dmg}, actual=${actualDmg}, mana=${afterBolt.players[0].hero.mana}`
   );
 }
+
+// ── Deterministische 3D-Festungs-Slot-Bau-, Abbruch- & Abriss-Vorschau (100 % Parität) ──
+{
+  const makeSlotTestGame = () => {
+    const g = newGame(23, "foe", 36, "kronmark", { faction: "crown", origin: "treasurer", solo: true });
+    g.mode = "town";
+    const t0 = g.towns.find((t) => t.owner === 0)!;
+    g.players[0].resources = { gold: 5000, wood: 50, ore: 50, crystal: 30, gems: 30 };
+    return { g, townId: t0.id };
+  };
+
+  // Test 1: Guards (winner, ungültiger Slot-Index, fremde/unbekannte Stadt, unbekannte Kette -> null & Winner-No-Op)
+  {
+    const { g, townId } = makeSlotTestGame();
+    const foreignTown = g.towns.find((t) => t.owner !== 0);
+    const gWon = structuredClone(g);
+    gWon.winner = 0;
+
+    const winnerNoOp =
+      startSlotBuild(gWon, townId, 0, "forge") === gWon &&
+      cancelSlotBuild(gWon, townId, 0) === gWon &&
+      demolishSlotBuilding(gWon, townId, 0) === gWon;
+
+    check(
+      "Slot-Bau-Vorschau: Guards (winner, ungültiger Slot/Kette/Stadt -> null & Winner-No-Op)",
+      slotBuildPreview(gWon, townId, 0, "forge") === null &&
+        cancelSlotBuildPreview(gWon, townId, 0) === null &&
+        demolishSlotPreview(gWon, townId, 0) === null &&
+        slotBuildPreview(g, townId, -1, "forge") === null &&
+        slotBuildPreview(g, townId, SLOT_BUILD_PREVIEW_SPEC.maxSlots, "forge") === null &&
+        slotBuildPreview(g, townId, 1.5, "forge") === null &&
+        slotBuildPreview(g, townId, 0, "unknown_chain" as never) === null &&
+        slotBuildPreview(g, 999999, 0, "forge") === null &&
+        (foreignTown ? slotBuildPreview(g, foreignTown.id, 0, "forge") === null : true) &&
+        winnerNoOp,
+    );
+  }
+
+  // Test 2: slotBuildPreview() === startSlotBuild() für Neubau T1 & Ausbau T1->T2 (100 % Parität)
+  {
+    const { g, townId } = makeSlotTestGame();
+    const beforeSnap = JSON.stringify(g);
+    const pv1 = slotBuildPreview(g, townId, 0, "forge");
+    const after1 = startSlotBuild(g, townId, 0, "forge");
+    const afterSnapPure = JSON.stringify(g);
+    const slot1 = getTownEconomy(after1, townId).slots[0];
+
+    // Direkt T1 abschließen, um T1->T2 Ausbau zu prüfen
+    const gT1 = structuredClone(after1);
+    const t1Town = gT1.towns.find((t) => t.id === townId)!;
+    t1Town.economy!.slots[0] = { chain: "forge", tier: 1, building: null };
+    const pv2 = slotBuildPreview(gT1, townId, 0, "forge");
+    const after2 = startSlotBuild(gT1, townId, 0, "forge");
+    const slot2 = getTownEconomy(after2, townId).slots[0];
+
+    check(
+      "Slot-Bau-Vorschau = startSlotBuild() (T1-Neubau & T1->T2-Ausbau, Ressourcen, Dauer & Unterhalt, 100 % Parität)",
+      Boolean(pv1 && pv2) &&
+        beforeSnap === afterSnapPure &&
+        pv1!.allowed &&
+        pv1!.status === "ready" &&
+        !pv1!.isUpgrade &&
+        pv1!.prevTier === 0 &&
+        pv1!.targetTier === 1 &&
+        pv1!.buildDays === slot1?.building?.daysLeft &&
+        pv1!.completionDay === g.day + pv1!.buildDays &&
+        JSON.stringify(pv1!.resourcesAfter) === JSON.stringify(after1.players[0].resources) &&
+        pv2!.allowed &&
+        pv2!.status === "ready" &&
+        pv2!.isUpgrade &&
+        pv2!.prevTier === 1 &&
+        pv2!.targetTier === 2 &&
+        pv2!.buildDays === slot2?.building?.daysLeft &&
+        pv2!.upkeepGoldDelta === BUILDING_CHAINS.forge.tiers[2].upkeepGold - BUILDING_CHAINS.forge.tiers[1].upkeepGold &&
+        JSON.stringify(pv2!.resourcesAfter) === JSON.stringify(after2.players[0].resources),
+    );
+  }
+
+  // Test 3: Alle 6 Sperrgründe von slotBuildPreview mit exakter 1:1 note-Parität & missingResources
+  {
+    const { g, townId } = makeSlotTestGame();
+    // 1) bankrupt_paused
+    const gBankrupt = structuredClone(g);
+    gBankrupt.towns.find((t) => t.id === townId)!.economy = {
+      ...getTownEconomy(gBankrupt, townId),
+      bankruptPaused: true,
+    };
+    const pvBankrupt = slotBuildPreview(gBankrupt, townId, 0, "forge")!;
+    const actBankrupt = startSlotBuild(gBankrupt, townId, 0, "forge");
+
+    // 2) build_in_progress
+    const gBusy = startSlotBuild(g, townId, 0, "forge");
+    const pvBusy = slotBuildPreview(gBusy, townId, 1, "tithe")!;
+    const actBusy = startSlotBuild(gBusy, townId, 1, "tithe");
+
+    // 3) duplicate_chain, 4) wrong_chain, 5) max_tier
+    const gBuilt = structuredClone(g);
+    const ecoBuilt = getTownEconomy(gBuilt, townId);
+    ecoBuilt.slots[0] = { chain: "forge", tier: 3, building: null };
+    gBuilt.towns.find((t) => t.id === townId)!.economy = ecoBuilt;
+    const pvDup = slotBuildPreview(gBuilt, townId, 1, "forge")!;
+    const actDup = startSlotBuild(gBuilt, townId, 1, "forge");
+    const pvWrong = slotBuildPreview(gBuilt, townId, 0, "tithe")!;
+    const actWrong = startSlotBuild(gBuilt, townId, 0, "tithe");
+    const pvMax = slotBuildPreview(gBuilt, townId, 0, "forge")!;
+    const actMax = startSlotBuild(gBuilt, townId, 0, "forge");
+
+    // 6) cannot_afford
+    const gPoor = structuredClone(g);
+    gPoor.players[0].resources = { gold: 10, wood: 0, ore: 0, crystal: 0, gems: 0 };
+    const pvPoor = slotBuildPreview(gPoor, townId, 0, "forge")!;
+    const actPoor = startSlotBuild(gPoor, townId, 0, "forge");
+    const t1Cost = BUILDING_CHAINS.forge.tiers[1].cost;
+
+    check(
+      "Slot-Bau-Vorschau: alle 6 Sperrgründe mit exakter note-Parität & missingResources",
+      !pvBankrupt.allowed &&
+        pvBankrupt.status === "bankrupt_paused" &&
+        pvBankrupt.reasonDe === actBankrupt.note &&
+        !pvBusy.allowed &&
+        pvBusy.status === "build_in_progress" &&
+        pvBusy.reasonDe === actBusy.note &&
+        !pvDup.allowed &&
+        pvDup.status === "duplicate_chain" &&
+        pvDup.reasonDe === actDup.note &&
+        !pvWrong.allowed &&
+        pvWrong.status === "wrong_chain" &&
+        pvWrong.reasonDe === actWrong.note &&
+        !pvMax.allowed &&
+        pvMax.status === "max_tier" &&
+        pvMax.reasonDe === actMax.note &&
+        !pvPoor.allowed &&
+        pvPoor.status === "cannot_afford" &&
+        pvPoor.reasonDe === actPoor.note &&
+        pvPoor.missingResources.gold === (t1Cost.gold ?? 0) - 10,
+    );
+  }
+
+  // Test 4: cancelSlotBuildPreview() === cancelSlotBuild() (T0->T1 Slot frei, T1->T2 bleibt, 50 % Erstattung & no_active_build)
+  {
+    const { g, townId } = makeSlotTestGame();
+    const pvNone = cancelSlotBuildPreview(g, townId, 0)!;
+
+    // T0->T1 Abbruch
+    const gBuild1 = startSlotBuild(g, townId, 0, "forge");
+    const pvCancel1 = cancelSlotBuildPreview(gBuild1, townId, 0)!;
+    const actCancel1 = cancelSlotBuild(gBuild1, townId, 0);
+
+    // T1->T2 Abbruch
+    const gT1 = structuredClone(g);
+    const ecoT1 = getTownEconomy(gT1, townId);
+    ecoT1.slots[0] = { chain: "forge", tier: 1, building: null };
+    gT1.towns.find((t) => t.id === townId)!.economy = ecoT1;
+    const gBuild2 = startSlotBuild(gT1, townId, 0, "forge");
+    const pvCancel2 = cancelSlotBuildPreview(gBuild2, townId, 0)!;
+    const actCancel2 = cancelSlotBuild(gBuild2, townId, 0);
+
+    check(
+      "Slot-Abbruch-Vorschau = cancelSlotBuild() (T0->T1 Slot frei, T1->T2 bleibt, 50 % Erstattung & no_active_build)",
+      !pvNone.allowed &&
+        pvNone.status === "no_active_build" &&
+        pvCancel1.allowed &&
+        pvCancel1.status === "ready" &&
+        pvCancel1.slotCleared &&
+        getTownEconomy(actCancel1, townId).slots[0] === null &&
+        pvCancel1.refundPct === SLOT_BUILD_PREVIEW_SPEC.cancelRefundPct &&
+        JSON.stringify(pvCancel1.resourcesAfter) === JSON.stringify(actCancel1.players[0].resources) &&
+        pvCancel2.allowed &&
+        pvCancel2.status === "ready" &&
+        !pvCancel2.slotCleared &&
+        getTownEconomy(actCancel2, townId).slots[0]?.tier === 1 &&
+        JSON.stringify(pvCancel2.resourcesAfter) === JSON.stringify(actCancel2.players[0].resources),
+    );
+  }
+
+  // Test 5: demolishSlotPreview() === demolishSlotBuilding() (0 % Erstattung, Unterhalts-Entlastung & empty_slot)
+  {
+    const { g, townId } = makeSlotTestGame();
+    const pvEmpty = demolishSlotPreview(g, townId, 0)!;
+
+    const gT2 = structuredClone(g);
+    const ecoT2 = getTownEconomy(gT2, townId);
+    ecoT2.slots[0] = {
+      chain: "forge",
+      tier: 2,
+      building: { targetTier: 3, daysLeft: 2, paidCost: { gold: 400 } },
+    };
+    gT2.towns.find((t) => t.id === townId)!.economy = ecoT2;
+    const beforeUpkeep = getTownEconomySummary(gT2, townId).upkeepGoldPerDay;
+    const pvDem = demolishSlotPreview(gT2, townId, 0)!;
+    const actDem = demolishSlotBuilding(gT2, townId, 0);
+    const afterUpkeep = getTownEconomySummary(actDem, townId).upkeepGoldPerDay;
+
+    check(
+      "Slot-Abriss-Vorschau = demolishSlotBuilding() (0 % Erstattung, Unterhalts-Entlastung & empty_slot)",
+      !pvEmpty.allowed &&
+        pvEmpty.status === "empty_slot" &&
+        pvDem.allowed &&
+        pvDem.status === "ready" &&
+        pvDem.chain === "forge" &&
+        pvDem.tier === 2 &&
+        pvDem.hadActiveBuild &&
+        pvDem.activeTargetTier === 3 &&
+        pvDem.refundPct === 0 &&
+        pvDem.upkeepGoldDelta === afterUpkeep - beforeUpkeep &&
+        pvDem.upkeepGoldDelta < 0 &&
+        getTownEconomy(actDem, townId).slots[0] === null,
+    );
+  }
+
+  // Test 6: Determinismus, keine Emojis & kronmark-v2 Save/Load-Parität
+  {
+    const { g, townId } = makeSlotTestGame();
+    const gBuild = startSlotBuild(g, townId, 0, "forge");
+    const loaded = deserializeSave(serializeSave(gBuild))!;
+    const pvA = slotBuildPreview(g, townId, 0, "forge")!;
+    const pvB = slotBuildPreview(g, townId, 0, "forge")!;
+    const pvCancelA = cancelSlotBuildPreview(gBuild, townId, 0)!;
+    const pvCancelB = cancelSlotBuildPreview(loaded, townId, 0)!;
+    const pvDemA = demolishSlotPreview(gBuild, townId, 0)!;
+    const pvDemB = demolishSlotPreview(loaded, townId, 0)!;
+    const emojiRe = /\p{Extended_Pictographic}/u;
+    const texts = [
+      pvA.summaryDe,
+      pvCancelA.summaryDe,
+      pvDemA.summaryDe,
+      cancelSlotBuildPreview(g, townId, 0)!.reasonDe ?? "",
+      demolishSlotPreview(g, townId, 0)!.reasonDe ?? "",
+    ];
+
+    check(
+      "Slot-Bau-, Abbruch- & Abriss-Vorschau: deterministisch, ohne Emojis & kronmark-v2 Save/Load-Parität",
+      JSON.stringify(pvA) === JSON.stringify(pvB) &&
+        JSON.stringify(pvCancelA) === JSON.stringify(pvCancelB) &&
+        JSON.stringify(pvDemA) === JSON.stringify(pvDemB) &&
+        texts.every((t) => !emojiRe.test(t)),
+    );
+  }
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

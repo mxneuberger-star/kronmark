@@ -14228,8 +14228,105 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
   };
 }
 
+export const SLOT_BUILD_PREVIEW_SPEC = {
+  maxSlots: FORTRESS_SLOT_COUNT,
+  maxConcurrentBuilds: 1,
+  maxTier: 3 as BuildingTier,
+  cancelRefundRatio: 0.5,
+  cancelRefundPct: 50,
+  demolishRefundPct: 0,
+} as const;
+
+export type SlotBuildPreviewStatus =
+  | "ready"
+  | "bankrupt_paused"
+  | "build_in_progress"
+  | "duplicate_chain"
+  | "wrong_chain"
+  | "max_tier"
+  | "cannot_afford";
+
+export interface SlotBuildPreviewResult {
+  allowed: boolean;
+  status: SlotBuildPreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  slotIndex: number;
+  chain: ChainId;
+  chainName: string;
+  isUpgrade: boolean;
+  prevTier: 0 | BuildingTier;
+  targetTier: BuildingTier | null;
+  targetName: string | null;
+  buildDays: number;
+  completionDay: number | null;
+  cost: Partial<Record<ResKey, number>>;
+  missingResources: Partial<Record<ResKey, number>>;
+  upkeepGoldDelta: number;
+  resourcesBefore: Record<ResKey, number>;
+  resourcesAfter: Record<ResKey, number>;
+  activeBuildSlot: number | null;
+  summaryDe: string;
+}
+
+export type CancelSlotBuildPreviewStatus = "ready" | "no_active_build";
+
+export interface CancelSlotBuildPreviewResult {
+  allowed: boolean;
+  status: CancelSlotBuildPreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  slotIndex: number;
+  chain: ChainId | null;
+  chainName: string | null;
+  prevTier: 0 | BuildingTier;
+  targetTier: BuildingTier | null;
+  targetName: string | null;
+  daysLeft: number;
+  totalBuildDays: number;
+  daysInvested: number;
+  refund: Partial<Record<ResKey, number>>;
+  refundPct: number;
+  slotCleared: boolean;
+  resourcesBefore: Record<ResKey, number>;
+  resourcesAfter: Record<ResKey, number>;
+  summaryDe: string;
+}
+
+export type DemolishSlotPreviewStatus = "ready" | "empty_slot";
+
+export interface DemolishSlotPreviewResult {
+  allowed: boolean;
+  status: DemolishSlotPreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  slotIndex: number;
+  chain: ChainId | null;
+  chainName: string | null;
+  tier: 0 | BuildingTier;
+  hadActiveBuild: boolean;
+  activeTargetTier: BuildingTier | null;
+  upkeepGoldDelta: number;
+  refundPct: number;
+  summaryDe: string;
+}
+
+const SLOT_BUILD_BANKRUPT_NOTE = "Bau-Stopp wegen erschöpfter Schatzkammer.";
+const SLOT_BUILD_IN_PROGRESS_NOTE =
+  "In dieser Festung läuft bereits ein Bauprojekt (max. " + SLOT_BUILD_PREVIEW_SPEC.maxConcurrentBuilds + " gleichzeitig).";
+const slotBuildDuplicateChainNote = (chainName: string) => chainName + " steht bereits in dieser Festung.";
+const SLOT_BUILD_WRONG_CHAIN_NOTE = "Dieser Slot ist mit einer anderen Gebäudekette belegt.";
+const SLOT_BUILD_MAX_TIER_NOTE = "Maximale Ausbaustufe (T" + SLOT_BUILD_PREVIEW_SPEC.maxTier + ") bereits erreicht.";
+const SLOT_BUILD_CANNOT_AFFORD_NOTE = "Ressourcen reichen für diesen Ausbau nicht.";
+const SLOT_CANCEL_NO_ACTIVE_NOTE = "In diesem Slot läuft kein Bauprojekt.";
+const SLOT_DEMOLISH_EMPTY_NOTE = "Dieser Bau-Slot ist bereits leer.";
+
 function cloneOwnedTownEco(state: Game, townId: number, slotIndex?: number): { g: Game; town: Town; eco: TownEconomy } | null {
-  if (slotIndex != null && (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= FORTRESS_SLOT_COUNT)) return null;
+  if (state.winner != null) return null;
+  if (slotIndex != null && (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= SLOT_BUILD_PREVIEW_SPEC.maxSlots)) return null;
   const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === townId);
   if (!town || town.owner !== g.turn) return null;
@@ -14242,11 +14339,11 @@ export function startSlotBuild(state: Game, townId: number, slotIndex: number, c
   if (!ctx) return state;
   const { g, town, eco } = ctx;
   if (eco.bankruptPaused) {
-    g.note = "Bau-Stopp wegen erschöpfter Schatzkammer.";
+    g.note = SLOT_BUILD_BANKRUPT_NOTE;
     return g;
   }
   if (eco.slots.some((s) => s?.building != null)) {
-    g.note = "In dieser Festung läuft bereits ein Bauprojekt (max. 1 gleichzeitig).";
+    g.note = SLOT_BUILD_IN_PROGRESS_NOTE;
     return g;
   }
   const existing = eco.slots[slotIndex];
@@ -14254,18 +14351,18 @@ export function startSlotBuild(state: Game, townId: number, slotIndex: number, c
   let prevTier: 0 | BuildingTier = 0;
   if (!existing) {
     if (eco.slots.some((s, i) => i !== slotIndex && s?.chain === chain)) {
-      g.note = `${BUILDING_CHAINS[chain].name} steht bereits in dieser Festung.`;
+      g.note = slotBuildDuplicateChainNote(BUILDING_CHAINS[chain].name);
       return g;
     }
     targetTier = 1;
     prevTier = 0;
   } else {
     if (existing.chain !== chain) {
-      g.note = "Dieser Slot ist mit einer anderen Gebäudekette belegt.";
+      g.note = SLOT_BUILD_WRONG_CHAIN_NOTE;
       return g;
     }
-    if (existing.tier >= 3) {
-      g.note = "Maximale Ausbaustufe (T3) bereits erreicht.";
+    if (existing.tier >= SLOT_BUILD_PREVIEW_SPEC.maxTier) {
+      g.note = SLOT_BUILD_MAX_TIER_NOTE;
       return g;
     }
     prevTier = existing.tier;
@@ -14274,7 +14371,7 @@ export function startSlotBuild(state: Game, townId: number, slotIndex: number, c
   const tierDef = BUILDING_CHAINS[chain].tiers[targetTier];
   const res = g.players[g.turn].resources;
   if (!canPay(res, tierDef.cost)) {
-    g.note = "Ressourcen reichen für diesen Ausbau nicht.";
+    g.note = SLOT_BUILD_CANNOT_AFFORD_NOTE;
     return g;
   }
   pay(res, tierDef.cost);
@@ -14291,6 +14388,141 @@ export function startSlotBuild(state: Game, townId: number, slotIndex: number, c
   return g;
 }
 
+/** Deterministische, pure Vorschau für startSlotBuild(state, townId, slotIndex, chain) in der 3D-Festung. Single Source of Truth: simuliert startSlotBuild() auf einer Kopie und garantiert 100 % Parität (slotBuildPreview() === startSlotBuild()). */
+export function slotBuildPreview(
+  state: Game,
+  townId: number,
+  slotIndex: number,
+  chain: ChainId,
+): SlotBuildPreviewResult | null {
+  if (state.winner != null) return null;
+  if (!CHAIN_IDS.includes(chain)) return null;
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= SLOT_BUILD_PREVIEW_SPEC.maxSlots) return null;
+  const town = state.towns.find((t) => t.id === townId);
+  if (!town || town.owner !== state.turn) return null;
+
+  const eco = getTownEconomy(state, townId);
+  const chainDef = BUILDING_CHAINS[chain];
+  const existing = eco.slots[slotIndex] ?? null;
+  const activeBuildSlot = eco.slots.findIndex((s) => s?.building != null);
+  const activeSlotIdx = activeBuildSlot >= 0 ? activeBuildSlot : null;
+  const res = state.players[state.turn].resources;
+  const resourcesBefore: Record<ResKey, number> = { ...res };
+
+  const isSameChainExisting = existing !== null && existing.chain === chain;
+  const prevTier: 0 | BuildingTier = isSameChainExisting ? existing.tier : 0;
+  const isUpgrade = isSameChainExisting && existing.tier >= 1;
+  const nextTier: BuildingTier | null =
+    !existing
+      ? 1
+      : isSameChainExisting && existing.tier < SLOT_BUILD_PREVIEW_SPEC.maxTier
+        ? ((existing.tier + 1) as BuildingTier)
+        : null;
+  const tierDef = nextTier !== null ? chainDef.tiers[nextTier] : null;
+  const cost: Partial<Record<ResKey, number>> = tierDef ? { ...tierDef.cost } : {};
+  const missingResources: Partial<Record<ResKey, number>> = {};
+  if (tierDef) {
+    for (const [k, rawNeed] of Object.entries(tierDef.cost) as Array<[ResKey, number | undefined]>) {
+      const need = rawNeed ?? 0;
+      if (need > res[k]) missingResources[k] = need - res[k];
+    }
+  }
+  const prevUpkeep = prevTier !== 0 ? chainDef.tiers[prevTier].upkeepGold : 0;
+  const upkeepGoldDelta = tierDef ? tierDef.upkeepGold - prevUpkeep : 0;
+  const buildDays = tierDef ? tierDef.buildDays : 0;
+  const completionDay = tierDef ? state.day + buildDays : null;
+
+  const blocked = (status: SlotBuildPreviewStatus, reasonDe: string, summaryDe: string): SlotBuildPreviewResult => ({
+    allowed: false,
+    status,
+    reasonDe,
+    townId: town.id,
+    townName: town.name,
+    slotIndex,
+    chain,
+    chainName: chainDef.name,
+    isUpgrade,
+    prevTier,
+    targetTier: nextTier,
+    targetName: tierDef?.name ?? null,
+    buildDays,
+    completionDay,
+    cost,
+    missingResources,
+    upkeepGoldDelta,
+    resourcesBefore,
+    resourcesAfter: { ...resourcesBefore },
+    activeBuildSlot: activeSlotIdx,
+    summaryDe,
+  });
+
+  if (eco.bankruptPaused) {
+    return blocked("bankrupt_paused", SLOT_BUILD_BANKRUPT_NOTE, town.name + ": Bau-Stopp (Schatzkammer erschöpft).");
+  }
+  if (activeSlotIdx !== null) {
+    return blocked("build_in_progress", SLOT_BUILD_IN_PROGRESS_NOTE, town.name + ": Bauprojekt läuft bereits.");
+  }
+  if (!existing) {
+    if (eco.slots.some((s, i) => i !== slotIndex && s?.chain === chain)) {
+      const reasonDe = slotBuildDuplicateChainNote(chainDef.name);
+      return blocked("duplicate_chain", reasonDe, chainDef.name + ": Bereits in dieser Festung errichtet.");
+    }
+  } else {
+    if (existing.chain !== chain) {
+      return blocked("wrong_chain", SLOT_BUILD_WRONG_CHAIN_NOTE, "Slot " + (slotIndex + 1) + ": Mit anderer Kette belegt.");
+    }
+    if (existing.tier >= SLOT_BUILD_PREVIEW_SPEC.maxTier) {
+      return blocked("max_tier", SLOT_BUILD_MAX_TIER_NOTE, chainDef.name + ": Maximale Stufe T" + SLOT_BUILD_PREVIEW_SPEC.maxTier + " erreicht.");
+    }
+  }
+  if (!tierDef || !canPay(res, tierDef.cost)) {
+    return blocked("cannot_afford", SLOT_BUILD_CANNOT_AFFORD_NOTE, (tierDef?.name ?? chainDef.name) + ": Ressourcen reichen nicht.");
+  }
+
+  const after = startSlotBuild(state, townId, slotIndex, chain);
+  const afterEco = getTownEconomy(after, townId);
+  const startedSlot = afterEco.slots[slotIndex];
+  const actualBuildDays = startedSlot?.building?.daysLeft ?? buildDays;
+  const actualTargetTier = startedSlot?.building?.targetTier ?? nextTier!;
+  const actualTierDef = chainDef.tiers[actualTargetTier];
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    slotIndex,
+    chain,
+    chainName: chainDef.name,
+    isUpgrade,
+    prevTier,
+    targetTier: actualTargetTier,
+    targetName: actualTierDef.name,
+    buildDays: actualBuildDays,
+    completionDay: state.day + actualBuildDays,
+    cost,
+    missingResources: {},
+    upkeepGoldDelta,
+    resourcesBefore,
+    resourcesAfter: { ...after.players[state.turn].resources },
+    activeBuildSlot: slotIndex,
+    summaryDe:
+      town.name +
+      ": " +
+      actualTierDef.name +
+      " (T" +
+      actualTargetTier +
+      ", " +
+      actualBuildDays +
+      " " +
+      (actualBuildDays === 1 ? "Tag" : "Tage") +
+      ", fertig Tag " +
+      (state.day + actualBuildDays) +
+      ").",
+  };
+}
+
 export function cancelSlotBuild(state: Game, townId: number, slotIndex: number): Game {
   const ctx = cloneOwnedTownEco(state, townId, slotIndex);
   if (!ctx) return state;
@@ -14300,7 +14532,7 @@ export function cancelSlotBuild(state: Game, townId: number, slotIndex: number):
   const res = g.players[g.turn].resources;
   const paid = slot.building.paidCost;
   for (const k of Object.keys(paid) as ResKey[]) {
-    const refund = Math.floor((paid[k] ?? 0) * 0.5);
+    const refund = Math.floor((paid[k] ?? 0) * SLOT_BUILD_PREVIEW_SPEC.cancelRefundRatio);
     if (refund > 0) res[k] += refund;
   }
   const targetName = BUILDING_CHAINS[slot.chain].tiers[slot.building.targetTier].name;
@@ -14309,8 +14541,96 @@ export function cancelSlotBuild(state: Game, townId: number, slotIndex: number):
   } else {
     slot.building = null;
   }
-  pushLog(g, `${town.name}: Bau von ${targetName} abgebrochen (50 % Erstattung).`);
+  pushLog(g, `${town.name}: Bau von ${targetName} abgebrochen (${SLOT_BUILD_PREVIEW_SPEC.cancelRefundPct} % Erstattung).`);
   return g;
+}
+
+/** Deterministische, pure Vorschau für cancelSlotBuild(state, townId, slotIndex). Garantiert 100 % Parität zu cancelSlotBuild() inkl. 50-%-Rückerstattung und Slot-Freigabe. */
+export function cancelSlotBuildPreview(
+  state: Game,
+  townId: number,
+  slotIndex: number,
+): CancelSlotBuildPreviewResult | null {
+  if (state.winner != null) return null;
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= SLOT_BUILD_PREVIEW_SPEC.maxSlots) return null;
+  const town = state.towns.find((t) => t.id === townId);
+  if (!town || town.owner !== state.turn) return null;
+
+  const eco = getTownEconomy(state, townId);
+  const slot = eco.slots[slotIndex] ?? null;
+  const resourcesBefore: Record<ResKey, number> = { ...state.players[state.turn].resources };
+
+  if (!slot || !slot.building) {
+    return {
+      allowed: false,
+      status: "no_active_build",
+      reasonDe: SLOT_CANCEL_NO_ACTIVE_NOTE,
+      townId: town.id,
+      townName: town.name,
+      slotIndex,
+      chain: slot?.chain ?? null,
+      chainName: slot ? BUILDING_CHAINS[slot.chain].name : null,
+      prevTier: slot?.tier ?? 0,
+      targetTier: null,
+      targetName: null,
+      daysLeft: 0,
+      totalBuildDays: 0,
+      daysInvested: 0,
+      refund: {},
+      refundPct: SLOT_BUILD_PREVIEW_SPEC.cancelRefundPct,
+      slotCleared: false,
+      resourcesBefore,
+      resourcesAfter: { ...resourcesBefore },
+      summaryDe: SLOT_CANCEL_NO_ACTIVE_NOTE,
+    };
+  }
+
+  const chainDef = BUILDING_CHAINS[slot.chain];
+  const targetTier = slot.building.targetTier;
+  const tierDef = chainDef.tiers[targetTier];
+  const daysLeft = slot.building.daysLeft;
+  const totalBuildDays = tierDef.buildDays;
+  const daysInvested = Math.max(0, totalBuildDays - daysLeft);
+
+  const after = cancelSlotBuild(state, townId, slotIndex);
+  const resourcesAfter: Record<ResKey, number> = { ...after.players[state.turn].resources };
+  const refund: Partial<Record<ResKey, number>> = {};
+  for (const k of Object.keys(resourcesAfter) as ResKey[]) {
+    const delta = resourcesAfter[k] - resourcesBefore[k];
+    if (delta > 0) refund[k] = delta;
+  }
+  const slotCleared = getTownEconomy(after, townId).slots[slotIndex] === null;
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    slotIndex,
+    chain: slot.chain,
+    chainName: chainDef.name,
+    prevTier: slot.tier,
+    targetTier,
+    targetName: tierDef.name,
+    daysLeft,
+    totalBuildDays,
+    daysInvested,
+    refund,
+    refundPct: SLOT_BUILD_PREVIEW_SPEC.cancelRefundPct,
+    slotCleared,
+    resourcesBefore,
+    resourcesAfter,
+    summaryDe:
+      town.name +
+      ": Bau von " +
+      tierDef.name +
+      " abbrechen (" +
+      SLOT_BUILD_PREVIEW_SPEC.cancelRefundPct +
+      " % Erstattung" +
+      (slotCleared ? ", Slot frei" : ", T" + slot.tier + " bleibt") +
+      ").",
+  };
 }
 
 export function demolishSlotBuilding(state: Game, townId: number, slotIndex: number): Game {
@@ -14321,8 +14641,73 @@ export function demolishSlotBuilding(state: Game, townId: number, slotIndex: num
   if (!slot) return state;
   const name = BUILDING_CHAINS[slot.chain].name;
   eco.slots[slotIndex] = null;
-  pushLog(g, `${town.name}: ${name} abgerissen (Slot frei, 0 % Erstattung).`);
+  pushLog(g, `${town.name}: ${name} abgerissen (Slot frei, ${SLOT_BUILD_PREVIEW_SPEC.demolishRefundPct} % Erstattung).`);
   return g;
+}
+
+/** Deterministische, pure Vorschau für demolishSlotBuilding(state, townId, slotIndex). Garantiert 100 % Parität inkl. Unterhalts-Entlastung und 0 % Erstattung. */
+export function demolishSlotPreview(
+  state: Game,
+  townId: number,
+  slotIndex: number,
+): DemolishSlotPreviewResult | null {
+  if (state.winner != null) return null;
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= SLOT_BUILD_PREVIEW_SPEC.maxSlots) return null;
+  const town = state.towns.find((t) => t.id === townId);
+  if (!town || town.owner !== state.turn) return null;
+
+  const eco = getTownEconomy(state, townId);
+  const slot = eco.slots[slotIndex] ?? null;
+  if (!slot) {
+    return {
+      allowed: false,
+      status: "empty_slot",
+      reasonDe: SLOT_DEMOLISH_EMPTY_NOTE,
+      townId: town.id,
+      townName: town.name,
+      slotIndex,
+      chain: null,
+      chainName: null,
+      tier: 0,
+      hadActiveBuild: false,
+      activeTargetTier: null,
+      upkeepGoldDelta: 0,
+      refundPct: SLOT_BUILD_PREVIEW_SPEC.demolishRefundPct,
+      summaryDe: SLOT_DEMOLISH_EMPTY_NOTE,
+    };
+  }
+
+  const chainDef = BUILDING_CHAINS[slot.chain];
+  const beforeSummary = getTownEconomySummary(state, townId);
+  const after = demolishSlotBuilding(state, townId, slotIndex);
+  const afterSummary = getTownEconomySummary(after, townId);
+  const upkeepGoldDelta = afterSummary.upkeepGoldPerDay - beforeSummary.upkeepGoldPerDay;
+  const hadActiveBuild = slot.building != null;
+  const activeTargetTier = slot.building?.targetTier ?? null;
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    slotIndex,
+    chain: slot.chain,
+    chainName: chainDef.name,
+    tier: slot.tier,
+    hadActiveBuild,
+    activeTargetTier,
+    upkeepGoldDelta,
+    refundPct: SLOT_BUILD_PREVIEW_SPEC.demolishRefundPct,
+    summaryDe:
+      town.name +
+      ": " +
+      chainDef.name +
+      (slot.tier >= 1 ? " (T" + slot.tier + ")" : " (im Bau)") +
+      " abreißen (Slot frei, " +
+      SLOT_BUILD_PREVIEW_SPEC.demolishRefundPct +
+      " % Erstattung).",
+  };
 }
 
 export function setProvinceEdict(state: Game, townId: number, edict: EdictId): Game {
