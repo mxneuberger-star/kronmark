@@ -1,5 +1,6 @@
 import type { GfxQuality } from "./draw";
-import { drawRiggedSprite, profileForUnit, type RigState } from "./spriteRig";
+import { drawRiggedSprite, profileForUnit } from "./spriteRig";
+import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
 import type { Terrain } from "./engine";
 
 export const ARENA_COLS = 9;
@@ -260,6 +261,7 @@ export class CombatArena25D {
     this.onFrameProject = opts.onFrameProject;
 
     loadImg(backdropForTerrain(this.terrain, this.isSiege));
+    preloadAllSpriteSheets();
     loadImg("game/hero-red.png");
     if (this.hasEnemyHero) loadImg("game/hero-blue.png");
 
@@ -789,49 +791,61 @@ export class CombatArena25D {
   }
 
   private renderHeroFlank(ctx: CanvasRenderingContext2D, side: 0 | 1, now: number): void {
-    const img = loadImg(side === 0 ? "game/hero-red.png" : "game/hero-blue.png");
+    const sheetId = side === 0 ? "hero-red" : "hero-blue";
     const castT = side === 0 ? this.heroCastT : this.enemyHeroCastT;
     const pos = this.gridToScreen(side === 0 ? -0.78 : ARENA_COLS + 0.78, 2.35);
-    const drawH = this.height * 0.265;
-    const drawW = img ? drawH * (img.naturalWidth / Math.max(1, img.naturalHeight)) : drawH * 0.85;
+    const targetBodyH = this.height * 0.21;
     const castProgress = castT > 0 ? 1 - castT / 0.62 : 0;
     const castPhase = castT > 0 ? Math.sin(castProgress * Math.PI) : 0;
-    const surgeX = (side === 0 ? 1 : -1) * castPhase * 12;
+    const surgeX = (side === 0 ? 1 : -1) * castPhase * 10;
     const groundX = pos.x + surgeX;
     const groundY = pos.y;
 
     ctx.save();
     if (castT > 0) {
-      const rg = ctx.createRadialGradient(groundX, groundY - drawH * 0.42, 8, groundX, groundY - drawH * 0.42, drawH * 0.65);
-      rg.addColorStop(0, `rgba(96, 198, 255, ${(0.58 * castPhase).toFixed(2)})`);
+      const rg = ctx.createRadialGradient(groundX, groundY - targetBodyH * 0.5, 8, groundX, groundY - targetBodyH * 0.5, targetBodyH * 0.9);
+      rg.addColorStop(0, `rgba(96, 198, 255, ${(0.62 * castPhase).toFixed(2)})`);
       rg.addColorStop(1, "rgba(96, 198, 255, 0)");
       ctx.fillStyle = rg;
       ctx.beginPath();
-      ctx.arc(groundX, groundY - drawH * 0.42, drawH * 0.65, 0, Math.PI * 2);
+      ctx.arc(groundX, groundY - targetBodyH * 0.5, targetBodyH * 0.9, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.88 * castPhase).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.9 * castPhase).toFixed(2)})`;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.ellipse(groundX, groundY, drawW * 0.42, drawH * 0.10, 0, 0, Math.PI * 2);
+      ctx.ellipse(groundX, groundY, targetBodyH * 0.44, targetBodyH * 0.11, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    if (img) {
-      // hero-red.png faces left (-1), hero-blue.png faces right (+1) -> flipX = -1 faces both toward arena center
-      drawRiggedSprite(ctx, {
-        img,
-        x: groundX,
-        y: groundY,
-        drawH,
-        flipX: -1,
-        profile: "quadruped",
-        state: castT > 0 ? "spell" : "idle",
-        timeSec: now / 1000,
-        phase: side * 2.1,
-        actionProgress: castProgress,
-        reducedMotion: this.reducedMotion,
-      });
+    // All CC0 sheets face RIGHT (+1) natively: side 0 faces right (+1), side 1 faces left (-1)
+    const drawn = drawAnimatedSheet(ctx, {
+      sheetId,
+      x: groundX,
+      y: groundY,
+      targetBodyH,
+      flipX: side === 0 ? 1 : -1,
+      state: castT > 0 ? "attack" : "idle",
+      timeSec: now / 1000,
+      phase: side * 2.1,
+      actionProgress: castProgress,
+      reducedMotion: this.reducedMotion,
+    });
+    if (!drawn) {
+      const img = loadImg(side === 0 ? "game/hero-red.png" : "game/hero-blue.png");
+      if (img) {
+        drawRiggedSprite(ctx, {
+          img,
+          x: groundX,
+          y: groundY,
+          drawH: this.height * 0.25,
+          flipX: -1,
+          profile: "quadruped",
+          state: "idle",
+          timeSec: now / 1000,
+          reducedMotion: this.reducedMotion,
+        });
+      }
     }
     ctx.restore();
   }
@@ -870,40 +884,48 @@ export class CombatArena25D {
   private renderDyingUnit(ctx: CanvasRenderingContext2D, d: DyingUnit): void {
     const c = this.cellCenter(d.col, d.row);
     const u = Math.min(1, d.t / Math.max(0.01, d.dur));
-    const img = loadImg(`game/${d.unitId}.webp`);
-    if (!img) return;
-
     const unitScale = UNIT_SCALE[d.unitId] ?? 1.0;
-    const drawH = this.height * 0.225 * c.scale * unitScale;
+    const targetBodyH = this.height * 0.168 * c.scale * unitScale;
     const desiredFacing: 1 | -1 = d.side === 0 ? 1 : -1;
-    const nativeFacing: 1 | -1 = NATIVE_FACING[d.unitId] ?? 1;
-    const flipX = desiredFacing === nativeFacing ? 1 : -1;
 
-    drawRiggedSprite(ctx, {
-      img,
+    const drawn = drawAnimatedSheet(ctx, {
+      sheetId: d.unitId,
       x: c.x,
       y: c.y,
-      drawH,
-      flipX,
-      profile: profileForUnit(d.unitId),
+      targetBodyH,
+      flipX: desiredFacing,
       state: "death",
       timeSec: d.t,
       actionProgress: u,
       reducedMotion: this.reducedMotion,
     });
+    if (!drawn) {
+      const img = loadImg(`game/${d.unitId}.webp`);
+      if (!img) return;
+      drawRiggedSprite(ctx, {
+        img,
+        x: c.x,
+        y: c.y,
+        drawH: this.height * 0.22 * c.scale * unitScale,
+        flipX: desiredFacing === (NATIVE_FACING[d.unitId] ?? 1) ? 1 : -1,
+        profile: profileForUnit(d.unitId),
+        state: "death",
+        timeSec: d.t,
+        actionProgress: u,
+        reducedMotion: this.reducedMotion,
+      });
+    }
   }
 
   private renderUnit(ctx: CanvasRenderingContext2D, u: CombatUnitSync, now: number): UnitScreenPos {
     const isActive = u.key === this.activeKey;
     const anim = this.unitAnims.get(u.key);
     const phase = (u.col * 1.7 + u.row * 2.3) % 6.28;
-    const profile = profileForUnit(u.unitId);
 
-    // 1. Grounded position (smooth walk/gallop interpolation with real articulated leg stride)
+    // 1. Grounded position (smooth tile-to-tile walk interpolation ONLY while real walk frames play)
     let basePos = this.cellCenter(u.col, u.row);
     let moveFacing: 1 | -1 | null = null;
-    let rigState: RigState = "idle";
-    let stridePhase = 0;
+    let animState: AnimState = "idle";
     let actionProgress = 0;
 
     if (anim?.move) {
@@ -912,52 +934,26 @@ export class CombatArena25D {
       const colF = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * ease;
       const rowF = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * ease;
       basePos = this.gridToScreen(colF + 0.5, rowF + 0.55);
-
-      const dist = Math.hypot(anim.move.toCol - anim.move.fromCol, anim.move.toRow - anim.move.fromRow);
-      const strideCycles = Math.max(1.5, dist * 1.65);
-      stridePhase = mu * strideCycles * Math.PI * 2;
-      rigState = profile === "quadruped" ? "gallop" : "walk";
+      animState = "walk";
 
       if (Math.abs(anim.move.toCol - anim.move.fromCol) > 0.05) {
         moveFacing = anim.move.toCol >= anim.move.fromCol ? 1 : -1;
       }
     }
 
-    // 2. Grounded Attack lunge & Hit recoil
+    // 2. Grounded attack lunge & grounded 3px hit micro-recoil (ZERO backward rotation!)
     let ox = 0;
     let oy = 0;
 
     if (anim?.attack) {
       const au = Math.min(1, anim.attack.t / Math.max(0.01, anim.attack.dur));
-      const dirSign = anim.attack.dx >= 0 ? 1 : -1;
       actionProgress = au;
+      animState = "attack";
       if (anim.attack.kind === "melee") {
-        rigState = "melee";
-        if (au < 0.25) {
-          const w = Math.sin((au / 0.25) * Math.PI * 0.5);
-          ox -= dirSign * 6 * w;
-        } else if (au < 0.55) {
-          const l = (au - 0.25) / 0.30;
-          const easeOut = 1 - Math.pow(1 - l, 2.6);
-          ox += -dirSign * 6 * (1 - easeOut) + anim.attack.dx * easeOut;
-          oy += anim.attack.dy * easeOut;
-        } else {
-          const r = (au - 0.55) / 0.45;
-          const easeInOut = r < 0.5 ? 2 * r * r : 1 - Math.pow(-2 * r + 2, 2) / 2;
-          const rem = 1 - easeInOut;
-          ox += anim.attack.dx * rem;
-          oy += anim.attack.dy * rem;
-        }
-      } else {
-        rigState = "ranged";
-        if (au < 0.38) {
-          const b = Math.sin((au / 0.38) * Math.PI * 0.5);
-          ox -= dirSign * 4 * b;
-        } else {
-          const r = (au - 0.38) / 0.62;
-          const follow = Math.sin(r * Math.PI) * (1 - r);
-          ox += dirSign * 3.5 * follow;
-        }
+        // Subtle grounded forward step during strike, then return to tile
+        const lunge = au < 0.5 ? Math.sin((au / 0.5) * Math.PI * 0.5) : Math.cos(((au - 0.5) / 0.5) * Math.PI * 0.5);
+        ox += anim.attack.dx * 0.65 * lunge;
+        oy += anim.attack.dy * 0.65 * lunge;
       }
     }
 
@@ -965,11 +961,12 @@ export class CombatArena25D {
     if (anim && anim.hitT > 0) {
       const hu = anim.hitT / Math.max(0.01, anim.hitDur); // 1 -> 0
       const prog = 1 - hu;
-      const kick = Math.sin(Math.min(1, prog * 2.5) * Math.PI * 0.5) * hu;
-      ox += anim.recoilDir * 12 * kick;
-      isHitFlash = hu > 0.38;
-      if (rigState === "idle") {
-        rigState = "hit";
+      // Grounded 3px micro-recoil strictly along the floor (feet stay locked on groundY!)
+      const kick = Math.sin(Math.min(1, prog * 3) * Math.PI * 0.5) * hu;
+      ox += anim.recoilDir * 3.5 * kick;
+      isHitFlash = hu > 0.45;
+      if (animState === "idle") {
+        animState = "hit";
         actionProgress = prog;
       }
     }
@@ -977,9 +974,11 @@ export class CombatArena25D {
     const x = basePos.x + ox;
     const y = basePos.y + oy;
     const unitScale = UNIT_SCALE[u.unitId] ?? 1.0;
-    const drawH = this.height * 0.225 * basePos.scale * unitScale;
-    const img = loadImg(`game/${u.unitId}.webp`);
-    const drawW = img ? drawH * (img.naturalWidth / Math.max(1, img.naturalHeight)) : drawH * 0.8;
+    // Consistent human/creature proportions across all 10 CC0 spritesheets
+    const wolfScaleAdjust = u.unitId === "wolf" ? 0.68 : 1.0;
+    const targetBodyH = this.height * 0.168 * basePos.scale * unitScale * wolfScaleAdjust;
+    const ringRx = Math.max(22, targetBodyH * 0.42);
+    const ringRy = Math.max(6, targetBodyH * 0.105);
 
     // Active-turn gold ring locked directly at the feet on the floor plane
     if (isActive) {
@@ -988,7 +987,7 @@ export class CombatArena25D {
       ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.ellipse(x, y, drawW * 0.38, drawH * 0.09, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y, ringRx * 1.12, ringRy * 1.15, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = `rgba(250, 204, 21, ${(0.14 * pulse).toFixed(2)})`;
       ctx.fill();
@@ -997,39 +996,51 @@ export class CombatArena25D {
 
     // Subtle faction ring seated beneath the AO contact shadow
     ctx.save();
-    ctx.strokeStyle = u.side === 0 ? "rgba(56, 189, 248, 0.42)" : "rgba(248, 113, 113, 0.44)";
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = u.side === 0 ? "rgba(56, 189, 248, 0.46)" : "rgba(248, 113, 113, 0.48)";
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.ellipse(x, y, drawW * 0.33, drawH * 0.072, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y, ringRx * 0.94, ringRy * 0.92, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
     const desiredFacing: 1 | -1 = moveFacing ?? (u.side === 0 ? 1 : -1);
-    const nativeFacing: 1 | -1 = NATIVE_FACING[u.unitId] ?? 1;
-    const flipX = desiredFacing === nativeFacing ? 1 : -1;
+    preloadSpriteSheet(u.unitId);
 
-    if (img) {
-      drawRiggedSprite(ctx, {
-        img,
-        x,
-        y,
-        drawH,
-        flipX,
-        profile,
-        state: rigState,
-        timeSec: now / 1000,
-        phase,
-        stridePhase,
-        actionProgress,
-        hitFlash: isHitFlash,
-        reducedMotion: this.reducedMotion,
-      });
+    const drawn = drawAnimatedSheet(ctx, {
+      sheetId: u.unitId,
+      x,
+      y,
+      targetBodyH,
+      flipX: desiredFacing,
+      state: animState,
+      timeSec: now / 1000,
+      phase,
+      actionProgress,
+      hitFlash: isHitFlash,
+      reducedMotion: this.reducedMotion,
+    });
+
+    if (!drawn) {
+      const img = loadImg(`game/${u.unitId}.webp`);
+      if (img) {
+        drawRiggedSprite(ctx, {
+          img,
+          x,
+          y,
+          drawH: this.height * 0.225 * basePos.scale * unitScale,
+          flipX: desiredFacing === (NATIVE_FACING[u.unitId] ?? 1) ? 1 : -1,
+          profile: profileForUnit(u.unitId),
+          state: "idle",
+          timeSec: now / 1000,
+          reducedMotion: this.reducedMotion,
+        });
+      }
     }
 
     return {
       key: u.key,
       x,
-      y: y - drawH * 0.93,
+      y: y - targetBodyH * 1.08,
       visible: true,
     };
   }
@@ -1048,58 +1059,67 @@ export class CombatArena25D {
 
       ctx.save();
       if (p.kind === "lightning") {
-        // Real multi-segment jagged forked lightning bolt + branching arcs + ground illumination flash
-        const seed = Math.floor(p.t * 28) * 19 + Math.round(p.tx);
-        const fade = u < 0.72 ? 1 : Math.max(0, 1 - (u - 0.72) / 0.28);
-        const dx = p.tx - p.sx;
-        const dy = p.ty - p.sy;
-        const len = Math.max(1, Math.hypot(dx, dy));
-        const nx = -dy / len;
-        const ny = dx / len;
+        // Real HoMM III-style VERTICAL SKY-TO-GROUND LIGHTNING BOLT STRIKE
+        // Blinding vertical plasma column from sky to target + additive cyan/white glow bloom
+        // + 4 branching micro-arcs + ground scorch/shockwave ring + rising spark shower!
+        const seed = Math.floor(p.t * 32) * 23 + Math.round(p.tx);
+        const strikeIn = Math.min(1, u / 0.14); // instant sky-to-ground snap-in
+        const fade = u < 0.62 ? 1 : Math.max(0, 1 - (u - 0.62) / 0.38);
+        const groundY = p.ty + this.height * 0.085;
+        const skyX = p.tx + (p.sx < p.tx ? -26 : 26);
+        const skyY = -28;
+        const impactY = skyY + (groundY - skyY) * strikeIn;
 
-        // Ground illumination flash under caster and target
-        const groundY = p.ty + this.height * 0.10;
-        const flashR = 54 + 22 * Math.sin(u * Math.PI);
-        const gFlash = ctx.createRadialGradient(p.tx, groundY, 4, p.tx, groundY, flashR);
-        gFlash.addColorStop(0, `rgba(186, 230, 253, ${(0.62 * fade).toFixed(2)})`);
-        gFlash.addColorStop(0.5, `rgba(56, 189, 248, ${(0.28 * fade).toFixed(2)})`);
-        gFlash.addColorStop(1, "rgba(56, 189, 248, 0)");
-        ctx.fillStyle = gFlash;
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        // 1. Atmospheric sky flash cloud glow at top of strike
+        const skyGlow = ctx.createRadialGradient(skyX, 18, 6, skyX, 18, 150);
+        skyGlow.addColorStop(0, `rgba(224, 242, 254, ${(0.75 * fade).toFixed(2)})`);
+        skyGlow.addColorStop(0.45, `rgba(56, 189, 248, ${(0.36 * fade).toFixed(2)})`);
+        skyGlow.addColorStop(1, "rgba(14, 165, 233, 0)");
+        ctx.fillStyle = skyGlow;
         ctx.beginPath();
-        ctx.ellipse(p.tx, groundY, flashR, flashR * 0.34, 0, 0, Math.PI * 2);
+        ctx.arc(skyX, 18, 150, 0, Math.PI * 2);
         ctx.fill();
 
-        // Build primary jagged bolt (12 segments)
-        const segs = 12;
+        // 2. Wide vertical plasma bloom column from sky down to target
+        const colGrad = ctx.createLinearGradient(p.tx - 58, 0, p.tx + 58, 0);
+        colGrad.addColorStop(0, "rgba(14, 165, 233, 0)");
+        colGrad.addColorStop(0.35, `rgba(56, 189, 248, ${(0.24 * fade).toFixed(2)})`);
+        colGrad.addColorStop(0.5, `rgba(224, 242, 254, ${(0.46 * fade).toFixed(2)})`);
+        colGrad.addColorStop(0.65, `rgba(56, 189, 248, ${(0.24 * fade).toFixed(2)})`);
+        colGrad.addColorStop(1, "rgba(14, 165, 233, 0)");
+        ctx.fillStyle = colGrad;
+        ctx.fillRect(p.tx - 58, 0, 116, Math.max(10, impactY));
+
+        // 3. Primary jagged vertical bolt (14 segments from sky to ground impact)
+        const segs = 14;
         const pts: Array<{ x: number; y: number }> = [];
         for (let i = 0; i <= segs; i++) {
           const f = i / segs;
-          const envelope = Math.sin(f * Math.PI); // 0 at ends, max in middle
-          const disp = i === 0 || i === segs ? 0 : hash(seed + i * 7.3) * 34 * envelope;
+          const env = i === 0 || i === segs ? 0 : Math.sin(f * Math.PI * 0.92 + 0.08);
+          const jitter = hash(seed + i * 11.7) * 28 * env;
           pts.push({
-            x: p.sx + dx * f + nx * disp,
-            y: p.sy + dy * f + ny * disp,
+            x: skyX + (p.tx - skyX) * f + jitter,
+            y: skyY + (impactY - skyY) * f,
           });
         }
 
-        // Build 3 branching lightning forks splitting off along the bolt
-        const forkIndices = [3, 6, 9];
+        // 4. Four branching secondary micro-arcs forking downward/outward
+        const forkNodes = [3, 6, 9, 11];
         const forks: Array<Array<{ x: number; y: number }>> = [];
-        for (let fi = 0; fi < forkIndices.length; fi++) {
-          const idx = forkIndices[fi];
-          const origin = pts[idx];
-          const forkSide = hash(seed + fi * 41.7) >= 0 ? 1 : -1;
-          const branchLen = len * (0.16 + 0.08 * Math.abs(hash(seed + fi * 13.1)));
-          const baseAng = Math.atan2(dy, dx) + forkSide * (0.42 + 0.32 * Math.abs(hash(seed + fi * 29.3)));
+        for (let fi = 0; fi < forkNodes.length; fi++) {
+          const origin = pts[forkNodes[fi]];
+          const sideSign = fi % 2 === 0 ? 1 : -1;
           const bPts: Array<{ x: number; y: number }> = [origin];
           let cx = origin.x;
           let cy = origin.y;
           const bSegs = 4;
           for (let s = 1; s <= bSegs; s++) {
-            const ang = baseAng + hash(seed + fi * 101 + s * 17) * 0.55;
-            cx += Math.cos(ang) * (branchLen / bSegs);
-            cy += Math.sin(ang) * (branchLen / bSegs);
-            bPts.push({ x: cx, y: cy });
+            cx += sideSign * (14 + Math.abs(hash(seed + fi * 37 + s * 13)) * 18);
+            cy += 22 + Math.abs(hash(seed + fi * 53 + s * 19)) * 22;
+            bPts.push({ x: cx, y: Math.min(groundY, cy) });
           }
           forks.push(bPts);
         }
@@ -1115,36 +1135,57 @@ export class CombatArena25D {
         ctx.lineJoin = "round";
         ctx.globalAlpha = fade;
 
-        // Pass 1: Wide electric cyan outer glow
-        ctx.strokeStyle = "rgba(14, 165, 233, 0.38)";
-        ctx.lineWidth = 14;
+        // Pass A: Wide electric-blue plasma halo
+        ctx.strokeStyle = "rgba(14, 165, 233, 0.55)";
+        ctx.lineWidth = 22;
         tracePath(pts);
-        ctx.lineWidth = 6.5;
+        ctx.lineWidth = 9;
         for (const f of forks) tracePath(f);
 
-        // Pass 2: Bright sky-blue mid arc
+        // Pass B: Bright cyan mid-arc
         ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 5.2;
+        ctx.lineWidth = 8.5;
         tracePath(pts);
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 3.6;
         for (const f of forks) tracePath(f);
 
-        // Pass 3: Incandescent white lightning core
-        ctx.strokeStyle = "#f8fafc";
-        ctx.lineWidth = 2.2;
+        // Pass C: Blinding incandescent white core
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3.6;
         tracePath(pts);
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 1.5;
         for (const f of forks) tracePath(f);
 
-        // Crackling electric sparks at impact target
-        ctx.fillStyle = "#e0f2fe";
-        for (let k = 0; k < 7; k++) {
+        // 5. Ground-impact illumination flash, scorch glow & expanding shockwave ring
+        const shockR = 26 + u * 78;
+        const gFlash = ctx.createRadialGradient(p.tx, groundY, 4, p.tx, groundY, 82);
+        gFlash.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`);
+        gFlash.addColorStop(0.35, `rgba(125, 211, 252, ${(0.65 * fade).toFixed(2)})`);
+        gFlash.addColorStop(1, "rgba(14, 165, 233, 0)");
+        ctx.fillStyle = gFlash;
+        ctx.beginPath();
+        ctx.ellipse(p.tx, groundY, 82, 28, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(186, 230, 253, ${(0.92 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.2 * fade;
+        ctx.beginPath();
+        ctx.ellipse(p.tx, groundY, shockR, shockR * 0.32, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 6. Rising crackling electric spark shower around target
+        ctx.fillStyle = "#f0f9ff";
+        for (let k = 0; k < 14; k++) {
           const ang = hash(seed + k * 53) * Math.PI;
-          const dist = 10 + Math.abs(hash(seed + k * 79)) * 34 * u;
+          const dist = 12 + Math.abs(hash(seed + k * 79)) * 64 * u;
+          const rise = Math.abs(hash(seed + k * 97)) * 75 * u;
+          const sx = p.tx + Math.cos(ang) * dist;
+          const sy = groundY - rise - 6;
           ctx.beginPath();
-          ctx.arc(p.tx + Math.cos(ang) * dist, p.ty + Math.sin(ang) * dist * 0.75, 2.2 * fade, 0, Math.PI * 2);
+          ctx.arc(sx, sy, (1.8 + (k % 3) * 0.9) * fade, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.restore();
       } else if (p.kind === "fireball") {
         const tailX = p.sx + (p.tx - p.sx) * Math.max(0, u - 0.16);
         const tailY = p.sy + (p.ty - p.sy) * Math.max(0, u - 0.16) - Math.sin(Math.max(0, u - 0.16) * Math.PI) * 24;

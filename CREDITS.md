@@ -84,3 +84,14 @@ Alle 7 Legacy-Einheiten-Sprites vollständig durch moderne Sci-Fi-Grimdark-HD-Sp
 - **Poly Haven — `namaqualand_boulder_02`** (`public/game/models/env/boulder_rock.glb`, optimized via `gltf-transform` quantize + WebP) — Lizenz: **CC0 1.0** (https://polyhaven.com/a/namaqualand_boulder_02)
 - **Poly Haven — `dead_tree_trunk_02`** (`public/game/models/env/dead_tree_trunk.glb`, optimized via `gltf-transform` quantize + WebP) — Lizenz: **CC0 1.0** (https://polyhaven.com/a/dead_tree_trunk_02)
 - **Poly Haven — `Lantern_01`** (`public/game/models/env/iron_lantern.glb`, optimized via `gltf-transform` quantize + WebP) — Lizenz: **CC0 1.0** (https://polyhaven.com/a/Lantern_01)
+
+## Animated Multi-Frame Unit & Hero Spritesheets (CC0 1.0 Universal)
+
+All 12 animated unit and hero spritesheets in `public/game/sheets/*.webp` (`idle`, `walk`, `attack`, `hit`, `death`) are hand-drawn dark-fantasy pixel art released under **Creative Commons Zero v1.0 Universal (CC0 — Public Domain)**:
+
+- **LuizMelo** — *Medieval Warrior Pack 2* (`pike`), *Huntress 2* (`bow`), *Hero Knight* (`rider`), *Huntress* (`bandit`), *Fantasy Warrior* (`ogre`), *Monsters Creatures Fantasy – Flying Eye* (`wyrm`), *Evil Wizard 2* (`alchemist`), *Hero Knight 2* (`automaton`), *Evil Wizard* (`inquisitor`), *Medieval King Pack* (`hero-red`), *Medieval King Pack 2* (`hero-blue`).
+  - License: **CC0 1.0 Universal** (verified in each pack's `License.txt` and on itch.io).
+  - Source: https://luizmelo.itch.io/ (mirrored via GitHub CC0 repositories).
+- **Ansimuz (Luis Zuno)** — *Gothicvania Church Pack – Hell Hound* (`wolf`, Shadow Wolf idle/run/pounce spritesheets).
+  - License: **CC0 1.0 Universal** (verified on OpenGameArt).
+  - Source: https://opengameart.org/content/gothicvania-church-pack

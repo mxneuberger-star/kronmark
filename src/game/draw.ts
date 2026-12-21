@@ -1,5 +1,6 @@
 import { AI_INTENT_LABELS_DE, UNITS } from "./content";
 import { drawContactShadow, drawRiggedSprite, getSpriteFootAnchorY, getSpriteMetrics, type RigProfile } from "./spriteRig";
+import { drawAnimatedSheet, preloadAllSpriteSheets } from "./spriteSheet";
 export { getSpriteFootAnchorY };
 import {
   MAP_H,
@@ -428,6 +429,13 @@ function beastProfile(name: string): RigProfile {
 function nameplate(_ctx: CanvasRenderingContext2D, x: number, y: number, text: string, priority = 1) {
   if (zoom < 0.55) return;
   deferredLabels.push({ kind: "plate", x, y, text, priority });
+}
+
+function beastSheetId(name: string): string {
+  if (name.includes("Wyrm")) return "wyrm";
+  if (name.includes("Oger")) return "ogre";
+  if (name.includes("Wegelager") || name.includes("Dieb")) return "bandit";
+  return "wolf";
 }
 
 function beastSrc(name: string) {
@@ -1094,19 +1102,33 @@ export function renderWorld(
           ctx.beginPath();
           ctx.ellipse(cx, foot + 1, tw() * 0.2, th() * 0.15, 0, 0, Math.PI * 2);
           ctx.fill();
-          const beast = sheet(beastSrc(monster.name));
+          preloadAllSpriteSheets();
+          const mSheetId = beastSheetId(monster.name);
+          const mDrawn = drawAnimatedSheet(ctx, {
+            sheetId: mSheetId,
+            x: cx,
+            y: foot,
+            targetBodyH: th() * (mSheetId === "wolf" ? 0.72 : 1.05),
+            flipX: (x + y) % 2 === 0 ? 1 : -1,
+            state: "idle",
+            timeSec: time / 1000,
+            phase: hash(x, y) % 10,
+          });
+          const beast = mDrawn ? true : sheet(beastSrc(monster.name));
           if (beast) {
-            drawRiggedSprite(ctx, {
-              img: beast,
-              x: cx,
-              y: foot,
-              drawH: th() * 1.25,
-              flipX: 1,
-              profile: beastProfile(monster.name),
-              state: "idle",
-              timeSec: time / 1000,
-              phase: hash(x, y) % 10,
-            });
+            if (!mDrawn && beast !== true) {
+              drawRiggedSprite(ctx, {
+                img: beast,
+                x: cx,
+                y: foot,
+                drawH: th() * 1.25,
+                flipX: 1,
+                profile: beastProfile(monster.name),
+                state: "idle",
+                timeSec: time / 1000,
+                phase: hash(x, y) % 10,
+              });
+            }
             nameplate(ctx, cx, foot + 2, monster.name.split(" ")[0]);
             if (showYields) {
               const heroPow = Math.max(1, power(game.players[game.turn].hero.army));
@@ -1172,65 +1194,72 @@ export function renderWorld(
               ctx.ellipse(hcx, hfoot, tw() * 0.26, th() * 0.19, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
-            const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
-            if (hero) {
-              const isoMoveX = moveDx - moveDy;
-              if (Math.abs(isoMoveX) > 0.015) {
-                heroLastFacing[i] = isoMoveX >= 0 ? 1 : -1;
+            preloadAllSpriteSheets();
+            const isoMoveX = moveDx - moveDy;
+            if (Math.abs(isoMoveX) > 0.015) {
+              heroLastFacing[i] = isoMoveX >= 0 ? 1 : -1;
+            }
+            const desiredFacing: 1 | -1 = heroLastFacing[i] ?? (i === 0 ? 1 : -1);
+
+            // Subtle dust puffs kicked up behind the running hero
+            if (isMoving) {
+              for (let d = 0; d < 3; d++) {
+                const du = ((time / 340 + d * 0.33) % 1);
+                const dOff = (10 + du * 24) * -desiredFacing;
+                ctx.fillStyle = `rgba(214, 196, 166, ${((1 - du) * 0.32).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.arc(hcx + dOff, hfoot - du * 7 + (d - 1) * 2, 2.6 + du * 3.8, 0, Math.PI * 2);
+                ctx.fill();
               }
-              const desiredFacing: 1 | -1 = heroLastFacing[i] ?? (i === 0 ? 1 : -1);
-              // hero-red.png natively faces left (-1), hero-blue.png natively faces right (+1)
-              const nativeFacing: 1 | -1 = i === 0 ? -1 : 1;
-              const flipX: 1 | -1 = desiredFacing === nativeFacing ? 1 : -1;
-              const gallopPhase = (time / 1000) * 14.5 + i * 1.7;
+            }
 
-              // Subtle hoof dust puffs kicked up behind the galloping horse
-              if (isMoving) {
-                for (let d = 0; d < 3; d++) {
-                  const du = ((time / 340 + d * 0.33) % 1);
-                  const dOff = (10 + du * 24) * -desiredFacing;
-                  ctx.fillStyle = `rgba(214, 196, 166, ${((1 - du) * 0.32).toFixed(2)})`;
-                  ctx.beginPath();
-                  ctx.arc(hcx + dOff, hfoot - du * 7 + (d - 1) * 2, 2.6 + du * 3.8, 0, Math.PI * 2);
-                  ctx.fill();
-                }
+            // Faction fluttering pennant anchored cleanly to hero ground plane
+            const px = hcx + (i === 0 ? -tw() * 0.24 : tw() * 0.24);
+            const py = hfoot - th() * 1.32;
+            const wave = Math.sin(time / (isMoving ? 110 : 210) + i * 2) * (isMoving ? 5.2 : 3.2);
+            ctx.save();
+            ctx.strokeStyle = "#d4a24c";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(px, hfoot - th() * 0.18);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+            ctx.fillStyle = i === 0 ? "rgba(185, 28, 36, 0.92)" : "rgba(38, 114, 198, 0.92)";
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px + 13, py + 3 + wave * 0.4);
+            ctx.lineTo(px + 9, py + 6 + wave * 0.5);
+            ctx.lineTo(px + 13, py + 9 + wave * 0.35);
+            ctx.lineTo(px, py + 11);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            const heroDrawn = drawAnimatedSheet(ctx, {
+              sheetId: i === 0 ? "hero-red" : "hero-blue",
+              x: hcx,
+              y: hfoot,
+              targetBodyH: th() * 1.48,
+              flipX: desiredFacing,
+              state: isMoving ? "walk" : "idle",
+              timeSec: time / 1000,
+              phase: i * 1.7,
+            });
+            if (!heroDrawn) {
+              const hero = sheet(i === 0 ? "/game/hero-red.png" : "/game/hero-blue.png");
+              if (hero) {
+                const nativeFacing: 1 | -1 = i === 0 ? -1 : 1;
+                drawRiggedSprite(ctx, {
+                  img: hero,
+                  x: hcx,
+                  y: hfoot,
+                  drawH: th() * 1.9,
+                  flipX: desiredFacing === nativeFacing ? 1 : -1,
+                  profile: "quadruped",
+                  state: "idle",
+                  timeSec: time / 1000,
+                });
               }
-
-              // Faction fluttering pennant anchored cleanly to hero ground plane
-              const px = hcx + (i === 0 ? -tw() * 0.24 : tw() * 0.24);
-              const py = hfoot - th() * 1.32;
-              const wave = Math.sin(time / (isMoving ? 110 : 210) + i * 2) * (isMoving ? 5.2 : 3.2);
-              ctx.save();
-              ctx.strokeStyle = "#d4a24c";
-              ctx.lineWidth = 1.6;
-              ctx.beginPath();
-              ctx.moveTo(px, hfoot - th() * 0.18);
-              ctx.lineTo(px, py);
-              ctx.stroke();
-              ctx.fillStyle = i === 0 ? "rgba(185, 28, 36, 0.92)" : "rgba(38, 114, 198, 0.92)";
-              ctx.beginPath();
-              ctx.moveTo(px, py);
-              ctx.lineTo(px + 13, py + 3 + wave * 0.4);
-              ctx.lineTo(px + 9, py + 6 + wave * 0.5);
-              ctx.lineTo(px + 13, py + 9 + wave * 0.35);
-              ctx.lineTo(px, py + 11);
-              ctx.closePath();
-              ctx.fill();
-              ctx.restore();
-
-              drawRiggedSprite(ctx, {
-                img: hero,
-                x: hcx,
-                y: hfoot,
-                drawH: th() * 1.9,
-                flipX,
-                profile: "quadruped",
-                state: isMoving ? "gallop" : "idle",
-                timeSec: time / 1000,
-                phase: i * 1.4,
-                stridePhase: gallopPhase,
-              });
-              nameplate(ctx, hcx, hfoot + 6, pl.hero.name, 6);
             }
           }
         });
