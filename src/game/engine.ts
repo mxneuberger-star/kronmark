@@ -1464,7 +1464,7 @@ function makeCombatants(side: 0 | 1, army: Stack[], haste = 0): Combatant[] {
       waited: false,
       haste,
       guard: false,
-      ...(s.vet ? { vet: Math.min(3, s.vet) } : {}),
+      ...(s.vet ? { vet: Math.min(DRILL_PREVIEW_SPEC.maxVet, s.vet) } : {}),
       ...(s.upgraded ? { upgraded: true } : {}),
       ...(s.branch ? { branch: s.branch } : {}),
       ...(s.xp ? { xp: s.xp } : {}),
@@ -1952,7 +1952,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     if (att.guard) heroPct += BRACE_SPEC.retaliationBonus;
   }
   if (att.blessed) heroPct += 0.25;
-  if (att.vet) heroPct += 0.1 * Math.min(3, att.vet);
+  if (att.vet) heroPct += DRILL_PREVIEW_SPEC.damageBonusPerRank * Math.min(DRILL_PREVIEW_SPEC.maxVet, att.vet);
   if (owner?.spec === "warlord" && !A.ranged) heroPct += 0.1;
   let day1DmgBonus = 0;
   if (owner?.traits?.includes("bloodblade") && !A.ranged) day1DmgBonus += 0.1;
@@ -6995,21 +6995,174 @@ export function forgeEmpower(state: Game, stat: "attack" | "defense"): Game {
   return g;
 }
 
+export const DRILL_PREVIEW_SPEC = {
+  goldCost: 300,
+  oreCost: 1,
+  maxVet: 3,
+  damageBonusPerRank: 0.1,
+  damageBonusPctPerRank: 10,
+} as const;
+
+export type DrillPreviewStatus =
+  | "ready"
+  | "not_in_army"
+  | "max_veteran"
+  | "cannot_afford";
+
+export interface DrillPreviewResult {
+  allowed: boolean;
+  status: DrillPreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  unitId: UnitId;
+  unitName: string;
+  stackCount: number;
+  cost: Partial<Record<ResKey, number>>;
+  missingResources: Partial<Record<ResKey, number>>;
+  resourcesAfter: Record<ResKey, number>;
+  vetBefore: number;
+  vetAfter: number;
+  vetDelta: number;
+  maxVet: number;
+  damageBonusPctBefore: number;
+  damageBonusPctAfter: number;
+  damageBonusPctDelta: number;
+  summaryDe: string;
+}
+
+/** Deterministische, pure Vorschau für drillStack(state, unitId) in der 3D-Festung. Single Source of Truth: simuliert drillStack() auf einer Kopie und garantiert 100 % Parität (drillPreview() === drillStack()). */
+export function drillPreview(state: Game, unitId: UnitId): DrillPreviewResult | null {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
+  const def = UNITS[unitId];
+  if (!def) return null;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+
+  const side = state.turn;
+  const p0 = state.players[side];
+  const res = p0.resources;
+  const existingStack = p0.hero.army.find((s) => s.unitId === unitId && s.count > 0) ?? null;
+  const unitName = unitLabel(unitId, existingStack?.upgraded, existingStack?.branch);
+  const stackCount = existingStack?.count ?? 0;
+  const cost: Partial<Record<ResKey, number>> = {
+    gold: DRILL_PREVIEW_SPEC.goldCost,
+    ore: DRILL_PREVIEW_SPEC.oreCost,
+  };
+  const vetBefore = Math.min(DRILL_PREVIEW_SPEC.maxVet, Math.max(0, existingStack?.vet ?? 0));
+  const damageBonusPctBefore = vetBefore * DRILL_PREVIEW_SPEC.damageBonusPctPerRank;
+
+  const missingResources: Partial<Record<ResKey, number>> = {};
+  if (existingStack && vetBefore < DRILL_PREVIEW_SPEC.maxVet) {
+    for (const [k, v] of Object.entries(cost) as Array<[ResKey, number]>) {
+      const have = res[k] ?? 0;
+      if (have < v) missingResources[k] = v - have;
+    }
+  }
+
+  let status: DrillPreviewStatus = "ready";
+  let reasonDe: string | null = null;
+  if (!existingStack) {
+    status = "not_in_army";
+    reasonDe = "Dieser Haufen steht nicht im Heer.";
+  } else if (vetBefore >= DRILL_PREVIEW_SPEC.maxVet) {
+    status = "max_veteran";
+    reasonDe = `${def.name} trägt bereits Veteranen-Rang ${DRILL_PREVIEW_SPEC.maxVet}.`;
+  } else if (!canPay(res, cost)) {
+    status = "cannot_afford";
+    reasonDe = `Truppen-Drill kostet ${DRILL_PREVIEW_SPEC.goldCost} Gold und ${DRILL_PREVIEW_SPEC.oreCost} Erz.`;
+  }
+
+  if (status !== "ready") {
+    let summaryDe = `${unitName}: ${reasonDe}`;
+    if (status === "cannot_afford") {
+      const missStr = (Object.entries(missingResources) as Array<[ResKey, number]>)
+        .map(([k, v]) => `${v} ${RES_LABEL[k]}`)
+        .join(", ");
+      summaryDe = `${stackCount}× ${unitName}: Fehlt ${missStr}.`;
+    }
+    return {
+      allowed: false,
+      status,
+      reasonDe,
+      townId: town.id,
+      townName: town.name,
+      unitId,
+      unitName,
+      stackCount,
+      cost,
+      missingResources,
+      resourcesAfter: { ...res },
+      vetBefore,
+      vetAfter: vetBefore,
+      vetDelta: 0,
+      maxVet: DRILL_PREVIEW_SPEC.maxVet,
+      damageBonusPctBefore,
+      damageBonusPctAfter: damageBonusPctBefore,
+      damageBonusPctDelta: 0,
+      summaryDe,
+    };
+  }
+
+  const after = drillStack(state, unitId);
+  const afterStack = after.players[side].hero.army.find((s) => s.unitId === unitId && s.count > 0)!;
+  const vetAfter = Math.min(DRILL_PREVIEW_SPEC.maxVet, Math.max(0, afterStack.vet ?? 0));
+  const vetDelta = vetAfter - vetBefore;
+  const damageBonusPctAfter = vetAfter * DRILL_PREVIEW_SPEC.damageBonusPctPerRank;
+  const damageBonusPctDelta = damageBonusPctAfter - damageBonusPctBefore;
+  const summaryDe = `${stackCount}× ${unitName}: Drill Rang ${vetBefore} -> ${vetAfter} (+${damageBonusPctAfter} % Schaden, -${DRILL_PREVIEW_SPEC.goldCost} Gold, -${DRILL_PREVIEW_SPEC.oreCost} Erz).`;
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    unitId,
+    unitName,
+    stackCount,
+    cost,
+    missingResources: {},
+    resourcesAfter: { ...after.players[side].resources },
+    vetBefore,
+    vetAfter,
+    vetDelta,
+    maxVet: DRILL_PREVIEW_SPEC.maxVet,
+    damageBonusPctBefore,
+    damageBonusPctAfter,
+    damageBonusPctDelta,
+    summaryDe,
+  };
+}
+
 export function drillStack(state: Game, unitId: UnitId): Game {
-  if (state.mode !== "town" || state.focusTown == null) return state;
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
+  const def = UNITS[unitId];
+  if (!def) return state;
   const town = state.towns.find((t) => t.id === state.focusTown);
   if (!town || town.owner !== state.turn || !nearTown(state, town)) return state;
   const p0 = state.players[state.turn];
   const st0 = p0.hero.army.find((s) => s.unitId === unitId && s.count > 0);
   if (!st0) return noted(state, "Dieser Haufen steht nicht im Heer.");
-  if ((st0.vet ?? 0) >= 3) return noted(state, `${UNITS[unitId].name} trägt bereits Veteranen-Rang 3.`);
-  if (!canPay(p0.resources, { gold: 300, ore: 1 })) return noted(state, "Truppen-Drill kostet 300 Gold und 1 Erz.");
+  if ((st0.vet ?? 0) >= DRILL_PREVIEW_SPEC.maxVet) {
+    return noted(state, `${def.name} trägt bereits Veteranen-Rang ${DRILL_PREVIEW_SPEC.maxVet}.`);
+  }
+  const drillCost: Partial<Record<ResKey, number>> = {
+    gold: DRILL_PREVIEW_SPEC.goldCost,
+    ore: DRILL_PREVIEW_SPEC.oreCost,
+  };
+  if (!canPay(p0.resources, drillCost)) {
+    return noted(state, `Truppen-Drill kostet ${DRILL_PREVIEW_SPEC.goldCost} Gold und ${DRILL_PREVIEW_SPEC.oreCost} Erz.`);
+  }
   const g = cloneGame(state);
   const p = g.players[g.turn];
-  pay(p.resources, { gold: 300, ore: 1 });
+  pay(p.resources, drillCost);
   const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
-  st.vet = Math.min(3, (st.vet ?? 0) + 1);
-  pushLog(g, `${unitLabel(unitId, st.upgraded)} erreicht Veteranen-Rang ${st.vet} (+${st.vet * 10} % Schaden).`);
+  st.vet = Math.min(DRILL_PREVIEW_SPEC.maxVet, (st.vet ?? 0) + 1);
+  pushLog(
+    g,
+    `${unitLabel(unitId, st.upgraded)} erreicht Veteranen-Rang ${st.vet} (+${st.vet * DRILL_PREVIEW_SPEC.damageBonusPctPerRank} % Schaden).`,
+  );
   return g;
 }
 

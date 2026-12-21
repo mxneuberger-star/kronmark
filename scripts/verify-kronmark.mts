@@ -102,6 +102,8 @@ import {
   drillStack,
   upgradeStack,
   upgradeCost,
+  DRILL_PREVIEW_SPEC,
+  drillPreview,
   UPGRADE_PREVIEW_SPEC,
   upgradePreview,
   spellPreview,
@@ -11044,6 +11046,159 @@ function totalHp(u: Combatant) {
     "Aufwertungs-Vorschau: 100 % pure & kronmark-v2 Save/Load-Parität",
     snapBefore === snapAfter &&
       g10Reloaded != null &&
+      JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
+  );
+}
+
+// === Deterministische Truppen-Drill-Vorschau (DRILL_PREVIEW_SPEC, drillPreview) = drillStack ===
+{
+  const hasEmoji = (s: string) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(s);
+  const makeDrillTownState = (seed: number): Game => {
+    let g = newGame(seed, "foe", 60, "kronmark", { gameMode: "solo" });
+    g = startGame(g);
+    const ownTown = g.towns.find((t) => t.owner === 0)!;
+    g.players[0].hero.x = ownTown.x;
+    g.players[0].hero.y = ownTown.y;
+    g.players[0].resources = { gold: 4000, wood: 30, ore: 20, crystal: 10, gems: 10 };
+    return openTown(g);
+  };
+
+  // 1. Standard-Drill Rang 0 -> 1: 100 % Parität zu drillStack()
+  const g1 = makeDrillTownState(4501);
+  g1.players[0].hero.army = [{ unitId: "pike", count: 10 }];
+  const p1 = drillPreview(g1, "pike")!;
+  const a1 = drillStack(g1, "pike");
+  const st1 = a1.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  check(
+    "Drill-Vorschau = drillStack (Rang 0 -> 1: Kosten, Restressourcen, Schadensbonus, Text)",
+    p1 != null &&
+      p1.allowed &&
+      p1.status === "ready" &&
+      p1.reasonDe === null &&
+      p1.stackCount === 10 &&
+      p1.cost.gold === DRILL_PREVIEW_SPEC.goldCost &&
+      p1.cost.ore === DRILL_PREVIEW_SPEC.oreCost &&
+      JSON.stringify(p1.resourcesAfter) === JSON.stringify(a1.players[0].resources) &&
+      p1.vetBefore === 0 &&
+      p1.vetAfter === 1 &&
+      p1.vetDelta === 1 &&
+      st1.vet === 1 &&
+      p1.maxVet === DRILL_PREVIEW_SPEC.maxVet &&
+      p1.damageBonusPctBefore === 0 &&
+      p1.damageBonusPctAfter === DRILL_PREVIEW_SPEC.damageBonusPctPerRank &&
+      p1.damageBonusPctDelta === DRILL_PREVIEW_SPEC.damageBonusPctPerRank &&
+      !hasEmoji(p1.summaryDe),
+    JSON.stringify({ vet: [p1?.vetBefore, p1?.vetAfter], dmg: [p1?.damageBonusPctBefore, p1?.damageBonusPctAfter] }),
+  );
+
+  // 2. Sequenzieller Drill 0 -> 1 -> 2 -> 3 & danach Sperrgrund max_veteran
+  let gSeq = makeDrillTownState(4502);
+  gSeq.players[0].hero.army = [{ unitId: "bow", count: 6, upgraded: true }];
+  let seqOk = true;
+  for (let step = 0; step < DRILL_PREVIEW_SPEC.maxVet; step++) {
+    const pv = drillPreview(gSeq, "bow");
+    const next = drillStack(gSeq, "bow");
+    const nextSt = next.players[0].hero.army.find((s) => s.unitId === "bow")!;
+    if (
+      !pv ||
+      !pv.allowed ||
+      pv.vetBefore !== step ||
+      pv.vetAfter !== step + 1 ||
+      nextSt.vet !== step + 1 ||
+      pv.damageBonusPctAfter !== (step + 1) * DRILL_PREVIEW_SPEC.damageBonusPctPerRank ||
+      JSON.stringify(pv.resourcesAfter) !== JSON.stringify(next.players[0].resources)
+    ) {
+      seqOk = false;
+      break;
+    }
+    gSeq = next;
+  }
+  const pMax = drillPreview(gSeq, "bow")!;
+  const aMax = drillStack(gSeq, "bow");
+  check(
+    "Drill-Vorschau = drillStack (Stufenfolge 0->1->2->3 & Sperrgrund max_veteran)",
+    seqOk &&
+      !pMax.allowed &&
+      pMax.status === "max_veteran" &&
+      pMax.reasonDe === aMax.note &&
+      pMax.vetBefore === DRILL_PREVIEW_SPEC.maxVet &&
+      pMax.vetAfter === DRILL_PREVIEW_SPEC.maxVet &&
+      pMax.vetDelta === 0 &&
+      pMax.damageBonusPctBefore === DRILL_PREVIEW_SPEC.maxVet * DRILL_PREVIEW_SPEC.damageBonusPctPerRank &&
+      pMax.damageBonusPctDelta === 0 &&
+      JSON.stringify(pMax.resourcesAfter) === JSON.stringify(gSeq.players[0].resources) &&
+      !hasEmoji(pMax.summaryDe),
+    JSON.stringify({ seqOk, status: pMax.status, reason: pMax.reasonDe, note: aMax.note }),
+  );
+
+  // 3. Sperrgrund not_in_army: exakte Parität mit drillStack().note
+  const g3 = makeDrillTownState(4503);
+  g3.players[0].hero.army = [{ unitId: "pike", count: 5 }];
+  const p3 = drillPreview(g3, "rider")!;
+  const a3 = drillStack(g3, "rider");
+  check(
+    "Drill-Vorschau = drillStack (Sperrgrund not_in_army)",
+    !p3.allowed &&
+      p3.status === "not_in_army" &&
+      p3.reasonDe === a3.note &&
+      p3.stackCount === 0 &&
+      p3.vetDelta === 0 &&
+      JSON.stringify(p3.resourcesAfter) === JSON.stringify(g3.players[0].resources) &&
+      !hasEmoji(p3.summaryDe),
+    JSON.stringify({ status: p3.status, reason: p3.reasonDe, note: a3.note }),
+  );
+
+  // 4. Sperrgrund cannot_afford: exakte missingResources (Gold & Erz) & Parität
+  const g4 = makeDrillTownState(4504);
+  g4.players[0].hero.army = [{ unitId: "pike", count: 7 }];
+  g4.players[0].resources = { gold: 175, wood: 10, ore: 0, crystal: 5, gems: 5 };
+  const p4 = drillPreview(g4, "pike")!;
+  const a4 = drillStack(g4, "pike");
+  check(
+    "Drill-Vorschau = drillStack (Sperrgrund cannot_afford mit exakten Fehlressourcen)",
+    !p4.allowed &&
+      p4.status === "cannot_afford" &&
+      p4.reasonDe === a4.note &&
+      p4.missingResources.gold === DRILL_PREVIEW_SPEC.goldCost - 175 &&
+      p4.missingResources.ore === DRILL_PREVIEW_SPEC.oreCost &&
+      JSON.stringify(p4.resourcesAfter) === JSON.stringify(g4.players[0].resources) &&
+      !hasEmoji(p4.summaryDe),
+    JSON.stringify({ miss: p4.missingResources, sum: p4.summaryDe }),
+  );
+
+  // 5. Ungültige Kontexte -> null & Winner-Guard-Parität bei drillStack
+  const g5 = makeDrillTownState(4505);
+  g5.players[0].hero.army = [{ unitId: "pike", count: 5 }];
+  const g5Map = { ...g5, mode: "map" as const };
+  const g5NoFocus = { ...g5, focusTown: null };
+  const g5Won = { ...g5, winner: 0 as const };
+  const a5Won = drillStack(g5Won, "pike");
+  check(
+    "Drill-Vorschau: Ungültige Kontexte -> null & Winner-Guard in drillStack",
+    drillPreview(g5Map, "pike") === null &&
+      drillPreview(g5NoFocus, "pike") === null &&
+      drillPreview(g5Won, "pike") === null &&
+      a5Won === g5Won,
+  );
+
+  // 6. Pure / Nebeneffektfreiheit & kronmark-v2 Save/Load-Parität
+  const g6 = makeDrillTownState(4506);
+  g6.players[0].hero.army = [{ unitId: "pike", count: 8, vet: 1 }];
+  const snapBefore = JSON.stringify({
+    res: g6.players[0].resources,
+    army: g6.players[0].hero.army,
+  });
+  const pBeforeSave = drillPreview(g6, "pike")!;
+  const snapAfter = JSON.stringify({
+    res: g6.players[0].resources,
+    army: g6.players[0].hero.army,
+  });
+  const g6Reloaded = importSaveJson(exportSaveJson(g6))!;
+  const pAfterSave = drillPreview(g6Reloaded, "pike")!;
+  check(
+    "Drill-Vorschau: 100 % pure & kronmark-v2 Save/Load-Parität",
+    snapBefore === snapAfter &&
+      g6Reloaded != null &&
       JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
   );
 }
