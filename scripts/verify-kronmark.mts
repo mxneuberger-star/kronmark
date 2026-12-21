@@ -26,6 +26,9 @@ import {
   FLEE_SPEC,
   fleeCombat,
   fleePreview,
+  BRACE_SPEC,
+  brace,
+  bracePreview,
   activeUnit,
   aiStrike,
   aiEvaluateTarget,
@@ -9536,6 +9539,105 @@ function totalHp(u: Combatant) {
   // 5. Außerhalb des Kampfes -> null
   const gMap = startMapGame();
   check("Rückzugs-Vorschau: außerhalb des Kampfes null", fleePreview(gMap) === null);
+}
+
+// Schutzstellungs-Vorschau: bracePreview() === brace()
+{
+  const makeBraceState = () => {
+    const g = startMapGame();
+    g.players[0].hero.worn = { ...g.players[0].hero.worn, shield: "shield" };
+    g.players[0].hero.skills = { ...g.players[0].hero.skills, armorer: 1 };
+    g.mode = "combat";
+    g.combat = makeCombat([makeUnit(0, "pike", 10), makeUnit(1, "wolf", 10)], [0, 1]);
+    return g;
+  };
+
+  // 1. Erlaubter Fall: pure, deterministisch & 100 % Parität zu brace()
+  const gOk = makeBraceState();
+  const snap = JSON.stringify(gOk);
+  const pOk = bracePreview(gOk)!;
+  const aOk = brace(gOk);
+  const nextAfter = aOk.combat && activeUnit(aOk.combat) ? aOk.combat.units.indexOf(activeUnit(aOk.combat)!) : null;
+  check(
+    "Schutzstellungs-Vorschau: pure (Zustand unverändert) & deterministisch",
+    JSON.stringify(gOk) === snap && JSON.stringify(bracePreview(gOk)) === JSON.stringify(pOk),
+  );
+  check(
+    "Schutzstellungs-Vorschau = brace (erlaubt, Akteur, Nachfolger, Schadensminderung, keine Emojis)",
+    pOk.allowed &&
+      pOk.reasonDe === null &&
+      pOk.actorIdx === 0 &&
+      pOk.nextActorIdx === nextAfter &&
+      pOk.roundAfter === aOk.combat!.round &&
+      pOk.threatsRemaining === 1 &&
+      pOk.damageReductionPct === BRACE_SPEC.damageReductionPct &&
+      pOk.retaliationBonusPct === BRACE_SPEC.retaliationBonusPct &&
+      pOk.blocksFlanking === BRACE_SPEC.blocksFlanking &&
+      pOk.blocksKnockback === BRACE_SPEC.blocksKnockback &&
+      pOk.maxIncomingBefore > 0 &&
+      pOk.maxIncomingAfter < pOk.maxIncomingBefore &&
+      pOk.damageSavedMax === pOk.maxIncomingBefore - pOk.maxIncomingAfter &&
+      aOk.combat!.guardUsed &&
+      aOk.combat!.units[0].guard &&
+      aOk.combat!.units[0].acted &&
+      !/[\u{1F300}-\u{1FAFF}]/u.test(pOk.summaryDe),
+    JSON.stringify(pOk),
+  );
+
+  // 2. Sperrgründe: 100 % Parität zu brace().note (Schild, Harnisch, bereits genutzt, Gegnerzug, Fernkampf, keine Gegner)
+  const gNoShield = makeBraceState();
+  gNoShield.players[0].hero.worn = {};
+  const pNoShield = bracePreview(gNoShield)!;
+  const aNoShield = brace(gNoShield);
+
+  const gNoArmorer = makeBraceState();
+  gNoArmorer.players[0].hero.skills = {};
+  const pNoArmorer = bracePreview(gNoArmorer)!;
+  const aNoArmorer = brace(gNoArmorer);
+
+  const gUsed = makeBraceState();
+  gUsed.combat!.guardUsed = true;
+  const pUsed = bracePreview(gUsed)!;
+  const aUsed = brace(gUsed);
+
+  const gFoeTurn = makeBraceState();
+  gFoeTurn.combat!.order = [1, 0];
+  const pFoeTurn = bracePreview(gFoeTurn)!;
+  const aFoeTurn = brace(gFoeTurn);
+
+  const gRanged = makeBraceState();
+  gRanged.combat = makeCombat([makeUnit(0, "bow", 8), makeUnit(1, "wolf", 10)], [0, 1]);
+  const pRanged = bracePreview(gRanged)!;
+  const aRanged = brace(gRanged);
+
+  const gNoThreat = makeBraceState();
+  gNoThreat.combat!.units[1].acted = true;
+  const pNoThreat = bracePreview(gNoThreat)!;
+  const aNoThreat = brace(gNoThreat);
+
+  check(
+    "Schutzstellungs-Vorschau = brace (alle 6 Sperrgründe mit identischer Meldung)",
+    !pNoShield.allowed && pNoShield.reasonDe === aNoShield.note &&
+      !pNoArmorer.allowed && pNoArmorer.reasonDe === aNoArmorer.note &&
+      !pUsed.allowed && pUsed.reasonDe === aUsed.note &&
+      !pFoeTurn.allowed && pFoeTurn.reasonDe === aFoeTurn.note &&
+      !pRanged.allowed && pRanged.reasonDe === aRanged.note &&
+      !pNoThreat.allowed && pNoThreat.reasonDe === aNoThreat.note &&
+      pNoShield.damageSavedMax === 0 &&
+      pNoThreat.threatsRemaining === 0,
+    JSON.stringify({
+      noShield: [pNoShield.reasonDe, aNoShield.note],
+      noArmorer: [pNoArmorer.reasonDe, aNoArmorer.note],
+      used: [pUsed.reasonDe, aUsed.note],
+      foe: [pFoeTurn.reasonDe, aFoeTurn.note],
+      ranged: [pRanged.reasonDe, aRanged.note],
+      noThreat: [pNoThreat.reasonDe, aNoThreat.note],
+    }),
+  );
+
+  // 3. Außerhalb des Kampfes -> null
+  const gMap = startMapGame();
+  check("Schutzstellungs-Vorschau: außerhalb des Kampfes null", bracePreview(gMap) === null);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

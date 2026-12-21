@@ -1949,7 +1949,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
       if (rank(owner, "offense") >= 1) heroPct += 0.1;
       if (g.combat?.bannerStrike && att.side === 0) heroPct += 0.4;
     }
-    if (att.guard) heroPct += 0.3;
+    if (att.guard) heroPct += BRACE_SPEC.retaliationBonus;
   }
   if (att.blessed) heroPct += 0.25;
   if (att.vet) heroPct += 0.1 * Math.min(3, att.vet);
@@ -2005,7 +2005,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   raw *= factor;
   const wall = heroForSide(g, def.side);
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
-  if (def.guard && !ignoreDef) raw *= 0.6;
+  if (def.guard && !ignoreDef) raw *= BRACE_SPEC.damageMul;
   if (def.warded) raw *= 0.75;
   if ((def.psyAegis ?? 0) > 0) raw *= 1 - PSY_SPEC.aegisDmgReduction;
   if ((def.psyPrecog ?? 0) > 0) raw *= 1 - PSY_SPEC.precognitionEvasionReduction;
@@ -4509,6 +4509,52 @@ export function invokeRelic(state: Game): Game {
   return noted(state, "Diese Reliquie wirkt auf der Karte.");
 }
 
+export const BRACE_SPEC = {
+  /** Eingehender Schaden wird in Schutzstellung mit diesem Faktor multipliziert (def.guard). */
+  damageMul: 0.6,
+  /** Schadensminderung der Schutzstellung in Prozent (40 %). */
+  damageReductionPct: 40,
+  /** Gegenschlag-Bonus bei aktiver Schutzstellung (att.guard: heroPct += 0.3). */
+  retaliationBonus: 0.3,
+  /** Gegenschlag-Bonus in Prozent (30 %). */
+  retaliationBonusPct: 30,
+  /** Schutzstellung verhindert Flankieren. */
+  blocksFlanking: true,
+  /** Schutzstellung verhindert Rückstoß. */
+  blocksKnockback: true,
+} as const;
+
+export interface BracePreviewResult {
+  /** true, wenn brace() den Zug tatsächlich als Schutzstellung ausführt. */
+  allowed: boolean;
+  /** Knapper deutscher Grund, falls nicht erlaubt (identisch zu g.note nach brace()). */
+  reasonDe: string | null;
+  /** Index des aktiven Haufens (oder -1). */
+  actorIdx: number;
+  /** Index des Haufens, der nach dem Halten am Zug ist (null = kein weiterer Akteur). */
+  nextActorIdx: number | null;
+  /** Kampfrunde nach Ausführung von brace(). */
+  roundAfter: number;
+  /** Noch nicht gezogene feindliche Haufen in dieser Runde vor dem Halten. */
+  threatsRemaining: number;
+  /** Schadensminderung der Schutzstellung in Prozent (40). */
+  damageReductionPct: number;
+  /** Gegenschlag-Bonus der Schutzstellung in Prozent (30). */
+  retaliationBonusPct: number;
+  /** Schutzstellung verhindert Flankieren. */
+  blocksFlanking: boolean;
+  /** Schutzstellung verhindert Rückstoß. */
+  blocksKnockback: boolean;
+  /** Höchster erwarteter Einzeltreffer eines noch ungezogenen Gegners VOR Schutzstellung. */
+  maxIncomingBefore: number;
+  /** Höchster erwarteter Einzeltreffer eines noch ungezogenen Gegners MIT Schutzstellung. */
+  maxIncomingAfter: number;
+  /** Maximal eingesparter Schaden beim stärksten drohenden Gegentreffer. */
+  damageSavedMax: number;
+  /** Knappe deutsche Zusammenfassung für Tooltip/HUD. */
+  summaryDe: string;
+}
+
 export function brace(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const h0 = state.players[state.turn].hero;
@@ -4528,6 +4574,84 @@ export function brace(state: Game): Game {
   pushCombatLog(c, `${UNITS[att.unitId].name} hält.` );
   advance(c, g.seed, g);
   return g;
+}
+
+/** Deterministische, pure Vorschau für brace(). Single Source of Truth: simuliert brace() auf einer Kopie. Garantiert bracePreview() === brace(). */
+export function bracePreview(state: Game): BracePreviewResult | null {
+  if (state.mode !== "combat" || !state.combat) return null;
+  const c0 = state.combat;
+  const att0 = activeUnit(c0);
+  const actorIdx = att0 ? c0.units.indexOf(att0) : -1;
+  const threatsRemaining = c0.units.filter((u) => u.side === 1 && u.count > 0 && !u.acted).length;
+  const after = brace(state);
+  const c1 = after.combat;
+  const allowed =
+    after !== state &&
+    !!c1 &&
+    !c0.guardUsed &&
+    c1.guardUsed &&
+    actorIdx >= 0 &&
+    !!c1.units[actorIdx]?.guard &&
+    !!c1.units[actorIdx]?.acted;
+  const nextU = c1 ? activeUnit(c1) : null;
+  const nextActorIdx = c1 && nextU ? c1.units.indexOf(nextU) : null;
+  const roundAfter = c1?.round ?? c0.round;
+  if (!allowed) {
+    const reasonDe = after.note ?? "Schutzstellung nicht möglich.";
+    return {
+      allowed: false,
+      reasonDe,
+      actorIdx,
+      nextActorIdx,
+      roundAfter,
+      threatsRemaining,
+      damageReductionPct: BRACE_SPEC.damageReductionPct,
+      retaliationBonusPct: BRACE_SPEC.retaliationBonusPct,
+      blocksFlanking: BRACE_SPEC.blocksFlanking,
+      blocksKnockback: BRACE_SPEC.blocksKnockback,
+      maxIncomingBefore: 0,
+      maxIncomingAfter: 0,
+      damageSavedMax: 0,
+      summaryDe: reasonDe,
+    };
+  }
+  const gBefore = cloneCombatState(state);
+  const gAfter = cloneCombatState(state);
+  const defBefore = gBefore.combat!.units[actorIdx];
+  const defAfter = gAfter.combat!.units[actorIdx];
+  defAfter.guard = true;
+  let maxIncomingBefore = 0;
+  let maxIncomingAfter = 0;
+  for (let i = 0; i < c0.units.length; i++) {
+    const u0 = c0.units[i];
+    if (u0.side !== 1 || u0.count <= 0 || u0.acted) continue;
+    const hitBefore = blowBetween(gBefore, gBefore.combat!.units[i], defBefore);
+    const hitAfter = blowBetween(gAfter, gAfter.combat!.units[i], defAfter);
+    if (hitBefore > maxIncomingBefore) maxIncomingBefore = hitBefore;
+    if (hitAfter > maxIncomingAfter) maxIncomingAfter = hitAfter;
+  }
+  const damageSavedMax = Math.max(0, maxIncomingBefore - maxIncomingAfter);
+  const baseTag = `Schutzstellung (−${BRACE_SPEC.damageReductionPct} % Schaden, +${BRACE_SPEC.retaliationBonusPct} % Gegenschlag, immun gegen Flanke & Rückstoß)`;
+  const summaryDe =
+    maxIncomingBefore > 0
+      ? `${baseTag}; max. Treffer ${maxIncomingBefore} → ${maxIncomingAfter} (spart bis ${damageSavedMax} LP)`
+      : baseTag;
+  return {
+    allowed: true,
+    reasonDe: null,
+    actorIdx,
+    nextActorIdx,
+    roundAfter,
+    threatsRemaining,
+    damageReductionPct: BRACE_SPEC.damageReductionPct,
+    retaliationBonusPct: BRACE_SPEC.retaliationBonusPct,
+    blocksFlanking: BRACE_SPEC.blocksFlanking,
+    blocksKnockback: BRACE_SPEC.blocksKnockback,
+    maxIncomingBefore,
+    maxIncomingAfter,
+    damageSavedMax,
+    summaryDe,
+  };
 }
 
 function reorderRemaining(c: Combat) {
