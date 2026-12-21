@@ -6577,10 +6577,13 @@ export function closeTown(state: Game): Game {
   return g;
 }
 
+export const HERO_BASE_START_MANA = 20;
+export const HERO_BASE_START_SPELLS: readonly SpellId[] = ["bolt", "haste", "ward"];
+
 export const BUILD_PREVIEW_SPEC = {
   minDiscountedCost: 1,
   spireHeroAttackBonus: 2,
-  spireBaseMaxMana: 12,
+  spireBaseMaxMana: 24,
   watchSightRadius: 4,
   baseTownSightRadius: 2,
   citadelGrowthMul: 1.5,
@@ -6755,7 +6758,7 @@ export function buildPreview(state: Game, id: BuildingId): BuildPreviewResult | 
   const heroAttackDelta = pa.hero.attack - pb.hero.attack;
   const maxManaDelta = maxManaOf(pa.hero) - maxManaOf(pb.hero);
   const manaAfter = pa.hero.mana ?? 0;
-  const unlocksSpellbook = (pb.hero.spells?.length ?? 0) === 0 && (pa.hero.spells?.length ?? 0) > 0;
+  const unlocksSpellbook = (pb.hero.spells?.length ?? 0) < SPELL_IDS.length && (pa.hero.spells?.length ?? 0) === SPELL_IDS.length;
   const researchRateDelta = researchRateOf(after, side) - researchRateOf(state, side);
   const sightRadiusDelta = townSight(afterTown) - townSight(town);
 
@@ -10559,6 +10562,9 @@ export function newGame(
     worn: {},
     spent: [],
     trail: false,
+    mana: HERO_BASE_START_MANA,
+    maxMana: HERO_BASE_START_MANA,
+    spells: [...HERO_BASE_START_SPELLS],
     army: [{ unitId: "pike", count: 14 }],
   });
   const seen: [boolean[], boolean[]] = [
@@ -12692,8 +12698,8 @@ function applyHeroConfig(game: Game, playerIdx: 0 | 1, cfg: HeroConfig, isCoopMo
     h.maxMp += f.mpBonus;
     h.mp = h.maxMp;
     if (f.manaBonus > 0) {
-      h.maxMana = (h.maxMana ?? 20) + f.manaBonus;
-      h.mana = h.maxMana;
+      h.maxMana = (h.maxMana ?? HERO_BASE_START_MANA) + f.manaBonus;
+      h.mana = maxManaOf(h);
     }
     h.army = f.startArmy.map((s) => ({ ...s }));
     if (f.startSpells?.length) {
@@ -12718,8 +12724,8 @@ function applyHeroConfig(game: Game, playerIdx: 0 | 1, cfg: HeroConfig, isCoopMo
     if (cfg.origin === "warlord") {
       atkDelta += 2;
     } else if (cfg.origin === "runemage") {
-      h.maxMana = (h.maxMana ?? 20) + 10;
-      h.mana = h.maxMana;
+      h.maxMana = (h.maxMana ?? HERO_BASE_START_MANA) + 10;
+      h.mana = maxManaOf(h);
       h.spells = Array.from(new Set([...(h.spells ?? []), "bolt", "bless", "psy_mind_rend", "psy_aegis"])) as SpellId[];
     } else if (cfg.origin === "treasurer") {
       // Koop-Schutz gegen Tag-1-Gold-Pooling: Schatzmeister auf +600 Gold im Koop deckeln

@@ -162,6 +162,8 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       targetKey: act.targetIdx !== null ? `u-${act.targetIdx}` : null,
       kind: act.kind,
       ranged: act.ranged,
+      actorUnitId: props.combat.units[act.actorIdx]?.unitId,
+      spellId: act.spellId,
       isCritOrKill: Boolean(act.crit || act.killedAll || act.killed > 0),
     });
   }, [props.activeAnim, props.combat.lastAction]);

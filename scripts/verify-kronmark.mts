@@ -602,7 +602,7 @@ function totalHp(u: Combatant) {
   const opened = openTown(g);
   const builtSpire = build(opened, "spire");
   const hero = builtSpire.players[0].hero;
-  check("Magie: Magierturm schaltet Zauberbuch & 12/12 Mana frei", (hero.spells?.length ?? 0) === Object.keys(SPELLS).length && hero.maxMana === 12 && hero.mana === 12, `spells=${hero.spells?.length}, mana=${hero.mana}/${hero.maxMana}`);
+  check("Magie: Magierturm schaltet volles Zauberbuch & 24/24 Mana frei", (hero.spells?.length ?? 0) === Object.keys(SPELLS).length && hero.maxMana === 24 && hero.mana === 24, `spells=${hero.spells?.length}, mana=${hero.mana}/${hero.maxMana}`);
 
   // Combat with Haste, Slow, Bolt, Bless + 1/round + preview=strike
   const gSpell = structuredClone(builtSpire);
@@ -617,7 +617,7 @@ function totalHp(u: Combatant) {
   const initAfterHaste = initiative(afterHaste.combat!.units[0]);
   const manaAfterHaste = afterHaste.players[0].hero.mana!;
   const secondSpellSameRound = castSpell(afterHaste, "slow", 1);
-  check("Magie: Eile erhöht Initiative (+2) & sperrt 2. Spruch in derselben Runde", initAfterHaste === UNITS.rider.speed + 2 && manaAfterHaste === 12 - SPELLS.haste.cost && secondSpellSameRound.players[0].hero.mana === manaAfterHaste);
+  check("Magie: Eile erhöht Initiative (+2) & sperrt 2. Spruch in derselben Runde", initAfterHaste === UNITS.rider.speed + 2 && manaAfterHaste === 24 - SPELLS.haste.cost && secondSpellSameRound.players[0].hero.mana === manaAfterHaste);
 
   // Slow on enemy unit 1 -> -2 init (min 1)
   const afterSlow = castSpell(gSpell, "slow", 1);
@@ -10376,7 +10376,7 @@ function totalHp(u: Combatant) {
     "Bau-Vorschau: BUILD_PREVIEW_SPEC, Determinismus & Immutabilität",
     BUILD_PREVIEW_SPEC.minDiscountedCost === 1 &&
       BUILD_PREVIEW_SPEC.spireHeroAttackBonus === 2 &&
-      BUILD_PREVIEW_SPEC.spireBaseMaxMana === 12 &&
+      BUILD_PREVIEW_SPEC.spireBaseMaxMana === 24 &&
       BUILD_PREVIEW_SPEC.watchSightRadius === 4 &&
       BUILD_PREVIEW_SPEC.baseTownSightRadius === 2 &&
       BUILD_PREVIEW_SPEC.citadelGrowthMul === 1.5 &&
@@ -10441,11 +10441,11 @@ function totalHp(u: Combatant) {
   const pSpire = buildPreview(gSpire, "spire")!;
   const aSpire = build(gSpire, "spire");
   check(
-    "Bau-Vorschau = build (Magierturm: +2 Angriff, Zauberbuch 12 Mana, +1 Forschung/Tag)",
+    "Bau-Vorschau = build (Magierturm: +2 Angriff, Zauberbuch 24 Mana, +1 Forschung/Tag)",
     pSpire.allowed &&
       pSpire.heroAttackDelta === 2 &&
       aSpire.players[0].hero.attack - gSpire.players[0].hero.attack === 2 &&
-      pSpire.maxManaDelta === 12 &&
+      pSpire.maxManaDelta === 4 &&
       pSpire.manaAfter === (aSpire.players[0].hero.mana ?? 0) &&
       pSpire.unlocksSpellbook === true &&
       pSpire.researchRateDelta === 1 &&
@@ -11917,5 +11917,41 @@ function totalHp(u: Combatant) {
   );
 }
 
+
+// ── HoMM III/IV Tag-1 Helden-Mana, Start-Zauberbuch & spellPreview === castSpell Parität ──
+{
+  const factions = ["crown", "ash", "wild", "ironpact"] as const;
+  const origins = ["warlord", "runemage", "treasurer", "pathfinder"] as const;
+  let allOk = true;
+  let detail = "";
+  for (const faction of factions) {
+    for (const origin of origins) {
+      const g = newGame(7, "foe", 36, "kronmark", { faction, origin, solo: true });
+      const h = g.players[0].hero;
+      const cap = maxManaOf(h);
+      const hasCore = Boolean(h.spells?.includes("bolt") && h.spells?.includes("haste") && h.spells?.includes("ward"));
+      if ((h.mana ?? 0) < 20 || cap < 20 || h.mana !== cap || !hasCore) {
+        allOk = false;
+        detail = `${faction}/${origin}: mana=${h.mana}/${cap}, spells=${h.spells?.join(",")}`;
+        break;
+      }
+    }
+    if (!allOk) break;
+  }
+  check("HoMM Tag-1 Mana: Alle 16 Fraktion×Herkunft-Kombos starten mit >=20 vollem Mana & 3+ Kampfzaubern", allOk, detail);
+
+  const g0 = newGame(9, "foe", 36, "kronmark", { faction: "crown", origin: "warlord", solo: true });
+  g0.mode = "combat";
+  g0.combat = makeCombat([makeUnit(0, "pike", 12), makeUnit(1, "wolf", 10)], [0, 1]);
+  const prevBolt = spellPreview(g0, "bolt", 1);
+  const hpBefore = totalHp(g0.combat.units[1]);
+  const afterBolt = castSpell(g0, "bolt", 1);
+  const actualDmg = hpBefore - totalHp(afterBolt.combat!.units[1]);
+  check(
+    "HoMM Tag-1 Zauber-Parität: spellPreview('bolt') === castSpell('bolt') inkl. Mana-Abzug",
+    Boolean(prevBolt) && prevBolt!.dmg === actualDmg && afterBolt.players[0].hero.mana === g0.players[0].hero.mana! - SPELLS.bolt.cost,
+    `preview=${prevBolt?.dmg}, actual=${actualDmg}, mana=${afterBolt.players[0].hero.mana}`
+  );
+}
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

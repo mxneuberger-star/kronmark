@@ -39,7 +39,7 @@ import {
   worldToGrid,
 } from "./arenaBuilder";
 import { resolveBiomeTheme3D } from "./biomeThemes";
-import { CombatVfxSystem } from "./combatVfx";
+import { CombatVfxSystem, type ProjectileKind } from "./combatVfx";
 import type { Faction9Id } from "../world/factions9";
 import {
   createKronmarkRenderer,
@@ -629,6 +629,8 @@ export class CombatArena3D {
     kind: "melee" | "ranged" | "ability" | "spell" | "wait" | "prop";
     isCritOrKill: boolean;
     ranged?: boolean;
+    actorUnitId?: string;
+    spellId?: string;
   }) {
     const actor = this.units.get(opts.actorKey);
     const target = opts.targetKey ? this.units.get(opts.targetKey) : undefined;
@@ -667,21 +669,46 @@ export class CombatArena3D {
         target.vfxHex,
         target.vfxSecondaryHex
       );
-      if (opts.kind === "spell") {
-        this.vfx.spawnSpellBurst(tx, ty, tz, 0xa855f7, 22);
+      const pKind: ProjectileKind =
+        opts.kind === "spell"
+          ? opts.spellId?.startsWith("psy_")
+            ? "psionic"
+            : opts.spellId === "bless" || opts.spellId === "shatter"
+              ? "fireball"
+              : "energy"
+          : opts.actorUnitId === "alchemist" || opts.actorUnitId === "wyrm"
+            ? "fireball"
+            : opts.actorUnitId === "inquisitor" || opts.actorUnitId === "automaton"
+              ? "energy"
+              : "arrow";
+      if (opts.kind === "spell" || pKind === "fireball") {
+        const burstHex = pKind === "fireball" ? 0xff6a1a : pKind === "psionic" ? 0xc084fc : 0x38bdf8;
+        this.vfx.spawnSpellBurst(tx, ty, tz, burstHex, pKind === "fireball" ? 30 : 22);
+        if (pKind === "psionic") this.vfx.spawnRiftFlash(tx, ty, tz, 0xc084fc, 1.8);
       }
       if (!this.reducedMotion) {
-        this.hitstopLeft = opts.isCritOrKill ? 0.055 : 0.032;
+        this.hitstopLeft = opts.isCritOrKill || pKind === "fireball" ? 0.052 : 0.032;
       }
     };
 
     if (opts.ranged || opts.kind === "ranged" || opts.kind === "spell") {
-      const projCol = opts.kind === "spell" ? 0xc084fc : actor?.facing === 1 ? 0x38bdf8 : 0xff6b35;
+      const projKind: ProjectileKind =
+        opts.kind === "spell"
+          ? opts.spellId?.startsWith("psy_")
+            ? "psionic"
+            : opts.spellId === "bless" || opts.spellId === "shatter"
+              ? "fireball"
+              : "energy"
+          : opts.actorUnitId === "alchemist" || opts.actorUnitId === "wyrm"
+            ? "fireball"
+            : opts.actorUnitId === "inquisitor" || opts.actorUnitId === "automaton"
+              ? "energy"
+              : "arrow";
       this.vfx.spawnProjectile(
-        new Vector3(ax, ay + 1.15, az),
+        new Vector3(ax, ay + 1.18, az),
         new Vector3(tx, ty + 0.95, tz),
-        projCol,
-        0.24,
+        projKind,
+        projKind === "energy" ? 0.19 : 0.28,
         applyImpact
       );
     } else {

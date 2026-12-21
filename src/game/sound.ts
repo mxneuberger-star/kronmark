@@ -18,6 +18,9 @@ export type SoundKind =
   | "kill"
   | "shatter"
   | "spell"
+  | "arrow"
+  | "fireball"
+  | "energy"
   | "wait"
   | "day"
   | "bloodmoon"
@@ -106,7 +109,7 @@ export type SoundKind =
 
 export const SOUND_KINDS: readonly SoundKind[] = [
   "click", "step", "build", "gold", "hit", "crit", "kill", "shatter",
-  "spell", "wait", "day", "bloodmoon", "victory", "forge", "well",
+  "spell", "arrow", "fireball", "energy", "wait", "day", "bloodmoon", "victory", "forge", "well",
   "watchtower", "decree", "council", "stance", "ward", "milestone",
   "morale", "drill", "wonder", "upgrade", "spec", "garrison", "setbonus",
   "season", "tribute", "provoke", "burn", "bleed",
@@ -445,6 +448,20 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 196, 0.22, v * 0.8, "sawtooth", 0, 277, 1350);
       tone(audio, 294, 0.28, v * 0.6, "triangle", 0.07, 415, 1900);
       noiseBurst(audio, 0.16, v * 0.35, "bandpass", 1600, 2.6, 0.03);
+      break;
+    case "arrow":
+      tone(audio, 240, 0.09, v * 0.8, "triangle", 0, 110, 1400);
+      noiseSweep(audio, 0.11, v * 0.55, "bandpass", 2800, 900, 2.4, 0.015, 0.008);
+      break;
+    case "fireball":
+      noiseSweep(audio, 0.24, v * 0.65, "lowpass", 180, 720, 1.4, 0, 0.02);
+      tone(audio, 130, 0.26, v * 0.9, "sawtooth", 0.06, 44, 620);
+      tone(audio, 82, 0.22, v * 0.85, "sine", 0.12, 34, 320);
+      break;
+    case "energy":
+      tone(audio, 1120, 0.14, v * 0.72, "sawtooth", 0, 320, 3200);
+      tone(audio, 540, 0.16, v * 0.55, "triangle", 0.02, 180, 2200);
+      noiseSweep(audio, 0.11, v * 0.4, "highpass", 2600, 1200, 1.8, 0.01, 0.005);
       break;
     case "ward":
       tone(audio, 185, 0.2, v * 0.75, "triangle", 0, 247, 1200);

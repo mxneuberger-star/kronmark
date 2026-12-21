@@ -1,6 +1,9 @@
 import {
   AdditiveBlending,
+  BoxGeometry,
   Color,
+  ConeGeometry,
+  CylinderGeometry,
   DodecahedronGeometry,
   DoubleSide,
   Group,
@@ -9,6 +12,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  OctahedronGeometry,
   PlaneGeometry,
   PointLight,
   RingGeometry,
@@ -30,13 +34,17 @@ interface SlashFx {
   expandRate: number;
 }
 
+export type ProjectileKind = "arrow" | "fireball" | "energy" | "psionic";
+
 interface ProjectileFx {
-  mesh: Mesh;
+  group: Group;
+  kind: ProjectileKind;
   start: Vector3;
   end: Vector3;
   arcH: number;
   t: number;
   dur: number;
+  trailAcc: number;
   onArrive?: () => void;
 }
 
@@ -68,7 +76,24 @@ export class CombatVfxSystem {
   private readonly projectiles: ProjectileFx[] = [];
   private readonly slashGeo = new RingGeometry(0.45, 0.92, 18, 1, -Math.PI * 0.45, Math.PI * 0.9);
   private readonly riftRingGeo = new RingGeometry(0.28, 0.56, 24);
-  private readonly projGeo = new SphereGeometry(0.16, 10, 8);
+  private readonly projGeo = new SphereGeometry(0.15, 10, 8);
+  private readonly fireHaloGeo = new SphereGeometry(0.28, 10, 8);
+  private readonly arrowShaftGeo = new CylinderGeometry(0.018, 0.018, 0.92, 6).rotateX(Math.PI / 2);
+  private readonly arrowTipGeo = new ConeGeometry(0.058, 0.22, 4).rotateX(Math.PI / 2);
+  private readonly arrowFletchGeo = new BoxGeometry(0.12, 0.012, 0.22);
+  private readonly energyCoreGeo = new CylinderGeometry(0.04, 0.04, 1.05, 6).rotateX(Math.PI / 2);
+  private readonly energyHaloGeo = new CylinderGeometry(0.088, 0.088, 0.92, 6).rotateX(Math.PI / 2);
+  private readonly psyShardGeo = new OctahedronGeometry(0.18, 0).scale(0.65, 0.65, 1.85);
+  private readonly arrowShaftMat = new MeshStandardMaterial({ color: 0x8b6239, roughness: 0.75, metalness: 0.1 });
+  private readonly arrowTipMat = new MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.85, emissive: 0x334155, emissiveIntensity: 0.35 });
+  private readonly arrowFletchMat = new MeshBasicMaterial({ color: 0xf1e6cf });
+  private readonly fireCoreMat = new MeshBasicMaterial({ color: 0xfff3b0 });
+  private readonly fireHaloMat = new MeshBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0.82, blending: AdditiveBlending, depthWrite: false });
+  private readonly energyCoreMat = new MeshBasicMaterial({ color: 0xe0faff });
+  private readonly energyHaloMat = new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.82, blending: AdditiveBlending, depthWrite: false });
+  private readonly psyCoreMat = new MeshBasicMaterial({ color: 0xf5d0fe });
+  private readonly psyHaloMat = new MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.82, blending: AdditiveBlending, depthWrite: false });
+  private readonly tmpNext = new Vector3();
 
   private readonly impactLight = new PointLight(0xff3322, 0, 9.5, 1.5);
   private impactLightLife = 0;
@@ -290,32 +315,80 @@ export class CombatVfxSystem {
     this.slashes.push({ mesh, life: 0.24, maxLife: 0.24, rotSpeed: 6.5 * facing, expandRate: 0.65 });
   }
 
-  /** Glowing 3D parabolic projectile (arrow/plasma bolt/arcane orb) with arrival callback. */
+  /** Weapon-accurate 3D projectile (arrow, fireball, energy bolt, psionic shard) using shared geometries/materials. */
   spawnProjectile(
     from: Vector3,
     to: Vector3,
-    colorHex: number,
+    kindOrColor: ProjectileKind | number,
     dur = 0.28,
     onArrive?: () => void
   ) {
-    const mat = new MeshBasicMaterial({
-      color: colorHex,
-      blending: AdditiveBlending,
-      transparent: true,
-      opacity: 0.96,
-    });
-    const mesh = new Mesh(this.projGeo, mat);
-    mesh.position.copy(from);
-    this.root.add(mesh);
+    const kind: ProjectileKind =
+      typeof kindOrColor === "string"
+        ? kindOrColor
+        : kindOrColor === 0xc084fc
+          ? "psionic"
+          : kindOrColor === 0xff6b35
+            ? "fireball"
+            : "energy";
+    const group = new Group();
+    if (kind === "arrow") {
+      group.add(new Mesh(this.arrowShaftGeo, this.arrowShaftMat));
+      const tip = new Mesh(this.arrowTipGeo, this.arrowTipMat);
+      tip.position.z = 0.52;
+      group.add(tip);
+      const f1 = new Mesh(this.arrowFletchGeo, this.arrowFletchMat);
+      f1.position.z = -0.36;
+      const f2 = new Mesh(this.arrowFletchGeo, this.arrowFletchMat);
+      f2.position.z = -0.36;
+      f2.rotation.z = Math.PI / 2;
+      group.add(f1, f2);
+    } else if (kind === "fireball") {
+      group.add(new Mesh(this.projGeo, this.fireCoreMat));
+      group.add(new Mesh(this.fireHaloGeo, this.fireHaloMat));
+    } else if (kind === "psionic") {
+      group.add(new Mesh(this.psyShardGeo, this.psyCoreMat));
+      const ring = new Mesh(this.riftRingGeo, this.psyHaloMat);
+      ring.scale.setScalar(0.55);
+      group.add(ring);
+    } else {
+      group.add(new Mesh(this.energyCoreGeo, this.energyCoreMat));
+      group.add(new Mesh(this.energyHaloGeo, this.energyHaloMat));
+    }
+    group.position.copy(from);
+    group.lookAt(to);
+    this.root.add(group);
+    const arcH = kind === "arrow" ? 1.55 : kind === "fireball" ? 1.1 : kind === "psionic" ? 0.55 : 0.22;
+    const baseDur = kind === "energy" ? 0.18 : kind === "arrow" ? 0.28 : 0.3;
     this.projectiles.push({
-      mesh,
+      group,
+      kind,
       start: from.clone(),
       end: to.clone(),
-      arcH: 1.35,
+      arcH,
       t: 0,
-      dur: Math.max(0.14, dur),
+      dur: Math.max(0.14, dur || baseDur),
+      trailAcc: 0,
       onArrive,
     });
+  }
+
+  private emitTrailSpark(x: number, y: number, z: number, colorHex: number, scale = 0.55) {
+    const idx = this.pCursor;
+    this.pCursor = (this.pCursor + 1) % MAX_PARTICLES;
+    this.pPos[idx * 3] = x + (Math.random() - 0.5) * 0.12;
+    this.pPos[idx * 3 + 1] = y + (Math.random() - 0.5) * 0.12;
+    this.pPos[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.12;
+    this.pVel[idx * 3] = (Math.random() - 0.5) * 0.8;
+    this.pVel[idx * 3 + 1] = 0.6 + Math.random() * 0.9;
+    this.pVel[idx * 3 + 2] = (Math.random() - 0.5) * 0.8;
+    this.pScale[idx] = scale;
+    this.pMaxLife[idx] = 0.24;
+    this.pLife[idx] = 0.24;
+    this.pGravity[idx] = 2.2;
+    this.tmpColor.setHex(colorHex);
+    this.particles.setColorAt(idx, this.tmpColor);
+    if (this.particles.instanceColor) this.particles.instanceColor.needsUpdate = true;
   }
 
   /** Generic elemental/arcane burst (spells, prop explosions). */
@@ -400,20 +473,31 @@ export class CombatVfxSystem {
       (s.mesh.material as MeshBasicMaterial).opacity = p * 0.92;
     }
 
-    // 3. Projectiles
+    // 3. Projectiles (tangent-oriented flight + pooled trail sparks)
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       pr.t += dt / pr.dur;
       if (pr.t >= 1) {
-        this.root.remove(pr.mesh);
-        (pr.mesh.material as MeshBasicMaterial).dispose();
+        this.root.remove(pr.group);
         pr.onArrive?.();
         this.projectiles.splice(i, 1);
         continue;
       }
       const k = pr.t;
-      pr.mesh.position.lerpVectors(pr.start, pr.end, k);
-      pr.mesh.position.y += Math.sin(k * Math.PI) * pr.arcH;
+      pr.group.position.lerpVectors(pr.start, pr.end, k);
+      pr.group.position.y += Math.sin(k * Math.PI) * pr.arcH;
+      const kNext = Math.min(1, k + 0.04);
+      this.tmpNext.lerpVectors(pr.start, pr.end, kNext);
+      this.tmpNext.y += Math.sin(kNext * Math.PI) * pr.arcH;
+      pr.group.lookAt(this.tmpNext);
+      if (pr.kind === "fireball" || pr.kind === "energy" || pr.kind === "psionic") {
+        pr.trailAcc += dt;
+        if (pr.trailAcc >= 0.022) {
+          pr.trailAcc = 0;
+          const col = pr.kind === "fireball" ? 0xff7b24 : pr.kind === "psionic" ? 0xc084fc : 0x38bdf8;
+          this.emitTrailSpark(pr.group.position.x, pr.group.position.y, pr.group.position.z, col, pr.kind === "fireball" ? 0.72 : 0.48);
+        }
+      }
     }
 
     // 4. Impact light & shake damping
@@ -442,8 +526,23 @@ export class CombatVfxSystem {
     this.slashGeo.dispose();
     this.riftRingGeo.dispose();
     this.projGeo.dispose();
+    this.fireHaloGeo.dispose();
+    this.arrowShaftGeo.dispose();
+    this.arrowTipGeo.dispose();
+    this.arrowFletchGeo.dispose();
+    this.energyCoreGeo.dispose();
+    this.energyHaloGeo.dispose();
+    this.psyShardGeo.dispose();
+    this.arrowShaftMat.dispose();
+    this.arrowTipMat.dispose();
+    this.arrowFletchMat.dispose();
+    this.fireCoreMat.dispose();
+    this.fireHaloMat.dispose();
+    this.energyCoreMat.dispose();
+    this.energyHaloMat.dispose();
+    this.psyCoreMat.dispose();
+    this.psyHaloMat.dispose();
     for (const s of this.slashes) (s.mesh.material as MeshBasicMaterial).dispose();
-    for (const p of this.projectiles) (p.mesh.material as MeshBasicMaterial).dispose();
     this.slashes.length = 0;
     this.projectiles.length = 0;
   }

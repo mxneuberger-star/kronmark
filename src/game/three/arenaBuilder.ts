@@ -291,7 +291,7 @@ export function buildArenaEnvironment3D(
   root.add(
     new LineSegments(
       gridGeo,
-      new LineBasicMaterial({ color: 0xd9c28a, transparent: true, opacity: 0.11 })
+      new LineBasicMaterial({ color: 0xe2c888, transparent: true, opacity: 0.28 })
     )
   );
 

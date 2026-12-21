@@ -166,115 +166,14 @@ function addShadowMesh(m: Mesh, parent: Group): Mesh {
  * (local rig space y = 1.32..2.44 so feet remain strictly at y = 0).
  */
 export function createFactionSilhouetteAttachment(
-  style: SilhouetteStyle9,
-  primaryHex: number,
-  accentHex: number,
-  metalness: number,
-  roughness: number
+  _style: SilhouetteStyle9,
+  _primaryHex: number,
+  _accentHex: number,
+  _metalness: number,
+  _roughness: number
 ): Group {
-  const g = getGeo();
   const group = new Group();
   group.name = "faction9-silhouette";
-
-  const armorMat = new MeshStandardMaterial({
-    color: primaryHex,
-    metalness: Math.min(0.95, metalness + 0.06),
-    roughness: Math.max(0.16, roughness - 0.05),
-    envMapIntensity: 1.5,
-  });
-  const trimMat = new MeshStandardMaterial({
-    color: accentHex,
-    metalness: 0.78,
-    roughness: 0.28,
-    emissive: accentHex,
-    emissiveIntensity: 0.35,
-    envMapIntensity: 1.6,
-  });
-  const glowMat = new MeshStandardMaterial({
-    color: accentHex,
-    emissive: accentHex,
-    emissiveIntensity: 2.35,
-    roughness: 0.16,
-    metalness: 0.15,
-  });
-
-  const put = (
-    geo: Mesh["geometry"],
-    mat: MeshStandardMaterial,
-    p: [number, number, number],
-    s: [number, number, number],
-    r?: [number, number, number],
-    shadow = true
-  ) => {
-    const m = new Mesh(geo, mat);
-    m.position.set(p[0], p[1], p[2]);
-    m.scale.set(s[0], s[1], s[2]);
-    if (r) m.rotation.set(r[0], r[1], r[2]);
-    if (shadow) addShadowMesh(m, group);
-    else group.add(m);
-  };
-
-  if (style === "imperial_crest") {
-    for (const s of [-1, 1]) {
-      put(g.pauldron, armorMat, [s * 0.36, 1.66, -0.02], [1.18, 0.9, 1.12], [0, 0, -s * 0.38]);
-      put(g.horn, trimMat, [s * 0.44, 1.76, -0.06], [0.55, 0.42, 0.55], [0, 0, -s * 0.52]);
-    }
-    put(g.shortShaft, trimMat, [0, 1.98, -0.22], [0.7, 0.62, 0.7]);
-    put(g.orb, glowMat, [0, 2.36, -0.22], [0.55, 0.85, 0.55], undefined, false);
-  } else if (style === "psionic_conduit") {
-    put(g.orb, armorMat, [0, 1.72, -0.26], [0.9, 1.45, 0.75]);
-    for (const s of [-1, 1]) {
-      put(g.shortShaft, armorMat, [s * 0.32, 1.96, -0.24], [0.6, 0.56, 0.6], [0, 0, -s * 0.48]);
-      put(g.orb, glowMat, [s * 0.48, 2.22, -0.24], [0.58, 0.58, 0.58], undefined, false);
-    }
-    put(g.runeRing, glowMat, [0, 2.08, -0.28], [0.65, 0.65, 0.65], undefined, false);
-  } else if (style === "steam_pauldron") {
-    put(g.barrel, armorMat, [0, 1.32, -0.28], [0.75, 0.68, 0.56]);
-    for (const s of [-1, 1]) {
-      put(g.shortShaft, trimMat, [s * 0.24, 1.96, -0.26], [1.15, 0.68, 1.15], [0, 0, -s * 0.16]);
-      put(g.orb, glowMat, [s * 0.29, 2.34, -0.26], [0.52, 0.42, 0.52], undefined, false);
-      put(g.pauldron, trimMat, [s * 0.39, 1.66, 0], [1.25, 0.92, 1.15], [0, 0, -s * 0.32]);
-    }
-  } else if (style === "feral_trophies") {
-    put(g.pauldron, armorMat, [0, 1.64, -0.06], [2.1, 0.72, 1.35]);
-    for (const s of [-1, 1]) {
-      put(g.horn, trimMat, [s * 0.38, 1.88, -0.1], [0.55, 0.68, 0.55], [-0.22, 0, -s * 0.58]);
-      put(g.horn, trimMat, [s * 0.24, 1.96, -0.2], [0.45, 0.52, 0.45], [-0.35, 0, -s * 0.26]);
-    }
-  } else if (style === "neon_visor") {
-    put(g.runeRing, armorMat, [0, 1.72, -0.02], [0.76, 0.76, 1.4], [Math.PI / 2, 0, 0]);
-    put(g.visor, glowMat, [0, 2.02, 0.17], [1.35, 1.18, 1.15], undefined, false);
-    for (const s of [-1, 1]) {
-      put(g.shortShaft, armorMat, [s * 0.22, 2.18, -0.14], [0.42, 0.48, 0.42], [0, 0, -s * 0.22]);
-      put(g.orb, glowMat, [s * 0.28, 2.44, -0.14], [0.36, 0.36, 0.36], undefined, false);
-    }
-  } else if (style === "zealot_halo") {
-    put(g.runeRing, armorMat, [0, 2.05, -0.22], [0.86, 0.86, 0.86]);
-    for (let i = 0; i < 7; i++) {
-      const a = -0.47 + (i / 6) * 4.08;
-      put(g.horn, trimMat, [Math.cos(a) * 0.42, 2.05 + Math.sin(a) * 0.42, -0.22], [0.34, 0.36, 0.34], [0, 0, a - Math.PI / 2]);
-    }
-    put(g.orb, glowMat, [0, 1.72, -0.24], [0.42, 0.65, 0.42], undefined, false);
-  } else if (style === "chitin_spines") {
-    for (let i = 0; i < 6; i++) {
-      const s = i % 2 === 0 ? -1 : 1;
-      const t = i >> 1;
-      put(g.horn, armorMat, [s * (0.18 + t * 0.11), 1.72 + (2 - t) * 0.14, -0.2 - t * 0.04], [1.05 - t * 0.14, 1.45 - t * 0.18, 1.05 - t * 0.14], [-0.52 - t * 0.12, 0, -s * (0.34 + t * 0.24)]);
-      if (t < 2) put(g.orb, glowMat, [s * (0.15 + t * 0.1), 1.66 + (1 - t) * 0.18, -0.24], [0.36, 0.28, 0.36], undefined, false);
-    }
-  } else if (style === "spore_growths") {
-    for (const [px, py, pz, sc] of [[-0.32, 1.76, -0.14, 0.92], [0.34, 1.82, -0.16, 1.05], [-0.14, 1.98, -0.26, 0.78], [0.16, 1.62, -0.28, 0.85], [0, 2.08, -0.24, 0.68]]) {
-      put(g.pauldron, armorMat, [px, py, pz], [sc * 0.95, sc * 0.58, sc * 0.95], [-0.35, px * 1.4, -px * 0.6]);
-      put(g.orb, glowMat, [px, py - 0.05, pz + 0.04], [sc * 0.46, sc * 0.46, sc * 0.46], undefined, false);
-    }
-  } else {
-    put(g.orb, glowMat, [0, 2.18, -0.26], [0.55, 0.95, 0.55], undefined, false);
-    for (let i = 0; i < 5; i++) {
-      const a = -0.35 + (i / 4) * 3.84;
-      put(g.orb, armorMat, [Math.cos(a) * 0.46, 1.96 + Math.sin(a) * 0.42, -0.26], [0.42, 0.88, 0.36], [0.18, i * 0.5, a - Math.PI / 2]);
-    }
-  }
-
   return group;
 }
 

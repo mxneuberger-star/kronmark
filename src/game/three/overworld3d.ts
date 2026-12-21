@@ -801,7 +801,7 @@ export class Overworld3DEngine {
 
     this.scene = new Scene();
     this.scene.background = new Color(0x0a0f1c);
-    this.scene.fog = new FogExp2(0x0d1322, 0.0088);
+    this.scene.fog = new FogExp2(0x0d1322, 0.0066);
     if (this.cfg.useEnvIbl) {
       this.scene.environment = getGrimdarkEnvMap(renderer);
       applyNightSkyEnvironment(this.scene, renderer);
@@ -818,7 +818,7 @@ export class Overworld3DEngine {
     );
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new DirectionalLight(0xffdca0, this.cfg.useEnvIbl ? 2.95 : 3.25);
+    this.keyLight = new DirectionalLight(0xf6dca8, this.cfg.useEnvIbl ? 3.15 : 3.45);
     this.keyLight.castShadow = this.cfg.shadows;
     if (this.cfg.shadows) {
       this.keyLight.shadow.mapSize.set(this.cfg.shadowMapSize, this.cfg.shadowMapSize);
