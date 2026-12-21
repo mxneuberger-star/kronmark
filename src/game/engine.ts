@@ -1442,7 +1442,7 @@ export function unitHealth(
   prog?: Pick<Stack, "unitId" | "xp" | "rank" | "evolution"> | null,
 ): number {
   let hp = UNITS[unitId].health;
-  if (upgraded) hp = Math.round(hp * 1.2);
+  if (upgraded) hp = Math.round(hp * UPGRADE_PREVIEW_SPEC.hpMultiplier);
   if (branch) hp = Math.round(hp * UNIT_BRANCHES[unitId][branch].hpMult);
   if (prog) {
     const bonusPct = getStackProgression(prog).hpBonusPct;
@@ -1931,8 +1931,8 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const owner = heroForSide(g, att.side);
   const overchargedPhysAtk = !opts?.isRetaliation && heroHasOvercharge(owner) && !(opts?.abilityMult && opts.abilityMult !== 1) ? OVERCHARGE_SPEC.physicalAtkBonus : 0;
   const psyWillPenalty = (att.psyWillBroken ?? 0) > 0 ? PSY_SPEC.shatterWillAtkPenalty : 0;
-  const a = Math.max(0, A.attack + (att.upgraded ? 2 : 0) + (attB?.atk ?? 0) + attProg.atkBonus + atkBonus + weekAtk + overchargedPhysAtk - psyWillPenalty);
-  const d = Math.max(0, D.defense + (def.upgraded ? 2 : 0) + (defB?.def ?? 0) + defProg.defBonus + defBonus + terrainDef + weekDef);
+  const a = Math.max(0, A.attack + (att.upgraded ? UPGRADE_PREVIEW_SPEC.attackBonus : 0) + (attB?.atk ?? 0) + attProg.atkBonus + atkBonus + weekAtk + overchargedPhysAtk - psyWillPenalty);
+  const d = Math.max(0, D.defense + (def.upgraded ? UPGRADE_PREVIEW_SPEC.defenseBonus : 0) + (defB?.def ?? 0) + defProg.defBonus + defBonus + terrainDef + weekDef);
   let factor = a >= d ? 1 + 0.05 * (a - d) : 1 / (1 + 0.05 * (d - a));
   factor = Math.max(0.3, Math.min(5, factor));
   let heroPct = 1;
@@ -2036,7 +2036,7 @@ export function power(army: Stack[]) {
   for (const s of army) {
     if (s.count <= 0) continue;
     const u = UNITS[s.unitId];
-    n += s.count * (u.min + u.max) * (u.attack + u.defense + (s.upgraded ? 4 : 0));
+    n += s.count * (u.min + u.max) * (u.attack + u.defense + (s.upgraded ? UPGRADE_PREVIEW_SPEC.powerStatBonus : 0));
   }
   return Math.round(n / 10);
 }
@@ -7013,16 +7013,221 @@ export function drillStack(state: Game, unitId: UnitId): Game {
   return g;
 }
 
+export const UPGRADE_PREVIEW_SPEC = {
+  goldCostFactor: 0.45,
+  minGoldPerUnit: 25,
+  fallbackUnitGold: 80,
+  oreUnitsPerStep: 6,
+  minOre: 1,
+  crystalCost: 1,
+  crystalUnits: ["rider", "wyrm"] as readonly UnitId[],
+  attackBonus: 2,
+  defenseBonus: 2,
+  hpMultiplier: 1.2,
+  hpBonusPct: 20,
+  powerStatBonus: 4,
+} as const;
+
+export type UpgradePreviewStatus =
+  | "ready"
+  | "building_missing"
+  | "not_in_army"
+  | "already_upgraded"
+  | "cannot_afford";
+
+export interface UpgradePreviewResult {
+  allowed: boolean;
+  status: UpgradePreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  unitId: UnitId;
+  unitNameBefore: string;
+  unitNameAfter: string;
+  requiredBuildingId: BuildingId | null;
+  requiredBuildingName: string | null;
+  stackCount: number;
+  cost: Partial<Record<ResKey, number>>;
+  missingResources: Partial<Record<ResKey, number>>;
+  resourcesAfter: Record<ResKey, number>;
+  attackBefore: number;
+  attackAfter: number;
+  attackDelta: number;
+  defenseBefore: number;
+  defenseAfter: number;
+  defenseDelta: number;
+  hpBefore: number;
+  hpAfter: number;
+  hpDelta: number;
+  armyPowerBefore: number;
+  armyPowerAfter: number;
+  armyPowerDelta: number;
+  unlocksBranchChoice: boolean;
+  summaryDe: string;
+}
+
+/** Single Source of Truth für Aufwertungskosten einer Einheit (genutzt von upgradeStack und upgradePreview). */
 export function upgradeCost(unitId: UnitId, count: number): Partial<Record<ResKey, number>> {
-  const n = Math.max(1, count);
-  const baseGold = Math.max(25, Math.round((UNITS[unitId].cost.gold ?? 80) * 0.45));
-  const cost: Partial<Record<ResKey, number>> = { gold: baseGold * n, ore: Math.max(1, Math.ceil(n / 6)) };
-  if (unitId === "rider" || unitId === "wyrm") cost.crystal = 1;
+  const n = Math.max(1, Number.isFinite(count) ? Math.floor(count) : 1);
+  const baseGold = Math.max(
+    UPGRADE_PREVIEW_SPEC.minGoldPerUnit,
+    Math.round((UNITS[unitId].cost.gold ?? UPGRADE_PREVIEW_SPEC.fallbackUnitGold) * UPGRADE_PREVIEW_SPEC.goldCostFactor),
+  );
+  const cost: Partial<Record<ResKey, number>> = {
+    gold: baseGold * n,
+    ore: Math.max(UPGRADE_PREVIEW_SPEC.minOre, Math.ceil(n / UPGRADE_PREVIEW_SPEC.oreUnitsPerStep)),
+  };
+  if (UPGRADE_PREVIEW_SPEC.crystalUnits.includes(unitId)) {
+    cost.crystal = UPGRADE_PREVIEW_SPEC.crystalCost;
+  }
   return cost;
 }
 
+/** Deterministische, pure Vorschau für upgradeStack(state, unitId) in der 3D-Festung. Single Source of Truth: simuliert upgradeStack() auf einer Kopie und garantiert 100 % Parität (upgradePreview() === upgradeStack()). */
+export function upgradePreview(state: Game, unitId: UnitId): UpgradePreviewResult | null {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
+  const def = UNITS[unitId];
+  if (!def) return null;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+
+  const side = state.turn;
+  const p0 = state.players[side];
+  const res = p0.resources;
+  const armyBefore = p0.hero.army;
+  const existingStack = armyBefore.find((s) => s.unitId === unitId && s.count > 0) ?? null;
+  const requiredBuilding = BUILDINGS.find((b) => b.recruits === unitId) ?? null;
+  const requiredBuildingId: BuildingId | null = requiredBuilding ? requiredBuilding.id : null;
+  const requiredBuildingName: string | null = requiredBuilding ? requiredBuilding.name : null;
+
+  const unitNameBefore = unitLabel(unitId, existingStack?.upgraded, existingStack?.branch);
+  const unitNameAfter = unitLabel(unitId, true, existingStack?.branch);
+  const stackCount = existingStack?.count ?? 0;
+  const cost: Partial<Record<ResKey, number>> = existingStack ? upgradeCost(unitId, stackCount) : {};
+
+  const missingResources: Partial<Record<ResKey, number>> = {};
+  if (existingStack && !existingStack.upgraded && (!requiredBuilding || town.buildings.includes(requiredBuilding.id))) {
+    for (const [k, v] of Object.entries(cost) as Array<[ResKey, number]>) {
+      const have = res[k] ?? 0;
+      if (have < v) missingResources[k] = v - have;
+    }
+  }
+
+  const baseAttack = def.attack + (existingStack?.upgraded ? UPGRADE_PREVIEW_SPEC.attackBonus : 0);
+  const baseDefense = def.defense + (existingStack?.upgraded ? UPGRADE_PREVIEW_SPEC.defenseBonus : 0);
+  const baseHp = unitHealth(unitId, existingStack?.upgraded, existingStack?.branch, existingStack);
+  const armyPowerBefore = power(armyBefore);
+
+  let status: UpgradePreviewStatus = "ready";
+  let reasonDe: string | null = null;
+  if (requiredBuilding && !town.buildings.includes(requiredBuilding.id)) {
+    status = "building_missing";
+    reasonDe = `Für die Aufwertung fehlt noch ${requiredBuilding.name}.`;
+  } else if (!existingStack) {
+    status = "not_in_army";
+    reasonDe = "Dieser Haufen steht nicht im Heer.";
+  } else if (existingStack.upgraded) {
+    status = "already_upgraded";
+    reasonDe = `${unitLabel(unitId, true)} ist bereits aufgewertet.`;
+  } else if (!canPay(res, cost)) {
+    status = "cannot_afford";
+    reasonDe = "Nicht genug Mittel für die Aufwertung.";
+  }
+
+  if (status !== "ready") {
+    let summaryDe = `${unitNameBefore}: ${reasonDe}`;
+    if (status === "building_missing" && requiredBuilding) {
+      summaryDe = `${unitNameBefore}: Benötigt ${requiredBuilding.name}.`;
+    } else if (status === "cannot_afford") {
+      const missStr = (Object.entries(missingResources) as Array<[ResKey, number]>)
+        .map(([k, v]) => `${v} ${RES_LABEL[k]}`)
+        .join(", ");
+      summaryDe = `${stackCount}× ${unitNameBefore} -> ${unitNameAfter}: Fehlt ${missStr}.`;
+    }
+    return {
+      allowed: false,
+      status,
+      reasonDe,
+      townId: town.id,
+      townName: town.name,
+      unitId,
+      unitNameBefore,
+      unitNameAfter,
+      requiredBuildingId,
+      requiredBuildingName,
+      stackCount,
+      cost,
+      missingResources,
+      resourcesAfter: { ...res },
+      attackBefore: baseAttack,
+      attackAfter: baseAttack,
+      attackDelta: 0,
+      defenseBefore: baseDefense,
+      defenseAfter: baseDefense,
+      defenseDelta: 0,
+      hpBefore: baseHp,
+      hpAfter: baseHp,
+      hpDelta: 0,
+      armyPowerBefore,
+      armyPowerAfter: armyPowerBefore,
+      armyPowerDelta: 0,
+      unlocksBranchChoice: false,
+      summaryDe,
+    };
+  }
+
+  const after = upgradeStack(state, unitId);
+  const afterArmy = after.players[side].hero.army;
+  const afterStack = afterArmy.find((s) => s.unitId === unitId && s.count > 0)!;
+  const attackAfter = def.attack + (afterStack.upgraded ? UPGRADE_PREVIEW_SPEC.attackBonus : 0);
+  const defenseAfter = def.defense + (afterStack.upgraded ? UPGRADE_PREVIEW_SPEC.defenseBonus : 0);
+  const hpAfter = unitHealth(unitId, afterStack.upgraded, afterStack.branch, afterStack);
+  const armyPowerAfter = power(afterArmy);
+  const armyPowerDelta = armyPowerAfter - armyPowerBefore;
+  const unlocksBranchChoice = Boolean(UNIT_BRANCHES[unitId]) && !afterStack.branch;
+
+  const summaryParts: string[] = [
+    `${stackCount}× ${unitNameBefore} -> ${unitNameAfter}`,
+    `+${attackAfter - baseAttack} Ang, +${defenseAfter - baseDefense} Vert, +${hpAfter - baseHp} LP`,
+    `Kampfkraft +${armyPowerDelta}`,
+  ];
+  if (unlocksBranchChoice) summaryParts.push("schaltet Fraktions-Pfad frei");
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    unitId,
+    unitNameBefore,
+    unitNameAfter,
+    requiredBuildingId,
+    requiredBuildingName,
+    stackCount,
+    cost,
+    missingResources: {},
+    resourcesAfter: { ...after.players[side].resources },
+    attackBefore: baseAttack,
+    attackAfter,
+    attackDelta: attackAfter - baseAttack,
+    defenseBefore: baseDefense,
+    defenseAfter,
+    defenseDelta: defenseAfter - baseDefense,
+    hpBefore: baseHp,
+    hpAfter,
+    hpDelta: hpAfter - baseHp,
+    armyPowerBefore,
+    armyPowerAfter,
+    armyPowerDelta,
+    unlocksBranchChoice,
+    summaryDe: summaryParts.join(" · "),
+  };
+}
+
 export function upgradeStack(state: Game, unitId: UnitId): Game {
-  if (state.mode !== "town" || state.focusTown == null) return state;
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
+  if (!UNITS[unitId]) return state;
   const town = state.towns.find((t) => t.id === state.focusTown);
   if (!town || town.owner !== state.turn || !nearTown(state, town)) return state;
   const built = BUILDINGS.find((b) => b.recruits === unitId);
@@ -7038,7 +7243,7 @@ export function upgradeStack(state: Game, unitId: UnitId): Game {
   pay(p.resources, cost);
   const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
   st.upgraded = true;
-  const msg = `${UNITS[unitId].name} aufgewertet zu ${UNITS[unitId].upgradedName} (+2 Ang, +2 Vert, +20 % LP).`;
+  const msg = `${UNITS[unitId].name} aufgewertet zu ${UNITS[unitId].upgradedName} (+${UPGRADE_PREVIEW_SPEC.attackBonus} Ang, +${UPGRADE_PREVIEW_SPEC.defenseBonus} Vert, +${UPGRADE_PREVIEW_SPEC.hpBonusPct} % LP).`;
   pushLog(g, msg);
   g.chronicle = [`Tag ${g.day}: ${p.name} wertet ${st.count}× ${UNITS[unitId].upgradedName} auf.`, ...(g.chronicle ?? [])].slice(0, 60);
   return g;

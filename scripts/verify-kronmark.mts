@@ -102,6 +102,8 @@ import {
   drillStack,
   upgradeStack,
   upgradeCost,
+  UPGRADE_PREVIEW_SPEC,
+  upgradePreview,
   spellPreview,
   regionAt,
   DIFFICULTIES,
@@ -10824,6 +10826,225 @@ function totalHp(u: Combatant) {
   check(
     "Rekrutierungs-Vorschau: 100 % kronmark-v2 Save/Load-Parität",
     g10Reloaded != null && JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
+  );
+}
+
+
+// ── Deterministische Truppen-Aufwertungs-Vorschau (UPGRADE_PREVIEW_SPEC & upgradePreview) ──
+{
+  const makeUpgradeTownState = (seed: number): Game => {
+    const g = newGame(seed, "foe", 36, "kronmark");
+    g.mode = "map";
+    const t = g.towns.find((x) => x.owner === 0)!;
+    g.players[0].hero.x = t.x;
+    g.players[0].hero.y = t.y;
+    g.players[0].resources = { gold: 9000, wood: 40, ore: 40, crystal: 20, gems: 20 };
+    return openTown(g);
+  };
+  const hasEmoji = (s: string) => /\p{Extended_Pictographic}/u.test(s);
+
+  // 1. Standard-Aufwertung (pike): 100 % Parität upgradePreview() === upgradeStack()
+  const g1 = makeUpgradeTownState(4401);
+  const t1 = g1.towns.find((t) => t.id === g1.focusTown)!;
+  if (!t1.buildings.includes("barracks")) t1.buildings.push("barracks");
+  g1.players[0].hero.army = [{ unitId: "pike", count: 8 }];
+  const p1 = upgradePreview(g1, "pike")!;
+  const a1 = upgradeStack(g1, "pike");
+  const expectedCost1 = upgradeCost("pike", 8);
+  const afterStack1 = a1.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  check(
+    "Aufwertungs-Vorschau = upgradeStack (Standard-Einheit pike: Kosten, Werte, Kampfkraft, Pfad)",
+    p1 != null &&
+      p1.allowed &&
+      p1.status === "ready" &&
+      p1.reasonDe === null &&
+      p1.requiredBuildingId === "barracks" &&
+      p1.stackCount === 8 &&
+      JSON.stringify(p1.cost) === JSON.stringify(expectedCost1) &&
+      JSON.stringify(p1.resourcesAfter) === JSON.stringify(a1.players[0].resources) &&
+      afterStack1.upgraded === true &&
+      p1.attackDelta === UPGRADE_PREVIEW_SPEC.attackBonus &&
+      p1.defenseDelta === UPGRADE_PREVIEW_SPEC.defenseBonus &&
+      p1.hpAfter === Math.round(p1.hpBefore * UPGRADE_PREVIEW_SPEC.hpMultiplier) &&
+      p1.hpDelta === p1.hpAfter - p1.hpBefore &&
+      p1.armyPowerAfter === power(a1.players[0].hero.army) &&
+      p1.armyPowerDelta > 0 &&
+      p1.unlocksBranchChoice === true &&
+      !hasEmoji(p1.summaryDe),
+    JSON.stringify({ cost: p1?.cost, hp: [p1?.hpBefore, p1?.hpAfter], pwr: p1?.armyPowerDelta }),
+  );
+
+  // 2. Kristall-Einheit (rider) + Erz-Skalierung (ceil(count / 6)) & 100 % Parität
+  const g2 = makeUpgradeTownState(4402);
+  const t2 = g2.towns.find((t) => t.id === g2.focusTown)!;
+  if (!t2.buildings.includes("stable")) t2.buildings.push("stable");
+  g2.players[0].hero.army = [{ unitId: "rider", count: 13 }];
+  const p2 = upgradePreview(g2, "rider")!;
+  const a2 = upgradeStack(g2, "rider");
+  check(
+    "Aufwertungs-Vorschau = upgradeStack (Kristall-Einheit rider, 13× -> 3 Erz + 1 Kristall)",
+    p2 != null &&
+      p2.allowed &&
+      p2.cost.ore === Math.ceil(13 / UPGRADE_PREVIEW_SPEC.oreUnitsPerStep) &&
+      p2.cost.crystal === UPGRADE_PREVIEW_SPEC.crystalCost &&
+      JSON.stringify(p2.resourcesAfter) === JSON.stringify(a2.players[0].resources) &&
+      p2.armyPowerAfter === power(a2.players[0].hero.army) &&
+      !hasEmoji(p2.summaryDe),
+    JSON.stringify({ cost: p2?.cost }),
+  );
+
+  // 3. Spezial-Einheit ohne Basis-Gebäude (automaton): requiredBuildingId === null & Parität
+  const g3 = makeUpgradeTownState(4403);
+  g3.players[0].hero.army = [{ unitId: "automaton", count: 4 }];
+  const p3 = upgradePreview(g3, "automaton")!;
+  const a3 = upgradeStack(g3, "automaton");
+  check(
+    "Aufwertungs-Vorschau = upgradeStack (Spezial-Einheit automaton ohne Basis-Gebäude)",
+    p3 != null &&
+      p3.allowed &&
+      p3.requiredBuildingId === null &&
+      p3.requiredBuildingName === null &&
+      JSON.stringify(p3.resourcesAfter) === JSON.stringify(a3.players[0].resources) &&
+      a3.players[0].hero.army[0].upgraded === true &&
+      p3.armyPowerAfter === power(a3.players[0].hero.army),
+    JSON.stringify({ req: p3?.requiredBuildingId, allowed: p3?.allowed }),
+  );
+
+  // 4. Veteranen-Progression: hpBefore/hpAfter berücksichtigen Stack-XP/Rang exakt
+  const g4 = makeUpgradeTownState(4404);
+  const t4 = g4.towns.find((t) => t.id === g4.focusTown)!;
+  if (!t4.buildings.includes("barracks")) t4.buildings.push("barracks");
+  g4.players[0].hero.army = [{ unitId: "pike", count: 6, xp: 600, rank: 4 }];
+  const p4Fresh = upgradePreview({ ...g4, players: [{ ...g4.players[0], hero: { ...g4.players[0].hero, army: [{ unitId: "pike", count: 6 }] } }, g4.players[1]] }, "pike")!;
+  const p4Vet = upgradePreview(g4, "pike")!;
+  check(
+    "Aufwertungs-Vorschau: Veteranen-Rang fließt exakt in hpBefore/hpAfter ein",
+    p4Vet.allowed &&
+      p4Vet.hpBefore > p4Fresh.hpBefore &&
+      p4Vet.hpAfter > p4Fresh.hpAfter &&
+      p4Vet.hpDelta > 0,
+    JSON.stringify({ fresh: [p4Fresh.hpBefore, p4Fresh.hpAfter], vet: [p4Vet.hpBefore, p4Vet.hpAfter] }),
+  );
+
+  // 5. Sperrgrund building_missing: exakte Parität mit upgradeStack().note
+  const g5 = makeUpgradeTownState(4405);
+  const t5 = g5.towns.find((t) => t.id === g5.focusTown)!;
+  t5.buildings = ["hall"];
+  g5.players[0].hero.army = [{ unitId: "rider", count: 5 }];
+  const p5 = upgradePreview(g5, "rider")!;
+  const a5 = upgradeStack(g5, "rider");
+  check(
+    "Aufwertungs-Vorschau = upgradeStack (Sperrgrund building_missing)",
+    !p5.allowed &&
+      p5.status === "building_missing" &&
+      p5.reasonDe === a5.note &&
+      p5.requiredBuildingId === "stable" &&
+      p5.requiredBuildingName !== null &&
+      p5.stackCount === 5 &&
+      p5.armyPowerDelta === 0 &&
+      JSON.stringify(p5.resourcesAfter) === JSON.stringify(g5.players[0].resources) &&
+      !hasEmoji(p5.summaryDe),
+    JSON.stringify({ status: p5.status, reason: p5.reasonDe, note: a5.note }),
+  );
+
+  // 6. Sperrgrund not_in_army: exakte Parität mit upgradeStack().note
+  const g6 = makeUpgradeTownState(4406);
+  const t6 = g6.towns.find((t) => t.id === g6.focusTown)!;
+  if (!t6.buildings.includes("barracks")) t6.buildings.push("barracks");
+  g6.players[0].hero.army = [{ unitId: "bow", count: 4 }];
+  const p6 = upgradePreview(g6, "pike")!;
+  const a6 = upgradeStack(g6, "pike");
+  check(
+    "Aufwertungs-Vorschau = upgradeStack (Sperrgrund not_in_army)",
+    !p6.allowed &&
+      p6.status === "not_in_army" &&
+      p6.reasonDe === a6.note &&
+      p6.stackCount === 0 &&
+      Object.keys(p6.cost).length === 0 &&
+      !hasEmoji(p6.summaryDe),
+    JSON.stringify({ status: p6.status, reason: p6.reasonDe, note: a6.note }),
+  );
+
+  // 7. Sperrgrund already_upgraded: exakte Parität mit upgradeStack().note
+  const g7 = makeUpgradeTownState(4407);
+  const t7 = g7.towns.find((t) => t.id === g7.focusTown)!;
+  if (!t7.buildings.includes("barracks")) t7.buildings.push("barracks");
+  g7.players[0].hero.army = [{ unitId: "pike", count: 6, upgraded: true }];
+  const p7 = upgradePreview(g7, "pike")!;
+  const a7 = upgradeStack(g7, "pike");
+  check(
+    "Aufwertungs-Vorschau = upgradeStack (Sperrgrund already_upgraded)",
+    !p7.allowed &&
+      p7.status === "already_upgraded" &&
+      p7.reasonDe === a7.note &&
+      p7.attackDelta === 0 &&
+      p7.defenseDelta === 0 &&
+      p7.hpDelta === 0 &&
+      p7.unlocksBranchChoice === false &&
+      !hasEmoji(p7.summaryDe),
+    JSON.stringify({ status: p7.status, reason: p7.reasonDe, note: a7.note }),
+  );
+
+  // 8. Sperrgrund cannot_afford: exakte missingResources (Gold, Erz, Kristall) & Parität
+  const g8 = makeUpgradeTownState(4408);
+  const t8 = g8.towns.find((t) => t.id === g8.focusTown)!;
+  if (!t8.buildings.includes("stable")) t8.buildings.push("stable");
+  g8.players[0].hero.army = [{ unitId: "rider", count: 7 }];
+  const need8 = upgradeCost("rider", 7);
+  g8.players[0].resources = { gold: (need8.gold ?? 100) - 50, wood: 0, ore: 1, crystal: 0, gems: 0 };
+  const p8 = upgradePreview(g8, "rider")!;
+  const a8 = upgradeStack(g8, "rider");
+  check(
+    "Aufwertungs-Vorschau = upgradeStack (Sperrgrund cannot_afford mit exakten Fehlressourcen)",
+    !p8.allowed &&
+      p8.status === "cannot_afford" &&
+      p8.reasonDe === a8.note &&
+      p8.missingResources.gold === 50 &&
+      p8.missingResources.ore === (need8.ore ?? 2) - 1 &&
+      p8.missingResources.crystal === 1 &&
+      JSON.stringify(p8.resourcesAfter) === JSON.stringify(g8.players[0].resources) &&
+      !hasEmoji(p8.summaryDe),
+    JSON.stringify({ miss: p8.missingResources, sum: p8.summaryDe }),
+  );
+
+  // 9. Ungültige Kontexte -> null & Winner-Guard-Parität bei upgradeStack
+  const g9 = makeUpgradeTownState(4409);
+  const t9 = g9.towns.find((t) => t.id === g9.focusTown)!;
+  if (!t9.buildings.includes("barracks")) t9.buildings.push("barracks");
+  g9.players[0].hero.army = [{ unitId: "pike", count: 5 }];
+  const g9Map = { ...g9, mode: "map" as const };
+  const g9NoFocus = { ...g9, focusTown: null };
+  const g9Won = { ...g9, winner: 0 as const };
+  const a9Won = upgradeStack(g9Won, "pike");
+  check(
+    "Aufwertungs-Vorschau: Ungültige Kontexte -> null & Winner-Guard in upgradeStack",
+    upgradePreview(g9Map, "pike") === null &&
+      upgradePreview(g9NoFocus, "pike") === null &&
+      upgradePreview(g9Won, "pike") === null &&
+      a9Won === g9Won,
+  );
+
+  // 10. Pure / Nebeneffektfreiheit & kronmark-v2 Save/Load-Parität
+  const g10 = makeUpgradeTownState(4410);
+  const t10 = g10.towns.find((t) => t.id === g10.focusTown)!;
+  if (!t10.buildings.includes("barracks")) t10.buildings.push("barracks");
+  g10.players[0].hero.army = [{ unitId: "pike", count: 6 }];
+  const snapBefore = JSON.stringify({
+    res: g10.players[0].resources,
+    army: g10.players[0].hero.army,
+  });
+  const pBeforeSave = upgradePreview(g10, "pike")!;
+  const snapAfter = JSON.stringify({
+    res: g10.players[0].resources,
+    army: g10.players[0].hero.army,
+  });
+  const g10Reloaded = importSaveJson(exportSaveJson(g10))!;
+  const pAfterSave = upgradePreview(g10Reloaded, "pike")!;
+  check(
+    "Aufwertungs-Vorschau: 100 % pure & kronmark-v2 Save/Load-Parität",
+    snapBefore === snapAfter &&
+      g10Reloaded != null &&
+      JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
   );
 }
 
