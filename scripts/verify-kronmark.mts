@@ -29,6 +29,9 @@ import {
   BRACE_SPEC,
   brace,
   bracePreview,
+  RELIC_INVOKE_SPEC,
+  relicPreview,
+  heroSight,
   activeUnit,
   aiStrike,
   aiEvaluateTarget,
@@ -9638,6 +9641,189 @@ function totalHp(u: Combatant) {
   // 3. Außerhalb des Kampfes -> null
   const gMap = startMapGame();
   check("Schutzstellungs-Vorschau: außerhalb des Kampfes null", bracePreview(gMap) === null);
+}
+
+// Reliquien-Vorschau: relicPreview() === invokeRelic() (Karte, Festung & Gefecht)
+{
+  const hasEmoji = (s: string) => /[\u{1F300}-\u{1FAFF}]/u.test(s);
+
+  // 1. Feld-Reliquien: Fernglas, Kassenbuch, Stiefel (mit/ohne Pfadkunde) & Prioritäts-Fallback
+  const gGlass = startMapGame();
+  gGlass.players[0].hero.worn = { relic: "glass" };
+  gGlass.players[0].hero.skills = { scouting: 1 };
+  gGlass.players[0].hero.spent = [];
+  const snapGlass = JSON.stringify(gGlass);
+  const pGlass = relicPreview(gGlass)!;
+  const aGlass = invokeRelic(gGlass);
+  let actualRevealed = 0;
+  for (let i = 0; i < aGlass.seen[0].length; i++) {
+    if (!gGlass.seen[0][i] && aGlass.seen[0][i]) actualRevealed++;
+  }
+  check(
+    "Reliquien-Vorschau: pure (Zustand unverändert) & deterministisch",
+    JSON.stringify(gGlass) === snapGlass && JSON.stringify(relicPreview(gGlass)) === JSON.stringify(pGlass),
+  );
+  check(
+    "Reliquien-Vorschau = invokeRelic (Fernglas: Sichtradius, aufgedeckte Felder, keine Emojis)",
+    pGlass.allowed &&
+      pGlass.reasonDe === null &&
+      pGlass.scope === "field" &&
+      pGlass.item === "glass" &&
+      pGlass.combatEffect === null &&
+      pGlass.sightRadius === heroSight(gGlass, 0) + RELIC_INVOKE_SPEC.glassSightBonus &&
+      pGlass.tilesRevealed === actualRevealed &&
+      aGlass.players[0].hero.spent.includes("glass") &&
+      !hasEmoji(pGlass.summaryDe),
+    JSON.stringify(pGlass),
+  );
+
+  const gLedger = startMapGame();
+  gLedger.players[0].hero.worn = { relic: "ledger" };
+  gLedger.players[0].hero.skills = { estates: 2 };
+  gLedger.players[0].hero.spent = [];
+  const goldBefore = gLedger.players[0].resources.gold;
+  const pLedger = relicPreview(gLedger)!;
+  const aLedger = invokeRelic(gLedger);
+  check(
+    "Reliquien-Vorschau = invokeRelic (Feldkasse: exaktes Sofortgold = 150 * Rang)",
+    pLedger.allowed &&
+      pLedger.item === "ledger" &&
+      pLedger.goldGain === RELIC_INVOKE_SPEC.ledgerGoldPerRank * 2 &&
+      aLedger.players[0].resources.gold - goldBefore === pLedger.goldGain &&
+      !hasEmoji(pLedger.summaryDe),
+    JSON.stringify(pLedger),
+  );
+
+  const gBoots = startMapGame();
+  gBoots.players[0].hero.worn = { relic: "glass", boots: "boots" };
+  gBoots.players[0].hero.skills = { scouting: 1, logistics: 1, pathfinding: 1 };
+  gBoots.players[0].hero.spent = ["glass"];
+  gBoots.players[0].hero.mp = 2;
+  gBoots.players[0].hero.trail = false;
+  const pBoots = relicPreview(gBoots)!;
+  const aBoots = invokeRelic(gBoots);
+  check(
+    "Reliquien-Vorschau = invokeRelic (Stiefel-Fallback + Pfadkunde-Sandbonus)",
+    pBoots.allowed &&
+      pBoots.item === "boots" &&
+      pBoots.mpGain === RELIC_INVOKE_SPEC.bootsMpGain &&
+      aBoots.players[0].hero.mp - gBoots.players[0].hero.mp === pBoots.mpGain &&
+      pBoots.trailGranted === true &&
+      aBoots.players[0].hero.trail === true &&
+      !hasEmoji(pBoots.summaryDe),
+    JSON.stringify(pBoots),
+  );
+
+  // 2. Feld-Sperrgründe: 100 % Parität zu invokeRelic().note
+  const gFieldNoRelic = startMapGame();
+  gFieldNoRelic.players[0].hero.worn = {};
+  const gFieldNoScout = startMapGame();
+  gFieldNoScout.players[0].hero.worn = { relic: "glass" };
+  gFieldNoScout.players[0].hero.skills = {};
+  const gFieldSpentLedger = startMapGame();
+  gFieldSpentLedger.players[0].hero.worn = { relic: "ledger" };
+  gFieldSpentLedger.players[0].hero.skills = { estates: 1 };
+  gFieldSpentLedger.players[0].hero.spent = ["ledger"];
+  const gFieldNoLog = startMapGame();
+  gFieldNoLog.players[0].hero.worn = { boots: "boots" };
+  gFieldNoLog.players[0].hero.skills = {};
+  const gFieldCombatRelic = startMapGame();
+  gFieldCombatRelic.players[0].hero.worn = { relic: "string" };
+  const fieldCases = [gFieldNoRelic, gFieldNoScout, gFieldSpentLedger, gFieldNoLog, gFieldCombatRelic];
+  const fieldBlocksOk = fieldCases.every((gCase) => {
+    const pr = relicPreview(gCase)!;
+    const ac = invokeRelic(gCase);
+    return !pr.allowed && pr.scope === "field" && pr.reasonDe === ac.note && !hasEmoji(pr.summaryDe);
+  });
+  check("Reliquien-Vorschau = invokeRelic (alle 5 Feld-Sperrgründe mit identischer Meldung)", fieldBlocksOk);
+
+  // 3. Gefechts-Reliquien: Bogensehne (Salve), Sturmfahne (Ansturm), Glücksklee (Erzwingen)
+  const makeRelicCombat = (relic: "string" | "banner" | "clover" | "glass" | undefined, unitId: "bow" | "pike", skill: Record<string, number>) => {
+    const g = startMapGame();
+    g.players[0].hero.worn = relic ? { relic } : {};
+    g.players[0].hero.skills = skill;
+    g.mode = "combat";
+    g.combat = makeCombat([makeUnit(0, unitId, 12), makeUnit(1, "wolf", 12)], [0, 1]);
+    return g;
+  };
+
+  const gVolley = makeRelicCombat("string", "bow", { archery: 1 });
+  const pVolley = relicPreview(gVolley)!;
+  const aVolley = invokeRelic(gVolley);
+  const preVolleyHit = preview(gVolley, 1)!.hit;
+  const postVolleyHit = preview(aVolley, 1)!.hit;
+  check(
+    "Reliquien-Vorschau = invokeRelic (Bogensehne/Salve: +50 %, Bloßlegen, exakter Schadensgewinn)",
+    pVolley.allowed &&
+      pVolley.scope === "combat" &&
+      pVolley.item === "string" &&
+      pVolley.combatEffect === "volley" &&
+      pVolley.damageBonusPct === RELIC_INVOKE_SPEC.volleyDamageBonusPct &&
+      pVolley.appliesExposed === true &&
+      pVolley.suppressesRetaliation === false &&
+      pVolley.bestHitBefore === preVolleyHit &&
+      pVolley.bestHitAfter === postVolleyHit &&
+      pVolley.maxDamageGain === Math.max(0, postVolleyHit - preVolleyHit) &&
+      aVolley.combat!.volley &&
+      aVolley.combat!.relicUsed &&
+      !hasEmoji(pVolley.summaryDe),
+    JSON.stringify(pVolley),
+  );
+
+  const gBanner = makeRelicCombat("banner", "pike", { offense: 1 });
+  const pBanner = relicPreview(gBanner)!;
+  const aBanner = invokeRelic(gBanner);
+  check(
+    "Reliquien-Vorschau = invokeRelic (Sturmfahne/Ansturm: +40 %, kein Gegenschlag, Schadensgewinn)",
+    pBanner.allowed &&
+      pBanner.item === "banner" &&
+      pBanner.combatEffect === "bannerStrike" &&
+      pBanner.damageBonusPct === RELIC_INVOKE_SPEC.bannerDamageBonusPct &&
+      pBanner.appliesExposed === false &&
+      pBanner.suppressesRetaliation === true &&
+      pBanner.bestHitAfter > pBanner.bestHitBefore &&
+      aBanner.combat!.bannerStrike &&
+      aBanner.combat!.relicUsed &&
+      !hasEmoji(pBanner.summaryDe),
+    JSON.stringify(pBanner),
+  );
+
+  const gClover = makeRelicCombat("clover", "pike", { luck: 1 });
+  const pClover = relicPreview(gClover)!;
+  const aClover = invokeRelic(gClover);
+  check(
+    "Reliquien-Vorschau = invokeRelic (Glücksklee/Erzwingen: 1.5x Glück, exakte Parität)",
+    pClover.allowed &&
+      pClover.item === "clover" &&
+      pClover.combatEffect === "sureLuck" &&
+      pClover.damageBonusPct === RELIC_INVOKE_SPEC.sureLuckBonusPct &&
+      pClover.bestHitAfter >= pClover.bestHitBefore &&
+      aClover.combat!.sureLuck &&
+      aClover.combat!.relicUsed &&
+      !hasEmoji(pClover.summaryDe),
+    JSON.stringify(pClover),
+  );
+
+  // 4. Gefechts-Sperrgründe: 100 % Parität zu invokeRelic().note
+  const gCNoRelic = makeRelicCombat(undefined, "pike", {});
+  const gCFoeTurn = makeRelicCombat("clover", "pike", { luck: 1 });
+  gCFoeTurn.combat!.order = [1, 0];
+  const gCUsed = makeRelicCombat("clover", "pike", { luck: 1 });
+  gCUsed.combat!.relicUsed = true;
+  const gCWrongUnit = makeRelicCombat("string", "pike", { archery: 1 });
+  const gCNoSkill = makeRelicCombat("banner", "pike", {});
+  const gCFieldRelic = makeRelicCombat("glass", "pike", { scouting: 1 });
+  const combatBlocksOk = [gCNoRelic, gCFoeTurn, gCUsed, gCWrongUnit, gCNoSkill, gCFieldRelic].every((gCase) => {
+    const pr = relicPreview(gCase)!;
+    const ac = invokeRelic(gCase);
+    return !pr.allowed && pr.scope === "combat" && pr.reasonDe === ac.note && pr.combatEffect === null && !hasEmoji(pr.summaryDe);
+  });
+  check("Reliquien-Vorschau = invokeRelic (alle 6 Gefechts-Sperrgründe mit identischer Meldung)", combatBlocksOk);
+
+  // 5. Außerhalb Karte/Festung/Kampf -> null
+  const gTitle = startMapGame();
+  gTitle.mode = "title";
+  check("Reliquien-Vorschau: im Titelbildschirm null", relicPreview(gTitle) === null);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

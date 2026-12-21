@@ -1765,7 +1765,7 @@ function heroForSide(g: Game, side: 0 | 1): Hero | null {
 }
 
 function luckMult(g: Game, h: Hero, att: Combatant, def: Combatant) {
-  if (g.combat?.sureLuck && att.side === 0) return 1.5;
+  if (g.combat?.sureLuck && att.side === 0) return RELIC_INVOKE_SPEC.sureLuckMult;
   let ranks = rank(h, "luck");
   if (h.worn?.relic === "clover") ranks += 1;
   if (ranks <= 0 || !g.combat) return 1;
@@ -1942,12 +1942,12 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     if (A.ranged) {
       heroPct += 0.15 * rank(owner, "archery");
       if (owner.worn?.relic === "string" && rank(owner, "archery") >= 1) heroPct += 0.15;
-      if (g.combat?.volley && att.side === 0) heroPct += 0.5;
+      if (g.combat?.volley && att.side === 0) heroPct += RELIC_INVOKE_SPEC.volleyDamageBonus;
     }
     if (att.unitId === "pike" && owner.worn?.relic === "banner") {
       heroPct += 0.25;
       if (rank(owner, "offense") >= 1) heroPct += 0.1;
-      if (g.combat?.bannerStrike && att.side === 0) heroPct += 0.4;
+      if (g.combat?.bannerStrike && att.side === 0) heroPct += RELIC_INVOKE_SPEC.bannerDamageBonus;
     }
     if (att.guard) heroPct += BRACE_SPEC.retaliationBonus;
   }
@@ -4403,7 +4403,7 @@ export function gearLines(h: Hero): GearLine[] {
     const live = rank(h, "estates") >= 1 && !h.spent?.includes("ledger");
     lines.push({
       name: "Feldkasse",
-      line: live ? `Einmal ${150 * rank(h, "estates")} Gold sofort.` : h.spent?.includes("ledger") ? "Die Kasse war heute schon offen." : "Kassenbuch zahlt erst mit Güter.",
+      line: live ? `Einmal ${RELIC_INVOKE_SPEC.ledgerGoldPerRank * rank(h, "estates")} Gold sofort.` : h.spent?.includes("ledger") ? "Die Kasse war heute schon offen." : "Kassenbuch zahlt erst mit Güter.",
       live,
     });
   }
@@ -4432,6 +4432,71 @@ function noted(state: Game, note: string) {
   return g;
 }
 
+export const RELIC_INVOKE_SPEC = {
+  /** Fernglas: zusätzlicher Sichtweiten-Bonus über heroSight() hinaus (+3 Felder). */
+  glassSightBonus: 3,
+  /** Kassenbuch (Feldkasse): Sofortgold pro Rang in Güter (150 Gold/Rang). */
+  ledgerGoldPerRank: 150,
+  /** Stiefel (Eilmarsch): sofortige Bewegungspunkte (+4 MP). */
+  bootsMpGain: 4,
+  /** Stiefel (Eilmarsch): Überkapazität über moveOf(hero) hinaus (+6 MP). */
+  bootsMpOvercap: 6,
+  /** Bogensehne (Salve): Schadensbonus für den nächsten Fernkampfschuss (+0.5 = +50 %, legt Ziel bloß). */
+  volleyDamageBonus: 0.5,
+  /** Bogensehne (Salve): Schadensbonus in Prozent (50 %). */
+  volleyDamageBonusPct: 50,
+  /** Sturmfahne (Ansturm): Schadensbonus für den nächsten Piken-Angriff (+0.4 = +40 %, unterdrückt Gegenschlag). */
+  bannerDamageBonus: 0.4,
+  /** Sturmfahne (Ansturm): Schadensbonus in Prozent (40 %). */
+  bannerDamageBonusPct: 40,
+  /** Glücksklee (Erzwingen): garantierter Glücksmultiplikator für den nächsten Hieb (1.5 = +50 %). */
+  sureLuckMult: 1.5,
+  /** Glücksklee (Erzwingen): garantierter Glücksbonus in Prozent (50 %). */
+  sureLuckBonusPct: 50,
+} as const;
+
+export type RelicInvokeItem = ArtId | null;
+export type RelicCombatEffect = "volley" | "bannerStrike" | "sureLuck" | null;
+
+export interface RelicPreviewResult {
+  /** true, wenn invokeRelic() die Reliquie/Stiefel tatsächlich auslöst. */
+  allowed: boolean;
+  /** Knapper deutscher Sperrgrund (identisch zu g.note nach invokeRelic()), sonst null. */
+  reasonDe: string | null;
+  /** Wirkungsbereich: Karte/Festung ("field") oder Gefecht ("combat"). */
+  scope: "field" | "combat";
+  /** Betroffener Gegenstand ("glass" | "ledger" | "boots" | "string" | "banner" | "clover" | "ring" | null). */
+  item: RelicInvokeItem;
+  /** Kampfeffekt, der im Gefecht scharfgeschaltet wird (oder null auf Karte/gesperrt). */
+  combatEffect: RelicCombatEffect;
+  /** Im Gefecht: Index des aktiven Haufens (sonst -1). */
+  actorIdx: number;
+  /** Auf Karte (Fernglas): neuer Sichtradius (sonst 0). */
+  sightRadius: number;
+  /** Auf Karte (Fernglas): neu aufgedeckte Felder (sonst 0). */
+  tilesRevealed: number;
+  /** Auf Karte (Kassenbuch): sofortiges Gold (sonst 0). */
+  goldGain: number;
+  /** Auf Karte (Stiefel): tatsächlich gewonnene Bewegungspunkte (sonst 0). */
+  mpGain: number;
+  /** Auf Karte (Stiefel + Pfadkunde): Sand-Marschbonus aktiv bis Tagesende. */
+  trailGranted: boolean;
+  /** Im Gefecht: Schadensbonus in Prozent aus RELIC_INVOKE_SPEC (sonst 0). */
+  damageBonusPct: number;
+  /** Im Gefecht (Salve): legt das Ziel bloß. */
+  appliesExposed: boolean;
+  /** Im Gefecht (Ansturm): unterdrückt den feindlichen Gegenschlag. */
+  suppressesRetaliation: boolean;
+  /** Im Gefecht: höchster erwarteter Einzeltreffer des aktiven Haufens VOR Auslösung (via preview()). */
+  bestHitBefore: number;
+  /** Im Gefecht: höchster erwarteter Einzeltreffer des aktiven Haufens NACH Auslösung (via preview()). */
+  bestHitAfter: number;
+  /** Im Gefecht: maximaler Schadensgewinn auf ein lebendes Ziel (via preview()). */
+  maxDamageGain: number;
+  /** Knappe deutsche Zusammenfassung für Tooltip/HUD (ohne Emojis). */
+  summaryDe: string;
+}
+
 export function invokeRelic(state: Game): Game {
   const h0 = state.players[state.turn].hero;
   const relic = h0.worn?.relic;
@@ -4441,14 +4506,14 @@ export function invokeRelic(state: Game): Game {
       const g = cloneGame(state);
       const h = g.players[g.turn].hero;
       h.spent.push("glass");
-      paintSightFor(g, g.turn, h.x, h.y, heroSight(g, g.turn) + 3);
+      paintSightFor(g, g.turn, h.x, h.y, heroSight(g, g.turn) + RELIC_INVOKE_SPEC.glassSightBonus);
       g.note = "Das Fernglas öffnet den nächsten Ring.";
       return g;
     }
     if (relic === "ledger" && rank(h0, "estates") >= 1 && !h0.spent?.includes("ledger")) {
       const g = cloneGame(state);
       const h = g.players[g.turn].hero;
-      const gold = 150 * rank(h, "estates");
+      const gold = RELIC_INVOKE_SPEC.ledgerGoldPerRank * rank(h, "estates");
       h.spent.push("ledger");
       g.players[g.turn].resources.gold += gold;
       pushLog(g, `Feldkasse: ${gold} Gold.`);
@@ -4458,7 +4523,7 @@ export function invokeRelic(state: Game): Game {
       const g = cloneGame(state);
       const h = g.players[g.turn].hero;
       h.spent.push("boots");
-      h.mp = Math.min(moveOf(h) + 6, h.mp + 4);
+      h.mp = Math.min(moveOf(h) + RELIC_INVOKE_SPEC.bootsMpOvercap, h.mp + RELIC_INVOKE_SPEC.bootsMpGain);
       if (rank(h, "pathfinding") >= 1) h.trail = true;
       g.note = h.trail ? "Eilmarsch. Sand trägt bis zum Abend." : "Eilmarsch. Vier Punkte zurück.";
       return g;
@@ -4507,6 +4572,199 @@ export function invokeRelic(state: Game): Game {
     return g;
   }
   return noted(state, "Diese Reliquie wirkt auf der Karte.");
+}
+
+/** Deterministische, pure Vorschau für invokeRelic() (Karte, Festung & Gefecht). Single Source of Truth: simuliert invokeRelic() auf einer Kopie. Garantiert relicPreview() === invokeRelic(). */
+export function relicPreview(state: Game): RelicPreviewResult | null {
+  if (state.mode !== "map" && state.mode !== "town" && state.mode !== "combat") return null;
+  if (state.mode === "combat" && !state.combat) return null;
+
+  const after = invokeRelic(state);
+  const h0 = state.players[state.turn].hero;
+  const relic: RelicInvokeItem = h0.worn?.relic ?? null;
+  const hasBoots = h0.worn?.boots === "boots";
+
+  if (state.mode === "map" || state.mode === "town") {
+    const h1 = after.players[state.turn].hero;
+    const spentBefore = h0.spent ?? [];
+    const spentAfter = h1.spent ?? [];
+    const spentAdded = (spentAfter.find((id) => !spentBefore.includes(id)) ?? null) as RelicInvokeItem;
+    const allowed = spentAdded !== null;
+
+    if (!allowed) {
+      const item: RelicInvokeItem =
+        relic === "glass" ? "glass" : relic === "ledger" ? "ledger" : hasBoots ? "boots" : relic;
+      const reasonDe = after.note ?? "Reliquie nicht nutzbar.";
+      return {
+        allowed: false,
+        reasonDe,
+        scope: "field",
+        item,
+        combatEffect: null,
+        actorIdx: -1,
+        sightRadius: 0,
+        tilesRevealed: 0,
+        goldGain: 0,
+        mpGain: 0,
+        trailGranted: false,
+        damageBonusPct: 0,
+        appliesExposed: false,
+        suppressesRetaliation: false,
+        bestHitBefore: 0,
+        bestHitAfter: 0,
+        maxDamageGain: 0,
+        summaryDe: reasonDe,
+      };
+    }
+
+    let sightRadius = 0;
+    let tilesRevealed = 0;
+    let goldGain = 0;
+    let mpGain = 0;
+    let trailGranted = false;
+    let summaryDe = "";
+
+    if (spentAdded === "glass") {
+      sightRadius = heroSight(state, state.turn) + RELIC_INVOKE_SPEC.glassSightBonus;
+      const seenBefore = state.seen?.[state.turn];
+      const seenAfter = after.seen?.[state.turn];
+      if (seenBefore && seenAfter) {
+        for (let i = 0; i < seenAfter.length; i++) {
+          if (!seenBefore[i] && seenAfter[i]) tilesRevealed++;
+        }
+      }
+      summaryDe =
+        tilesRevealed > 0
+          ? `Fernglas: Sichtradius ${sightRadius} (+${tilesRevealed} neue Felder).`
+          : `Fernglas: Sichtradius ${sightRadius} (keine neuen Felder).`;
+    } else if (spentAdded === "ledger") {
+      goldGain = after.players[state.turn].resources.gold - state.players[state.turn].resources.gold;
+      summaryDe = `Feldkasse: +${goldGain} Gold sofort.`;
+    } else if (spentAdded === "boots") {
+      mpGain = h1.mp - h0.mp;
+      trailGranted = Boolean(h1.trail);
+      summaryDe = trailGranted
+        ? `Eilmarsch: +${mpGain} Marsch, Sand trägt bis zum Abend.`
+        : `Eilmarsch: +${mpGain} Marsch.`;
+    }
+
+    return {
+      allowed: true,
+      reasonDe: null,
+      scope: "field",
+      item: spentAdded,
+      combatEffect: null,
+      actorIdx: -1,
+      sightRadius,
+      tilesRevealed,
+      goldGain,
+      mpGain,
+      trailGranted,
+      damageBonusPct: 0,
+      appliesExposed: false,
+      suppressesRetaliation: false,
+      bestHitBefore: 0,
+      bestHitAfter: 0,
+      maxDamageGain: 0,
+      summaryDe,
+    };
+  }
+
+  // Gefechts-Vorschau
+  const c0 = state.combat!;
+  const c1 = after.combat!;
+  const att0 = activeUnit(c0);
+  const actorIdx = att0 ? c0.units.indexOf(att0) : -1;
+  const allowed = !c0.relicUsed && c1.relicUsed;
+
+  if (!allowed) {
+    const reasonDe = after.note ?? "Reliquie nicht nutzbar.";
+    return {
+      allowed: false,
+      reasonDe,
+      scope: "combat",
+      item: relic,
+      combatEffect: null,
+      actorIdx,
+      sightRadius: 0,
+      tilesRevealed: 0,
+      goldGain: 0,
+      mpGain: 0,
+      trailGranted: false,
+      damageBonusPct: 0,
+      appliesExposed: false,
+      suppressesRetaliation: false,
+      bestHitBefore: 0,
+      bestHitAfter: 0,
+      maxDamageGain: 0,
+      summaryDe: reasonDe,
+    };
+  }
+
+  const combatEffect: RelicCombatEffect =
+    c1.volley && !c0.volley
+      ? "volley"
+      : c1.bannerStrike && !c0.bannerStrike
+        ? "bannerStrike"
+        : c1.sureLuck && !c0.sureLuck
+          ? "sureLuck"
+          : null;
+
+  const damageBonusPct =
+    combatEffect === "volley"
+      ? RELIC_INVOKE_SPEC.volleyDamageBonusPct
+      : combatEffect === "bannerStrike"
+        ? RELIC_INVOKE_SPEC.bannerDamageBonusPct
+        : combatEffect === "sureLuck"
+          ? RELIC_INVOKE_SPEC.sureLuckBonusPct
+          : 0;
+
+  const appliesExposed = combatEffect === "volley";
+  const suppressesRetaliation = combatEffect === "bannerStrike";
+
+  let bestHitBefore = 0;
+  let bestHitAfter = 0;
+  let maxDamageGain = 0;
+  for (let i = 0; i < c0.units.length; i++) {
+    const u = c0.units[i];
+    if (u.side !== 1 || u.count <= 0) continue;
+    const pBefore = preview(state, i);
+    const pAfter = preview(after, i);
+    if (!pBefore || !pAfter) continue;
+    if (pBefore.hit > bestHitBefore) bestHitBefore = pBefore.hit;
+    if (pAfter.hit > bestHitAfter) bestHitAfter = pAfter.hit;
+    const gain = Math.max(0, pAfter.hit - pBefore.hit);
+    if (gain > maxDamageGain) maxDamageGain = gain;
+  }
+
+  const gainTag = maxDamageGain > 0 ? ` (bis +${maxDamageGain} Schaden)` : "";
+  const summaryDe =
+    combatEffect === "volley"
+      ? `Salve: +${damageBonusPct} % Fernschaden, legt Ziel bloß${gainTag}.`
+      : combatEffect === "bannerStrike"
+        ? `Ansturm: +${damageBonusPct} % Pikenschaden, kein Gegenschlag${gainTag}.`
+        : `Erzwingen: garantierter Glückstreffer (+${damageBonusPct} %)${gainTag}.`;
+
+  return {
+    allowed: true,
+    reasonDe: null,
+    scope: "combat",
+    item: relic,
+    combatEffect,
+    actorIdx,
+    sightRadius: 0,
+    tilesRevealed: 0,
+    goldGain: 0,
+    mpGain: 0,
+    trailGranted: false,
+    damageBonusPct,
+    appliesExposed,
+    suppressesRetaliation,
+    bestHitBefore,
+    bestHitAfter,
+    maxDamageGain,
+    summaryDe,
+  };
 }
 
 export const BRACE_SPEC = {
