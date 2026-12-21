@@ -13,6 +13,11 @@ import {
   BUILD_PREVIEW_SPEC,
   effectiveBuildingCost,
   buildPreview,
+  RECRUIT_PREVIEW_SPEC,
+  effectiveRecruitCost,
+  maxAffordableRecruitCount,
+  recruitPreview,
+  power,
   incomeOf,
   getSupplyRoutes,
   syncSupplyRoutes,
@@ -10546,6 +10551,279 @@ function totalHp(u: Combatant) {
   check(
     "Bau-Vorschau: 100 % kronmark-v2 Save/Load-Parität",
     gReloaded != null && JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
+  );
+}
+
+// --- Deterministische Rekrutierungs-Vorschau in der 3D-Festung (RECRUIT_PREVIEW_SPEC, effectiveRecruitCost, maxAffordableRecruitCount, recruitPreview === recruit) ---
+{
+  const hasEmoji = (s: string) => /\p{Extended_Pictographic}/u.test(s);
+  const makeRecruitTownState = (seed: number) => {
+    const g = newGame(seed, "foe", 36, "kronmark");
+    g.mode = "map";
+    const town = g.towns.find((t) => t.owner === 0)!;
+    g.players[0].hero.x = town.x;
+    g.players[0].hero.y = town.y;
+    g.players[0].resources = { gold: 6000, wood: 30, ore: 30, crystal: 15, gems: 15 };
+    return openTown(g);
+  };
+
+  // 1. Standard-Rekrutierung (Merge in bestehenden Stack) & 100 % Parität zu recruit()
+  const g1 = makeRecruitTownState(4301);
+  const t1 = g1.towns.find((t) => t.id === g1.focusTown)!;
+  t1.buildings.push("watch", "barracks");
+  t1.pool.pike = 8;
+  const p1 = recruitPreview(g1, "pike", 4)!;
+  const a1 = recruit(g1, "pike", 4);
+  const t1After = a1.towns.find((t) => t.id === t1.id)!;
+  const s1After = a1.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  check(
+    "Rekrutierungs-Vorschau = recruit (Merge in bestehenden Stack: Pool, Kosten, Kraft, Parität)",
+    RECRUIT_PREVIEW_SPEC.minCount === 1 &&
+      RECRUIT_PREVIEW_SPEC.freshRecruitXp === 0 &&
+      RECRUIT_PREVIEW_SPEC.baseRank === 1 &&
+      p1 != null &&
+      p1.allowed &&
+      p1.status === "ready" &&
+      p1.reasonDe === null &&
+      p1.requestedCount === 4 &&
+      p1.actualCount === 4 &&
+      p1.poolBefore === 8 &&
+      p1.poolAfter === t1After.pool.pike &&
+      p1.poolAfter === 4 &&
+      p1.clampedToPool === false &&
+      p1.maxAffordableCount === 8 &&
+      p1.requiredBuildingId === "barracks" &&
+      JSON.stringify(p1.totalCost) === JSON.stringify(effectiveRecruitCost("pike", 4)) &&
+      JSON.stringify(p1.resourcesAfter) === JSON.stringify(a1.players[0].resources) &&
+      p1.mergesIntoExistingStack === true &&
+      p1.stackCountAfter === s1After.count &&
+      p1.stackCountAfter === p1.stackCountBefore + 4 &&
+      p1.armyPowerAfter === power(a1.players[0].hero.army) &&
+      p1.armyPowerDelta > 0 &&
+      !hasEmoji(p1.summaryDe),
+    JSON.stringify(p1),
+  );
+
+  // 2. Neuer Stack im Helden-Heer (mergesIntoExistingStack: false)
+  const g2 = makeRecruitTownState(4302);
+  const t2 = g2.towns.find((t) => t.id === g2.focusTown)!;
+  t2.buildings.push("watch", "barracks", "stable");
+  t2.pool.rider = 3;
+  g2.players[0].hero.army = g2.players[0].hero.army.filter((s) => s.unitId !== "rider");
+  const p2 = recruitPreview(g2, "rider", 2)!;
+  const a2 = recruit(g2, "rider", 2);
+  check(
+    "Rekrutierungs-Vorschau = recruit (Neuer Stack: armySlots +1, stackCount 0 -> 2)",
+    p2 != null &&
+      p2.allowed &&
+      p2.mergesIntoExistingStack === false &&
+      p2.stackCountBefore === 0 &&
+      p2.stackCountAfter === 2 &&
+      p2.armySlotsAfter === p2.armySlotsBefore + 1 &&
+      p2.armySlotsAfter === a2.players[0].hero.army.length &&
+      p2.requiredBuildingId === "stable" &&
+      JSON.stringify(p2.resourcesAfter) === JSON.stringify(a2.players[0].resources) &&
+      !hasEmoji(p2.summaryDe),
+    JSON.stringify({ slots: [p2?.armySlotsBefore, p2?.armySlotsAfter], count: p2?.stackCountAfter, bld: p2?.requiredBuildingId }),
+  );
+
+  // 3. Pool-Deckelung (requestedCount > poolBefore -> clampedToPool: true)
+  const g3 = makeRecruitTownState(4303);
+  const t3 = g3.towns.find((t) => t.id === g3.focusTown)!;
+  t3.buildings.push("watch", "barracks");
+  t3.pool.pike = 3;
+  const p3 = recruitPreview(g3, "pike", 10)!;
+  const a3 = recruit(g3, "pike", 10);
+  check(
+    "Rekrutierungs-Vorschau = recruit (Pool-Deckelung: 10 angefragt, 3 verfügbar)",
+    p3 != null &&
+      p3.allowed &&
+      p3.requestedCount === 10 &&
+      p3.actualCount === 3 &&
+      p3.poolAfter === 0 &&
+      p3.clampedToPool === true &&
+      p3.summaryDe.includes("Pool gedeckelt") &&
+      JSON.stringify(p3.resourcesAfter) === JSON.stringify(a3.players[0].resources) &&
+      !hasEmoji(p3.summaryDe),
+    JSON.stringify({ req: p3.requestedCount, act: p3.actualCount, sum: p3.summaryDe }),
+  );
+
+  // 4. Veteranen-XP-Verwässerung & Rang-Abstufung (rankDowngraded: true)
+  const g4 = makeRecruitTownState(4304);
+  const t4 = g4.towns.find((t) => t.id === g4.focusTown)!;
+  t4.buildings.push("watch", "barracks");
+  t4.pool.pike = 12;
+  const vetStack = g4.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  vetStack.count = 4;
+  vetStack.upgraded = true;
+  vetStack.xp = 260;
+  vetStack.rank = 3;
+  const p4 = recruitPreview(g4, "pike", 12)!;
+  const a4 = recruit(g4, "pike", 12);
+  const vetAfter = a4.players[0].hero.army.find((s) => s.unitId === "pike")!;
+  check(
+    "Rekrutierungs-Vorschau = recruit (Veteranen-XP-Verwässerung, Rang-Abstufung & Upgrade-Label)",
+    p4 != null &&
+      p4.allowed &&
+      p4.stackUpgraded === true &&
+      p4.stackRankBefore === 3 &&
+      p4.stackRankAfter === vetAfter.rank &&
+      p4.stackXpAfter === vetAfter.xp &&
+      p4.rankDowngraded === true &&
+      p4.summaryDe.includes(`Rang 3 -> ${p4.stackRankAfter}`) &&
+      !hasEmoji(p4.summaryDe),
+    JSON.stringify({ xp: [p4.stackXpBefore, p4.stackXpAfter], rank: [p4.stackRankBefore, p4.stackRankAfter], sum: p4.summaryDe }),
+  );
+
+  // 5. Spezial-Einheit über Festungs-Slot (SPECIAL_UNIT_UNLOCKS: automaton -> forge Tier 2)
+  const g5 = makeRecruitTownState(4305);
+  const t5 = g5.towns.find((t) => t.id === g5.focusTown)!;
+  t5.pool.automaton = 2;
+  const p5Locked = recruitPreview(g5, "automaton", 1)!;
+  const a5Locked = recruit(g5, "automaton", 1);
+  t5.economy = t5.economy ?? { slots: [null, null, null, null], tax: "normal", order: 0, activeEdict: null, edictUntilDay: 0, edictCooldownUntilDay: 0, rebelCooldownUntilDay: 0 };
+  t5.economy.slots[0] = { chain: "forge", tier: 2 };
+  const p5Ready = recruitPreview(g5, "automaton", 1)!;
+  const a5Ready = recruit(g5, "automaton", 1);
+  check(
+    "Rekrutierungs-Vorschau = recruit (Spezial-Einheit über Festungs-Slot: gesperrt & freigeschaltet)",
+    !p5Locked.allowed &&
+      p5Locked.status === "building_missing" &&
+      p5Locked.reasonDe === a5Locked.note &&
+      p5Locked.requiredBuildingId === null &&
+      p5Locked.requiredSpecialSlot?.chain === "forge" &&
+      p5Locked.requiredSpecialSlot?.minTier === 2 &&
+      p5Ready.allowed &&
+      p5Ready.status === "ready" &&
+      p5Ready.actualCount === 1 &&
+      JSON.stringify(p5Ready.resourcesAfter) === JSON.stringify(a5Ready.players[0].resources) &&
+      !hasEmoji(p5Locked.summaryDe) &&
+      !hasEmoji(p5Ready.summaryDe),
+    JSON.stringify({ locked: p5Locked.status, ready: p5Ready.status, sumLocked: p5Locked.summaryDe }),
+  );
+
+  // 6. Alle 3 Sperrgründe (building_missing, pool_empty, cannot_afford) + maxAffordableRecruitCount
+  const g6 = makeRecruitTownState(4306);
+  const t6 = g6.towns.find((t) => t.id === g6.focusTown)!;
+  t6.buildings = ["hall"];
+  const pMissingBld = recruitPreview(g6, "rider", 1)!;
+  const aMissingBld = recruit(g6, "rider", 1);
+
+  t6.buildings.push("watch", "barracks");
+  t6.pool.pike = 0;
+  const pPoolEmpty = recruitPreview(g6, "pike", 2)!;
+  const aPoolEmpty = recruit(g6, "pike", 2);
+
+  t6.pool.pike = 10;
+  const onePikeGold = effectiveRecruitCost("pike", 1).gold ?? 60;
+  g6.players[0].resources = { gold: onePikeGold * 3 + 5, wood: 0, ore: 0, crystal: 0, gems: 0 };
+  const pPoor = recruitPreview(g6, "pike", 5)!;
+  const aPoor = recruit(g6, "pike", 5);
+  check(
+    "Rekrutierungs-Vorschau = recruit (Alle 3 Sperrgründe + maxAffordableRecruitCount exakt)",
+    !pMissingBld.allowed &&
+      pMissingBld.status === "building_missing" &&
+      pMissingBld.reasonDe === aMissingBld.note &&
+      pMissingBld.maxAffordableCount === 0 &&
+      !pPoolEmpty.allowed &&
+      pPoolEmpty.status === "pool_empty" &&
+      pPoolEmpty.reasonDe === aPoolEmpty.note &&
+      pPoolEmpty.maxAffordableCount === 0 &&
+      !pPoor.allowed &&
+      pPoor.status === "cannot_afford" &&
+      pPoor.reasonDe === aPoor.note &&
+      pPoor.maxAffordableCount === 3 &&
+      maxAffordableRecruitCount(g6, "pike") === 3 &&
+      pPoor.missingResources.gold === onePikeGold * 5 - (onePikeGold * 3 + 5) &&
+      !hasEmoji(pMissingBld.summaryDe) &&
+      !hasEmoji(pPoolEmpty.summaryDe) &&
+      !hasEmoji(pPoor.summaryDe),
+    JSON.stringify({ miss: pPoor.missingResources, maxAff: pPoor.maxAffordableCount }),
+  );
+
+  // 7. Multi-Ressourcen-Kosten (Gold + Zweitressource) für maxAffordableRecruitCount
+  const g7 = makeRecruitTownState(4307);
+  const t7 = g7.towns.find((t) => t.id === g7.focusTown)!;
+  t7.economy = t7.economy ?? { slots: [null, null, null, null], tax: "normal", order: 0, activeEdict: null, edictUntilDay: 0, edictCooldownUntilDay: 0, rebelCooldownUntilDay: 0 };
+  t7.economy.slots[0] = { chain: "forge", tier: 2 };
+  t7.pool.automaton = 10;
+  const autoUnit = effectiveRecruitCost("automaton", 1);
+  const autoSecKey = (Object.keys(autoUnit) as Array<keyof typeof autoUnit>).find((k) => k !== "gold");
+  g7.players[0].resources = {
+    gold: (autoUnit.gold ?? 200) * 10,
+    wood: 30,
+    ore: autoSecKey === "ore" ? (autoUnit.ore ?? 1) * 2 : 30,
+    crystal: autoSecKey === "crystal" ? (autoUnit.crystal ?? 1) * 2 : 30,
+    gems: autoSecKey === "gems" ? (autoUnit.gems ?? 1) * 2 : 30,
+  };
+  const maxAuto = maxAffordableRecruitCount(g7, "automaton");
+  const pAuto2 = recruitPreview(g7, "automaton", 2)!;
+  const pAuto3 = recruitPreview(g7, "automaton", 3)!;
+  check(
+    "Rekrutierungs-Vorschau: Multi-Ressourcen-Limitierung durch Zweitressource exakt",
+    (autoSecKey ? maxAuto === 2 : maxAuto === 10) &&
+      pAuto2.allowed &&
+      (autoSecKey ? !pAuto3.allowed && pAuto3.status === "cannot_afford" : pAuto3.allowed),
+    JSON.stringify({ autoUnit, autoSecKey, maxAuto }),
+  );
+
+  // 8. Ungültige Kontexte & Grenzwerte -> null, sowie Floor-Parität bei Nachkommazahlen
+  const g8 = makeRecruitTownState(4308);
+  const t8 = g8.towns.find((t) => t.id === g8.focusTown)!;
+  t8.buildings.push("watch", "barracks");
+  t8.pool.pike = 6;
+  const g8Map = { ...g8, mode: "map" as const };
+  const g8NoFocus = { ...g8, focusTown: null };
+  const g8Won = { ...g8, winner: 0 as const };
+  const pFloor = recruitPreview(g8, "pike", 2.9)!;
+  const aFloor = recruit(g8, "pike", 2.9);
+  check(
+    "Rekrutierungs-Vorschau: Ungültige Kontexte/Mengen -> null & Floor-Parität (2.9 -> 2)",
+    recruitPreview(g8Map, "pike", 1) === null &&
+      recruitPreview(g8NoFocus, "pike", 1) === null &&
+      recruitPreview(g8Won, "pike", 1) === null &&
+      recruitPreview(g8, "pike", 0) === null &&
+      recruitPreview(g8, "pike", -3) === null &&
+      recruitPreview(g8, "pike", Number.NaN) === null &&
+      recruitPreview(g8, "pike", Number.POSITIVE_INFINITY) === null &&
+      pFloor.allowed &&
+      pFloor.requestedCount === 2 &&
+      pFloor.actualCount === 2 &&
+      pFloor.poolAfter === aFloor.towns.find((t) => t.id === t8.id)!.pool.pike,
+  );
+
+  // 9. Pure / Nebeneffektfreiheit: recruitPreview mutiert den Eingabezustand nicht
+  const g9 = makeRecruitTownState(4309);
+  const t9 = g9.towns.find((t) => t.id === g9.focusTown)!;
+  t9.buildings.push("watch", "barracks");
+  t9.pool.pike = 5;
+  const snapBefore = JSON.stringify({
+    res: g9.players[0].resources,
+    pool: t9.pool,
+    army: g9.players[0].hero.army,
+  });
+  recruitPreview(g9, "pike", 3);
+  const snapAfter = JSON.stringify({
+    res: g9.players[0].resources,
+    pool: t9.pool,
+    army: g9.players[0].hero.army,
+  });
+  check(
+    "Rekrutierungs-Vorschau: 100 % pure & nebeneffektfrei",
+    snapBefore === snapAfter,
+  );
+
+  // 10. kronmark-v2 Save/Load-Parität
+  const g10 = makeRecruitTownState(4310);
+  const t10 = g10.towns.find((t) => t.id === g10.focusTown)!;
+  t10.buildings.push("watch", "barracks");
+  t10.pool.pike = 7;
+  const pBeforeSave = recruitPreview(g10, "pike", 4)!;
+  const g10Reloaded = importSaveJson(exportSaveJson(g10))!;
+  const pAfterSave = recruitPreview(g10Reloaded, "pike", 4)!;
+  check(
+    "Rekrutierungs-Vorschau: 100 % kronmark-v2 Save/Load-Parität",
+    g10Reloaded != null && JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
   );
 }
 

@@ -7117,24 +7117,298 @@ export function getTownRecruitableUnits(town: Town): UnitId[] {
   return (Object.keys(UNITS) as UnitId[]).filter((id) => townCanRecruitUnit(town, id));
 }
 
+export const RECRUIT_PREVIEW_SPEC = {
+  minCount: 1,
+  freshRecruitXp: 0,
+  baseRank: 1 as VetRank,
+} as const;
+
+export type RecruitPreviewStatus =
+  | "ready"
+  | "building_missing"
+  | "pool_empty"
+  | "cannot_afford";
+
+export interface RecruitPreviewResult {
+  allowed: boolean;
+  status: RecruitPreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  unitId: UnitId;
+  unitName: string;
+  requiredBuildingId: BuildingId | null;
+  requiredSpecialSlot: { chain: ChainId; minTier: BuildingTier } | null;
+  requestedCount: number;
+  poolBefore: number;
+  actualCount: number;
+  poolAfter: number;
+  clampedToPool: boolean;
+  maxAffordableCount: number;
+  unitCost: Partial<Record<ResKey, number>>;
+  totalCost: Partial<Record<ResKey, number>>;
+  missingResources: Partial<Record<ResKey, number>>;
+  resourcesAfter: Record<ResKey, number>;
+  mergesIntoExistingStack: boolean;
+  stackUpgraded: boolean;
+  stackCountBefore: number;
+  stackCountAfter: number;
+  stackXpBefore: number;
+  stackXpAfter: number;
+  stackRankBefore: VetRank;
+  stackRankAfter: VetRank;
+  rankDowngraded: boolean;
+  armySlotsBefore: number;
+  armySlotsAfter: number;
+  armyPowerBefore: number;
+  armyPowerAfter: number;
+  armyPowerDelta: number;
+  summaryDe: string;
+}
+
+/** Single Source of Truth für Rekrutierungskosten einer Einheit (genutzt von recruit, maxAffordableRecruitCount und recruitPreview). */
+export function effectiveRecruitCost(
+  unitId: UnitId,
+  count: number,
+): Partial<Record<ResKey, number>> {
+  const def = UNITS[unitId];
+  const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  const out: Partial<Record<ResKey, number>> = {};
+  if (!def || n <= 0) return out;
+  for (const k of Object.keys(def.cost) as ResKey[]) {
+    const unitAmt = def.cost[k] ?? 0;
+    if (unitAmt > 0) out[k] = unitAmt * n;
+  }
+  return out;
+}
+
+/** Maximale aktuell bezahlbare Rekrutenzahl aus dem Wochenpool der fokussierten Festung. */
+export function maxAffordableRecruitCount(state: Game, unitId: UnitId): number {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return 0;
+  const def = UNITS[unitId];
+  if (!def) return 0;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return 0;
+  if (!townCanRecruitUnit(town, unitId)) return 0;
+  const pool = Math.max(0, Math.floor(town.pool[unitId] ?? 0));
+  if (pool <= 0) return 0;
+  const res = state.players[state.turn].resources;
+  let limit = pool;
+  for (const k of Object.keys(def.cost) as ResKey[]) {
+    const unitAmt = def.cost[k] ?? 0;
+    if (unitAmt > 0) {
+      limit = Math.min(limit, Math.floor((res[k] ?? 0) / unitAmt));
+    }
+  }
+  return Math.max(0, limit);
+}
+
+/** Deterministische, pure Vorschau für recruit(state, unitId, count) in der 3D-Festung. Single Source of Truth: simuliert recruit() auf einer Kopie und garantiert 100 % Parität (recruitPreview() === recruit()). */
+export function recruitPreview(
+  state: Game,
+  unitId: UnitId,
+  count: number,
+): RecruitPreviewResult | null {
+  const req = Number.isFinite(count) ? Math.floor(count) : 0;
+  if (
+    state.mode !== "town" ||
+    state.focusTown == null ||
+    state.winner != null ||
+    req < RECRUIT_PREVIEW_SPEC.minCount
+  ) {
+    return null;
+  }
+  const def = UNITS[unitId];
+  if (!def) return null;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+
+  const side = state.turn;
+  const res = state.players[side].resources;
+  const armyBefore = state.players[side].hero.army;
+  const existingStack = armyBefore.find((s) => s.unitId === unitId);
+  const unitName = unitLabel(unitId, existingStack?.upgraded, existingStack?.branch);
+  const requiredBuilding = BUILDINGS.find((b) => b.recruits === unitId) ?? null;
+  const requiredBuildingId: BuildingId | null = requiredBuilding ? requiredBuilding.id : null;
+  const unlock = SPECIAL_UNIT_UNLOCKS[unitId] ?? null;
+  const requiredSpecialSlot = unlock ? { chain: unlock.chain, minTier: unlock.minTier } : null;
+
+  const poolBefore = Math.max(0, Math.floor(town.pool[unitId] ?? 0));
+  const unitCost = effectiveRecruitCost(unitId, 1);
+  const canRecruit = townCanRecruitUnit(town, unitId);
+  const actualCount = canRecruit ? Math.min(req, poolBefore) : 0;
+  const clampedToPool = canRecruit && poolBefore > 0 && req > poolBefore;
+  const maxAffordableCount = maxAffordableRecruitCount(state, unitId);
+  const costCount = actualCount > 0 ? actualCount : req;
+  const totalCost = effectiveRecruitCost(unitId, costCount);
+
+  const missingResources: Partial<Record<ResKey, number>> = {};
+  if (canRecruit && actualCount > 0) {
+    for (const [k, v] of Object.entries(totalCost) as Array<[ResKey, number]>) {
+      const have = res[k] ?? 0;
+      if (have < v) missingResources[k] = v - have;
+    }
+  }
+
+  const stackCountBefore = existingStack?.count ?? 0;
+  const stackXpBefore = existingStack?.xp ?? 0;
+  const stackRankBefore: VetRank = existingStack?.rank ?? RECRUIT_PREVIEW_SPEC.baseRank;
+  const armySlotsBefore = armyBefore.length;
+  const armyPowerBefore = power(armyBefore);
+
+  let status: RecruitPreviewStatus = "ready";
+  let reasonDe: string | null = null;
+  if (!canRecruit) {
+    status = "building_missing";
+    reasonDe = "Dieses Haus steht noch nicht.";
+  } else if (actualCount <= 0) {
+    status = "pool_empty";
+    reasonDe = "Keine Rekruten diese Woche.";
+  } else if (!canPay(res, totalCost)) {
+    status = "cannot_afford";
+    reasonDe = "Zu teuer.";
+  }
+
+  if (status !== "ready") {
+    let summaryDe = `${unitName}: ${reasonDe}`;
+    if (status === "building_missing") {
+      if (requiredBuilding) {
+        summaryDe = `${unitName}: Benötigt ${requiredBuilding.name}.`;
+      } else if (requiredSpecialSlot) {
+        const chainDef = BUILDING_CHAINS[requiredSpecialSlot.chain];
+        summaryDe = `${unitName}: Benötigt ${chainDef ? chainDef.name : requiredSpecialSlot.chain} Stufe ${requiredSpecialSlot.minTier}.`;
+      }
+    } else if (status === "cannot_afford") {
+      const missStr = (Object.entries(missingResources) as Array<[ResKey, number]>)
+        .map(([k, v]) => `${v} ${RES_LABEL[k]}`)
+        .join(", ");
+      summaryDe = `${actualCount}× ${unitName}: Fehlt ${missStr}.`;
+    }
+    return {
+      allowed: false,
+      status,
+      reasonDe,
+      townId: town.id,
+      townName: town.name,
+      unitId,
+      unitName,
+      requiredBuildingId,
+      requiredSpecialSlot,
+      requestedCount: req,
+      poolBefore,
+      actualCount,
+      poolAfter: poolBefore,
+      clampedToPool,
+      maxAffordableCount,
+      unitCost,
+      totalCost,
+      missingResources,
+      resourcesAfter: { ...res },
+      mergesIntoExistingStack: existingStack != null,
+      stackUpgraded: Boolean(existingStack?.upgraded),
+      stackCountBefore,
+      stackCountAfter: stackCountBefore,
+      stackXpBefore,
+      stackXpAfter: stackXpBefore,
+      stackRankBefore,
+      stackRankAfter: stackRankBefore,
+      rankDowngraded: false,
+      armySlotsBefore,
+      armySlotsAfter: armySlotsBefore,
+      armyPowerBefore,
+      armyPowerAfter: armyPowerBefore,
+      armyPowerDelta: 0,
+      summaryDe,
+    };
+  }
+
+  const after = recruit(state, unitId, req);
+  const afterTown = after.towns.find((t) => t.id === town.id)!;
+  const afterArmy = after.players[side].hero.army;
+  const afterStack = afterArmy.find((s) => s.unitId === unitId)!;
+  const poolAfter = afterTown.pool[unitId] ?? 0;
+  const stackCountAfter = afterStack.count;
+  const stackXpAfter = afterStack.xp ?? 0;
+  const stackRankAfter: VetRank = afterStack.rank ?? RECRUIT_PREVIEW_SPEC.baseRank;
+  const rankDowngraded = existingStack != null && stackRankAfter < stackRankBefore;
+  const armySlotsAfter = afterArmy.length;
+  const armyPowerAfter = power(afterArmy);
+  const armyPowerDelta = armyPowerAfter - armyPowerBefore;
+
+  const costParts = (Object.entries(totalCost) as Array<[ResKey, number]>).map(
+    ([k, v]) => `-${v} ${RES_LABEL[k]}`,
+  );
+  const detailParts: string[] = [];
+  if (armyPowerDelta > 0) detailParts.push(`+${armyPowerDelta} Kraft`);
+  if (costParts.length > 0) detailParts.push(costParts.join(", "));
+  if (rankDowngraded) detailParts.push(`Rang ${stackRankBefore} -> ${stackRankAfter}`);
+  if (clampedToPool) detailParts.push("Pool gedeckelt");
+  const summaryDe = `${actualCount}× ${unitName}${detailParts.length > 0 ? ` (${detailParts.join(", ")})` : ""}`;
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    unitId,
+    unitName,
+    requiredBuildingId,
+    requiredSpecialSlot,
+    requestedCount: req,
+    poolBefore,
+    actualCount,
+    poolAfter,
+    clampedToPool,
+    maxAffordableCount,
+    unitCost,
+    totalCost,
+    missingResources: {},
+    resourcesAfter: { ...after.players[side].resources },
+    mergesIntoExistingStack: existingStack != null,
+    stackUpgraded: Boolean(afterStack.upgraded),
+    stackCountBefore,
+    stackCountAfter,
+    stackXpBefore,
+    stackXpAfter,
+    stackRankBefore,
+    stackRankAfter,
+    rankDowngraded,
+    armySlotsBefore,
+    armySlotsAfter,
+    armyPowerBefore,
+    armyPowerAfter,
+    armyPowerDelta,
+    summaryDe,
+  };
+}
+
 export function recruit(state: Game, unitId: UnitId, count: number): Game {
-  if (state.mode !== "town" || state.focusTown == null || count <= 0) return state;
+  const req = Number.isFinite(count) ? Math.floor(count) : 0;
+  if (
+    state.mode !== "town" ||
+    state.focusTown == null ||
+    state.winner != null ||
+    req < RECRUIT_PREVIEW_SPEC.minCount
+  ) {
+    return state;
+  }
+  const def = UNITS[unitId];
+  if (!def) return state;
   const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn || !nearTown(g, town)) return state;
   const have = town.pool[unitId] ?? 0;
-  const def = UNITS[unitId];
   if (!townCanRecruitUnit(town, unitId)) {
     g.note = "Dieses Haus steht noch nicht.";
     return g;
   }
-  const n = Math.min(count, have);
+  const n = Math.min(req, have);
   if (n <= 0) {
     g.note = "Keine Rekruten diese Woche.";
     return g;
   }
-  const cost: Partial<Record<ResKey, number>> = {};
-  for (const k of Object.keys(def.cost) as ResKey[]) cost[k] = (def.cost[k] ?? 0) * n;
+  const cost = effectiveRecruitCost(unitId, n);
   const res = g.players[g.turn].resources;
   if (!canPay(res, cost)) {
     g.note = "Zu teuer.";
@@ -7145,7 +7419,7 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
   const army = g.players[g.turn].hero.army;
   const stack = army.find((s) => s.unitId === unitId);
   if (stack) {
-    const merged = mergeStackXp(stack.count, stack.xp ?? 0, n, 0);
+    const merged = mergeStackXp(stack.count, stack.xp ?? 0, n, RECRUIT_PREVIEW_SPEC.freshRecruitXp);
     stack.count += n;
     if (stack.xp || stack.rank) {
       stack.xp = merged.xp;
