@@ -8113,7 +8113,7 @@ export function endTurn(state: Game): Game {
         if (town.owner !== side) continue;
         const eco = ensureTownEconomy(town);
         eco.bankruptPaused = true;
-        eco.order = Math.max(-100, Math.min(100, eco.order - 10));
+        eco.order = Math.max(-100, Math.min(100, eco.order - END_TURN_PREVIEW_SPEC.bankruptcyOrderPenalty));
       }
       pushLog(g, `Schatzkammer von ${g.players[side].name} erschöpft: Unterhalt unbezahlt (−10 Ordnung, Bau-Stopp).`);
     } else {
@@ -8126,7 +8126,7 @@ export function endTurn(state: Game): Game {
   tickTownEconomies(g);
   tickTradeRoutesAndMarket(g);
   stepSupplyRoutes(g);
-  if (g.day > 1 && (g.day - 1) % 7 === 0) {
+  if (g.day > 1 && (g.day - 1) % END_TURN_PREVIEW_SPEC.weekLengthDays === 0) {
     for (const town of g.towns) {
       const ecoSum = getTownEconomySummary(g, town.id);
       const ecoGrowthDelta = ecoSum.growthPct / 100;
@@ -8224,6 +8224,379 @@ export function endTurn(state: Game): Game {
     g.mode = "handoff";
   }
   return g;
+}
+
+export const END_TURN_PREVIEW_SPEC = {
+  unspentMpWarnMin: 1,
+  lowOrderWarnThreshold: -30,
+  weekLengthDays: 7,
+  bankruptcyOrderPenalty: 10,
+} as const;
+
+export type EndTurnKind = "blocked" | "handoff" | "advance-day" | "victory";
+
+export interface EndTurnWeekEventInfo {
+  id: WeekEventId;
+  title: string;
+  blurb: string;
+}
+
+export interface EndTurnTownLossInfo {
+  townId: number;
+  name: string;
+  previousOwner: 0 | 1;
+  newOwner: 0 | 1 | null;
+  lordHold: boolean;
+}
+
+export interface EndTurnPlayerPreview {
+  side: 0 | 1;
+  name: string;
+  resourceDelta: Record<ResKey, number>;
+  resourcesAfter: Record<ResKey, number>;
+  bankruptAfter: boolean;
+  bankruptcyTriggered: boolean;
+  mpBefore: number;
+  mpAfter: number;
+  manaBefore: number;
+  manaAfter: number;
+  manaDelta: number;
+  researchCompleted: TechId | null;
+  researchDaysLeftAfter: number | null;
+  townsOwnedBefore: number;
+  townsOwnedAfter: number;
+  recruitsAdded: number;
+  lowOrderTownsAfter: number;
+}
+
+export interface EndTurnPreviewResult {
+  allowed: boolean;
+  kind: EndTurnKind;
+  reasonDe: string | null;
+  advancesDay: boolean;
+  dayBefore: number;
+  dayAfter: number;
+  turnBefore: 0 | 1;
+  nextTurn: 0 | 1;
+  nextMode: Mode;
+  winnerAfter: 0 | 1 | null;
+  coopOutcomeAfter: "victory" | "defeat" | null;
+  isNewWeek: boolean;
+  weekEvent: EndTurnWeekEventInfo | null;
+  seasonBefore: SeasonId;
+  seasonAfter: SeasonId;
+  seasonChanged: boolean;
+  remainingMp: number;
+  unbuiltTowns: number;
+  activePlayer: EndTurnPlayerPreview;
+  players: readonly [EndTurnPlayerPreview, EndTurnPlayerPreview];
+  lordMoved: boolean;
+  lordDistanceAfter: number | null;
+  roamersMoved: number;
+  townsLost: EndTurnTownLossInfo[];
+  coopCapitalDaysLeft: number | null;
+  sealsOpenedBefore: number;
+  sealsOpenedAfter: number;
+  campaignActBefore: CampaignActId | null;
+  campaignActAfter: CampaignActId | null;
+  campaignPendingActAfter: CampaignActId | null;
+  worldBossActiveAfter: boolean;
+  warningsDe: string[];
+  summaryDe: string;
+}
+
+function buildEndTurnPlayerPreview(
+  before: Game,
+  after: Game,
+  side: 0 | 1,
+  advancesDay: boolean,
+): EndTurnPlayerPreview {
+  const pb = before.players[side];
+  const pa = after.players[side];
+  const resourceDelta: Record<ResKey, number> = {
+    gold: pa.resources.gold - pb.resources.gold,
+    wood: pa.resources.wood - pb.resources.wood,
+    ore: pa.resources.ore - pb.resources.ore,
+    crystal: pa.resources.crystal - pb.resources.crystal,
+    gems: pa.resources.gems - pb.resources.gems,
+  };
+  const resourcesAfter: Record<ResKey, number> = {
+    gold: pa.resources.gold,
+    wood: pa.resources.wood,
+    ore: pa.resources.ore,
+    crystal: pa.resources.crystal,
+    gems: pa.resources.gems,
+  };
+  const bankruptAfter = after.towns.some((t) => t.owner === side && Boolean(t.economy?.bankruptPaused));
+  const bankruptPrefix = `Tag ${after.day}: Schatzkammer von ${pa.name} erschöpft`;
+  const bankruptcyTriggered =
+    advancesDay && Boolean(after.chronicle?.some((entry) => entry.startsWith(bankruptPrefix)));
+  const manaBefore = pb.hero.mana ?? 0;
+  const manaAfter = pa.hero.mana ?? 0;
+
+  const completedBefore = new Set(pb.research?.completed ?? []);
+  const researchCompleted =
+    (pa.research?.completed ?? []).find((id) => !completedBefore.has(id)) ?? null;
+  const researchDaysLeftAfter = pa.research?.active ? pa.research.active.daysLeft : null;
+
+  let townsOwnedBefore = 0;
+  for (const t of before.towns) {
+    if (t.owner === side) townsOwnedBefore++;
+  }
+  let townsOwnedAfter = 0;
+  let recruitsAdded = 0;
+  let lowOrderTownsAfter = 0;
+  const beforeTownById = new Map(before.towns.map((t) => [t.id, t]));
+  for (const t of after.towns) {
+    if (t.owner !== side) continue;
+    townsOwnedAfter++;
+    const order = t.economy?.order ?? 0;
+    if (order <= END_TURN_PREVIEW_SPEC.lowOrderWarnThreshold) lowOrderTownsAfter++;
+    if (advancesDay) {
+      const bt = beforeTownById.get(t.id);
+      if (bt) {
+        for (const [u, cnt] of Object.entries(t.pool) as Array<[UnitId, number]>) {
+          const delta = (cnt ?? 0) - (bt.pool[u] ?? 0);
+          if (delta > 0) recruitsAdded += delta;
+        }
+      }
+    }
+  }
+
+  return {
+    side,
+    name: pa.name,
+    resourceDelta,
+    resourcesAfter,
+    bankruptAfter,
+    bankruptcyTriggered,
+    mpBefore: pb.hero.mp,
+    mpAfter: pa.hero.mp,
+    manaBefore,
+    manaAfter,
+    manaDelta: manaAfter - manaBefore,
+    researchCompleted,
+    researchDaysLeftAfter,
+    townsOwnedBefore,
+    townsOwnedAfter,
+    recruitsAdded,
+    lowOrderTownsAfter,
+  };
+}
+
+/** Deterministische, pure Vorschau für endTurn(state) (Zugübergabe oder Tageswechsel). Single Source of Truth: simuliert endTurn() auf einer Kopie und garantiert 100 % Parität (endTurnPreview() === endTurn()). */
+export function endTurnPreview(state: Game): EndTurnPreviewResult | null {
+  if (state.mode !== "map" || state.winner != null) return null;
+
+  const remainingMp = state.players[state.turn].hero.mp;
+  let unbuiltTowns = 0;
+  for (const t of state.towns) {
+    if (t.owner === state.turn && !t.builtToday && !t.economy?.bankruptPaused) {
+      unbuiltTowns++;
+    }
+  }
+  const seasonBefore = seasonOfWeek(state.day).id;
+  const sealsOpenedBefore = state.sevenSeals?.openedSeals ?? 0;
+  const campaignActBefore = state.campaign?.currentAct ?? null;
+
+  if (state.offer != null || state.event != null) {
+    const reasonDe = state.event ? "Erst die Begegnung." : "Erst die Stufe wählen.";
+    const players: readonly [EndTurnPlayerPreview, EndTurnPlayerPreview] = [
+      buildEndTurnPlayerPreview(state, state, 0, false),
+      buildEndTurnPlayerPreview(state, state, 1, false),
+    ];
+    const lordDist =
+      state.lord?.alive
+        ? Math.abs(state.lord.x - state.players[state.turn].hero.x) +
+          Math.abs(state.lord.y - state.players[state.turn].hero.y)
+        : null;
+    return {
+      allowed: false,
+      kind: "blocked",
+      reasonDe,
+      advancesDay: false,
+      dayBefore: state.day,
+      dayAfter: state.day,
+      turnBefore: state.turn,
+      nextTurn: state.turn,
+      nextMode: state.mode,
+      winnerAfter: state.winner,
+      coopOutcomeAfter: state.coopOutcome ?? null,
+      isNewWeek: false,
+      weekEvent: null,
+      seasonBefore,
+      seasonAfter: seasonBefore,
+      seasonChanged: false,
+      remainingMp,
+      unbuiltTowns,
+      activePlayer: players[state.turn],
+      players,
+      lordMoved: false,
+      lordDistanceAfter: lordDist,
+      roamersMoved: 0,
+      townsLost: [],
+      coopCapitalDaysLeft: state.coopCapitalCountdown ? state.coopCapitalCountdown.daysLeft : null,
+      sealsOpenedBefore,
+      sealsOpenedAfter: sealsOpenedBefore,
+      campaignActBefore,
+      campaignActAfter: campaignActBefore,
+      campaignPendingActAfter: state.campaign?.pendingAct ?? null,
+      worldBossActiveAfter: Boolean(state.worldBoss?.alive),
+      warningsDe: [reasonDe],
+      summaryDe: reasonDe,
+    };
+  }
+
+  const after = endTurn(state);
+  const advancesDay = after.day > state.day;
+  const players: readonly [EndTurnPlayerPreview, EndTurnPlayerPreview] = [
+    buildEndTurnPlayerPreview(state, after, 0, advancesDay),
+    buildEndTurnPlayerPreview(state, after, 1, advancesDay),
+  ];
+  const activePlayer = players[state.turn];
+  const seasonAfterInfo = seasonOfWeek(after.day);
+  const seasonAfter = seasonAfterInfo.id;
+  const seasonChanged = seasonBefore !== seasonAfter;
+  const isNewWeek =
+    advancesDay && after.day > 1 && (after.day - 1) % END_TURN_PREVIEW_SPEC.weekLengthDays === 0;
+  const weekEv = advancesDay ? currentWeekEvent(after) : null;
+  const weekEvent: EndTurnWeekEventInfo | null = weekEv
+    ? { id: weekEv.id, title: weekEv.title, blurb: weekEv.blurb }
+    : null;
+
+  const lordMoved = Boolean(
+    advancesDay &&
+      state.lord?.alive &&
+      after.lord?.alive &&
+      (state.lord.x !== after.lord.x || state.lord.y !== after.lord.y),
+  );
+  const lordDistanceAfter =
+    after.lord?.alive
+      ? Math.abs(after.lord.x - after.players[state.turn].hero.x) +
+        Math.abs(after.lord.y - after.players[state.turn].hero.y)
+      : null;
+  const roamersMoved = advancesDay ? (after.aiTelemetry?.roamersMoved ?? 0) : 0;
+
+  const townsLost: EndTurnTownLossInfo[] = [];
+  if (advancesDay) {
+    const afterTownById = new Map(after.towns.map((t) => [t.id, t]));
+    for (const bt of state.towns) {
+      if (bt.owner === null) continue;
+      const at = afterTownById.get(bt.id);
+      if (!at) continue;
+      if (at.owner !== bt.owner || (!bt.lordHold && Boolean(at.lordHold))) {
+        townsLost.push({
+          townId: bt.id,
+          name: bt.name,
+          previousOwner: bt.owner,
+          newOwner: at.owner,
+          lordHold: Boolean(at.lordHold),
+        });
+      }
+    }
+  }
+
+  const coopCapitalDaysLeft = after.coopCapitalCountdown
+    ? after.coopCapitalCountdown.daysLeft
+    : null;
+  const sealsOpenedAfter = after.sevenSeals?.openedSeals ?? sealsOpenedBefore;
+  const campaignActAfter = after.campaign?.currentAct ?? null;
+  const campaignPendingActAfter = after.campaign?.pendingAct ?? null;
+  const worldBossActiveAfter = Boolean(after.worldBoss?.alive);
+
+  const kind: EndTurnKind = !advancesDay
+    ? "handoff"
+    : after.winner != null || after.mode === "victory"
+      ? "victory"
+      : "advance-day";
+
+  const warningsDe: string[] = [];
+  if (remainingMp >= END_TURN_PREVIEW_SPEC.unspentMpWarnMin) {
+    warningsDe.push(
+      remainingMp === 1
+        ? "Noch 1 Marschpunkt ungenutzt."
+        : `Noch ${remainingMp} Marschpunkte ungenutzt.`,
+    );
+  }
+  if (activePlayer.bankruptcyTriggered) {
+    warningsDe.push(
+      `Schatzkammer erschöpft: Unterhalt unbezahlt (−${END_TURN_PREVIEW_SPEC.bankruptcyOrderPenalty} Ordnung, Bau-Stopp).`,
+    );
+  }
+  for (const tl of townsLost) {
+    if (tl.previousOwner === state.turn || Boolean(state.coop)) {
+      warningsDe.push(`Festung fällt: ${tl.name}.`);
+    }
+  }
+  if (sealsOpenedAfter > sealsOpenedBefore) {
+    warningsDe.push(`Siegel bricht (${sealsOpenedAfter}/7).`);
+  }
+  if (advancesDay && coopCapitalDaysLeft != null) {
+    warningsDe.push(
+      `Hauptstadt-Countdown: noch ${coopCapitalDaysLeft} ${coopCapitalDaysLeft === 1 ? "Tag" : "Tage"}.`,
+    );
+  }
+  if (kind === "victory") {
+    warningsDe.push("Partie endet nach diesem Tageswechsel.");
+  }
+
+  let summaryDe: string;
+  if (kind === "handoff") {
+    summaryDe = `Zug an ${state.players[1].name} übergeben (Tag ${state.day} läuft weiter).`;
+  } else if (kind === "victory") {
+    const label = after.coopOutcome === "defeat" ? "Niederlage" : "Entscheidung";
+    summaryDe = `Tag ${after.day}: Partie endet (${label}).`;
+  } else {
+    const goldSign = activePlayer.resourceDelta.gold >= 0 ? "+" : "";
+    const parts: string[] = [
+      `${goldSign}${activePlayer.resourceDelta.gold} Gold`,
+      `${activePlayer.mpAfter} MP`,
+    ];
+    if (activePlayer.recruitsAdded > 0) parts.push(`+${activePlayer.recruitsAdded} Rekruten`);
+    if (activePlayer.researchCompleted) {
+      parts.push(`Forschung: ${TECH_TREE[activePlayer.researchCompleted].name}`);
+    }
+    const header = isNewWeek && weekEvent
+      ? `Tag ${after.day} (Wochenwechsel: ${weekEvent.title})`
+      : `Tag ${after.day} (${seasonAfterInfo.name})`;
+    summaryDe = `${header}: ${parts.join(", ")}.`;
+  }
+
+  return {
+    allowed: true,
+    kind,
+    reasonDe: null,
+    advancesDay,
+    dayBefore: state.day,
+    dayAfter: after.day,
+    turnBefore: state.turn,
+    nextTurn: after.turn,
+    nextMode: after.mode,
+    winnerAfter: after.winner,
+    coopOutcomeAfter: after.coopOutcome ?? null,
+    isNewWeek,
+    weekEvent,
+    seasonBefore,
+    seasonAfter,
+    seasonChanged,
+    remainingMp,
+    unbuiltTowns,
+    activePlayer,
+    players,
+    lordMoved,
+    lordDistanceAfter,
+    roamersMoved,
+    townsLost,
+    coopCapitalDaysLeft,
+    sealsOpenedBefore,
+    sealsOpenedAfter,
+    campaignActBefore,
+    campaignActAfter,
+    campaignPendingActAfter,
+    worldBossActiveAfter,
+    warningsDe,
+    summaryDe,
+  };
 }
 
 export function takeSeat(state: Game): Game {

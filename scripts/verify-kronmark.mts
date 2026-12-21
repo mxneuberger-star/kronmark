@@ -6,6 +6,8 @@ import {
   OVERWORLD_MOVE_THREAT_SPEC,
   movePreview,
   endTurn,
+  END_TURN_PREVIEW_SPEC,
+  endTurnPreview,
   openTown,
   build,
   incomeOf,
@@ -10092,6 +10094,241 @@ function totalHp(u: Combatant) {
   check(
     "Weltkarten-Vorschau: außerhalb Kartenmodus & nach Sieg null",
     movePreview(gTownMode, 11, 10) === null && movePreview(gWon, 11, 10) === null,
+  );
+}
+
+// === Deterministische Rundenende-/Tageswechsel-Vorschau (END_TURN_PREVIEW_SPEC, endTurnPreview) ===
+{
+  const hasEmoji = (s: string) => /\p{Extended_Pictographic}/u.test(s);
+  const makeSoloMap = (seed = 31337, size = 36) => {
+    const g = newGame(seed, "foe", size, "kronmark", { gameMode: "solo" });
+    g.mode = "map";
+    g.turn = 0;
+    return g;
+  };
+
+  // 1. Pure & deterministisch (keine Mutation, identische Wiederholung)
+  const gPure = makeSoloMap();
+  const snapBefore = JSON.stringify(gPure);
+  const p1 = endTurnPreview(gPure)!;
+  const p2 = endTurnPreview(gPure)!;
+  check(
+    "Rundenende-Vorschau: pure (Zustand unverändert) & deterministisch",
+    p1 != null &&
+      JSON.stringify(gPure) === snapBefore &&
+      JSON.stringify(p1) === JSON.stringify(p2) &&
+      END_TURN_PREVIEW_SPEC.weekLengthDays === 7 &&
+      END_TURN_PREVIEW_SPEC.bankruptcyOrderPenalty === 10,
+  );
+
+  // 2. Solo-Tageswechsel: 100 % Parität zu endTurn()
+  const gSolo = makeSoloMap();
+  const pSolo = endTurnPreview(gSolo)!;
+  const aSolo = endTurn(gSolo);
+  const p0b = gSolo.players[0];
+  const p0a = aSolo.players[0];
+  check(
+    "Rundenende-Vorschau = endTurn (Solo-Tageswechsel: Tag, Ressourcen, MP, Mana, KI, keine Emojis)",
+    pSolo.allowed &&
+      pSolo.kind === "advance-day" &&
+      pSolo.advancesDay === true &&
+      pSolo.dayBefore === gSolo.day &&
+      pSolo.dayAfter === aSolo.day &&
+      pSolo.nextTurn === aSolo.turn &&
+      pSolo.nextMode === aSolo.mode &&
+      pSolo.activePlayer.resourceDelta.gold === p0a.resources.gold - p0b.resources.gold &&
+      pSolo.activePlayer.resourceDelta.wood === p0a.resources.wood - p0b.resources.wood &&
+      pSolo.activePlayer.resourceDelta.ore === p0a.resources.ore - p0b.resources.ore &&
+      pSolo.activePlayer.resourceDelta.crystal === p0a.resources.crystal - p0b.resources.crystal &&
+      pSolo.activePlayer.resourceDelta.gems === p0a.resources.gems - p0b.resources.gems &&
+      pSolo.activePlayer.resourcesAfter.gold === p0a.resources.gold &&
+      pSolo.activePlayer.mpAfter === p0a.hero.mp &&
+      pSolo.activePlayer.manaAfter === (p0a.hero.mana ?? 0) &&
+      pSolo.roamersMoved === (aSolo.aiTelemetry?.roamersMoved ?? 0) &&
+      pSolo.remainingMp === p0b.hero.mp &&
+      pSolo.warningsDe.some((w) => w.includes("Marschpunkt")) &&
+      !hasEmoji(pSolo.summaryDe) &&
+      pSolo.warningsDe.every((w) => !hasEmoji(w)),
+    JSON.stringify(pSolo),
+  );
+
+  // 3. Hotseat / Koop Zugübergabe (turn 0 -> handoff)
+  const gHot = newGame(42, "foe", 36, "kronmark", { gameMode: "1v1" });
+  gHot.mode = "map";
+  gHot.turn = 0;
+  gHot.players[0].hero.mp = 0;
+  const pHot = endTurnPreview(gHot)!;
+  const aHot = endTurn(gHot);
+  check(
+    "Rundenende-Vorschau = endTurn (Hotseat Zugübergabe: kein Tageswechsel, Modus handoff)",
+    pHot.allowed &&
+      pHot.kind === "handoff" &&
+      pHot.advancesDay === false &&
+      pHot.dayAfter === gHot.day &&
+      pHot.nextTurn === aHot.turn &&
+      pHot.nextMode === aHot.mode &&
+      pHot.activePlayer.resourceDelta.gold === 0 &&
+      pHot.warningsDe.length === 0 &&
+      !hasEmoji(pHot.summaryDe),
+    JSON.stringify(pHot),
+  );
+
+  // 4. Wochenwechsel (Tag 7 -> 8): Wochenereignis, Jahreszeitenwechsel & Rekruten-Wachstum
+  const gWeek = makeSoloMap();
+  gWeek.day = 7;
+  if (!gWeek.towns[0].buildings.includes("barracks")) gWeek.towns[0].buildings.push("barracks");
+  const pWeek = endTurnPreview(gWeek)!;
+  const aWeek = endTurn(gWeek);
+  const actualRecruitsDelta = aWeek.towns
+    .filter((t) => t.owner === 0)
+    .reduce((sum, t) => {
+      const bt = gWeek.towns.find((x) => x.id === t.id)!;
+      for (const [u, cnt] of Object.entries(t.pool)) {
+        const d = (cnt ?? 0) - (bt.pool[u as keyof typeof bt.pool] ?? 0);
+        if (d > 0) sum += d;
+      }
+      return sum;
+    }, 0);
+  check(
+    "Rundenende-Vorschau = endTurn (Wochenwechsel Tag 7->8: Wochenereignis, Jahreszeit, Rekruten)",
+    pWeek.allowed &&
+      pWeek.isNewWeek === true &&
+      pWeek.dayAfter === 8 &&
+      pWeek.weekEvent?.id === currentWeekEvent(aWeek).id &&
+      pWeek.seasonBefore === seasonOfWeek(7).id &&
+      pWeek.seasonAfter === seasonOfWeek(8).id &&
+      pWeek.seasonChanged === true &&
+      pWeek.activePlayer.recruitsAdded === actualRecruitsDelta &&
+      actualRecruitsDelta > 0 &&
+      pWeek.summaryDe.includes("Wochenwechsel") &&
+      !hasEmoji(pWeek.summaryDe),
+    JSON.stringify({ pWeek, actualRecruitsDelta }),
+  );
+
+  // 5. Forschungsabschluss exakt vorhergesagt
+  const gRes = makeSoloMap();
+  gRes.players[0].research = {
+    completed: [],
+    active: { id: "war_drill", daysLeft: 1, totalDays: 3 },
+  };
+  const pRes = endTurnPreview(gRes)!;
+  const aRes = endTurn(gRes);
+  check(
+    "Rundenende-Vorschau = endTurn (Forschungsabschluss bei daysLeft=1)",
+    pRes.allowed &&
+      pRes.activePlayer.researchCompleted === "war_drill" &&
+      pRes.activePlayer.researchDaysLeftAfter === null &&
+      aRes.players[0].research?.completed.includes("war_drill") === true &&
+      pRes.summaryDe.includes("Forschung:") &&
+      !hasEmoji(pRes.summaryDe),
+    JSON.stringify(pRes.activePlayer),
+  );
+
+  // 6. Staatsbankrott (Unterhalt > Gold -> Bau-Stopp, -10 Ordnung, Warnung)
+  const gBank = makeSoloMap();
+  gBank.players[0].resources.gold = 0;
+  const bankTown = gBank.towns.find((t) => t.owner === 0)!;
+  bankTown.economy = {
+    slots: [
+      { chain: "forge", tier: 3, building: null },
+      { chain: "cathedral", tier: 3, building: null },
+      { chain: "bastion", tier: 3, building: null },
+      { chain: "refinery", tier: 3, building: null },
+      null,
+      null,
+    ],
+    tax: "low",
+    order: 20,
+    edict: "nigredo_harvest",
+    edictCooldownUntilDay: 0,
+    rebelCooldown: 0,
+    bankruptPaused: false,
+  };
+  const pBank = endTurnPreview(gBank)!;
+  const aBank = endTurn(gBank);
+  check(
+    "Rundenende-Vorschau = endTurn (Staatsbankrott: bankruptAfter, bankruptcyTriggered, Warnung)",
+    pBank.allowed &&
+      pBank.activePlayer.resourcesAfter.gold === 0 &&
+      aBank.players[0].resources.gold === 0 &&
+      pBank.activePlayer.bankruptAfter === true &&
+      pBank.activePlayer.bankruptcyTriggered === true &&
+      pBank.warningsDe.some((w) => w.includes("Schatzkammer erschöpft")) &&
+      !hasEmoji(pBank.summaryDe),
+    JSON.stringify({ ap: pBank.activePlayer, w: pBank.warningsDe }),
+  );
+
+  // 7. Koop-Hauptstadt-Countdown -> Niederlage (kind === "victory", coopOutcomeAfter === "defeat")
+  const gCoopEnd = newGame(77, "foe", 36, "kronmark", { gameMode: "coop" });
+  gCoopEnd.mode = "map";
+  gCoopEnd.turn = 1;
+  gCoopEnd.towns[0].lordHold = true;
+  gCoopEnd.coopCapitalCountdown = {
+    playerId: 0,
+    townId: gCoopEnd.towns[0].id,
+    daysLeft: 1,
+  };
+  const pCoopEnd = endTurnPreview(gCoopEnd)!;
+  const aCoopEnd = endTurn(gCoopEnd);
+  check(
+    "Rundenende-Vorschau = endTurn (Koop-Countdown-Niederlage: kind=victory, coopOutcome=defeat)",
+    pCoopEnd.allowed &&
+      pCoopEnd.kind === "victory" &&
+      pCoopEnd.nextMode === aCoopEnd.mode &&
+      pCoopEnd.winnerAfter === aCoopEnd.winner &&
+      pCoopEnd.coopOutcomeAfter === (aCoopEnd.coopOutcome ?? null) &&
+      aCoopEnd.coopOutcome === "defeat" &&
+      pCoopEnd.warningsDe.some((w) => w.includes("Partie endet")) &&
+      !hasEmoji(pCoopEnd.summaryDe),
+    JSON.stringify({ pCoopEnd, aMode: aCoopEnd.mode, aOut: aCoopEnd.coopOutcome }),
+  );
+
+  // 8. Sperrgründe (offer & event): 100 % Parität zu endTurn().note
+  const gOffer = makeSoloMap();
+  gOffer.offer = 0;
+  const gEvent = makeSoloMap();
+  gEvent.event = "site-test";
+  const pOffer = endTurnPreview(gOffer)!;
+  const aOffer = endTurn(gOffer);
+  const pEvent = endTurnPreview(gEvent)!;
+  const aEvent = endTurn(gEvent);
+  check(
+    "Rundenende-Vorschau = endTurn (Sperrgründe offer & event mit identischer Meldung)",
+    !pOffer.allowed &&
+      pOffer.kind === "blocked" &&
+      pOffer.reasonDe === aOffer.note &&
+      !pEvent.allowed &&
+      pEvent.kind === "blocked" &&
+      pEvent.reasonDe === aEvent.note &&
+      !hasEmoji(pOffer.summaryDe) &&
+      !hasEmoji(pEvent.summaryDe),
+  );
+
+  // 9. Außerhalb Kartenmodus oder nach Sieg -> null
+  const gTownMode = makeSoloMap();
+  gTownMode.mode = "town";
+  const gCombatMode = makeSoloMap();
+  gCombatMode.mode = "combat";
+  const gHandoffMode = makeSoloMap();
+  gHandoffMode.mode = "handoff";
+  const gWon = makeSoloMap();
+  gWon.winner = 0;
+  check(
+    "Rundenende-Vorschau: außerhalb Kartenmodus & nach Sieg null",
+    endTurnPreview(gTownMode) === null &&
+      endTurnPreview(gCombatMode) === null &&
+      endTurnPreview(gHandoffMode) === null &&
+      endTurnPreview(gWon) === null,
+  );
+
+  // 10. Save/Load-Kompatibilität (kronmark-v2): identische Vorschau nach Export/Import
+  const gSave = makeSoloMap(9001, 36);
+  const pBeforeSave = endTurnPreview(gSave)!;
+  const gReloaded = importSaveJson(exportSaveJson(gSave))!;
+  const pAfterSave = endTurnPreview(gReloaded)!;
+  check(
+    "Rundenende-Vorschau: 100 % kronmark-v2 Save/Load-Parität",
+    gReloaded != null && JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
   );
 }
 
