@@ -176,6 +176,9 @@ import {
   getResearchState,
   getAvailableTechs,
   researchRateOf,
+  RESEARCH_PREVIEW_SPEC,
+  researchPreview,
+  cancelResearchPreview,
   startResearch,
   cancelResearch,
   getTechBonuses,
@@ -11723,5 +11726,127 @@ function totalHp(u: Combatant) {
   );
 }
 
+// ── Deterministische Forschungs-Vorschau (RESEARCH_PREVIEW_SPEC, researchPreview, cancelResearchPreview) ──
+{
+  const hasEmoji = (s: string) => /[\p{Extended_Pictographic}]/u.test(s);
+  const makeResearchState = (seed: number, withSpire = false, coop = false) => {
+    const g = newGame(seed, "foe", 36);
+    g.mode = "map";
+    g.coop = coop;
+    g.players[0].resources = { gold: 5000, wood: 40, ore: 40, crystal: 20, gems: 20 };
+    g.players[0].research = { completed: [], active: null };
+    if (withSpire) {
+      const town = g.towns.find((t) => t.owner === 0)!;
+      if (!town.buildings.includes("spire")) town.buildings.push("spire");
+    }
+    return g;
+  };
+
+  const gGuard = makeResearchState(4901);
+  gGuard.mode = "combat";
+  const pCombat = researchPreview(gGuard, "eco_ledger");
+  const cCombat = cancelResearchPreview(gGuard);
+  const gWin = makeResearchState(4902);
+  gWin.winner = 0;
+  const pWin = researchPreview(gWin, "eco_ledger");
+  const cWin = cancelResearchPreview(gWin);
+  const aWinStart = startResearch(gWin, "eco_ledger");
+  const aWinCancel = cancelResearch(gWin);
+  const gUnknown = makeResearchState(4903);
+  const pUnknown = researchPreview(gUnknown, "nonexistent_tech" as any);
+  check(
+    "Forschungs-Vorschau: Guards (Modus, winner, unbekannte Tech -> null & Winner-No-Op)",
+    pCombat === null && cCombat === null && pWin === null && cWin === null && aWinStart === gWin && aWinCancel === gWin && pUnknown === null,
+  );
+
+  const gBase = makeResearchState(4904, false);
+  const pBase = researchPreview(gBase, "eco_ledger")!;
+  const aBase = startResearch(gBase, "eco_ledger");
+  const gSpire = makeResearchState(4905, true);
+  const pSpire = researchPreview(gSpire, "eco_ledger")!;
+  const aSpire = startResearch(gSpire, "eco_ledger");
+  check(
+    "Forschungs-Vorschau = startResearch() (Basis- & Magierturm-Tempo, Ressourcen & Folgetechs, 100 % Parität)",
+    pBase != null && pBase.allowed && pBase.status === "ready" && pBase.reasonDe === null &&
+      pBase.dailyRate === RESEARCH_PREVIEW_SPEC.baseDailyRate &&
+      pBase.totalDays === aBase.players[0].research?.active?.totalDays &&
+      pBase.estimatedTurns === 2 && pBase.completionDay === gBase.day + 2 &&
+      pBase.unlockedNextTechs.includes("eco_roads") &&
+      JSON.stringify(pBase.resourcesAfter) === JSON.stringify(aBase.players[0].resources) &&
+      pSpire != null && pSpire.allowed &&
+      pSpire.dailyRate === RESEARCH_PREVIEW_SPEC.spireDailyRate &&
+      pSpire.estimatedTurns === 1 && pSpire.completionDay === gSpire.day + 1 &&
+      JSON.stringify(pSpire.resourcesAfter) === JSON.stringify(aSpire.players[0].resources),
+  );
+
+  const gCoop = makeResearchState(4906, false, true);
+  gCoop.players[1].research = { completed: ["eco_ledger"], active: null };
+  const pCoop = researchPreview(gCoop, "eco_ledger")!;
+  const aCoop = startResearch(gCoop, "eco_ledger");
+  check(
+    "Forschungs-Vorschau = startResearch() (Koop-Wissensaustausch -1 Tag, 100 % Parität)",
+    pCoop != null && pCoop.allowed &&
+      pCoop.coopDiscountDays === RESEARCH_PREVIEW_SPEC.coopDiscountDays &&
+      pCoop.totalDays === aCoop.players[0].research?.active?.totalDays &&
+      pCoop.totalDays === pCoop.baseDays - RESEARCH_PREVIEW_SPEC.coopDiscountDays &&
+      pCoop.summaryDe.includes("Koop -1 Tag"),
+  );
+
+  const gDone = makeResearchState(4907);
+  gDone.players[0].research = { completed: ["eco_ledger"], active: null };
+  const pDone = researchPreview(gDone, "eco_ledger")!;
+  const aDone = startResearch(gDone, "eco_ledger");
+  const gRun = startResearch(makeResearchState(4908), "eco_ledger");
+  const pRun = researchPreview(gRun, "war_drill")!;
+  const aRun = startResearch(gRun, "war_drill");
+  const gPre = makeResearchState(4909);
+  const pPre = researchPreview(gPre, "eco_roads")!;
+  const aPre = startResearch(gPre, "eco_roads");
+  const gPoor = makeResearchState(4910);
+  gPoor.players[0].resources = { gold: 100, wood: 1, ore: 0, crystal: 0, gems: 0 };
+  const pPoor = researchPreview(gPoor, "eco_ledger")!;
+  const aPoor = startResearch(gPoor, "eco_ledger");
+  check(
+    "Forschungs-Vorschau: alle 4 Sperrgründe mit exakter note-Parität & Fehlbeträgen",
+    !pDone.allowed && pDone.status === "already_completed" && pDone.reasonDe === aDone.note &&
+      !pRun.allowed && pRun.status === "active_research_running" && pRun.activeTechId === "eco_ledger" && pRun.reasonDe === aRun.note &&
+      !pPre.allowed && pPre.status === "missing_prerequisites" && pPre.missingPrereqs.length === 1 && pPre.missingPrereqs[0] === "eco_ledger" && pPre.reasonDe === aPre.note &&
+      !pPoor.allowed && pPoor.status === "cannot_afford" && pPoor.missingResources.gold === 300 && pPoor.missingResources.wood === 2 && pPoor.reasonDe === aPoor.note,
+  );
+
+  const gIdle = makeResearchState(4911);
+  const cIdle = cancelResearchPreview(gIdle)!;
+  const aIdle = cancelResearch(gIdle);
+  const gActive = startResearch(makeResearchState(4912), "eco_ledger");
+  const cActive = cancelResearchPreview(gActive)!;
+  const aActive = cancelResearch(gActive);
+  check(
+    "Abbruch-Vorschau = cancelResearch() (50 % Rückerstattung & no_active_research Parität)",
+    cIdle != null && !cIdle.allowed && cIdle.status === "no_active_research" && cIdle.reasonDe === aIdle.note &&
+      cActive != null && cActive.allowed && cActive.status === "ready" && cActive.reasonDe === null &&
+      cActive.activeTechId === "eco_ledger" && cActive.refundPct === RESEARCH_PREVIEW_SPEC.cancelRefundPct &&
+      cActive.refund.gold === 200 && cActive.refund.wood === 1 &&
+      JSON.stringify(cActive.resourcesAfter) === JSON.stringify(aActive.players[0].resources),
+  );
+
+  const gDet = makeResearchState(4913, true);
+  gDet.mode = "town";
+  const pDet1 = researchPreview(gDet, "war_drill")!;
+  const pDet2 = researchPreview(gDet, "war_drill")!;
+  const gRel = deserializeSave(serializeSave(gDet))!;
+  const pRel = researchPreview(gRel, "war_drill")!;
+  const gActRel = deserializeSave(serializeSave(gActive))!;
+  const cRel = cancelResearchPreview(gActRel)!;
+  const samples = [pBase, pSpire, pCoop, pDone, pRun, pPre, pPoor, pDet1];
+  const cSamples = [cIdle, cActive, cRel];
+  check(
+    "Forschungs- & Abbruch-Vorschau: deterministisch, ohne Emojis & kronmark-v2 Save/Load-Parität",
+    JSON.stringify(pDet1) === JSON.stringify(pDet2) &&
+      JSON.stringify(pDet1) === JSON.stringify(pRel) &&
+      JSON.stringify(cActive) === JSON.stringify(cRel) &&
+      samples.every((p) => p != null && !hasEmoji(p.summaryDe) && (p.reasonDe == null || !hasEmoji(p.reasonDe))) &&
+      cSamples.every((c) => c != null && !hasEmoji(c.summaryDe) && (c.reasonDe == null || !hasEmoji(c.reasonDe))),
+  );
+}
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

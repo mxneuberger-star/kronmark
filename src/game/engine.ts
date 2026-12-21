@@ -12793,9 +12793,78 @@ export function getResearchState(g: Game, player: 0 | 1 = g.turn): ResearchState
   };
 }
 
+export const RESEARCH_PREVIEW_SPEC = {
+  spireBuilding: "spire" as BuildingId,
+  baseDailyRate: 1,
+  spireDailyRate: 2,
+  coopDiscountDays: 1,
+  minResearchDays: 1,
+  cancelRefundRatio: 0.5,
+  cancelRefundPct: 50,
+} as const;
+
+export type ResearchPreviewStatus =
+  | "ready"
+  | "already_completed"
+  | "active_research_running"
+  | "missing_prerequisites"
+  | "cannot_afford";
+
+export interface ResearchPreviewResult {
+  allowed: boolean;
+  status: ResearchPreviewStatus;
+  reasonDe: string | null;
+  techId: TechId;
+  techName: string;
+  branch: TechBranch;
+  tier: TechDef["tier"];
+  effectDe: string;
+  cost: Partial<Record<ResKey, number>>;
+  missingResources: Partial<Record<ResKey, number>>;
+  missingPrereqs: TechId[];
+  activeTechId: TechId | null;
+  activeTechName: string | null;
+  baseDays: number;
+  coopDiscountDays: number;
+  totalDays: number;
+  dailyRate: number;
+  estimatedTurns: number;
+  completionDay: number;
+  resourcesBefore: Record<ResKey, number>;
+  resourcesAfter: Record<ResKey, number>;
+  unlockedNextTechs: TechId[];
+  summaryDe: string;
+}
+
+export type CancelResearchPreviewStatus = "ready" | "no_active_research";
+
+export interface CancelResearchPreviewResult {
+  allowed: boolean;
+  status: CancelResearchPreviewStatus;
+  reasonDe: string | null;
+  activeTechId: TechId | null;
+  activeTechName: string | null;
+  daysLeft: number;
+  totalDays: number;
+  daysInvested: number;
+  refund: Partial<Record<ResKey, number>>;
+  refundPct: number;
+  resourcesBefore: Record<ResKey, number>;
+  resourcesAfter: Record<ResKey, number>;
+  summaryDe: string;
+}
+
+const researchAlreadyDoneNote = (name: string) => name + " wurde bereits erforscht.";
+const researchActiveNote = (activeName: string) => "Es läuft bereits eine Forschung (" + activeName + ").";
+const researchPrereqNote = (name: string) => "Voraussetzung für " + name + " fehlt.";
+const researchCannotAffordNote = (name: string) => "Ressourcen für " + name + " reichen nicht aus.";
+const RESEARCH_NO_ACTIVE_NOTE = "Keine aktive Forschung zum Abbrechen.";
+
 export function researchRateOf(g: Game, player: 0 | 1 = g.turn): number {
-  const hasMages = g.towns.some((t) => t.owner === player && t.buildings.includes("spire"));
-  return hasMages ? 2 : 1;
+  const hasMages = g.towns.some(
+    (t) => t.owner === player && t.buildings.includes(RESEARCH_PREVIEW_SPEC.spireBuilding),
+  );
+  return hasMages ? RESEARCH_PREVIEW_SPEC.spireDailyRate : RESEARCH_PREVIEW_SPEC.baseDailyRate;
 }
 
 export function getAvailableTechs(g: Game, player: 0 | 1 = g.turn): TechId[] {
@@ -12855,6 +12924,7 @@ export function getTechBonuses(g: Game, player: 0 | 1 = g.turn): TechBonuses {
 }
 
 export function startResearch(state: Game, techId: TechId): Game {
+  if (state.winner != null) return state;
   if (state.mode !== "map" && state.mode !== "town") {
     return noted(state, "Forschung kann nur auf der Karte oder in der Stadt gestartet werden.");
   }
@@ -12862,17 +12932,17 @@ export function startResearch(state: Game, techId: TechId): Game {
   if (!def) return noted(state, "Unbekannte Technologie.");
   const rs0 = getResearchState(state, state.turn);
   if (rs0.completed.includes(techId)) {
-    return noted(state, `${def.name} wurde bereits erforscht.`);
+    return noted(state, researchAlreadyDoneNote(def.name));
   }
   if (rs0.active) {
-    return noted(state, `Es läuft bereits eine Forschung (${TECH_TREE[rs0.active.id].name}).`);
+    return noted(state, researchActiveNote(TECH_TREE[rs0.active.id].name));
   }
   if (!def.requires.every((req) => rs0.completed.includes(req))) {
-    return noted(state, `Voraussetzung für ${def.name} fehlt.`);
+    return noted(state, researchPrereqNote(def.name));
   }
   const res0 = state.players[state.turn].resources;
   if (!canPay(res0, def.cost)) {
-    return noted(state, `Ressourcen für ${def.name} reichen nicht aus.`);
+    return noted(state, researchCannotAffordNote(def.name));
   }
 
   const g = cloneGame(state);
@@ -12881,7 +12951,9 @@ export function startResearch(state: Game, techId: TechId): Game {
 
   // Koop-Wissensaustausch: -1 Tag (mind. 1), falls Partner diese Tech bereits hat (kein Doppel-Stacking)
   const partnerDone = g.coop && getResearchState(g, otherIndex(g.turn)).completed.includes(techId);
-  const totalDays = partnerDone ? Math.max(1, def.days - 1) : def.days;
+  const totalDays = partnerDone
+    ? Math.max(RESEARCH_PREVIEW_SPEC.minResearchDays, def.days - RESEARCH_PREVIEW_SPEC.coopDiscountDays)
+    : def.days;
 
   const cur = getResearchState(g, g.turn);
   p.research = {
@@ -12890,32 +12962,209 @@ export function startResearch(state: Game, techId: TechId): Game {
   };
   pushLog(
     g,
-    `Forschung gestartet: ${def.name} (${totalDays} ${totalDays === 1 ? "Tag" : "Tage"}${partnerDone ? ", Koop-Wissensaustausch" : ""}).`,
+    "Forschung gestartet: " + def.name + " (" + totalDays + " " + (totalDays === 1 ? "Tag" : "Tage") + (partnerDone ? ", Koop-Wissensaustausch" : "") + ").",
   );
   return g;
 }
 
+/** Deterministische, pure Vorschau für startResearch(state, techId) auf Weltkarte und in der 3D-Festung. Single Source of Truth: simuliert startResearch() auf einer Kopie und garantiert 100 % Parität (researchPreview() === startResearch()). */
+export function researchPreview(state: Game, techId: TechId): ResearchPreviewResult | null {
+  if (state.winner != null) return null;
+  if (state.mode !== "map" && state.mode !== "town") return null;
+  const def = TECH_TREE[techId];
+  if (!def) return null;
+
+  const side = state.turn;
+  const rs = getResearchState(state, side);
+  const res = state.players[side].resources;
+  const resourcesBefore: Record<ResKey, number> = { ...res };
+  const cost: Partial<Record<ResKey, number>> = { ...def.cost };
+  const missingResources: Partial<Record<ResKey, number>> = {};
+  for (const [k, rawNeed] of Object.entries(def.cost) as Array<[ResKey, number | undefined]>) {
+    const need = rawNeed ?? 0;
+    if (need > res[k]) missingResources[k] = need - res[k];
+  }
+  const missingPrereqs = def.requires.filter((req) => !rs.completed.includes(req));
+  const activeTechId = rs.active ? rs.active.id : null;
+  const activeTechName = activeTechId ? TECH_TREE[activeTechId].name : null;
+
+  const partnerDone = Boolean(state.coop && getResearchState(state, otherIndex(side)).completed.includes(techId));
+  const totalDays = partnerDone
+    ? Math.max(RESEARCH_PREVIEW_SPEC.minResearchDays, def.days - RESEARCH_PREVIEW_SPEC.coopDiscountDays)
+    : def.days;
+  const coopDiscountDays = Math.max(0, def.days - totalDays);
+  const dailyRate = researchRateOf(state, side);
+  const estimatedTurns = Math.ceil(totalDays / dailyRate);
+  const completionDay = state.day + estimatedTurns;
+
+  const doneAfter = new Set<TechId>([...rs.completed, techId]);
+  const unlockedNextTechs = TECH_IDS.filter((id) => {
+    if (doneAfter.has(id)) return false;
+    const t = TECH_TREE[id];
+    return t.requires.includes(techId) && t.requires.every((req) => doneAfter.has(req));
+  });
+
+  const blocked = (status: ResearchPreviewStatus, reasonDe: string, summaryDe: string): ResearchPreviewResult => ({
+    allowed: false,
+    status,
+    reasonDe,
+    techId,
+    techName: def.name,
+    branch: def.branch,
+    tier: def.tier,
+    effectDe: def.summary,
+    cost,
+    missingResources,
+    missingPrereqs,
+    activeTechId,
+    activeTechName,
+    baseDays: def.days,
+    coopDiscountDays,
+    totalDays,
+    dailyRate,
+    estimatedTurns,
+    completionDay,
+    resourcesBefore,
+    resourcesAfter: { ...resourcesBefore },
+    unlockedNextTechs,
+    summaryDe,
+  });
+
+  if (rs.completed.includes(techId)) {
+    const reasonDe = researchAlreadyDoneNote(def.name);
+    return blocked("already_completed", reasonDe, def.name + ": Bereits erforscht.");
+  }
+  if (rs.active) {
+    const reasonDe = researchActiveNote(activeTechName ?? rs.active.id);
+    return blocked("active_research_running", reasonDe, def.name + " gesperrt: " + reasonDe);
+  }
+  if (missingPrereqs.length > 0) {
+    const reasonDe = researchPrereqNote(def.name);
+    const reqNames = missingPrereqs.map((id) => TECH_TREE[id].name).join(", ");
+    return blocked("missing_prerequisites", reasonDe, def.name + " gesperrt: Benötigt " + reqNames + ".");
+  }
+  if (!canPay(res, def.cost)) {
+    const reasonDe = researchCannotAffordNote(def.name);
+    const missText = (Object.entries(missingResources) as Array<[ResKey, number]>)
+      .map(([k, v]) => v + " " + RES_LABEL[k])
+      .join(", ");
+    return blocked("cannot_afford", reasonDe, def.name + " gesperrt: Es fehlen " + missText + ".");
+  }
+
+  const next = startResearch(state, techId);
+  const nextActive = getResearchState(next, side).active;
+  const simTotalDays = nextActive ? nextActive.totalDays : totalDays;
+  const simEstimatedTurns = Math.ceil(simTotalDays / dailyRate);
+  const simCompletionDay = state.day + simEstimatedTurns;
+  const resourcesAfter: Record<ResKey, number> = { ...next.players[side].resources };
+  const turnLabel = simEstimatedTurns === 1 ? "Tag" : "Tage";
+  const coopTag = coopDiscountDays > 0 ? ", Koop -1 Tag" : "";
+  const rateTag = dailyRate > RESEARCH_PREVIEW_SPEC.baseDailyRate ? ", Tempo " + dailyRate + "/Tag" : "";
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    techId,
+    techName: def.name,
+    branch: def.branch,
+    tier: def.tier,
+    effectDe: def.summary,
+    cost,
+    missingResources: {},
+    missingPrereqs: [],
+    activeTechId: null,
+    activeTechName: null,
+    baseDays: def.days,
+    coopDiscountDays,
+    totalDays: simTotalDays,
+    dailyRate,
+    estimatedTurns: simEstimatedTurns,
+    completionDay: simCompletionDay,
+    resourcesBefore,
+    resourcesAfter,
+    unlockedNextTechs,
+    summaryDe: def.name + ": fertig in " + simEstimatedTurns + " " + turnLabel + " (Tag " + simCompletionDay + rateTag + coopTag + ").",
+  };
+}
+
 export function cancelResearch(state: Game): Game {
+  if (state.winner != null) return state;
   if (state.mode !== "map" && state.mode !== "town") {
     return noted(state, "Forschung kann nur auf der Karte oder in der Stadt abgebrochen werden.");
   }
   const rs0 = getResearchState(state, state.turn);
-  if (!rs0.active) return noted(state, "Keine aktive Forschung zum Abbrechen.");
+  if (!rs0.active) return noted(state, RESEARCH_NO_ACTIVE_NOTE);
 
   const g = cloneGame(state);
   const p = g.players[g.turn];
   const def = TECH_TREE[rs0.active.id];
   // Max. 50 % Rückerstattung (abgerundet, verhindert Gold-Parken)
   for (const [k, v] of Object.entries(def.cost)) {
-    const refund = Math.floor((v as number) * 0.5);
+    const refund = Math.floor((v as number) * RESEARCH_PREVIEW_SPEC.cancelRefundRatio);
     if (refund > 0) p.resources[k as ResKey] += refund;
   }
   p.research = {
     completed: [...rs0.completed],
     active: null,
   };
-  pushLog(g, `Forschung abgebrochen: ${def.name} (50 % Rückerstattung).`);
+  pushLog(g, "Forschung abgebrochen: " + def.name + " (" + RESEARCH_PREVIEW_SPEC.cancelRefundPct + " % Rückerstattung).");
   return g;
+}
+
+/** Deterministische, pure Vorschau für cancelResearch(state) auf Weltkarte und in der 3D-Festung. Single Source of Truth: simuliert cancelResearch() auf einer Kopie und garantiert 100 % Parität (cancelResearchPreview() === cancelResearch()). */
+export function cancelResearchPreview(state: Game): CancelResearchPreviewResult | null {
+  if (state.winner != null) return null;
+  if (state.mode !== "map" && state.mode !== "town") return null;
+
+  const side = state.turn;
+  const rs = getResearchState(state, side);
+  const resourcesBefore: Record<ResKey, number> = { ...state.players[side].resources };
+
+  if (!rs.active) {
+    return {
+      allowed: false,
+      status: "no_active_research",
+      reasonDe: RESEARCH_NO_ACTIVE_NOTE,
+      activeTechId: null,
+      activeTechName: null,
+      daysLeft: 0,
+      totalDays: 0,
+      daysInvested: 0,
+      refund: {},
+      refundPct: RESEARCH_PREVIEW_SPEC.cancelRefundPct,
+      resourcesBefore,
+      resourcesAfter: { ...resourcesBefore },
+      summaryDe: RESEARCH_NO_ACTIVE_NOTE,
+    };
+  }
+
+  const def = TECH_TREE[rs.active.id];
+  const next = cancelResearch(state);
+  const resourcesAfter: Record<ResKey, number> = { ...next.players[side].resources };
+  const refund: Partial<Record<ResKey, number>> = {};
+  for (const k of Object.keys(resourcesBefore) as ResKey[]) {
+    const delta = resourcesAfter[k] - resourcesBefore[k];
+    if (delta > 0) refund[k] = delta;
+  }
+  const daysInvested = Math.max(0, rs.active.totalDays - rs.active.daysLeft);
+  const refundText = (Object.entries(refund) as Array<[ResKey, number]>)
+    .map(([k, v]) => "+" + v + " " + RES_LABEL[k])
+    .join(", ");
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    activeTechId: rs.active.id,
+    activeTechName: def.name,
+    daysLeft: rs.active.daysLeft,
+    totalDays: rs.active.totalDays,
+    daysInvested,
+    refund,
+    refundPct: RESEARCH_PREVIEW_SPEC.cancelRefundPct,
+    resourcesBefore,
+    resourcesAfter,
+    summaryDe: "Abbruch " + def.name + ": Rückerstattung " + (refundText || "0") + " (" + RESEARCH_PREVIEW_SPEC.cancelRefundPct + " %).",
+  };
 }
 
 function tickPlayerResearch(g: Game, side: 0 | 1) {
