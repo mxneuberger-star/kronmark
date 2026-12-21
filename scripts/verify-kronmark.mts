@@ -104,6 +104,8 @@ import {
   upgradeCost,
   DRILL_PREVIEW_SPEC,
   drillPreview,
+  FORGE_PREVIEW_SPEC,
+  forgePreview,
   UPGRADE_PREVIEW_SPEC,
   upgradePreview,
   spellPreview,
@@ -11200,6 +11202,135 @@ function totalHp(u: Combatant) {
     snapBefore === snapAfter &&
       g6Reloaded != null &&
       JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
+  );
+}
+
+// === Deterministische Runenschmiede-Vorschau (FORGE_PREVIEW_SPEC, forgePreview) = forgeEmpower ===
+{
+  const hasEmoji = (s: string) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(s);
+  const makeForgeTownState = (seed: number): Game => {
+    let g = newGame(seed, "foe", 60, "kronmark", { gameMode: "solo" });
+    g = startGame(g);
+    const ownTown = g.towns.find((t) => t.owner === 0)!;
+    g.players[0].hero.x = ownTown.x;
+    g.players[0].hero.y = ownTown.y;
+    g.players[0].hero.spent = [];
+    g.players[0].resources = { gold: 4000, wood: 30, ore: 20, crystal: 10, gems: 10 };
+    return openTown(g);
+  };
+
+  // 1. Null-Guards
+  const g1 = makeForgeTownState(4601);
+  const g1Map: Game = { ...g1, mode: "map" };
+  const g1Won: Game = { ...g1, winner: 0 };
+  const g1Far = structuredClone(g1);
+  g1Far.players[0].hero.x += 5;
+  g1Far.players[0].hero.y += 5;
+  const g1Foreign = structuredClone(g1);
+  const foreign = g1Foreign.towns.find((t) => t.owner !== 0);
+  if (foreign) g1Foreign.focusTown = foreign.id;
+  check(
+    "Runenschmiede-Vorschau: Null-Guards (außerhalb Stadt, winner, fern, fremde Stadt) & forgeEmpower-Winner-Guard",
+    forgePreview(g1Map, "attack") === null &&
+      forgePreview(g1Won, "attack") === null &&
+      forgeEmpower(g1Won, "attack") === g1Won &&
+      forgePreview(g1Far, "defense") === null &&
+      (foreign == null || forgePreview(g1Foreign, "attack") === null),
+  );
+
+  // 2. Parität attack
+  const g2 = makeForgeTownState(4602);
+  const snap2 = JSON.stringify(g2);
+  const p2 = forgePreview(g2, "attack")!;
+  const a2 = forgeEmpower(g2, "attack");
+  const h2 = a2.players[0].hero;
+  check(
+    "Runenschmiede-Vorschau = forgeEmpower (Angriff: Ressourcen, Basis/effektiv, Tagesnutzung, pure)",
+    p2 != null &&
+      p2.allowed &&
+      p2.status === "ready" &&
+      p2.reasonDe === null &&
+      p2.statLabelDe === "Angriff" &&
+      p2.heroName === g2.players[0].hero.name &&
+      JSON.stringify(p2.resourcesAfter) === JSON.stringify(a2.players[0].resources) &&
+      p2.baseStatAfter === h2.attack &&
+      p2.baseStatDelta === FORGE_PREVIEW_SPEC.statBonus &&
+      p2.effectiveStatAfter === attackOf(h2) &&
+      p2.effectiveStatDelta === FORGE_PREVIEW_SPEC.statBonus &&
+      !p2.usedTodayBefore &&
+      p2.usedTodayAfter === h2.spent.includes(FORGE_PREVIEW_SPEC.spentKey) &&
+      p2.usedTodayAfter &&
+      JSON.stringify(g2) === snap2,
+  );
+
+  // 3. Parität defense inkl. Boni (Haltung camp, Spezialisierung warlord)
+  const g3 = makeForgeTownState(4603);
+  g3.players[0].hero.marchStance = "camp";
+  g3.players[0].hero.spec = "warlord";
+  const p3 = forgePreview(g3, "defense")!;
+  const a3 = forgeEmpower(g3, "defense");
+  const h3 = a3.players[0].hero;
+  check(
+    "Runenschmiede-Vorschau = forgeEmpower (Rüstung inkl. Haltung/Spezialisierung im effektiven Wert)",
+    p3 != null &&
+      p3.allowed &&
+      p3.statLabelDe === "Rüstung" &&
+      p3.baseStatBefore === g3.players[0].hero.defense &&
+      p3.effectiveStatBefore === defenseOf(g3.players[0].hero) &&
+      p3.effectiveStatBefore >= p3.baseStatBefore + 2 &&
+      p3.baseStatAfter === h3.defense &&
+      p3.effectiveStatAfter === defenseOf(h3) &&
+      p3.effectiveStatAfter - p3.baseStatAfter === p3.effectiveStatBefore - p3.baseStatBefore &&
+      JSON.stringify(p3.resourcesAfter) === JSON.stringify(a3.players[0].resources),
+    JSON.stringify({ base: [p3?.baseStatBefore, p3?.baseStatAfter], eff: [p3?.effectiveStatBefore, p3?.effectiveStatAfter] }),
+  );
+
+  // 4. already_used_today
+  const g4 = forgeEmpower(makeForgeTownState(4604), "attack");
+  const p4 = forgePreview(g4, "defense")!;
+  const a4 = forgeEmpower(g4, "defense");
+  check(
+    "Runenschmiede-Vorschau: Sperrgrund already_used_today (Parität zu forgeEmpower().note)",
+    p4 != null &&
+      !p4.allowed &&
+      p4.status === "already_used_today" &&
+      p4.reasonDe === a4.note &&
+      p4.usedTodayBefore &&
+      p4.usedTodayAfter &&
+      p4.baseStatAfter === p4.baseStatBefore &&
+      JSON.stringify(p4.resourcesAfter) === JSON.stringify(g4.players[0].resources) &&
+      JSON.stringify(a4.players[0].resources) === JSON.stringify(g4.players[0].resources),
+  );
+
+  // 5. cannot_afford
+  const g5 = makeForgeTownState(4605);
+  g5.players[0].resources = { gold: 150, wood: 30, ore: 20, crystal: 10, gems: 1 };
+  const p5 = forgePreview(g5, "attack")!;
+  const a5 = forgeEmpower(g5, "attack");
+  check(
+    "Runenschmiede-Vorschau: Sperrgrund cannot_afford mit exakten missingResources",
+    p5 != null &&
+      !p5.allowed &&
+      p5.status === "cannot_afford" &&
+      p5.reasonDe === a5.note &&
+      p5.missingResources.gold === FORGE_PREVIEW_SPEC.goldCost - 150 &&
+      p5.missingResources.gems === FORGE_PREVIEW_SPEC.gemsCost - 1 &&
+      Object.keys(p5.missingResources).length === 2 &&
+      p5.effectiveStatAfter === p5.effectiveStatBefore &&
+      JSON.stringify(p5.resourcesAfter) === JSON.stringify(g5.players[0].resources),
+    JSON.stringify(p5?.missingResources),
+  );
+
+  // 6. Determinismus, Emojis-Freiheit, FORGE_COST-Konsistenz
+  const g6 = makeForgeTownState(4606);
+  const all = [p2, p3, p4, p5, forgePreview(g6, "attack")!, forgePreview(g6, "defense")!];
+  check(
+    "Runenschmiede-Vorschau: deterministisch, ohne Emojis, FORGE_COST = FORGE_PREVIEW_SPEC",
+    JSON.stringify(forgePreview(g6, "attack")) === JSON.stringify(forgePreview(g6, "attack")) &&
+      all.every((p) => p != null && !hasEmoji(p.summaryDe) && (p.reasonDe == null || !hasEmoji(p.reasonDe))) &&
+      FORGE_COST.gold === FORGE_PREVIEW_SPEC.goldCost &&
+      FORGE_COST.gems === FORGE_PREVIEW_SPEC.gemsCost &&
+      Object.keys(FORGE_COST).length === 2,
   );
 }
 

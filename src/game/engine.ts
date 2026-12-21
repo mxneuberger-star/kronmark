@@ -6901,7 +6901,17 @@ export function build(state: Game, id: BuildingId): Game {
 }
 
 
-export const FORGE_COST: Partial<Record<ResKey, number>> = { gold: 400, gems: 2 };
+export const FORGE_PREVIEW_SPEC = {
+  goldCost: 400,
+  gemsCost: 2,
+  statBonus: 1,
+  spentKey: "forge",
+} as const;
+
+export const FORGE_COST: Partial<Record<ResKey, number>> = {
+  gold: FORGE_PREVIEW_SPEC.goldCost,
+  gems: FORGE_PREVIEW_SPEC.gemsCost,
+};
 
 export function setHeroStance(state: Game, stance: HeroStance): Game {
   if (state.mode !== "map" || state.winner) return state;
@@ -6972,27 +6982,154 @@ export function enactCouncilTech(state: Game, techId: CouncilTechId): Game {
   return g;
 }
 
-export function forgeEmpower(state: Game, stat: "attack" | "defense"): Game {
-  if (state.mode !== "town" || state.focusTown == null) return state;
+export type ForgeEmpowerStat = "attack" | "defense";
+
+export type ForgePreviewStatus = "ready" | "already_used_today" | "cannot_afford";
+
+export interface ForgePreviewResult {
+  allowed: boolean;
+  status: ForgePreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  heroName: string;
+  stat: ForgeEmpowerStat;
+  statLabelDe: string;
+  cost: Partial<Record<ResKey, number>>;
+  missingResources: Partial<Record<ResKey, number>>;
+  resourcesAfter: Record<ResKey, number>;
+  baseStatBefore: number;
+  baseStatAfter: number;
+  baseStatDelta: number;
+  effectiveStatBefore: number;
+  effectiveStatAfter: number;
+  effectiveStatDelta: number;
+  usedTodayBefore: boolean;
+  usedTodayAfter: boolean;
+  summaryDe: string;
+}
+
+const FORGE_USED_NOTE = "Die Runenschmiede wurde heute schon genutzt.";
+const forgeCannotAffordNote = () =>
+  "Die Runenschmiede braucht " + FORGE_PREVIEW_SPEC.goldCost + " Gold und " + FORGE_PREVIEW_SPEC.gemsCost + " Edelsteine.";
+const forgeStatLabelDe = (stat: ForgeEmpowerStat) => (stat === "attack" ? "Angriff" : "Rüstung");
+
+export function forgeEmpower(state: Game, stat: ForgeEmpowerStat): Game {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
   const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn || !nearTown(g, town)) return state;
   const hero = g.players[g.turn].hero;
-  if (hero.spent.includes("forge")) {
-    g.note = "Die Runenschmiede wurde heute schon genutzt.";
+  if (hero.spent.includes(FORGE_PREVIEW_SPEC.spentKey)) {
+    g.note = FORGE_USED_NOTE;
     return g;
   }
   const res = g.players[g.turn].resources;
   if (!canPay(res, FORGE_COST)) {
-    g.note = "Die Runenschmiede braucht 400 Gold und 2 Edelsteine.";
+    g.note = forgeCannotAffordNote();
     return g;
   }
   pay(res, FORGE_COST);
-  hero.spent.push("forge");
-  if (stat === "attack") hero.attack += 1;
-  else hero.defense += 1;
-  pushLog(g, `${hero.name} stärkt ${stat === "attack" ? "Angriff" : "Rüstung"} in der Runenschmiede (+1).`);
+  hero.spent.push(FORGE_PREVIEW_SPEC.spentKey);
+  if (stat === "attack") hero.attack += FORGE_PREVIEW_SPEC.statBonus;
+  else hero.defense += FORGE_PREVIEW_SPEC.statBonus;
+  pushLog(g, hero.name + " stärkt " + forgeStatLabelDe(stat) + " in der Runenschmiede (+" + FORGE_PREVIEW_SPEC.statBonus + ").");
   return g;
+}
+
+/** Deterministische, pure Vorschau für forgeEmpower(state, stat) in der 3D-Festung. Single Source of Truth: simuliert forgeEmpower() auf einer Kopie und garantiert 100 % Parität (forgePreview() === forgeEmpower()). */
+export function forgePreview(state: Game, stat: ForgeEmpowerStat): ForgePreviewResult | null {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+
+  const side = state.turn;
+  const hero = state.players[side].hero;
+  const res = state.players[side].resources;
+  const statLabelDe = forgeStatLabelDe(stat);
+  const cost: Partial<Record<ResKey, number>> = { ...FORGE_COST };
+  const baseOf = (h: Hero) => (stat === "attack" ? h.attack : h.defense);
+  const effOf = (h: Hero) => (stat === "attack" ? attackOf(h) : defenseOf(h));
+  const baseStatBefore = baseOf(hero);
+  const effectiveStatBefore = effOf(hero);
+  const usedTodayBefore = hero.spent.includes(FORGE_PREVIEW_SPEC.spentKey);
+
+  const missingResources: Partial<Record<ResKey, number>> = {};
+  let status: ForgePreviewStatus = "ready";
+  let reasonDe: string | null = null;
+  if (usedTodayBefore) {
+    status = "already_used_today";
+    reasonDe = FORGE_USED_NOTE;
+  } else if (!canPay(res, cost)) {
+    status = "cannot_afford";
+    reasonDe = forgeCannotAffordNote();
+    for (const [k, v] of Object.entries(cost) as Array<[ResKey, number]>) {
+      const have = res[k] ?? 0;
+      if (have < v) missingResources[k] = v - have;
+    }
+  }
+
+  if (status !== "ready") {
+    let summaryDe = "Runenschmiede (" + statLabelDe + "): " + reasonDe;
+    if (status === "cannot_afford") {
+      const missStr = (Object.entries(missingResources) as Array<[ResKey, number]>)
+        .map(([k, v]) => v + " " + RES_LABEL[k])
+        .join(", ");
+      summaryDe = "Runenschmiede (" + statLabelDe + "): Fehlt " + missStr + ".";
+    }
+    return {
+      allowed: false,
+      status,
+      reasonDe,
+      townId: town.id,
+      townName: town.name,
+      heroName: hero.name,
+      stat,
+      statLabelDe,
+      cost,
+      missingResources,
+      resourcesAfter: { ...res },
+      baseStatBefore,
+      baseStatAfter: baseStatBefore,
+      baseStatDelta: 0,
+      effectiveStatBefore,
+      effectiveStatAfter: effectiveStatBefore,
+      effectiveStatDelta: 0,
+      usedTodayBefore,
+      usedTodayAfter: usedTodayBefore,
+      summaryDe,
+    };
+  }
+
+  const after = forgeEmpower(state, stat);
+  const heroAfter = after.players[side].hero;
+  const baseStatAfter = baseOf(heroAfter);
+  const effectiveStatAfter = effOf(heroAfter);
+  const summaryDe =
+    hero.name + ": " + statLabelDe + " " + effectiveStatBefore + " -> " + effectiveStatAfter +
+    " (-" + FORGE_PREVIEW_SPEC.goldCost + " Gold, -" + FORGE_PREVIEW_SPEC.gemsCost + " Edelsteine).";
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    heroName: hero.name,
+    stat,
+    statLabelDe,
+    cost,
+    missingResources: {},
+    resourcesAfter: { ...after.players[side].resources },
+    baseStatBefore,
+    baseStatAfter,
+    baseStatDelta: baseStatAfter - baseStatBefore,
+    effectiveStatBefore,
+    effectiveStatAfter,
+    effectiveStatDelta: effectiveStatAfter - effectiveStatBefore,
+    usedTodayBefore,
+    usedTodayAfter: heroAfter.spent.includes(FORGE_PREVIEW_SPEC.spentKey),
+    summaryDe,
+  };
 }
 
 export const DRILL_PREVIEW_SPEC = {
