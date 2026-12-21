@@ -5327,7 +5327,7 @@ function refillMana(g: Game, player: 0 | 1) {
   const hasSpire = g.towns.some((t) => t.owner === player && t.buildings.includes("spire"));
   if (hasSpire && (!h.spells || h.spells.length < SPELL_IDS.length)) {
     h.spells = [...SPELL_IDS];
-    h.maxMana = Math.max(h.maxMana ?? 0, 12);
+    h.maxMana = Math.max(h.maxMana ?? 0, BUILD_PREVIEW_SPEC.spireBaseMaxMana);
   }
   const cap = maxManaOf(h);
   if (cap > 0) {
@@ -6330,7 +6330,7 @@ export function movePreview(state: Game, tx: number, ty: number): MovePreviewRes
 
 function growthOf(town: Town, id: UnitId) {
   const base = UNITS[id].growth;
-  return town.buildings.includes("citadel") ? Math.ceil(base * 1.5) : base;
+  return town.buildings.includes("citadel") ? Math.ceil(base * BUILD_PREVIEW_SPEC.citadelGrowthMul) : base;
 }
 
 function paintSight(seen: boolean[], w: number, h: number, cx: number, cy: number, radius: number) {
@@ -6369,7 +6369,7 @@ export function heroSight(g: Game, player: 0 | 1) {
 }
 
 function townSight(town: Town) {
-  return town.buildings.includes("watch") ? 4 : 2;
+  return town.buildings.includes("watch") ? BUILD_PREVIEW_SPEC.watchSightRadius : BUILD_PREVIEW_SPEC.baseTownSightRadius;
 }
 
 function paintSightFor(g: Game, player: 0 | 1, cx: number, cy: number, radius: number) {
@@ -6577,29 +6577,307 @@ export function closeTown(state: Game): Game {
   return g;
 }
 
+export const BUILD_PREVIEW_SPEC = {
+  minDiscountedCost: 1,
+  spireHeroAttackBonus: 2,
+  spireBaseMaxMana: 12,
+  watchSightRadius: 4,
+  baseTownSightRadius: 2,
+  citadelGrowthMul: 1.5,
+} as const;
+
+export type BuildPreviewStatus =
+  | "ready"
+  | "already_built"
+  | "built_today"
+  | "missing_requires"
+  | "cannot_afford";
+
+export interface BuildPreviewResult {
+  allowed: boolean;
+  status: BuildPreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  buildingId: BuildingId;
+  buildingName: string;
+  baseCost: Partial<Record<ResKey, number>>;
+  effectiveCost: Partial<Record<ResKey, number>>;
+  discountPct: number;
+  missingRequires: BuildingId[];
+  missingResources: Partial<Record<ResKey, number>>;
+  resourcesAfter: Record<ResKey, number>;
+  incomeBefore: Record<ResKey, number>;
+  incomeAfter: Record<ResKey, number>;
+  incomeDelta: Record<ResKey, number>;
+  recruitsUnit: UnitId | null;
+  immediatePoolAdded: number;
+  weeklyGrowthDelta: Partial<Record<UnitId, number>>;
+  heroAttackDelta: number;
+  maxManaDelta: number;
+  manaAfter: number;
+  unlocksSpellbook: boolean;
+  researchRateDelta: number;
+  sightRadiusDelta: number;
+  tilesRevealed: number;
+  unlocksBuildings: BuildingId[];
+  unlocksMarketTrade: boolean;
+  bagLimitDelta: number;
+  supplyRoutesUpgraded: number;
+  summaryDe: string;
+}
+
+export function effectiveBuildingCost(
+  g: Game,
+  id: BuildingId,
+  player: 0 | 1 = g.turn,
+): Partial<Record<ResKey, number>> {
+  const def = buildingById(id);
+  const tbBuild = getTechBonuses(g, player);
+  if (tbBuild.buildDiscountPct <= 0) return { ...def.cost };
+  const out: Partial<Record<ResKey, number>> = {};
+  for (const [k, v] of Object.entries(def.cost) as Array<[ResKey, number]>) {
+    out[k] = Math.max(
+      BUILD_PREVIEW_SPEC.minDiscountedCost,
+      Math.floor(v * (1 - tbBuild.buildDiscountPct)),
+    );
+  }
+  return out;
+}
+
+/** Deterministische, pure Vorschau für build(state, id) in der 3D-Festung. Single Source of Truth: simuliert build() auf einer Kopie und garantiert 100 % Parität (buildPreview() === build()). */
+export function buildPreview(state: Game, id: BuildingId): BuildPreviewResult | null {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+  const def = BUILDINGS.find((b) => b.id === id);
+  if (!def) return null;
+
+  const side = state.turn;
+  const res = state.players[side].resources;
+  const baseCost: Partial<Record<ResKey, number>> = { ...def.cost };
+  const discountPct = getTechBonuses(state, side).buildDiscountPct;
+  const effectiveCost = effectiveBuildingCost(state, id, side);
+  const missingRequires = def.requires.filter((r) => !town.buildings.includes(r));
+  const missingResources: Partial<Record<ResKey, number>> = {};
+  for (const [k, v] of Object.entries(effectiveCost) as Array<[ResKey, number]>) {
+    const have = res[k] ?? 0;
+    if (have < v) missingResources[k] = v - have;
+  }
+  const incomeBefore = incomeOf(state, side);
+
+  let status: BuildPreviewStatus = "ready";
+  let reasonDe: string | null = null;
+  if (town.buildings.includes(id)) {
+    status = "already_built";
+    reasonDe = "Steht bereits.";
+  } else if (town.builtToday) {
+    status = "built_today";
+    reasonDe = "Heute steht schon ein Bau.";
+  } else if (missingRequires.length > 0) {
+    status = "missing_requires";
+    reasonDe = "Dafür fehlt ein Vorgängerbau.";
+  } else if (!canPay(res, effectiveCost)) {
+    status = "cannot_afford";
+    reasonDe = "Die Kasse reicht nicht.";
+  }
+
+  if (status !== "ready") {
+    let summaryDe = `${def.name}: ${reasonDe}`;
+    if (status === "missing_requires") {
+      summaryDe = `${def.name}: Benötigt ${missingRequires.map((r) => buildingById(r).name).join(", ")}.`;
+    } else if (status === "cannot_afford") {
+      const missStr = (Object.entries(missingResources) as Array<[ResKey, number]>)
+        .map(([k, v]) => `${v} ${RES_LABEL[k]}`)
+        .join(", ");
+      summaryDe = `${def.name}: Fehlt ${missStr}.`;
+    }
+    return {
+      allowed: false,
+      status,
+      reasonDe,
+      townId: town.id,
+      townName: town.name,
+      buildingId: id,
+      buildingName: def.name,
+      baseCost,
+      effectiveCost,
+      discountPct,
+      missingRequires,
+      missingResources,
+      resourcesAfter: { ...res },
+      incomeBefore,
+      incomeAfter: { ...incomeBefore },
+      incomeDelta: blankRes(),
+      recruitsUnit: def.recruits ?? null,
+      immediatePoolAdded: 0,
+      weeklyGrowthDelta: {},
+      heroAttackDelta: 0,
+      maxManaDelta: 0,
+      manaAfter: state.players[side].hero.mana ?? 0,
+      unlocksSpellbook: false,
+      researchRateDelta: 0,
+      sightRadiusDelta: 0,
+      tilesRevealed: 0,
+      unlocksBuildings: [],
+      unlocksMarketTrade: false,
+      bagLimitDelta: 0,
+      supplyRoutesUpgraded: 0,
+      summaryDe,
+    };
+  }
+
+  const after = build(state, id);
+  const afterTown = after.towns.find((t) => t.id === town.id)!;
+  const pb = state.players[side];
+  const pa = after.players[side];
+  const incomeAfter = incomeOf(after, side);
+  const incomeDelta: Record<ResKey, number> = {
+    gold: incomeAfter.gold - incomeBefore.gold,
+    wood: incomeAfter.wood - incomeBefore.wood,
+    ore: incomeAfter.ore - incomeBefore.ore,
+    crystal: incomeAfter.crystal - incomeBefore.crystal,
+    gems: incomeAfter.gems - incomeBefore.gems,
+  };
+
+  const recruitsUnit = def.recruits ?? null;
+  const immediatePoolAdded = recruitsUnit
+    ? (afterTown.pool[recruitsUnit] ?? 0) - (town.pool[recruitsUnit] ?? 0)
+    : 0;
+  const weeklyGrowthDelta: Partial<Record<UnitId, number>> = {};
+  for (const b of BUILDINGS) {
+    if (!b.recruits) continue;
+    const gBefore = town.buildings.includes(b.id) ? growthOf(town, b.recruits) : 0;
+    const gAfter = afterTown.buildings.includes(b.id) ? growthOf(afterTown, b.recruits) : 0;
+    if (gAfter - gBefore > 0) weeklyGrowthDelta[b.recruits] = gAfter - gBefore;
+  }
+
+  const heroAttackDelta = pa.hero.attack - pb.hero.attack;
+  const maxManaDelta = maxManaOf(pa.hero) - maxManaOf(pb.hero);
+  const manaAfter = pa.hero.mana ?? 0;
+  const unlocksSpellbook = (pb.hero.spells?.length ?? 0) === 0 && (pa.hero.spells?.length ?? 0) > 0;
+  const researchRateDelta = researchRateOf(after, side) - researchRateOf(state, side);
+  const sightRadiusDelta = townSight(afterTown) - townSight(town);
+
+  let tilesRevealed = 0;
+  const seenBefore = state.seen?.[side];
+  const seenAfter = after.seen?.[side];
+  if (seenBefore && seenAfter && seenBefore.length === seenAfter.length) {
+    for (let i = 0; i < seenAfter.length; i++) {
+      if (!seenBefore[i] && seenAfter[i]) tilesRevealed++;
+    }
+  }
+
+  const unlocksBuildings = BUILDINGS.filter(
+    (b) =>
+      b.id !== id &&
+      !town.buildings.includes(b.id) &&
+      b.requires.includes(id) &&
+      b.requires.every((r) => afterTown.buildings.includes(r)),
+  ).map((b) => b.id);
+  const unlocksMarketTrade = id === "market";
+  const bagLimitDelta = bagLimitOf(after, side) - bagLimitOf(state, side);
+
+  let supplyRoutesUpgraded = 0;
+  if (state.supplyRoutes?.length && after.supplyRoutes?.length) {
+    const beforeTierByKey = new Map<string, number>();
+    for (const r of state.supplyRoutes) {
+      if (r.owner === side) beforeTierByKey.set(`${r.mineX},${r.mineY}`, r.tier);
+    }
+    for (const r of after.supplyRoutes) {
+      if (r.owner !== side) continue;
+      const prevTier = beforeTierByKey.get(`${r.mineX},${r.mineY}`);
+      if (prevTier != null && r.tier > prevTier) supplyRoutesUpgraded++;
+    }
+  }
+
+  const parts: string[] = [];
+  for (const k of ["gold", "wood", "ore", "crystal", "gems"] as const) {
+    if (incomeDelta[k] > 0) parts.push(`+${incomeDelta[k]} ${RES_LABEL[k]}/Tag`);
+  }
+  if (recruitsUnit && immediatePoolAdded > 0) {
+    parts.push(`+${immediatePoolAdded} ${UNITS[recruitsUnit].name} sofort`);
+  } else if (Object.keys(weeklyGrowthDelta).length > 0) {
+    parts.push("Wochenwuchs +50 %");
+  }
+  if (heroAttackDelta > 0) parts.push(`+${heroAttackDelta} Angriff`);
+  if (unlocksSpellbook) parts.push(`Zauberbuch (${maxManaOf(pa.hero)} Mana)`);
+  if (researchRateDelta > 0) parts.push(`+${researchRateDelta} Forschung/Tag`);
+  if (sightRadiusDelta > 0) {
+    parts.push(
+      tilesRevealed > 0
+        ? `+${sightRadiusDelta} Sicht (${tilesRevealed} Felder)`
+        : `+${sightRadiusDelta} Sicht`,
+    );
+  }
+  if (unlocksMarketTrade) parts.push("Markthandel frei");
+  if (bagLimitDelta > 0) parts.push(`+${bagLimitDelta} Beutelplätze`);
+  if (supplyRoutesUpgraded > 0) {
+    parts.push(
+      supplyRoutesUpgraded === 1
+        ? "1 Versorgungsroute aufgewertet"
+        : `${supplyRoutesUpgraded} Versorgungsrouten aufgewertet`,
+    );
+  }
+  if (unlocksBuildings.length > 0) {
+    parts.push(`schaltet ${unlocksBuildings.map((b) => buildingById(b).name).join(", ")} frei`);
+  }
+  const summaryDe =
+    parts.length > 0 ? `${def.name}: ${parts.join(" · ")}` : `${def.name}: ${def.blurb}`;
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    buildingId: id,
+    buildingName: def.name,
+    baseCost,
+    effectiveCost,
+    discountPct,
+    missingRequires: [],
+    missingResources: {},
+    resourcesAfter: { ...pa.resources },
+    incomeBefore,
+    incomeAfter,
+    incomeDelta,
+    recruitsUnit,
+    immediatePoolAdded,
+    weeklyGrowthDelta,
+    heroAttackDelta,
+    maxManaDelta,
+    manaAfter,
+    unlocksSpellbook,
+    researchRateDelta,
+    sightRadiusDelta,
+    tilesRevealed,
+    unlocksBuildings,
+    unlocksMarketTrade,
+    bagLimitDelta,
+    supplyRoutesUpgraded,
+    summaryDe,
+  };
+}
+
 export function build(state: Game, id: BuildingId): Game {
-  if (state.mode !== "town" || state.focusTown == null) return state;
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
   const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn) return state;
   if (!nearTown(g, town)) return state;
+  if (town.buildings.includes(id)) return state;
   if (town.builtToday) {
     g.note = "Heute steht schon ein Bau.";
     return g;
   }
-  if (town.buildings.includes(id)) return state;
   const def = buildingById(id);
   if (def.requires.some((r) => !town.buildings.includes(r))) {
     g.note = "Dafür fehlt ein Vorgängerbau.";
     return g;
   }
   const res = g.players[g.turn].resources;
-  const tbBuild = getTechBonuses(g, g.turn);
-  const effCost: Partial<Record<ResKey, number>> = tbBuild.buildDiscountPct > 0
-    ? Object.fromEntries(
-        Object.entries(def.cost).map(([k, v]) => [k, Math.max(1, Math.floor((v as number) * (1 - tbBuild.buildDiscountPct)))]),
-      )
-    : def.cost;
+  const effCost = effectiveBuildingCost(g, id, g.turn);
   if (!canPay(res, effCost)) {
     g.note = "Die Kasse reicht nicht.";
     return g;
@@ -6611,7 +6889,7 @@ export function build(state: Game, id: BuildingId): Game {
     town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + growthOf(town, def.recruits);
   }
   if (id === "spire") {
-    g.players[g.turn].hero.attack += 2;
+    g.players[g.turn].hero.attack += BUILD_PREVIEW_SPEC.spireHeroAttackBonus;
     refillMana(g, g.turn);
   }
   if (id === "watch") { reveal(g, g.turn); checkExplorationMilestones(g, g.turn); }

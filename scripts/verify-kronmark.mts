@@ -10,6 +10,9 @@ import {
   endTurnPreview,
   openTown,
   build,
+  BUILD_PREVIEW_SPEC,
+  effectiveBuildingCost,
+  buildPreview,
   incomeOf,
   getSupplyRoutes,
   syncSupplyRoutes,
@@ -10328,6 +10331,220 @@ function totalHp(u: Combatant) {
   const pAfterSave = endTurnPreview(gReloaded)!;
   check(
     "Rundenende-Vorschau: 100 % kronmark-v2 Save/Load-Parität",
+    gReloaded != null && JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
+  );
+}
+
+// === Deterministische Bau-Vorschau (BUILD_PREVIEW_SPEC, effectiveBuildingCost, buildPreview) ===
+{
+  const hasEmoji = (s: string) => /\p{Extended_Pictographic}/u.test(s);
+  const makeTownState = (seed = 4201) => {
+    const g = newGame(seed, "foe", 36, "kronmark");
+    g.mode = "map";
+    g.players[0].resources = { gold: 10000, wood: 50, ore: 50, crystal: 20, gems: 20 };
+    const t0 = g.towns.find((t) => t.owner === 0)!;
+    g.players[0].hero.x = t0.x;
+    g.players[0].hero.y = t0.y;
+    return openTown(g);
+  };
+
+  // 1. SPEC-Werte, Determinismus & Immutabilität
+  const gDet = makeTownState(4201);
+  const snapBefore = JSON.stringify(gDet);
+  const pDet1 = buildPreview(gDet, "watch")!;
+  const pDet2 = buildPreview(gDet, "watch")!;
+  check(
+    "Bau-Vorschau: BUILD_PREVIEW_SPEC, Determinismus & Immutabilität",
+    BUILD_PREVIEW_SPEC.minDiscountedCost === 1 &&
+      BUILD_PREVIEW_SPEC.spireHeroAttackBonus === 2 &&
+      BUILD_PREVIEW_SPEC.spireBaseMaxMana === 12 &&
+      BUILD_PREVIEW_SPEC.watchSightRadius === 4 &&
+      BUILD_PREVIEW_SPEC.baseTownSightRadius === 2 &&
+      BUILD_PREVIEW_SPEC.citadelGrowthMul === 1.5 &&
+      pDet1 != null &&
+      JSON.stringify(pDet1) === JSON.stringify(pDet2) &&
+      JSON.stringify(gDet) === snapBefore &&
+      !hasEmoji(pDet1.summaryDe),
+    JSON.stringify({ pDet1 }),
+  );
+
+  // 2. Wachturm: 100 % Parität zu build() (Ressourcen, Sicht, aufgedeckte Felder, Freischaltungen)
+  const gWatch = makeTownState(4202);
+  gWatch.seen[0] = new Array(gWatch.w * gWatch.h).fill(false);
+  const pWatch = buildPreview(gWatch, "watch")!;
+  const aWatch = build(gWatch, "watch");
+  const actualRevealed = aWatch.seen[0].filter((v, i) => v && !gWatch.seen[0][i]).length;
+  check(
+    "Bau-Vorschau = build (Wachturm: Kosten, Sicht +2, aufgedeckte Felder, Freischaltungen)",
+    pWatch.allowed &&
+      pWatch.status === "ready" &&
+      pWatch.reasonDe === null &&
+      JSON.stringify(pWatch.resourcesAfter) === JSON.stringify(aWatch.players[0].resources) &&
+      pWatch.sightRadiusDelta === 2 &&
+      pWatch.tilesRevealed === actualRevealed &&
+      actualRevealed > 0 &&
+      pWatch.unlocksBuildings.includes("barracks") &&
+      pWatch.unlocksBuildings.includes("range") &&
+      pWatch.unlocksBuildings.includes("spire") &&
+      !hasEmoji(pWatch.summaryDe),
+    JSON.stringify({ pWatch, actualRevealed }),
+  );
+
+  // 3. Kaserne & Zitadelle: Rekruten-Pool sofort + Wochenwuchs-Boost (+50 %)
+  const gBar = makeTownState(4203);
+  gBar.towns.find((t) => t.id === gBar.focusTown)!.buildings.push("watch");
+  const pBar = buildPreview(gBar, "barracks")!;
+  const aBar = build(gBar, "barracks");
+  const tBarBefore = gBar.towns.find((t) => t.id === gBar.focusTown)!;
+  const tBarAfter = aBar.towns.find((t) => t.id === gBar.focusTown)!;
+  const actualPoolDelta = (tBarAfter.pool.pike ?? 0) - (tBarBefore.pool.pike ?? 0);
+  aBar.towns.find((t) => t.id === aBar.focusTown)!.builtToday = false;
+  const pCit = buildPreview(aBar, "citadel")!;
+  const aCit = build(aBar, "citadel");
+  check(
+    "Bau-Vorschau = build (Kaserne: sofortiger Rekruten-Pool & Stall-Freischaltung; Zitadelle: Wochenwuchs +50 %)",
+    pBar.allowed &&
+      pBar.recruitsUnit === "pike" &&
+      pBar.immediatePoolAdded === actualPoolDelta &&
+      actualPoolDelta > 0 &&
+      pBar.unlocksBuildings.includes("stable") &&
+      pCit.allowed &&
+      (pCit.weeklyGrowthDelta.pike ?? 0) > 0 &&
+      JSON.stringify(pCit.resourcesAfter) === JSON.stringify(aCit.players[0].resources) &&
+      !hasEmoji(pBar.summaryDe) &&
+      !hasEmoji(pCit.summaryDe),
+    JSON.stringify({ pBar, pCit }),
+  );
+
+  // 4. Magierturm (spire): +2 Angriff, Zauberbuch (12 Mana), +1 Forschung/Tag
+  const gSpire = makeTownState(4204);
+  gSpire.towns.find((t) => t.id === gSpire.focusTown)!.buildings.push("watch");
+  const pSpire = buildPreview(gSpire, "spire")!;
+  const aSpire = build(gSpire, "spire");
+  check(
+    "Bau-Vorschau = build (Magierturm: +2 Angriff, Zauberbuch 12 Mana, +1 Forschung/Tag)",
+    pSpire.allowed &&
+      pSpire.heroAttackDelta === 2 &&
+      aSpire.players[0].hero.attack - gSpire.players[0].hero.attack === 2 &&
+      pSpire.maxManaDelta === 12 &&
+      pSpire.manaAfter === (aSpire.players[0].hero.mana ?? 0) &&
+      pSpire.unlocksSpellbook === true &&
+      pSpire.researchRateDelta === 1 &&
+      JSON.stringify(pSpire.resourcesAfter) === JSON.stringify(aSpire.players[0].resources) &&
+      !hasEmoji(pSpire.summaryDe),
+    JSON.stringify(pSpire),
+  );
+
+  // 5. Markt, Erzschmelze & Rohstoffsilo: Einkommens-Delta, Markthandel & erweitertes Händlerangebot
+  const gEco = makeTownState(4205);
+  const pMkt = buildPreview(gEco, "market")!;
+  const aMkt = build(gEco, "market");
+  aMkt.towns.find((t) => t.id === aMkt.focusTown)!.builtToday = false;
+  const pFnd = buildPreview(aMkt, "foundry")!;
+  const aFnd = build(aMkt, "foundry");
+  aFnd.towns.find((t) => t.id === aFnd.focusTown)!.builtToday = false;
+  const pSilo = buildPreview(aFnd, "silo")!;
+  const aSilo = build(aFnd, "silo");
+  check(
+    "Bau-Vorschau = build (Markt, Erzschmelze, Silo: Einkommens-Deltas & Beutel-Synergie +2)",
+    pMkt.allowed &&
+      pMkt.unlocksMarketTrade === true &&
+      pMkt.incomeDelta.gold === incomeOf(aMkt, 0).gold - incomeOf(gEco, 0).gold &&
+      pMkt.incomeDelta.gold > 0 &&
+      pFnd.allowed &&
+      pFnd.incomeDelta.ore === incomeOf(aFnd, 0).ore - incomeOf(aMkt, 0).ore &&
+      pFnd.incomeDelta.ore >= 2 &&
+      pFnd.bagLimitDelta === 2 &&
+      pSilo.allowed &&
+      pSilo.incomeDelta.gold === incomeOf(aSilo, 0).gold - incomeOf(aFnd, 0).gold &&
+      pSilo.incomeDelta.crystal === 1 &&
+      pSilo.incomeDelta.gems === 1 &&
+      !hasEmoji(pMkt.summaryDe) &&
+      !hasEmoji(pFnd.summaryDe) &&
+      !hasEmoji(pSilo.summaryDe),
+    JSON.stringify({ mkt: pMkt.incomeDelta, fnd: pFnd.incomeDelta, silo: pSilo.incomeDelta }),
+  );
+
+  // 6. Tech-Baurabatt (eco_guild -> -5 %): effectiveBuildingCost === build()
+  const gDisc = makeTownState(4206);
+  gDisc.players[0].research = { completed: ["eco_guild"], active: null };
+  const eff = effectiveBuildingCost(gDisc, "citadel", 0);
+  const pDisc = buildPreview(gDisc, "citadel")!;
+  const aDisc = build(gDisc, "citadel");
+  check(
+    "Bau-Vorschau = build (Tech-Rabatt eco_guild: effectiveBuildingCost & resourcesAfter)",
+    pDisc.allowed &&
+      pDisc.discountPct === 0.05 &&
+      eff.gold === 1900 &&
+      eff.wood === 7 &&
+      eff.ore === 7 &&
+      JSON.stringify(pDisc.effectiveCost) === JSON.stringify(eff) &&
+      JSON.stringify(pDisc.resourcesAfter) === JSON.stringify(aDisc.players[0].resources),
+    JSON.stringify({ eff, pDiscEff: pDisc.effectiveCost }),
+  );
+
+  // 7. Alle 4 Sperrgründe (already_built, built_today, missing_requires, cannot_afford): 100 % Parität zu build().note
+  const gBlk = makeTownState(4207);
+  const pAlready = buildPreview(gBlk, "hall")!;
+  const pMissingReq = buildPreview(gBlk, "barracks")!;
+  const aMissingReq = build(gBlk, "barracks");
+
+  const gPoor = makeTownState(4207);
+  gPoor.players[0].resources = { gold: 200, wood: 1, ore: 0, crystal: 0, gems: 0 };
+  const pPoor = buildPreview(gPoor, "watch")!;
+  const aPoor = build(gPoor, "watch");
+
+  const gDone = build(makeTownState(4207), "market");
+  const pBuiltToday = buildPreview(gDone, "watch")!;
+  const aBuiltToday = build(gDone, "watch");
+
+  check(
+    "Bau-Vorschau = build (Alle 4 Sperrgründe mit exakter Parität zu build().note)",
+    !pAlready.allowed &&
+      pAlready.status === "already_built" &&
+      !pMissingReq.allowed &&
+      pMissingReq.status === "missing_requires" &&
+      pMissingReq.reasonDe === aMissingReq.note &&
+      pMissingReq.missingRequires.includes("watch") &&
+      !pPoor.allowed &&
+      pPoor.status === "cannot_afford" &&
+      pPoor.reasonDe === aPoor.note &&
+      pPoor.missingResources.gold === 800 &&
+      pPoor.missingResources.wood === 4 &&
+      !pBuiltToday.allowed &&
+      pBuiltToday.status === "built_today" &&
+      pBuiltToday.reasonDe === aBuiltToday.note &&
+      !hasEmoji(pAlready.summaryDe) &&
+      !hasEmoji(pMissingReq.summaryDe) &&
+      !hasEmoji(pPoor.summaryDe) &&
+      !hasEmoji(pBuiltToday.summaryDe),
+    JSON.stringify({ pAlready: pAlready.status, pMissingReq: pMissingReq.reasonDe, pPoor: pPoor.missingResources, pBuiltToday: pBuiltToday.reasonDe }),
+  );
+
+  // 8. Außerhalb Stadtmodus / ohne Fokus / nach Sieg / zu weit weg -> null
+  const gMap = makeTownState(4208);
+  gMap.mode = "map";
+  const gNoFocus = makeTownState(4208);
+  gNoFocus.focusTown = null;
+  const gWon = makeTownState(4208);
+  gWon.winner = 0;
+  const gFar = makeTownState(4208);
+  gFar.players[0].hero.x = (gFar.players[0].hero.x + 10) % gFar.w;
+  check(
+    "Bau-Vorschau: außerhalb Stadtmodus, ohne Fokus, nach Sieg & außer Reichweite null",
+    buildPreview(gMap, "watch") === null &&
+      buildPreview(gNoFocus, "watch") === null &&
+      buildPreview(gWon, "watch") === null &&
+      buildPreview(gFar, "watch") === null,
+  );
+
+  // 9. Save/Load-Kompatibilität (kronmark-v2): identische Vorschau nach Export/Import
+  const gSave = makeTownState(4209);
+  const pBeforeSave = buildPreview(gSave, "watch")!;
+  const gReloaded = importSaveJson(exportSaveJson(gSave))!;
+  const pAfterSave = buildPreview(gReloaded, "watch")!;
+  check(
+    "Bau-Vorschau: 100 % kronmark-v2 Save/Load-Parität",
     gReloaded != null && JSON.stringify(pBeforeSave) === JSON.stringify(pAfterSave),
   );
 }
