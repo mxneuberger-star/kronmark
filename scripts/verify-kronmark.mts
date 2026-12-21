@@ -116,6 +116,9 @@ import {
   GARRISON_PREVIEW_SPEC,
   garrisonPreview,
   transferGarrison,
+  TRADE_PREVIEW_SPEC,
+  tradePreview,
+  trade,
   relicSetBonus,
   SEASONS,
   seasonOfWeek,
@@ -11511,6 +11514,166 @@ function totalHp(u: Combatant) {
     JSON.stringify(p7Before) === JSON.stringify(garrisonPreview(g7, "pike", true, 5)) &&
       g7Reloaded != null &&
       JSON.stringify(p7Before) === JSON.stringify(p7After) &&
+      all.every((p) => p != null && !hasEmoji(p.summaryDe) && (p.reasonDe == null || !hasEmoji(p.reasonDe))),
+  );
+}
+
+// ── Deterministische Marktplatz-Vorschau (TRADE_PREVIEW_SPEC, tradePreview === trade) ──
+{
+  const hasEmoji = (s: string) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(s);
+  const makeMarketTownState = (seed: number, withMarket = true): Game => {
+    let g = newGame(seed, "foe", 60, "kronmark", { gameMode: "solo" });
+    g = startGame(g);
+    const ownTown = g.towns.find((t) => t.owner === 0)!;
+    g.players[0].hero.x = ownTown.x;
+    g.players[0].hero.y = ownTown.y;
+    if (withMarket && !ownTown.buildings.includes("market")) ownTown.buildings.push("market");
+    if (!withMarket) ownTown.buildings = ownTown.buildings.filter((b) => b !== "market");
+    g.players[0].resources = { gold: 1800, wood: 5, ore: 3, crystal: 2, gems: 1 };
+    return openTown(g);
+  };
+
+  // 1. Null-Guards außerhalb der Festung, bei Sieger, fremder Stadt oder zu weit entfernt
+  const gMap = newGame(4801);
+  const gWon = makeMarketTownState(4801);
+  gWon.winner = 0;
+  const gForeign = makeMarketTownState(4801);
+  gForeign.towns.find((t) => t.id === gForeign.focusTown)!.owner = 1;
+  const gFar = makeMarketTownState(4801);
+  gFar.players[0].hero.x = Math.min(gFar.w - 1, gFar.players[0].hero.x + 10);
+  check(
+    "Marktplatz-Vorschau: Null-Guards außerhalb Stadt, bei Sieger, fremder Stadt oder Ferne",
+    tradePreview(gMap, "wood", "buy") === null &&
+      tradePreview(gWon, "wood", "buy") === null &&
+      tradePreview(gForeign, "wood", "buy") === null &&
+      tradePreview(gFar, "wood", "buy") === null &&
+      trade(gWon, "wood", "buy") === gWon,
+  );
+
+  // 2. Sperrgrund no_market (ohne Marktplatz) & trade() bleibt unverändert
+  const gNoMkt = makeMarketTownState(4802, false);
+  const pNoMktBuy = tradePreview(gNoMkt, "wood", "buy")!;
+  const pNoMktSell = tradePreview(gNoMkt, "crystal", "sell")!;
+  const aNoMkt = trade(gNoMkt, "wood", "buy");
+  check(
+    "Marktplatz-Vorschau: Sperrgrund no_market ohne Marktplatz-Gebäude",
+    pNoMktBuy != null &&
+      !pNoMktBuy.allowed &&
+      pNoMktBuy.status === "no_market" &&
+      pNoMktBuy.maxRepeatsAffordable === 0 &&
+      pNoMktBuy.goldDelta === 0 &&
+      pNoMktBuy.resourceDelta === 0 &&
+      pNoMktSell != null &&
+      !pNoMktSell.allowed &&
+      pNoMktSell.status === "no_market" &&
+      aNoMkt === gNoMkt &&
+      TRADE_PREVIEW_SPEC.requiredBuilding === "market",
+  );
+
+  // 3. Parität tradePreview(buy) === trade(buy) über alle 4 Handelsgüter
+  const gBuy = makeMarketTownState(4803, true);
+  let buyParityOk = true;
+  const buySamples: ReturnType<typeof tradePreview>[] = [];
+  for (const good of ["wood", "ore", "crystal", "gems"] as const) {
+    const p = tradePreview(gBuy, good, "buy")!;
+    const a = trade(gBuy, good, "buy");
+    buySamples.push(p);
+    const resAfter = a.players[0].resources;
+    const expectedRepeats = Math.floor(gBuy.players[0].resources.gold / p.goldCost);
+    if (
+      !p ||
+      !p.allowed ||
+      p.status !== "ready" ||
+      p.reasonDe !== null ||
+      p.dir !== "buy" ||
+      p.goldGain !== 0 ||
+      p.goldDelta !== -p.goldCost ||
+      p.resourceDelta !== p.resourceQty ||
+      p.maxRepeatsAffordable !== expectedRepeats ||
+      JSON.stringify(p.resourcesAfter) !== JSON.stringify(resAfter)
+    ) {
+      buyParityOk = false;
+    }
+  }
+  check("Marktplatz-Vorschau = trade() (Kauf für alle 4 Handelsgüter, 100 % Parität)", buyParityOk);
+
+  // 4. Parität tradePreview(sell) === trade(sell) über alle 4 Handelsgüter
+  const gSell = makeMarketTownState(4804, true);
+  let sellParityOk = true;
+  const sellSamples: ReturnType<typeof tradePreview>[] = [];
+  for (const good of ["wood", "ore", "crystal", "gems"] as const) {
+    const p = tradePreview(gSell, good, "sell")!;
+    const a = trade(gSell, good, "sell");
+    sellSamples.push(p);
+    const resAfter = a.players[0].resources;
+    const expectedRepeats = Math.floor(gSell.players[0].resources[good] / p.resourceQty);
+    if (
+      !p ||
+      !p.allowed ||
+      p.status !== "ready" ||
+      p.reasonDe !== null ||
+      p.dir !== "sell" ||
+      p.goldCost !== 0 ||
+      p.goldDelta !== p.goldGain ||
+      p.resourceDelta !== -p.resourceQty ||
+      p.maxRepeatsAffordable !== expectedRepeats ||
+      JSON.stringify(p.resourcesAfter) !== JSON.stringify(resAfter)
+    ) {
+      sellParityOk = false;
+    }
+  }
+  check("Marktplatz-Vorschau = trade() (Verkauf für alle 4 Handelsgüter, 100 % Parität)", sellParityOk);
+
+  // 5. Sperrgrund cannot_afford_gold (Kauf) & Parität zu trade().note
+  const gPoor = makeMarketTownState(4805, true);
+  gPoor.players[0].resources.gold = 350;
+  const pPoor = tradePreview(gPoor, "wood", "buy")!;
+  const aPoor = trade(gPoor, "wood", "buy");
+  check(
+    "Marktplatz-Vorschau: Sperrgrund cannot_afford_gold mit exaktem Fehlbetrag & note-Parität",
+    pPoor != null &&
+      !pPoor.allowed &&
+      pPoor.status === "cannot_afford_gold" &&
+      pPoor.reasonDe === aPoor.note &&
+      pPoor.missingResources.gold === 150 &&
+      pPoor.maxRepeatsAffordable === 0 &&
+      JSON.stringify(pPoor.resourcesAfter) === JSON.stringify(gPoor.players[0].resources),
+  );
+
+  // 6. Sperrgrund insufficient_resource (Verkauf) & Parität zu trade().note
+  const gLowRes = makeMarketTownState(4806, true);
+  gLowRes.players[0].resources.wood = 1;
+  gLowRes.players[0].resources.gems = 0;
+  const pLowWood = tradePreview(gLowRes, "wood", "sell")!;
+  const aLowWood = trade(gLowRes, "wood", "sell");
+  const pLowGems = tradePreview(gLowRes, "gems", "sell")!;
+  const aLowGems = trade(gLowRes, "gems", "sell");
+  check(
+    "Marktplatz-Vorschau: Sperrgrund insufficient_resource mit Fehlbetrag & note-Parität",
+    pLowWood != null &&
+      !pLowWood.allowed &&
+      pLowWood.status === "insufficient_resource" &&
+      pLowWood.reasonDe === aLowWood.note &&
+      pLowWood.missingResources.wood === 1 &&
+      pLowGems != null &&
+      !pLowGems.allowed &&
+      pLowGems.status === "insufficient_resource" &&
+      pLowGems.reasonDe === aLowGems.note &&
+      pLowGems.missingResources.gems === 1,
+  );
+
+  // 7. Determinismus, Emoji-Freiheit & kronmark-v2 Save/Load-Parität
+  const gDet = makeMarketTownState(4807, true);
+  const pDet1 = tradePreview(gDet, "crystal", "buy")!;
+  const pDet2 = tradePreview(gDet, "crystal", "buy")!;
+  const gReloaded = deserializeSave(serializeSave(gDet))!;
+  const pReloaded = tradePreview(gReloaded, "crystal", "buy")!;
+  const all = [...buySamples, ...sellSamples, pNoMktBuy, pPoor, pLowWood, pLowGems, pDet1];
+  check(
+    "Marktplatz-Vorschau: deterministisch, ohne Emojis & kronmark-v2 Save/Load-Parität",
+    JSON.stringify(pDet1) === JSON.stringify(pDet2) &&
+      gReloaded != null &&
+      JSON.stringify(pDet1) === JSON.stringify(pReloaded) &&
       all.every((p) => p != null && !hasEmoji(p.summaryDe) && (p.reasonDe == null || !hasEmoji(p.reasonDe))),
   );
 }

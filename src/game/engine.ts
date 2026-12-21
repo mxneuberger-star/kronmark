@@ -8772,17 +8772,55 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   return out;
 }
 
-export function trade(state: Game, resource: MarketGood, dir: "buy" | "sell"): Game {
-  if (state.mode !== "town" || state.focusTown == null) return state;
-  const g = cloneGame(state);
-  const town = g.towns.find((t) => t.id === g.focusTown);
-  if (!town || town.owner !== g.turn || !nearTown(g, town) || !town.buildings.includes("market")) return state;
+export const TRADE_PREVIEW_SPEC = {
+  requiredBuilding: "market" as BuildingId,
+  minGoldAmount: 1,
+  minResourceQty: 1,
+} as const;
+
+export type TradeDirection = "buy" | "sell";
+
+export type TradePreviewStatus = "ready" | "no_market" | "cannot_afford_gold" | "insufficient_resource";
+
+export interface TradePreviewResult {
+  allowed: boolean;
+  status: TradePreviewStatus;
+  reasonDe: string | null;
+  townId: number;
+  townName: string;
+  resource: MarketGood;
+  resourceLabelDe: string;
+  dir: TradeDirection;
+  goldCost: number;
+  goldGain: number;
+  resourceQty: number;
+  goldDelta: number;
+  resourceDelta: number;
+  missingResources: Partial<Record<ResKey, number>>;
+  maxRepeatsAffordable: number;
+  resourcesBefore: Record<ResKey, number>;
+  resourcesAfter: Record<ResKey, number>;
+  summaryDe: string;
+}
+
+const TRADE_NO_MARKET_NOTE = "Diese Stadt hat keinen Marktplatz.";
+const TRADE_NEED_GOLD_NOTE = "Der Markt will mehr Gold.";
+const tradeNeedResourceNote = (resource: MarketGood) => `Zu wenig ${RES_LABEL[resource]}.`;
+
+export function trade(state: Game, resource: MarketGood, dir: TradeDirection): Game {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
   const rate = MARKET[resource];
+  if (!rate) return state;
+  const town0 = state.towns.find((t) => t.id === state.focusTown);
+  if (!town0 || town0.owner !== state.turn || !nearTown(state, town0) || !town0.buildings.includes(TRADE_PREVIEW_SPEC.requiredBuilding)) {
+    return state;
+  }
+  const g = cloneGame(state);
   const res = g.players[g.turn].resources;
   const name = RES_LABEL[resource];
   if (dir === "buy") {
     if (res.gold < rate.buyGold) {
-      g.note = "Der Markt will mehr Gold.";
+      g.note = TRADE_NEED_GOLD_NOTE;
       return g;
     }
     res.gold -= rate.buyGold;
@@ -8790,7 +8828,7 @@ export function trade(state: Game, resource: MarketGood, dir: "buy" | "sell"): G
     pushLog(g, `Gekauft: ${rate.buyQty} ${name} für ${rate.buyGold} Gold.`);
   } else {
     if (res[resource] < rate.sellQty) {
-      g.note = `Zu wenig ${name}.`;
+      g.note = tradeNeedResourceNote(resource);
       return g;
     }
     res[resource] -= rate.sellQty;
@@ -8798,6 +8836,101 @@ export function trade(state: Game, resource: MarketGood, dir: "buy" | "sell"): G
     pushLog(g, `Verkauft: ${rate.sellQty} ${name} für ${rate.sellGold} Gold.`);
   }
   return g;
+}
+
+/** Deterministische, pure Vorschau für trade(state, resource, dir) am Marktplatz der 3D-Festung. Single Source of Truth: simuliert trade() auf einer Kopie und garantiert 100 % Parität (tradePreview() === trade()). */
+export function tradePreview(
+  state: Game,
+  resource: MarketGood,
+  dir: TradeDirection,
+): TradePreviewResult | null {
+  if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
+  const rate = MARKET[resource];
+  if (!rate) return null;
+  const town = state.towns.find((t) => t.id === state.focusTown);
+  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+
+  const side = state.turn;
+  const res = state.players[side].resources;
+  const resourcesBefore: Record<ResKey, number> = { ...res };
+  const resourceLabelDe = RES_LABEL[resource];
+  const goldCost = dir === "buy" ? rate.buyGold : 0;
+  const goldGain = dir === "sell" ? rate.sellGold : 0;
+  const resourceQty = dir === "buy" ? rate.buyQty : rate.sellQty;
+  const hasMarket = town.buildings.includes(TRADE_PREVIEW_SPEC.requiredBuilding);
+  const maxRepeatsAffordable = !hasMarket
+    ? 0
+    : dir === "buy"
+      ? Math.floor(res.gold / Math.max(TRADE_PREVIEW_SPEC.minGoldAmount, rate.buyGold))
+      : Math.floor(res[resource] / Math.max(TRADE_PREVIEW_SPEC.minResourceQty, rate.sellQty));
+
+  const missingResources: Partial<Record<ResKey, number>> = {};
+  let status: TradePreviewStatus = "ready";
+  let reasonDe: string | null = null;
+  if (!hasMarket) {
+    status = "no_market";
+    reasonDe = TRADE_NO_MARKET_NOTE;
+  } else if (dir === "buy" && res.gold < rate.buyGold) {
+    status = "cannot_afford_gold";
+    reasonDe = TRADE_NEED_GOLD_NOTE;
+    missingResources.gold = rate.buyGold - res.gold;
+  } else if (dir === "sell" && res[resource] < rate.sellQty) {
+    status = "insufficient_resource";
+    reasonDe = tradeNeedResourceNote(resource);
+    missingResources[resource] = rate.sellQty - res[resource];
+  }
+
+  if (status !== "ready") {
+    return {
+      allowed: false,
+      status,
+      reasonDe,
+      townId: town.id,
+      townName: town.name,
+      resource,
+      resourceLabelDe,
+      dir,
+      goldCost,
+      goldGain,
+      resourceQty,
+      goldDelta: 0,
+      resourceDelta: 0,
+      missingResources,
+      maxRepeatsAffordable: 0,
+      resourcesBefore,
+      resourcesAfter: { ...res },
+      summaryDe: `Marktplatz (${resourceLabelDe}): ${reasonDe}`,
+    };
+  }
+
+  const after = trade(state, resource, dir);
+  const resourcesAfter: Record<ResKey, number> = { ...after.players[side].resources };
+  const goldDelta = resourcesAfter.gold - resourcesBefore.gold;
+  const resourceDelta = resourcesAfter[resource] - resourcesBefore[resource];
+  const summaryDe = dir === "buy"
+    ? `Marktplatz: ${resourceQty} ${resourceLabelDe} für ${goldCost} Gold kaufen (Gold: ${resourcesBefore.gold} -> ${resourcesAfter.gold}, ${resourceLabelDe}: ${resourcesBefore[resource]} -> ${resourcesAfter[resource]})`
+    : `Marktplatz: ${resourceQty} ${resourceLabelDe} für ${goldGain} Gold verkaufen (${resourceLabelDe}: ${resourcesBefore[resource]} -> ${resourcesAfter[resource]}, Gold: ${resourcesBefore.gold} -> ${resourcesAfter.gold})`;
+
+  return {
+    allowed: true,
+    status: "ready",
+    reasonDe: null,
+    townId: town.id,
+    townName: town.name,
+    resource,
+    resourceLabelDe,
+    dir,
+    goldCost,
+    goldGain,
+    resourceQty,
+    goldDelta,
+    resourceDelta,
+    missingResources: {},
+    maxRepeatsAffordable,
+    resourcesBefore,
+    resourcesAfter,
+    summaryDe,
+  };
 }
 
 function thin(army: Stack[], keep: number): Stack[] {
