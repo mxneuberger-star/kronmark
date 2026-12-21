@@ -3,6 +3,8 @@ import {
   takeSeat,
   findPath,
   tryMove,
+  OVERWORLD_MOVE_THREAT_SPEC,
+  movePreview,
   endTurn,
   openTown,
   build,
@@ -9824,6 +9826,273 @@ function totalHp(u: Combatant) {
   const gTitle = startMapGame();
   gTitle.mode = "title";
   check("Reliquien-Vorschau: im Titelbildschirm null", relicPreview(gTitle) === null);
+}
+
+// ── Deterministische Weltkarten-Bewegungsvorschau (OVERWORLD_MOVE_THREAT_SPEC, movePreview === tryMove) ──
+{
+  const hasEmoji = (s: string) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(s);
+  const makeOpenMap = () => {
+    const g = takeSeat(newGame(71, "foe", 36, "kronmark"), 0);
+    g.mode = "map";
+    g.terrain.fill("grass");
+    if (g.seen) {
+      g.seen[0].fill(true);
+      g.seen[1].fill(true);
+    }
+    g.monsters = [];
+    g.chests = [];
+    g.sites = [];
+    g.mines = [];
+    g.eventSites = [];
+    g.merchants = [];
+    g.lord = null;
+    g.players[0].hero.x = 10;
+    g.players[0].hero.y = 10;
+    g.players[0].hero.mp = 15;
+    g.players[1].hero.x = 25;
+    g.players[1].hero.y = 25;
+    g.towns = [
+      { id: 0, name: "Kronfeste", x: 9, y: 10, owner: 0, buildings: ["hall", "spire"], stock: {}, builtToday: false, garrison: [] },
+      { id: 1, name: "Aschmark", x: 14, y: 10, owner: 1, buildings: ["hall", "barracks"], stock: {}, builtToday: false, garrison: [] },
+    ];
+    return g;
+  };
+
+  // 1. Purity & Determinismus + einfache Bewegung
+  const gMove = makeOpenMap();
+  if (gMove.seen) gMove.seen[0][10 * gMove.w + 17] = false;
+  const snapMove = JSON.stringify(gMove);
+  const pm1 = movePreview(gMove, 12, 10)!;
+  const pm2 = movePreview(gMove, 12, 10)!;
+  const am = tryMove(gMove, 12, 10);
+  check(
+    "Weltkarten-Vorschau: pure (Zustand unverändert) & deterministisch",
+    JSON.stringify(gMove) === snapMove && JSON.stringify(pm1) === JSON.stringify(pm2),
+  );
+  check(
+    "Weltkarten-Vorschau = tryMove (einfacher Marsch: Ziel, MP-Kosten, aufgedeckte Felder, keine Emojis)",
+    pm1.allowed &&
+      pm1.kind === "move" &&
+      pm1.to.x === am.players[0].hero.x &&
+      pm1.to.y === am.players[0].hero.y &&
+      pm1.mpAfter === am.players[0].hero.mp &&
+      pm1.mpCost === gMove.players[0].hero.mp - am.players[0].hero.mp &&
+      pm1.tilesRevealed === 1 &&
+      pm1.nextMode === "map" &&
+      !hasEmoji(pm1.summaryDe),
+    JSON.stringify(pm1),
+  );
+
+  // 2. Eigene Stadt betreten (gleiches Feld & Nachbarfeld inkl. Mana-Auffüllung)
+  const gOwnTown = makeOpenMap();
+  gOwnTown.players[0].hero.mana = 2;
+  const pEnterAdj = movePreview(gOwnTown, 9, 10)!;
+  const aEnterAdj = tryMove(gOwnTown, 9, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (eigene Stadt betreten: Modus, Mana-Auffüllung, MP)",
+    pEnterAdj.allowed &&
+      pEnterAdj.kind === "enter-town" &&
+      pEnterAdj.nextMode === "town" &&
+      pEnterAdj.townId === 0 &&
+      pEnterAdj.townName === "Kronfeste" &&
+      pEnterAdj.manaRefilled === (aEnterAdj.players[0].hero.mana ?? 0) - 2 &&
+      pEnterAdj.manaRefilled > 0 &&
+      !hasEmoji(pEnterAdj.summaryDe),
+    JSON.stringify(pEnterAdj),
+  );
+  const gOnTown = makeOpenMap();
+  gOnTown.players[0].hero.x = 9;
+  gOnTown.players[0].hero.y = 10;
+  const pSameTown = movePreview(gOnTown, 9, 10)!;
+  const aSameTown = tryMove(gOnTown, 9, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (eigene Stadt auf gleichem Feld: 0 MP, Modus town)",
+    pSameTown.allowed &&
+      pSameTown.kind === "enter-town" &&
+      pSameTown.mpCost === 0 &&
+      pSameTown.nextMode === aSameTown.mode &&
+      aSameTown.mode === "town",
+    JSON.stringify(pSameTown),
+  );
+
+  // 3. Kampf-Vorschau: Monster, Belagerung (Mauer) & Boss-Lord
+  const gMon = makeOpenMap();
+  gMon.monsters.push({ x: 12, y: 10, name: "Aschen-Rudel", army: [{ unitId: "wolf", count: 8 }] });
+  const pMon = movePreview(gMon, 12, 10)!;
+  const aMon = tryMove(gMon, 12, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (Monsterkampf: Standfeld vor Ziel, Stärke, Risikostufe, keine Emojis)",
+    pMon.allowed &&
+      pMon.kind === "combat" &&
+      pMon.nextMode === "combat" &&
+      pMon.to.x === aMon.players[0].hero.x &&
+      pMon.to.y === aMon.players[0].hero.y &&
+      pMon.to.x === 11 &&
+      pMon.combat !== null &&
+      pMon.combat.kind === "monster" &&
+      pMon.combat.foeName === "Aschen-Rudel" &&
+      pMon.combat.foePower === aMon.combat!.initialFoePower &&
+      pMon.combat.powerRatio > 0 &&
+      !pMon.combat.siegeWall &&
+      !pMon.combat.isBoss &&
+      !hasEmoji(pMon.summaryDe),
+    JSON.stringify(pMon),
+  );
+
+  const gSiege = makeOpenMap();
+  gSiege.towns[1].garrison = [{ unitId: "pike", count: 14 }];
+  const pSiege = movePreview(gSiege, 14, 10)!;
+  const aSiege = tryMove(gSiege, 14, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (Belagerung: siegeWall=true, Stadt-Metadaten, Parität)",
+    pSiege.allowed &&
+      pSiege.kind === "combat" &&
+      pSiege.combat?.kind === "siege" &&
+      pSiege.combat.siegeWall === Boolean(aSiege.combat?.siegeWall) &&
+      pSiege.combat.siegeWall === true &&
+      pSiege.townId === 1 &&
+      pSiege.townName === "Aschmark" &&
+      !hasEmoji(pSiege.summaryDe),
+    JSON.stringify(pSiege),
+  );
+
+  const gBoss = makeOpenMap();
+  gBoss.lord = {
+    name: "Fürst Calder",
+    x: 12,
+    y: 10,
+    alive: true,
+    stance: "foe",
+    army: [{ unitId: "wyrm", count: 18 }],
+  } as NonNullable<typeof gBoss.lord>;
+  const pBoss = movePreview(gBoss, 12, 10)!;
+  const aBoss = tryMove(gBoss, 12, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (Bosskampf Fürst Calder: isBoss=true, Risiko extreme)",
+    pBoss.allowed &&
+      pBoss.kind === "combat" &&
+      pBoss.combat?.kind === "lord" &&
+      pBoss.combat.isBoss === true &&
+      pBoss.combat.powerRatio > OVERWORLD_MOVE_THREAT_SPEC.highMaxRatio &&
+      pBoss.combat.threat === "extreme" &&
+      aBoss.mode === "combat" &&
+      !hasEmoji(pBoss.summaryDe),
+    JSON.stringify(pBoss),
+  );
+
+  // 4. Stadt-Einnahme (unverteidigt) & Befreiung (lordHold)
+  const gCap = makeOpenMap();
+  const pCap = movePreview(gCap, 14, 10)!;
+  const aCap = tryMove(gCap, 14, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (unverteidigte Feindstadt einnehmen)",
+    pCap.allowed &&
+      pCap.kind === "capture-town" &&
+      pCap.townId === 1 &&
+      pCap.nextMode === aCap.mode &&
+      aCap.towns[1].owner === 0 &&
+      !hasEmoji(pCap.summaryDe),
+    JSON.stringify(pCap),
+  );
+
+  const gLib = makeOpenMap();
+  gLib.towns[1].owner = 0;
+  gLib.towns[1].lordHold = true;
+  const pLib = movePreview(gLib, 14, 10)!;
+  const aLib = tryMove(gLib, 14, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (besetzte Stadt befreien)",
+    pLib.allowed &&
+      pLib.kind === "liberate-town" &&
+      pLib.townId === 1 &&
+      !aLib.towns[1].lordHold &&
+      !hasEmoji(pLib.summaryDe),
+    JSON.stringify(pLib),
+  );
+
+  // 5. Feld-Interaktionen: Mine + Truhe (Gold & Relikt + voller Beutel) + Stätte
+  const gLoot = makeOpenMap();
+  gLoot.mines.push({ x: 11, y: 10, resource: "ore", owner: null });
+  gLoot.chests.push({ x: 11, y: 10, gold: 450, art: "ring" });
+  const pLoot = movePreview(gLoot, 11, 10)!;
+  const aLoot = tryMove(gLoot, 11, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (Mine sichern + Truhe Gold & Relikt kombiniert)",
+    pLoot.allowed &&
+      pLoot.mineClaimed === "ore" &&
+      pLoot.goldDelta === 450 &&
+      pLoot.artGained === "ring" &&
+      !pLoot.artBlockedByFullBag &&
+      pLoot.outcomes.includes("claim-mine") &&
+      pLoot.outcomes.includes("loot-chest") &&
+      aLoot.players[0].resources.gold === gLoot.players[0].resources.gold + 450 &&
+      aLoot.players[0].hero.bag.includes("ring") &&
+      !hasEmoji(pLoot.summaryDe),
+    JSON.stringify(pLoot),
+  );
+
+  const gFullBag = makeOpenMap();
+  gFullBag.players[0].hero.bag = ["ring", "ring", "ring", "ring", "ring", "ring", "ring", "ring"];
+  gFullBag.chests.push({ x: 11, y: 10, gold: 0, art: "sword" });
+  const pFull = movePreview(gFullBag, 11, 10)!;
+  const aFull = tryMove(gFullBag, 11, 10);
+  check(
+    "Weltkarten-Vorschau = tryMove (Truhen-Relikt bei vollem Beutel -> artBlockedByFullBag)",
+    pFull.allowed &&
+      pFull.artGained === null &&
+      pFull.artBlockedByFullBag === true &&
+      aFull.chests.length === 1 &&
+      !hasEmoji(pFull.summaryDe),
+    JSON.stringify(pFull),
+  );
+
+  // 6. Alle Sperrgründe: 100 % Parität zu tryMove().note
+  const gOffer = makeOpenMap();
+  gOffer.offer = 0;
+  const gEvent = makeOpenMap();
+  gEvent.event = "site-test";
+  const gWater = makeOpenMap();
+  gWater.terrain[10 * gWater.w + 11] = "water";
+  const gLowMp = makeOpenMap();
+  gLowMp.players[0].hero.mp = 0;
+  const gCoopPartner = makeOpenMap();
+  gCoopPartner.coop = true;
+  gCoopPartner.players[1].hero.x = 11;
+  gCoopPartner.players[1].hero.y = 10;
+  const gFriendLord = makeOpenMap();
+  gFriendLord.lord = {
+    name: "Fürst Calder",
+    x: 11,
+    y: 10,
+    alive: true,
+    stance: "red",
+    army: [{ unitId: "wyrm", count: 5 }],
+  } as NonNullable<typeof gFriendLord.lord>;
+
+  const blockCases: Array<[Game, number, number]> = [
+    [gOffer, 11, 10],
+    [gEvent, 11, 10],
+    [gWater, 11, 10],
+    [gLowMp, 11, 10],
+    [gCoopPartner, 11, 10],
+    [gFriendLord, 11, 10],
+  ];
+  const allBlocksOk = blockCases.every(([gCase, tx, ty]) => {
+    const pr = movePreview(gCase, tx, ty)!;
+    const ac = tryMove(gCase, tx, ty);
+    return !pr.allowed && pr.kind === "blocked" && pr.reasonDe === ac.note && !hasEmoji(pr.summaryDe);
+  });
+  check("Weltkarten-Vorschau = tryMove (alle 6 Sperrgründe mit identischer Meldung)", allBlocksOk);
+
+  // 7. Außerhalb Kartenmodus oder nach Sieg -> null
+  const gTownMode = makeOpenMap();
+  gTownMode.mode = "town";
+  const gWon = makeOpenMap();
+  gWon.winner = 0;
+  check(
+    "Weltkarten-Vorschau: außerhalb Kartenmodus & nach Sieg null",
+    movePreview(gTownMode, 11, 10) === null && movePreview(gWon, 11, 10) === null,
+  );
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

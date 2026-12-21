@@ -5890,6 +5890,444 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   return g;
 }
 
+export const OVERWORLD_MOVE_THREAT_SPEC = {
+  /** Verhältnis foePower / playerPower <= 0.55: Geringes Risiko. */
+  lowMaxRatio: 0.55,
+  /** Verhältnis <= 0.95: Mäßiges Risiko. */
+  moderateMaxRatio: 0.95,
+  /** Verhältnis <= 1.35: Hohes Risiko. */
+  highMaxRatio: 1.35,
+} as const;
+
+export type OverworldThreatTier = "low" | "moderate" | "high" | "extreme";
+
+export type OverworldMoveKind =
+  | "blocked"
+  | "move"
+  | "enter-town"
+  | "liberate-town"
+  | "capture-town"
+  | "combat"
+  | "claim-mine"
+  | "loot-chest"
+  | "map-event"
+  | "site"
+  | "merchant";
+
+export interface MovePreviewCombatInfo {
+  kind: "monster" | "hero" | "siege" | "lord";
+  foeName: string;
+  playerPower: number;
+  foePower: number;
+  powerRatio: number;
+  threat: OverworldThreatTier;
+  threatLabelDe: string;
+  siegeWall: boolean;
+  isBoss: boolean;
+  coopFlankingBonus: boolean;
+}
+
+export interface MovePreviewResult {
+  allowed: boolean;
+  kind: OverworldMoveKind;
+  outcomes: OverworldMoveKind[];
+  reasonDe: string | null;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  target: { x: number; y: number };
+  path: PathNode[];
+  mpCost: number;
+  mpBefore: number;
+  mpAfter: number;
+  reach: TileReachDiagnosis;
+  nextMode: Mode;
+  tilesRevealed: number;
+  manaRefilled: number;
+  goldDelta: number;
+  artGained: ArtId | null;
+  artBlockedByFullBag: boolean;
+  mineClaimed: ResKey | null;
+  townId: number | null;
+  townName: string | null;
+  mapEventId: MapEventId | null;
+  mapEventTitle: string | null;
+  siteId: string | null;
+  siteTitle: string | null;
+  merchantId: string | null;
+  merchantName: string | null;
+  combat: MovePreviewCombatInfo | null;
+  summaryDe: string;
+}
+
+function classifyOverworldThreat(playerPower: number, foePower: number): {
+  powerRatio: number;
+  threat: OverworldThreatTier;
+  threatLabelDe: string;
+} {
+  const powerRatio = Math.round((foePower / Math.max(1, playerPower)) * 100) / 100;
+  if (powerRatio <= OVERWORLD_MOVE_THREAT_SPEC.lowMaxRatio) {
+    return { powerRatio, threat: "low", threatLabelDe: "Gering" };
+  }
+  if (powerRatio <= OVERWORLD_MOVE_THREAT_SPEC.moderateMaxRatio) {
+    return { powerRatio, threat: "moderate", threatLabelDe: "Mäßig" };
+  }
+  if (powerRatio <= OVERWORLD_MOVE_THREAT_SPEC.highMaxRatio) {
+    return { powerRatio, threat: "high", threatLabelDe: "Hoch" };
+  }
+  return { powerRatio, threat: "extreme", threatLabelDe: "Tödlich" };
+}
+
+/** Deterministische, pure Vorschau für tryMove(state, tx, ty) auf der Weltkarte. Single Source of Truth: simuliert tryMove() auf einer Kopie und garantiert 100 % Parität (movePreview() === tryMove()). */
+export function movePreview(state: Game, tx: number, ty: number): MovePreviewResult | null {
+  if (state.mode !== "map" || state.winner != null) return null;
+
+  const h0 = state.players[state.turn].hero;
+  const from = { x: h0.x, y: h0.y };
+  const target = { x: tx, y: ty };
+  const mpBefore = h0.mp;
+  const reach = diagnoseTileReach(state, tx, ty);
+
+  const makeBlocked = (reasonDe: string, path: PathNode[] = []): MovePreviewResult => ({
+    allowed: false,
+    kind: "blocked",
+    outcomes: [],
+    reasonDe,
+    from,
+    to: from,
+    target,
+    path,
+    mpCost: 0,
+    mpBefore,
+    mpAfter: mpBefore,
+    reach,
+    nextMode: state.mode,
+    tilesRevealed: 0,
+    manaRefilled: 0,
+    goldDelta: 0,
+    artGained: null,
+    artBlockedByFullBag: false,
+    mineClaimed: null,
+    townId: null,
+    townName: null,
+    mapEventId: null,
+    mapEventTitle: null,
+    siteId: null,
+    siteTitle: null,
+    merchantId: null,
+    merchantName: null,
+    combat: null,
+    summaryDe: reasonDe,
+  });
+
+  if (state.offer != null || state.event != null) {
+    return makeBlocked(state.event != null ? "Erst die Begegnung." : "Erst die Stufe wählen.");
+  }
+
+  if (h0.x === tx && h0.y === ty) {
+    const ownTown = townAt(state, tx, ty);
+    if (!ownTown || ownTown.owner !== state.turn) {
+      return makeBlocked(reach.labelDe);
+    }
+    const after = tryMove(state, tx, ty);
+    return {
+      allowed: true,
+      kind: "enter-town",
+      outcomes: ["enter-town"],
+      reasonDe: null,
+      from,
+      to: from,
+      target,
+      path: [],
+      mpCost: 0,
+      mpBefore,
+      mpAfter: after.players[state.turn].hero.mp,
+      reach,
+      nextMode: after.mode,
+      tilesRevealed: 0,
+      manaRefilled: 0,
+      goldDelta: 0,
+      artGained: null,
+      artBlockedByFullBag: false,
+      mineClaimed: null,
+      townId: ownTown.id,
+      townName: ownTown.name,
+      mapEventId: null,
+      mapEventTitle: null,
+      siteId: null,
+      siteTitle: null,
+      merchantId: null,
+      merchantName: null,
+      combat: null,
+      summaryDe: `${ownTown.name} betreten.`,
+    };
+  }
+
+  if (!reach.reachable) {
+    return makeBlocked(reach.labelDe);
+  }
+
+  const path = findPath(state, tx, ty) ?? [];
+  if (path.length === 0) {
+    return makeBlocked(reach.labelDe);
+  }
+
+  const after = tryMove(state, tx, ty);
+  const h1 = after.players[state.turn].hero;
+  const moved = h1.x !== h0.x || h1.y !== h0.y;
+  const modeChanged = after.mode !== state.mode;
+  const mpSpent = mpBefore - h1.mp;
+
+  if (!moved && !modeChanged && mpSpent === 0) {
+    return makeBlocked(after.note ?? reach.labelDe, path);
+  }
+
+  const dest = path[path.length - 1];
+  const to = { x: h1.x, y: h1.y };
+
+  let tilesRevealed = 0;
+  const seenBefore = state.seen?.[state.turn];
+  const seenAfter = after.seen?.[state.turn];
+  if (seenBefore && seenAfter && seenBefore !== seenAfter) {
+    for (let i = 0; i < seenAfter.length; i++) {
+      if (!seenBefore[i] && seenAfter[i]) tilesRevealed++;
+    }
+  }
+
+  if (after.mode === "combat" && after.combat) {
+    const c = after.combat;
+    const playerPower = power(h0.army);
+    const foePower = c.initialFoePower ?? power(c.initialEnemyArmy ?? []);
+    const { powerRatio, threat, threatLabelDe } = classifyOverworldThreat(playerPower, foePower);
+    const foeName = c.enemyName ?? "Gegner";
+    const siegeWall = Boolean(c.siegeWall);
+    const isBoss = Boolean(c.bossState?.isBoss);
+    const coopFlankingBonus = Boolean(c.coopFlankingBonus);
+    const siegeTown = c.kind === "siege" ? townAt(state, dest.x, dest.y) : null;
+
+    const summaryDe =
+      c.kind === "siege"
+        ? `Belagerung von ${foeName}${siegeWall ? " (Mauer)" : ""}: Risiko ${threatLabelDe} (${foePower} gg. ${playerPower}), Marsch -${mpSpent}.`
+        : isBoss
+          ? `Bosskampf gegen ${foeName}: Risiko ${threatLabelDe} (${foePower} gg. ${playerPower}), Marsch -${mpSpent}.`
+          : `Kampf gegen ${foeName}: Risiko ${threatLabelDe} (${foePower} gg. ${playerPower}), Marsch -${mpSpent}.`;
+
+    return {
+      allowed: true,
+      kind: "combat",
+      outcomes: ["combat"],
+      reasonDe: null,
+      from,
+      to,
+      target,
+      path,
+      mpCost: mpSpent,
+      mpBefore,
+      mpAfter: h1.mp,
+      reach,
+      nextMode: after.mode,
+      tilesRevealed,
+      manaRefilled: 0,
+      goldDelta: 0,
+      artGained: null,
+      artBlockedByFullBag: false,
+      mineClaimed: null,
+      townId: siegeTown?.id ?? null,
+      townName: siegeTown?.name ?? null,
+      mapEventId: null,
+      mapEventTitle: null,
+      siteId: null,
+      siteTitle: null,
+      merchantId: null,
+      merchantName: null,
+      combat: {
+        kind: c.kind,
+        foeName,
+        playerPower,
+        foePower,
+        powerRatio,
+        threat,
+        threatLabelDe,
+        siegeWall,
+        isBoss,
+        coopFlankingBonus,
+      },
+      summaryDe,
+    };
+  }
+
+  const townBefore = townAt(state, dest.x, dest.y);
+  const townAfter = townAt(after, dest.x, dest.y);
+
+  if (townBefore?.lordHold && !townAfter?.lordHold) {
+    return {
+      allowed: true,
+      kind: "liberate-town",
+      outcomes: ["liberate-town"],
+      reasonDe: null,
+      from,
+      to,
+      target,
+      path,
+      mpCost: mpSpent,
+      mpBefore,
+      mpAfter: h1.mp,
+      reach,
+      nextMode: after.mode,
+      tilesRevealed,
+      manaRefilled: 0,
+      goldDelta: 0,
+      artGained: null,
+      artBlockedByFullBag: false,
+      mineClaimed: null,
+      townId: townBefore.id,
+      townName: townBefore.name,
+      mapEventId: null,
+      mapEventTitle: null,
+      siteId: null,
+      siteTitle: null,
+      merchantId: null,
+      merchantName: null,
+      combat: null,
+      summaryDe: `${townBefore.name} befreien (Marsch -${mpSpent}).`,
+    };
+  }
+
+  if (townBefore && townBefore.owner !== state.turn && townAfter?.owner === state.turn) {
+    return {
+      allowed: true,
+      kind: "capture-town",
+      outcomes: ["capture-town"],
+      reasonDe: null,
+      from,
+      to,
+      target,
+      path,
+      mpCost: mpSpent,
+      mpBefore,
+      mpAfter: h1.mp,
+      reach,
+      nextMode: after.mode,
+      tilesRevealed,
+      manaRefilled: 0,
+      goldDelta: 0,
+      artGained: null,
+      artBlockedByFullBag: false,
+      mineClaimed: null,
+      townId: townBefore.id,
+      townName: townBefore.name,
+      mapEventId: null,
+      mapEventTitle: null,
+      siteId: null,
+      siteTitle: null,
+      merchantId: null,
+      merchantName: null,
+      combat: null,
+      summaryDe: `${townBefore.name} einnehmen (Marsch -${mpSpent}).`,
+    };
+  }
+
+  const mineBefore = mineAt(state, dest.x, dest.y);
+  const mineAfter = mineAt(after, dest.x, dest.y);
+  const mineClaimed: ResKey | null =
+    mineBefore &&
+    (mineBefore.lordHold || mineBefore.owner !== state.turn) &&
+    mineAfter?.owner === state.turn &&
+    !mineAfter.lordHold
+      ? mineBefore.resource
+      : null;
+
+  const goldDelta = after.players[state.turn].resources.gold - state.players[state.turn].resources.gold;
+  const chestBefore = state.chests.find((c) => c.x === dest.x && c.y === dest.y) ?? null;
+  const chestAfter = after.chests.find((c) => c.x === dest.x && c.y === dest.y) ?? null;
+  const artGained: ArtId | null =
+    chestBefore?.art && h1.bag.length > h0.bag.length ? chestBefore.art : null;
+  const artBlockedByFullBag = Boolean(chestBefore?.art && !artGained && chestAfter?.art === chestBefore.art);
+
+  const mapEventId: MapEventId | null =
+    after.activeMapEvent && after.activeMapEvent !== state.activeMapEvent ? after.activeMapEvent : null;
+  const mapEventTitle = mapEventId ? MAP_EVENTS[mapEventId].title : null;
+
+  const merchantId: string | null =
+    after.activeMerchantId && after.activeMerchantId !== state.activeMerchantId ? after.activeMerchantId : null;
+  const merchantName = merchantId ? (after.merchants?.find((m) => m.id === merchantId)?.name ?? null) : null;
+
+  const siteId: string | null = after.event != null && after.event !== state.event ? after.event : null;
+  const siteTitle = siteId != null ? (after.sites.find((s) => s.id === siteId)?.title ?? null) : null;
+
+  const enteredTown =
+    after.mode === "town" && after.focusTown != null
+      ? (after.towns.find((t) => t.id === after.focusTown) ?? null)
+      : null;
+  const manaRefilled = enteredTown ? Math.max(0, (h1.mana ?? 0) - (h0.mana ?? 0)) : 0;
+
+  const outcomes: OverworldMoveKind[] = [];
+  if (enteredTown) outcomes.push("enter-town");
+  if (siteId != null) outcomes.push("site");
+  if (mapEventId != null) outcomes.push("map-event");
+  if (merchantId != null) outcomes.push("merchant");
+  if (mineClaimed != null) outcomes.push("claim-mine");
+  if (goldDelta > 0 || artGained != null || artBlockedByFullBag) outcomes.push("loot-chest");
+  if (outcomes.length === 0) outcomes.push("move");
+
+  const kind = outcomes[0];
+  const parts: string[] = [];
+  if (enteredTown) {
+    parts.push(
+      manaRefilled > 0
+        ? `${enteredTown.name} betreten (+${manaRefilled} Mana)`
+        : `${enteredTown.name} betreten`,
+    );
+  }
+  if (siteTitle) parts.push(`Stätte: ${siteTitle}`);
+  if (mapEventTitle) parts.push(`Ereignis: ${mapEventTitle}`);
+  if (merchantName) parts.push(`Händler: ${merchantName}`);
+  if (mineClaimed) parts.push(`${labelRes(mineClaimed)}-Mine sichern`);
+  if (goldDelta > 0) parts.push(`+${goldDelta} Gold`);
+  if (artGained) parts.push(`Relikt: ${ARTS[artGained].name}`);
+  if (artBlockedByFullBag && chestBefore?.art) {
+    parts.push(`Beutel voll (${ARTS[chestBefore.art].name} bleibt)`);
+  }
+
+  const summaryDe =
+    parts.length > 0
+      ? `${parts.join(" · ")} (Marsch -${mpSpent}).`
+      : tilesRevealed > 0
+        ? `Marsch -${mpSpent} (übrig ${h1.mp}, +${tilesRevealed} Felder aufgedeckt).`
+        : `Marsch -${mpSpent} (übrig ${h1.mp}).`;
+
+  return {
+    allowed: true,
+    kind,
+    outcomes,
+    reasonDe: null,
+    from,
+    to,
+    target,
+    path,
+    mpCost: mpSpent,
+    mpBefore,
+    mpAfter: h1.mp,
+    reach,
+    nextMode: after.mode,
+    tilesRevealed,
+    manaRefilled,
+    goldDelta,
+    artGained,
+    artBlockedByFullBag,
+    mineClaimed,
+    townId: enteredTown?.id ?? null,
+    townName: enteredTown?.name ?? null,
+    mapEventId,
+    mapEventTitle,
+    siteId,
+    siteTitle,
+    merchantId,
+    merchantName,
+    combat: null,
+    summaryDe,
+  };
+}
+
 function growthOf(town: Town, id: UnitId) {
   const base = UNITS[id].growth;
   return town.buildings.includes("citadel") ? Math.ceil(base * 1.5) : base;
