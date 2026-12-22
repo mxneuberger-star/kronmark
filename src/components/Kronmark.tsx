@@ -36,6 +36,7 @@ import {
   HERO_SPECS,
   abilityPreview,
   useUnitAbility,
+  type Combat,
   type CombatAction,
   type HeroConfig,
   townMerchantOffer,
@@ -593,6 +594,9 @@ export function Kronmark() {
   const focus3dTile = (x: number, y: number) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1 }));
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
   const lastSeqRef = useRef<number>(0);
+  const [closingCombat, setClosingCombat] = useState<{ battleId: string; combat: Combat } | null>(null);
+  const prevCombatRef = useRef<Combat | null>(null);
+  const finishedClosingBattleRef = useRef<string | null>(null);
   const [heroNameInput, setHeroNameInput] = useState("Vaelen Ascheklinge");
   const [startFaction, setStartFaction] = useState<PlayableFactionId>("crown");
   const [startOrigin, setStartOrigin] = useState<HeroOriginId>("warlord");
@@ -712,8 +716,80 @@ export function Kronmark() {
   uiSfxRef.current = uiSfx;
   combatSfxRef.current = combatSfx;
 
+  // Synchronously hold the battlefield on the exact tick a fatal blow ends combat,
+  // so the last fallen unit finishes its full death animation before Victory/Defeat appears (0-frame flash).
+  let pendingClosing: { battleId: string; combat: Combat } | null = null;
+  if (
+    state.mode !== "combat" &&
+    !closingCombat &&
+    prevCombatRef.current &&
+    state.lastCombatSummary &&
+    !state.lastCombatSummary.quickCombat &&
+    (state.lastCombatSummary.victor === "player" || state.lastCombatSummary.victor === "enemy") &&
+    finishedClosingBattleRef.current !== state.lastCombatSummary.battleId
+  ) {
+    const sum = state.lastCombatSummary;
+    const losingSide: 0 | 1 = sum.victor === "player" ? 1 : 0;
+    const prevC = prevCombatRef.current;
+    const finalAction = sum.finalAction ?? prevC.lastAction;
+    const frozenUnits = prevC.units.map((u, idx) =>
+      u.side === losingSide || (finalAction?.killedAll && finalAction.targetIdx === idx)
+        ? { ...u, count: 0, topHp: 0 }
+        : u
+    );
+    pendingClosing = {
+      battleId: sum.battleId,
+      combat: {
+        ...prevC,
+        units: frozenUnits,
+        lastAction: finalAction,
+      },
+    };
+  }
+  const activeCombat: Combat | null =
+    state.mode === "combat" && state.combat
+      ? state.combat
+      : closingCombat?.combat ?? pendingClosing?.combat ?? null;
+  const isCombatClosing = state.mode !== "combat" && activeCombat !== null;
+
   useEffect(() => {
-    const la = state.combat?.lastAction;
+    if (state.mode === "combat" && state.combat) {
+      prevCombatRef.current = state.combat;
+      if (closingCombat) setClosingCombat(null);
+      return;
+    }
+    if (pendingClosing) {
+      setClosingCombat(pendingClosing);
+      prevCombatRef.current = null;
+    } else if (!closingCombat) {
+      prevCombatRef.current = null;
+    }
+  }, [state.mode, state.combat, state.lastCombatSummary?.battleId]);
+
+  useEffect(() => {
+    if (!closingCombat) return;
+    const la = closingCombat.combat.lastAction;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const holdMs = reduced
+      ? 450
+      : fastAnim
+        ? 1050
+        : la?.kind === "spell"
+          ? 1650
+          : la?.ranged
+            ? 1850
+            : 2050;
+    const tid = window.setTimeout(() => {
+      finishedClosingBattleRef.current = closingCombat.battleId;
+      setClosingCombat(null);
+    }, holdMs);
+    return () => window.clearTimeout(tid);
+  }, [closingCombat?.battleId, fastAnim]);
+
+  useEffect(() => {
+    const la = activeCombat?.lastAction;
     if (!la || la.seq === lastSeqRef.current) return;
     lastSeqRef.current = la.seq;
     setActiveAnim(la);
@@ -729,32 +805,33 @@ export function Kronmark() {
     if (la.targetIdx != null) {
       const tone: "hit" | "spell" = la.kind === "spell" || la.kind === "ability" ? "spell" : "hit";
       setFlashUnit({ idx: la.targetIdx, kind: tone });
+      const killSuffix = la.killedAll ? " · VERNICHTET!" : la.killed > 0 ? ` · ${la.killed} TOT` : "";
       const tag =
         la.kind === "ability"
-          ? `⚡ -${la.dmg}${la.killed > 0 ? ` (☠${la.killed})` : ""}`
+          ? `-${la.dmg}${killSuffix}`
           : la.kind === "spell"
             ? (la.statusTag === "psy_mind_rend"
-                ? `✦ Gedankenriss -${la.dmg}`
+                ? `Gedankenriss -${la.dmg}${killSuffix}`
                 : la.statusTag === "psy_telekinesis"
-                  ? (la.dmg > 0 ? `✦ Telekinese -${la.dmg}` : "✦ Telekinese")
+                  ? (la.dmg > 0 ? `Telekinese -${la.dmg}${killSuffix}` : "Telekinese")
                   : la.statusTag === "psy_aegis"
-                    ? "◈ Geistbarriere"
+                    ? "Geistbarriere"
                     : la.statusTag === "psy_shatter_will"
-                      ? "💔 Willensbruch"
+                      ? "Willensbruch"
                       : la.statusTag === "psy_precognition"
-                        ? "👁 Präkognition"
-                        : la.dmg > 0 ? `⚡ -${la.dmg}` : "✦ Zauber")
-            : `${la.flanking ? "⚔ Flanke -" : "⚔ -"}${la.dmg}${la.killed > 0 ? ` (☠${la.killed})` : ""}`;
+                        ? "Präkognition"
+                        : la.dmg > 0 ? `-${la.dmg}${killSuffix}` : "Zauber")
+            : `${la.flanking ? "Flanke -" : "-"}${la.dmg}${killSuffix}`;
       pushPopup(la.targetIdx, tag, tone);
     }
-    const actorSide = state.combat?.units[la.actorIdx]?.side ?? 0;
+    const actorSide = activeCombat?.units[la.actorIdx]?.side ?? 0;
     const animHoldMs = actorSide === 1 ? 840 : 540;
     const tid = window.setTimeout(() => {
       setActiveAnim((cur) => (cur?.seq === la.seq ? null : cur));
       setFlashUnit(null);
     }, animHoldMs);
     return () => window.clearTimeout(tid);
-  }, [state.combat?.lastAction?.seq]);
+  }, [activeCombat?.lastAction?.seq]);
 
   useEffect(() => {
     setArmedAbility(false);
@@ -1861,7 +1938,7 @@ export function Kronmark() {
             {reachToast}
           </div>
         )}
-        {state.mode === "map" && state.lastCombatSummary && (() => {
+        {!activeCombat && state.mode === "map" && state.lastCombatSummary && (() => {
           const sum = state.lastCombatSummary;
           shownBattleIdsRef.current.add(sum.battleId);
           return (
@@ -2534,7 +2611,7 @@ export function Kronmark() {
             </div>
           </div>
         )}
-        {state.mode === "victory" && state.winner != null && (() => {
+        {!activeCombat && state.mode === "victory" && state.winner != null && (() => {
           const coop = isCoop(state);
           const summary = coop ? coopSummary(state) : null;
           const coopWon = summary?.outcome === "victory";
@@ -2722,18 +2799,19 @@ export function Kronmark() {
             </div>
           );
         })()}
-        {state.mode === "combat" && state.combat && (() => {
-          const au = activeUnit(state.combat!);
-          const isPlayerTurn = au?.side === 0;
+        {activeCombat && (() => {
+          const combat = activeCombat;
+          const au = activeUnit(combat);
+          const isPlayerTurn = !isCombatClosing && au?.side === 0;
           const heroSpells = player.hero.spells ?? [];
-          const psyRes = state.combat!.psyResonance?.[0] ?? 0;
+          const psyRes = combat.psyResonance?.[0] ?? 0;
           const psyThreshold = PSY_SPEC.resonanceThreshold;
           const psyReady = psyRes >= psyThreshold;
           const enemyTitle =
-            state.combat!.kind === "siege"
-              ? state.combat!.siegeState?.fortressName ?? "Belagerung"
+            combat.kind === "siege"
+              ? combat.siegeState?.fortressName ?? "Belagerung"
               : "Feldschlacht";
-          const hovUnit = hoverUnitIdx != null ? state.combat!.units[hoverUnitIdx] : null;
+          const hovUnit = hoverUnitIdx != null ? combat.units[hoverUnitIdx] : null;
           const hovLook =
             hoverUnitIdx != null && hovUnit && hovUnit.count > 0 && hovUnit.side === 1 && !armedSpell && !armedAbility
               ? preview(state, hoverUnitIdx)
@@ -2755,22 +2833,22 @@ export function Kronmark() {
               <div className="km-stone-panel flex min-h-[38px] shrink-0 items-center justify-between gap-2 px-3 py-1 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 font-display text-sm tracking-wide text-gold">
-                    {state.combat.kind === "siege" ? <Shield className="h-3.5 w-3.5 text-gold" /> : <Swords className="h-3.5 w-3.5 text-gold" />}
-                    {enemyTitle} · Runde {state.combat.round}
+                    {combat.kind === "siege" ? <Shield className="h-3.5 w-3.5 text-gold" /> : <Swords className="h-3.5 w-3.5 text-gold" />}
+                    {enemyTitle} · Runde {combat.round}
                   </span>
-                  {state.combat.kind === "siege" && state.combat.siegeState?.isSiege && (
+                  {combat.kind === "siege" && combat.siegeState?.isSiege && (
                     <span className="rounded border border-crimson/60 bg-crimson/20 px-1.5 py-0.5 text-[11px] text-red-200">
-                      {state.combat.siegeState.gateBreached
+                      {combat.siegeState.gateBreached
                         ? "Torhaus durchbrochen"
-                        : `Torhaus ${state.combat.siegeState.gateHp}/${state.combat.siegeState.gateMaxHp}`}
+                        : `Torhaus ${combat.siegeState.gateHp}/${combat.siegeState.gateMaxHp}`}
                     </span>
                   )}
-                  {state.combat.arenaMod && ARENA_MODIFIERS[state.combat.arenaMod] && (
+                  {combat.arenaMod && ARENA_MODIFIERS[combat.arenaMod] && (
                     <span
                       className="hidden rounded border border-purple-500/45 bg-purple-950/45 px-1.5 py-0.5 text-[11px] text-purple-200 sm:inline-block"
-                      title={ARENA_MODIFIERS[state.combat.arenaMod].blurb}
+                      title={ARENA_MODIFIERS[combat.arenaMod].blurb}
                     >
-                      {ARENA_MODIFIERS[state.combat.arenaMod].name}
+                      {ARENA_MODIFIERS[combat.arenaMod].name}
                     </span>
                   )}
                   {!isPlayerTurn && (
@@ -2815,8 +2893,8 @@ export function Kronmark() {
                     className="km-init-strip pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto px-2 py-1 text-[11px]"
                   >
                     <span className="mr-1 shrink-0 font-display text-[10px] uppercase tracking-wider text-gold/80">Zugfolge</span>
-                    {turnQueue(state.combat).slice(0, 8).map((slot, idx) => {
-                      const u = state.combat!.units[slot.index];
+                    {turnQueue(combat).slice(0, 8).map((slot, idx) => {
+                      const u = combat.units[slot.index];
                       const isNow = slot.state === "now";
                       const isWait = slot.state === "wait";
                       const tone = isNow
@@ -2842,7 +2920,7 @@ export function Kronmark() {
                       );
                     })}
                   </ol>
-                  {!(activeAnim && state.combat.units[activeAnim.actorIdx]?.side === 1) && (hovLook || hovAbLook || hovSpLook) && hovUnit && (
+                  {!(activeAnim && combat.units[activeAnim.actorIdx]?.side === 1) && (hovLook || hovAbLook || hovSpLook) && hovUnit && (
                     <div
                       data-testid="combat-hover-preview"
                       className="km-init-strip flex flex-wrap items-center justify-center gap-2.5 px-3 py-1 text-xs font-semibold tabular-nums text-parchment"
@@ -2859,8 +2937,12 @@ export function Kronmark() {
                       ) : hovAbLook ? (
                         <>
                           <span className="font-semibold text-amber-300">
-                            {hovAbLook.ability.name}: −{hovAbLook.hit} LP
-                            {(hovAbLook.kills ?? 0) > 0 ? ` (${(hovAbLook.kills ?? 0) >= hovUnit.count ? "VERNICHTET" : `${hovAbLook.kills ?? 0} tot`})` : ""}
+                            {hovAbLook.ability.name}: −{hovAbLook.hit} LP ·{" "}
+                            {(hovAbLook.kills ?? 0) >= hovUnit.count
+                              ? "VERNICHTET!"
+                              : (hovAbLook.kills ?? 0) > 0
+                                ? `${hovAbLook.kills ?? 0} TOT (von ${hovUnit.count})`
+                                : "0 Verluste"}
                           </span>
                           {hovAbLook.back != null && (
                             <span className="text-red-300">Gegenschlag −{hovAbLook.back}</span>
@@ -2879,13 +2961,19 @@ export function Kronmark() {
                       ) : hovLook ? (
                         <>
                           <span className="font-semibold text-amber-200">
-                            −{hovLook.hit} LP
-                            {(hovLook.kills ?? 0) > 0 ? ` (${(hovLook.kills ?? 0) >= hovUnit.count ? "VERNICHTET" : `${hovLook.kills ?? 0} tot`})` : ""}
+                            −{hovLook.hit} LP ·{" "}
+                            {(hovLook.kills ?? 0) >= hovUnit.count
+                              ? "VERNICHTET!"
+                              : (hovLook.kills ?? 0) > 0
+                                ? `${hovLook.kills ?? 0} TOT (von ${hovUnit.count})`
+                                : "0 Verluste"}
                           </span>
                           {hovLook.back != null ? (
                             <span className="text-red-300">Gegenschlag −{hovLook.back}</span>
                           ) : (
-                            <span className="text-emerald-300">Kein Gegenschlag</span>
+                            <span className="text-emerald-300">
+                              {au && UNITS[au.unitId]?.ranged ? "Fernkampf (kein Gegenschlag)" : "Kein Gegenschlag"}
+                            </span>
                           )}
                           {hovLook.combo && (
                             <span className="rounded border border-amber-400/70 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
@@ -2912,9 +3000,9 @@ export function Kronmark() {
                 >
                   <LazyCombatScene3D
                     key={gfxQuality}
-                    combat={state.combat}
+                    combat={combat}
                     quality={gfxQuality}
-                    activeUnitIdx={au ? state.combat.units.indexOf(au) : -1}
+                    activeUnitIdx={au ? combat.units.indexOf(au) : -1}
                     isPlayerTurn={isPlayerTurn}
                     reachableCells={
                       isPlayerTurn && au
@@ -2954,7 +3042,7 @@ export function Kronmark() {
                     onUnitHover={(i) => setHoverUnitIdx(i)}
                     onPropClick={(propId) => {
                       if (!isPlayerTurn || armedSpell || armedAbility) return;
-                      const prop = state.combat?.props?.find((pr) => pr.id === propId);
+                      const prop = combat?.props?.find((pr) => pr.id === propId);
                       if (prop) sfx(propSfxOf(prop.kind));
                       setHoverPropId(null);
                       dispatch({ type: "prop", propId });
@@ -2971,7 +3059,7 @@ export function Kronmark() {
                   <div>
                     <p className="mb-1 font-display text-[11px] uppercase tracking-wider text-gold">Zugleiste · Initiative</p>
                     <ol className="flex flex-wrap gap-1">
-                      {turnQueue(state.combat).map((slot, idx) => {
+                      {turnQueue(combat).map((slot, idx) => {
                         const tone =
                           slot.state === "now"
                             ? "border-gold bg-gold text-ink font-semibold"
@@ -2992,14 +3080,14 @@ export function Kronmark() {
                     </ol>
                   </div>
 
-                  {(combatTerrainNote(state.combat.terrain) || state.combat.fortressContext?.summaryLabels.length) && (
+                  {(combatTerrainNote(combat.terrain) || combat.fortressContext?.summaryLabels.length) && (
                     <div className="flex flex-wrap gap-1 border-t border-gold-dim/30 pt-1.5 text-[11px]">
-                      {combatTerrainNote(state.combat.terrain) && (
+                      {combatTerrainNote(combat.terrain) && (
                         <span className="rounded border border-gold-dim/50 bg-black/40 px-1.5 py-0.5 text-gold">
-                          {combatTerrainNote(state.combat.terrain)}
+                          {combatTerrainNote(combat.terrain)}
                         </span>
                       )}
-                      {state.combat.fortressContext?.summaryLabels.map((lbl, idx) => (
+                      {combat.fortressContext?.summaryLabels.map((lbl, idx) => (
                         <span key={idx} className="rounded bg-amber-950/40 px-1.5 py-0.5 text-amber-200">{lbl}</span>
                       ))}
                     </div>
@@ -3010,12 +3098,12 @@ export function Kronmark() {
                       <div key={side}>
                         <p className="mb-1 text-[11px] font-semibold text-gold">
                           {side === 0 ? player.hero.name : "Gegner"} · Moral {(() => {
-                            const m = moraleOf(state.combat!.units.filter((x) => x.side === side && x.count > 0).map((x) => ({ unitId: x.unitId, count: x.count })));
+                            const m = moraleOf(combat.units.filter((x) => x.side === side && x.count > 0).map((x) => ({ unitId: x.unitId, count: x.count })));
                             return m > 0 ? `+${m}` : m;
                           })()}
                         </p>
                         <ul className="grid gap-1">
-                          {state.combat!.units.map((u, i) => {
+                          {combat.units.map((u, i) => {
                             if (u.side !== side) return null;
                             const def = UNITS[u.unitId];
                             const active = au === u && u.count > 0;
@@ -3077,7 +3165,7 @@ export function Kronmark() {
                   <div className="border-t border-gold-dim/30 pt-1.5">
                     <p className="mb-1 font-display text-[11px] uppercase tracking-wider text-gold">Kampflog</p>
                     <ul className="grid gap-1 text-[11px] text-muted">
-                      {state.combat.log.slice(0, 6).map((line, li) => (
+                      {combat.log.slice(0, 6).map((line, li) => (
                         <li key={li} className={li === 0 ? "text-parchment" : ""}>{line}</li>
                       ))}
                     </ul>
@@ -3118,9 +3206,9 @@ export function Kronmark() {
                           <span className="font-semibold text-amber-300">
                             {hovAbLook.ability.name}: −{hovAbLook.hit}{hovAbLook.back != null ? " (Gegen −" + hovAbLook.back + ")" : ""}
                           </span>
-                        ) : hovLook ? (
+                        ) : hovLook && hovUnit ? (
                           <span className="font-semibold text-amber-200">
-                            Vorschau: −{hovLook.hit}{(hovLook.kills ?? 0) > 0 ? " (" + hovLook.kills + " tot)" : ""}{hovLook.back != null ? " · Gegen −" + hovLook.back : ""}{hovLook.note ? " · " + hovLook.note : ""}
+                            Vorschau: −{hovLook.hit} LP · {(hovLook.kills ?? 0) >= hovUnit.count ? "VERNICHTET!" : (hovLook.kills ?? 0) > 0 ? `${hovLook.kills ?? 0} TOT (von ${hovUnit.count})` : "0 Verluste"}{hovLook.back != null ? " · Gegenschlag −" + hovLook.back : au && UNITS[au.unitId]?.ranged ? " · Fernkampf (kein Gegenschlag)" : " · Kein Gegenschlag"}{hovLook.note ? " · " + hovLook.note : ""}
                           </span>
                         ) : armedSpell ? (
                           <span className="font-semibold text-gold">Ziel wählen: {SPELLS[armedSpell].name} ({SPELLS[armedSpell].cost} MP)</span>
@@ -3129,7 +3217,7 @@ export function Kronmark() {
                         ) : au ? (
                           <span>{au.count}× {unitLabel(au.unitId, au.upgraded)} · Init {initiative(au)} · {au.topHp}/{UNITS[au.unitId].health} TP</span>
                         ) : (
-                          <span>{state.combat.log[0]}</span>
+                          <span>{combat.log[0]}</span>
                         )}
                       </p>
                     </div>
@@ -3140,7 +3228,7 @@ export function Kronmark() {
                       const sp = SPELLS[sid];
                       const psy = isPsySpell(sid);
                       const active = armedSpell === sid;
-                      const blocked = !isPlayerTurn || Boolean(state.combat!.spellUsed) || (player.hero.mana ?? 0) < sp.cost;
+                      const blocked = !isPlayerTurn || Boolean(combat.spellUsed) || (player.hero.mana ?? 0) < sp.cost;
                       const shortName =
                         sid === "bolt" ? "Blitz" :
                         sid === "haste" ? "Takt" :
@@ -3204,7 +3292,7 @@ export function Kronmark() {
                         </button>
                       );
                     })()}
-                    {(state.combat.props ?? []).filter((p) => p.intact).map((p) => {
+                    {(combat.props ?? []).filter((p) => p.intact).map((p) => {
                       const def = COMBAT_PROPS[p.kind];
                       return (
                         <button
@@ -3232,10 +3320,10 @@ export function Kronmark() {
                     <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { dispatch({ type: "wait" }); }}>
                       Warten
                     </button>
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || state.combat.guardUsed} onClick={() => dispatch({ type: "brace" })}>
+                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || combat.guardUsed} onClick={() => dispatch({ type: "brace" })}>
                       Verteidigen
                     </button>
-                    {!state.combat.relicUsed && (
+                    {!combat.relicUsed && (
                       <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-gold" disabled={!isPlayerTurn} onClick={() => dispatch({ type: "relic" })}>
                         Reliquie
                       </button>

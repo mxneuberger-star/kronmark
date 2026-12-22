@@ -228,6 +228,8 @@ export interface CombatSummary {
   flankingBonus?: boolean;
   turnCount: number;
   quickCombat?: boolean;
+  /** Letzte ausgeführte Kampfaktion vor Kampfende (für vollständige Todesanimation vor Ergebnis-Overlay). */
+  finalAction?: CombatAction;
 }
 
 export interface CoopCapitalCountdown {
@@ -2546,6 +2548,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       ...(summaryGateBreached !== undefined ? { gateBreached: summaryGateBreached } : {}),
       flankingBonus: summaryFlanking,
       turnCount: summaryTurnCount,
+      ...(c.lastAction ? { finalAction: { ...c.lastAction } } : {}),
     };
     return;
   }
@@ -2589,6 +2592,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     ...(summaryGateBreached !== undefined ? { gateBreached: summaryGateBreached } : {}),
     flankingBonus: summaryFlanking,
     turnCount: summaryTurnCount,
+    ...(result === "lose" && c.lastAction ? { finalAction: { ...c.lastAction } } : {}),
   };
 }
 

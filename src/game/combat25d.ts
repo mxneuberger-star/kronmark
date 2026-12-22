@@ -323,6 +323,9 @@ export class CombatArena25D {
       const prev = this.prevUnits.get(u.key);
       if (!prev) continue;
 
+      if (!u.alive) {
+        this.unitAnims.delete(u.key);
+      }
       if (prev.alive && !u.alive && !this.reducedMotion) {
         // Queue grounded multi-frame death collapse synced to impactDelay (zero white puff/dust hiding the body)
         this.dyingUnits.push({
@@ -474,6 +477,11 @@ export class CombatArena25D {
     const actor = this.units.find((u) => u.key === act.actorKey);
     const target = act.targetKey ? this.units.find((u) => u.key === act.targetKey) : null;
 
+    // Never replay or queue a stale action from a unit that is already dead (count <= 0)
+    if (act.kind !== "spell" && actor && !actor.alive && !this.dyingUnits.some((d) => d.key === actor.key)) {
+      return;
+    }
+
     if (act.kind === "spell") {
       if (!actor || actor.side === 0) this.heroCastT = 0.62;
       else this.enemyHeroCastT = 0.62;
@@ -493,7 +501,7 @@ export class CombatArena25D {
     let meleeImpactDelay = 0.20;
     let contactPos = fromPos;
 
-    if (act.kind !== "spell" && actor && toPos && fromPos) {
+    if (act.kind !== "spell" && actor && actor.alive && toPos && fromPos) {
       const anim = this.ensureAnim(actor.key);
       moveRem = anim.move ? Math.max(0, anim.move.dur - anim.move.t) : 0;
       const dx = toPos.x - fromPos.x;
@@ -507,9 +515,9 @@ export class CombatArena25D {
           const contactOffset = Math.min(58, Math.max(42, dist * 0.18));
           const chargeDx = dx - (dx / dist) * contactOffset;
           const chargeDy = dy - (dy / dist) * contactOffset * 0.65;
-          const chargeDur = this.reducedMotion ? 0.10 : Math.max(0.24, Math.min(0.44, 0.16 + dist / 1450));
-          const strikeDur = 0.36;
-          const returnDur = this.reducedMotion ? 0.10 : Math.max(0.22, Math.min(0.38, 0.14 + dist / 1650));
+          const chargeDur = this.reducedMotion ? 0.12 : Math.max(0.38, Math.min(0.55, 0.28 + dist / 1550));
+          const strikeDur = 0.38;
+          const returnDur = this.reducedMotion ? 0.12 : Math.max(0.30, Math.min(0.42, 0.22 + dist / 1750));
           anim.attack = {
             kind: "melee",
             dx: chargeDx,
@@ -738,16 +746,28 @@ export class CombatArena25D {
           a.attack.delay = Math.max(0, (a.attack.delay ?? 0) - dt);
         } else {
           a.attack.t += dt;
-          if (a.attack.chargeDur && a.attack.t < a.attack.chargeDur) {
-            const cu = Math.min(1, a.attack.t / Math.max(0.01, a.attack.chargeDur));
-            const stepIdx = Math.floor(cu * 4);
-            if (stepIdx > (a.attack.lastStepIdx ?? -1) && cu < 0.92) {
-              a.attack.lastStepIdx = stepIdx;
-              const owner = this.units.find((u) => u.key === k);
-              if (owner) {
-                const bp = this.cellCenter(owner.col, owner.row);
-                const ease = cu < 0.5 ? 2 * cu * cu : 1 - Math.pow(-2 * cu + 2, 2) / 2;
-                this.spawnDust(bp.x + a.attack.dx * ease, bp.y + a.attack.dy * ease, 1);
+          if (a.attack.chargeDur && a.attack.strikeDur != null && a.attack.returnDur != null) {
+            const owner = this.units.find((u) => u.key === k);
+            if (owner && owner.alive) {
+              const bp = this.cellCenter(owner.col, owner.row);
+              const chargeDist = Math.hypot(a.attack.dx, a.attack.dy);
+              const chargeSteps = Math.max(4, Math.min(7, Math.round(chargeDist / 65)));
+              if (a.attack.t < a.attack.chargeDur) {
+                const cu = Math.min(1, a.attack.t / Math.max(0.01, a.attack.chargeDur));
+                const stepIdx = Math.floor(cu * chargeSteps);
+                if (stepIdx > (a.attack.lastStepIdx ?? -1) && cu < 0.92) {
+                  a.attack.lastStepIdx = stepIdx;
+                  const ease = cu < 0.5 ? 2 * cu * cu : 1 - Math.pow(-2 * cu + 2, 2) / 2;
+                  this.spawnDust(bp.x + a.attack.dx * ease, bp.y + a.attack.dy * ease, 1);
+                }
+              } else if (a.attack.t > a.attack.chargeDur + a.attack.strikeDur) {
+                const ru = Math.min(1, (a.attack.t - a.attack.chargeDur - a.attack.strikeDur) / Math.max(0.01, a.attack.returnDur));
+                const retIdx = 100 + Math.floor(ru * 3);
+                if (retIdx > (a.attack.lastStepIdx ?? -1) && ru > 0.15 && ru < 0.88) {
+                  a.attack.lastStepIdx = retIdx;
+                  const ease = ru < 0.5 ? 2 * ru * ru : 1 - Math.pow(-2 * ru + 2, 2) / 2;
+                  this.spawnDust(bp.x + a.attack.dx * (1 - ease), bp.y + a.attack.dy * (1 - ease), 1);
+                }
               }
             }
           }
