@@ -30,6 +30,8 @@ import {
   attackTarget,
   evaluateCombatCombo,
   COMBAT_COMBO_SPEC,
+  evaluateTacticalSynergies,
+  TACTICAL_SYNERGY_SPEC,
   CALDER_BOSS_SPEC,
   getCalderBossPhase,
   getCalderBossBonuses,
@@ -12193,6 +12195,207 @@ function totalHp(u: Combatant) {
         JSON.stringify(pvCancelA) === JSON.stringify(pvCancelB) &&
         JSON.stringify(pvDemA) === JSON.stringify(pvDemB) &&
         texts.every((t) => !emojiRe.test(t)),
+    );
+  }
+}
+
+
+// === Taktik-Synergien (Kreuzfeuer, Schild-Anker, Arkan-Bruch, +30-%-Cap & 100 % Parität) ===
+{
+  const makeSynergyCombat = (units: Array<{ unitId: UnitId; side: 0 | 1; count: number; x: number; y: number; guard?: boolean; burning?: number; shattered?: boolean }>): Game => {
+    let g = newGame(9901, "foe", 60, "kronmark", { gameMode: "solo" });
+    g = startGame(g);
+    g.mode = "combat";
+    g.combat = {
+      units: units.map((u) => ({
+        unitId: u.unitId,
+        side: u.side,
+        count: u.count,
+        topHp: UNITS[u.unitId].health,
+        acted: false,
+        retaliated: false,
+        waited: false,
+        guard: Boolean(u.guard),
+        blessed: false,
+        warded: false,
+        haste: 0,
+        moraleDone: false,
+        x: u.x,
+        y: u.y,
+        ...(u.burning ? { burning: u.burning } : {}),
+        ...(u.shattered ? { shattered: u.shattered } : {}),
+      })),
+      order: units.map((_, i) => i),
+      cursor: 0,
+      round: 1,
+      log: [],
+      kind: "monster",
+      monsterIndex: null,
+      destX: g.players[0].hero.x,
+      destY: g.players[0].hero.y,
+      standX: g.players[0].hero.x,
+      standY: g.players[0].hero.y,
+      waitPhase: false,
+      prize: 0,
+      relicUsed: false,
+      guardUsed: false,
+      volley: false,
+      bannerStrike: false,
+      sureLuck: false,
+      exposed: null,
+      terrain: "grass",
+      grid: Array.from({ length: 45 }, () => ({ surface: "none" as const, blocked: false })),
+    };
+    return g;
+  };
+
+  // 1. Kreuzfeuer (+15 %): Fernkämpfer auf Feind mit angrenzendem Verbündeten
+  {
+    const gBase = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "pike", side: 0, count: 10, x: 2, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2 },
+    ]);
+    const gCross = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "pike", side: 0, count: 10, x: 5, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2 },
+    ]);
+    const pvBase = preview(gBase, 2)!;
+    const pvCross = preview(gCross, 2)!;
+    const afterCross = attackTarget(gCross, 2);
+    const ratio = pvCross.hit / pvBase.hit;
+    check(
+      "Taktik-Synergie Kreuzfeuer: +15 % Fernkampfschaden bei verbündetem Nahkämpfer & 100 % preview===strike Parität",
+      pvBase.synergies === undefined &&
+        Boolean(pvCross.synergies?.ids.includes("crossfire")) &&
+        Boolean(pvCross.note?.includes("Kreuzfeuer")) &&
+        ratio >= 1.13 &&
+        ratio <= 1.17 &&
+        afterCross.combat?.lastAction?.dmg === pvCross.hit &&
+        afterCross.combat?.lastAction?.killed === pvCross.kills &&
+        Boolean(afterCross.combat?.lastAction?.synergyIds?.includes("crossfire")),
+      JSON.stringify({ base: pvBase.hit, cross: pvCross.hit, actual: afterCross.combat?.lastAction?.dmg, kills: [pvCross.kills, afterCross.combat?.lastAction?.killed], ratio: Number(ratio.toFixed(3)) }),
+    );
+  }
+
+  // 2. Schild-Anker (−15 %): Einheit neben verteidigendem oder Pike-Verbündeten erleidet −15 % Schaden
+  {
+    const gBase = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2 },
+      { unitId: "wolf", side: 1, count: 6, x: 8, y: 0 },
+    ]);
+    const gAnchorGuard = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2 },
+      { unitId: "wolf", side: 1, count: 6, x: 6, y: 3, guard: true },
+    ]);
+    const gAnchorPike = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2 },
+      { unitId: "pike", side: 1, count: 8, x: 7, y: 2 },
+    ]);
+    const pvBase = preview(gBase, 1)!;
+    const pvGuard = preview(gAnchorGuard, 1)!;
+    const pvPike = preview(gAnchorPike, 1)!;
+    const afterGuard = attackTarget(gAnchorGuard, 1);
+    const ratioG = pvGuard.hit / pvBase.hit;
+    const ratioP = pvPike.hit / pvBase.hit;
+    check(
+      "Taktik-Synergie Schild-Anker: −15 % erlittener Schaden neben Guard-/Pike-Verbündetem & 100 % Parität",
+      Boolean(pvGuard.synergies?.ids.includes("shield_anchor")) &&
+        Boolean(pvPike.synergies?.ids.includes("shield_anchor")) &&
+        ratioG >= 0.83 &&
+        ratioG <= 0.87 &&
+        ratioP >= 0.83 &&
+        ratioP <= 0.87 &&
+        afterGuard.combat?.lastAction?.dmg === pvGuard.hit &&
+        Boolean(afterGuard.combat?.lastAction?.synergyIds?.includes("shield_anchor")),
+      JSON.stringify({ base: pvBase.hit, guard: pvGuard.hit, pike: pvPike.hit, ratioG: Number(ratioG.toFixed(3)), ratioP: Number(ratioP.toFixed(3)) }),
+    );
+  }
+
+  // 3. Arkan-Bruch (+15 %): Treffer auf Ziel mit Brand/Shatter/Debuff
+  {
+    const gBase = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2 },
+    ]);
+    const gBurn = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2, burning: 2 },
+    ]);
+    const gShatter = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2, shattered: true },
+    ]);
+    const pvBase = preview(gBase, 1)!;
+    const pvBurn = preview(gBurn, 1)!;
+    const pvShatter = preview(gShatter, 1)!;
+    const afterBurn = attackTarget(gBurn, 1);
+    const ratio = pvBurn.hit / pvBase.hit;
+    check(
+      "Taktik-Synergie Arkan-Bruch: +15 % Schaden auf Brand/Rüstungsbruch/Debuff & 100 % Parität",
+      Boolean(pvBurn.synergies?.ids.includes("arcane_break")) &&
+        Boolean(pvShatter.synergies?.ids.includes("arcane_break")) &&
+        ratio >= 1.13 &&
+        ratio <= 1.17 &&
+        afterBurn.combat?.lastAction?.dmg === pvBurn.hit &&
+        Boolean(afterBurn.combat?.lastAction?.synergyIds?.includes("arcane_break")),
+      JSON.stringify({ base: pvBase.hit, burn: pvBurn.hit, shatter: pvShatter.hit, ratio: Number(ratio.toFixed(3)) }),
+    );
+  }
+
+  // 4. Harter +30-%-Cap: Kreuzfeuer (+15 %) + Arkan-Bruch (+15 %) = +30 %, und Schlacke-Explosion (+25 %) + Kreuzfeuer (+15 %) deckelt auf +30 %
+  {
+    const gBase = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "pike", side: 0, count: 10, x: 2, y: 2 },
+      { unitId: "ogre", side: 1, count: 6, x: 6, y: 2 },
+    ]);
+    const gBoth = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "pike", side: 0, count: 10, x: 5, y: 2 },
+      { unitId: "ogre", side: 1, count: 6, x: 6, y: 2, burning: 2 },
+    ]);
+    const pvBase = preview(gBase, 2)!;
+    const pvBoth = preview(gBoth, 2)!;
+    const abBase = abilityPreview(gBase, 2)!;
+    const abBoth = abilityPreview(gBoth, 2)!;
+    const ratioBasic = pvBoth.hit / pvBase.hit;
+    const ratioAb = abBoth.hit / abBase.hit;
+    check(
+      "Taktik-Synergien Cap (+30 %): Kreuzfeuer+Arkan-Bruch = +30 % & Schlacke-Explosion+Kreuzfeuer deckelt sauber bei +30 %",
+      TACTICAL_SYNERGY_SPEC.maxOffBonusPct === 0.3 &&
+        pvBoth.synergies?.offBonusPct === 0.3 &&
+        ratioBasic >= 1.28 &&
+        ratioBasic <= 1.32 &&
+        ratioAb >= 1.28 &&
+        ratioAb <= 1.32,
+      JSON.stringify({ ratioBasic: Number(ratioBasic.toFixed(3)), ratioAb: Number(ratioAb.toFixed(3)), offBonus: pvBoth.synergies?.offBonusPct }),
+    );
+  }
+
+  // 5. Save/Load Roundtrip (kronmark-v2) mit synergyIds & Alt-Save ohne synergyIds
+  {
+    const gCross = makeSynergyCombat([
+      { unitId: "bow", side: 0, count: 12, x: 1, y: 2 },
+      { unitId: "pike", side: 0, count: 10, x: 5, y: 2 },
+      { unitId: "ogre", side: 1, count: 5, x: 6, y: 2 },
+    ]);
+    const after = attackTarget(gCross, 2);
+    const saved = serializeSave(after);
+    const loaded = deserializeSave(saved)!;
+    const legacyObj = JSON.parse(saved);
+    if (legacyObj.combat?.lastAction) delete legacyObj.combat.lastAction.synergyIds;
+    const loadedLegacy = deserializeSave(JSON.stringify(legacyObj));
+    check(
+      "Taktik-Synergien Save/Load: kronmark-v2 Roundtrip (synergyIds) & Alt-Save ohne synergyIds verlustfrei",
+      Boolean(loaded?.combat?.lastAction?.synergyIds?.includes("crossfire")) &&
+        loadedLegacy !== null &&
+        loadedLegacy.combat?.lastAction?.synergyIds === undefined &&
+        evaluateTacticalSynergies(loaded.combat, loaded.combat!.units[0], loaded.combat!.units[2]).ids.includes("crossfire"),
     );
   }
 }

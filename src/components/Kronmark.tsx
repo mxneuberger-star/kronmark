@@ -9,6 +9,19 @@ import { OverworldHud } from "@/components/OverworldHud";
 import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
 import { Check, Coins, Crown, Dices, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, User, Users, X, Zap } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
+
+function spellSfxOf(sid: SpellId): SoundKind {
+  return (
+    PSY_SPELL_SOUND[sid] ??
+    (sid === "shatter"
+      ? "shatter"
+      : sid === "bless" || sid === "ward"
+        ? "spell"
+        : sid === "bolt"
+          ? "energy"
+          : "fireball")
+  );
+}
 import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, PSY_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
@@ -1291,11 +1304,9 @@ export function Kronmark() {
           const sc = INTRO_SCENES[introIdx] ?? INTRO_SCENES[0];
           const closeIntro = () => {
             try { localStorage.setItem("kronmark-intro-seen", "1"); } catch {}
-            sfx("transition");
             setIntroOpen(false);
           };
           const nextScene = () => {
-            sfx("transition");
             if (introIdx < INTRO_SCENES.length - 1) setIntroIdx((i) => i + 1);
             else closeIntro();
           };
@@ -1833,7 +1844,7 @@ export function Kronmark() {
                       : `Bündnis mit ${coopInfo.partnerName} · ${coopSum.sharedExploredPct} % erkundet · Fürst-Macht ${coopSum.lordPower}`}
                   </p>
                 )}
-                <button className="btn btn-primary mt-5" onClick={() => { sfx("transition"); dispatch({ type: "seat" }); }}>
+                <button className="btn btn-primary mt-5" onClick={() => { dispatch({ type: "seat" }); }}>
                   Ich bin dran
                 </button>
               </div>
@@ -2315,9 +2326,7 @@ export function Kronmark() {
                     <button
                       className={`btn btn-tiny ${soundOn ? "btn-primary" : ""}`}
                       onClick={() => {
-                        const next = !soundOn;
-                        setSoundOn(next);
-                        if (next) sfx("click", { enabled: true });
+                        setSoundOn((v) => !v);
                       }}
                     >
                       {soundOn ? "An" : "Aus"}
@@ -2341,7 +2350,6 @@ export function Kronmark() {
                       step={0.05}
                       value={volume}
                       onChange={(e) => setVolume(Number(e.target.value))}
-                      onPointerUp={() => sfx("click")}
                     />
                   </label>
                   <div className="flex items-center justify-between gap-2">
@@ -2349,9 +2357,7 @@ export function Kronmark() {
                     <button
                       className={`btn btn-tiny ${uiSfx ? "btn-primary" : ""}`}
                       onClick={() => {
-                        const next = !uiSfx;
-                        setUiSfx(next);
-                        if (next) sfx("gold", { uiSfx: true });
+                        setUiSfx((v) => !v);
                       }}
                     >
                       {uiSfx ? "An" : "Aus"}
@@ -2362,9 +2368,7 @@ export function Kronmark() {
                     <button
                       className={`btn btn-tiny ${combatSfx ? "btn-primary" : ""}`}
                       onClick={() => {
-                        const next = !combatSfx;
-                        setCombatSfx(next);
-                        if (next) sfx("spell", { combatSfx: true });
+                        setCombatSfx((v) => !v);
                       }}
                     >
                       {combatSfx ? "An" : "Aus"}
@@ -2743,7 +2747,7 @@ export function Kronmark() {
           >
             <div className="flex h-full w-full min-h-0 flex-col gap-1">
               {/* HoMM III/IV Slim Stone Top Strip: >= 85% unobstructed 3D arena */}
-              <div className="km-stone-panel flex flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs">
+              <div className="km-stone-panel flex min-h-[38px] shrink-0 items-center justify-between gap-2 px-3 py-1 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 font-display text-sm tracking-wide text-gold">
                     {state.combat.kind === "siege" ? <Shield className="h-3.5 w-3.5 text-gold" /> : <Swords className="h-3.5 w-3.5 text-gold" />}
@@ -2798,6 +2802,101 @@ export function Kronmark() {
               {/* Main Stage: Arena fills maximum space, optional collapsible right/bottom drawer */}
               <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row">
               <div className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded border border-gold-dim/65 bg-[#0c080c] shadow-2xl">
+                {/* Compact always-visible Initiative / Turn-Order Strip + Floating Tactical Preview */}
+                <div className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-col items-center gap-1.5">
+                  <ol
+                    data-testid="combat-initiative-strip"
+                    aria-label="Zugreihenfolge"
+                    className="km-init-strip pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto px-2 py-1 text-[11px]"
+                  >
+                    <span className="mr-1 shrink-0 font-display text-[10px] uppercase tracking-wider text-gold/80">Zugfolge</span>
+                    {turnQueue(state.combat).slice(0, 8).map((slot, idx) => {
+                      const u = state.combat!.units[slot.index];
+                      const isNow = slot.state === "now";
+                      const isWait = slot.state === "wait";
+                      const tone = isNow
+                        ? "km-init-pill-active border-gold bg-gold text-ink font-bold"
+                        : isWait
+                          ? "border-gold-dim/60 bg-black/50 text-muted border-dashed"
+                          : slot.side === 0
+                            ? "border-sky-400/55 bg-[#101c2c]/90 text-sky-100"
+                            : "border-red-700/70 bg-[#2a1214]/90 text-red-100";
+                      return (
+                        <li
+                          key={`init-${slot.index}-${slot.state}-${idx}`}
+                          data-testid={isNow ? "init-slot-active" : undefined}
+                          onMouseEnter={() => setHoverUnitIdx(slot.index)}
+                          onMouseLeave={() => setHoverUnitIdx((cur) => (cur === slot.index ? null : cur))}
+                          className={`km-init-pill flex shrink-0 cursor-default items-center gap-1 rounded border px-1.5 py-0.5 leading-none ${tone} ${hoverUnitIdx === slot.index ? "ring-1 ring-amber-300" : ""}`}
+                          title={`${slot.name} · Initiative ${slot.init}${isWait ? " (Wartet)" : ""}`}
+                        >
+                          <span className={`h-1.5 w-1.5 rounded-full ${slot.side === 0 ? "bg-sky-300" : "bg-red-400"}`} />
+                          <span className="max-w-[78px] truncate">{slot.name}</span>
+                          {u && <span className="font-mono text-[10px] opacity-85">×{u.count}</span>}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  {(hovLook || hovAbLook || hovSpLook) && hovUnit && (
+                    <div
+                      data-testid="combat-hover-preview"
+                      className="km-init-strip flex flex-wrap items-center justify-center gap-2 px-2.5 py-1 text-[11px] text-parchment"
+                    >
+                      <span className="font-display font-semibold text-gold">
+                        {hovUnit.count}× {unitLabel(hovUnit.unitId, hovUnit.upgraded)}
+                      </span>
+                      {hovSpLook ? (
+                        <span className="font-semibold text-sky-300">
+                          {hovSpLook.resonanceTriggered ? "RESONANZ · " : ""}
+                          {hovSpLook.dmg != null ? `−${hovSpLook.dmg} LP · ` : ""}
+                          {hovSpLook.note}
+                        </span>
+                      ) : hovAbLook ? (
+                        <>
+                          <span className="font-semibold text-amber-300">
+                            {hovAbLook.ability.name}: −{hovAbLook.hit} LP
+                            {(hovAbLook.kills ?? 0) > 0 ? ` (${(hovAbLook.kills ?? 0) >= hovUnit.count ? "VERNICHTET" : `${hovAbLook.kills ?? 0} tot`})` : ""}
+                          </span>
+                          {hovAbLook.back != null && (
+                            <span className="text-red-300">Gegenschlag −{hovAbLook.back}</span>
+                          )}
+                          {hovAbLook.combo && (
+                            <span className="rounded border border-amber-400/70 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                              {hovAbLook.combo.label}
+                            </span>
+                          )}
+                          {hovAbLook.synergies?.labels.map((lbl, i) => (
+                            <span key={i} className="rounded border border-sky-400/70 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                              {lbl}
+                            </span>
+                          ))}
+                        </>
+                      ) : hovLook ? (
+                        <>
+                          <span className="font-semibold text-amber-200">
+                            −{hovLook.hit} LP
+                            {(hovLook.kills ?? 0) > 0 ? ` (${(hovLook.kills ?? 0) >= hovUnit.count ? "VERNICHTET" : `${hovLook.kills ?? 0} tot`})` : ""}
+                          </span>
+                          {hovLook.back != null ? (
+                            <span className="text-red-300">Gegenschlag −{hovLook.back}</span>
+                          ) : (
+                            <span className="text-emerald-300">Kein Gegenschlag</span>
+                          )}
+                          {hovLook.combo && (
+                            <span className="rounded border border-amber-400/70 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                              {hovLook.combo.label}
+                            </span>
+                          )}
+                          {hovLook.synergies?.labels.map((lbl, i) => (
+                            <span key={i} className="rounded border border-sky-400/70 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                              {lbl}
+                            </span>
+                          ))}
+                        </>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
               {(COMBAT_3D_READY || (typeof window !== "undefined" && window.location.search.includes("3d=1"))) ? (
                 <Suspense
                   fallback={
@@ -2834,7 +2933,7 @@ export function Kronmark() {
                     onUnitClick={(i) => {
                       if (!isPlayerTurn) return;
                       if (armedSpell) {
-                        sfx(PSY_SPELL_SOUND[armedSpell] ?? (armedSpell === "bless" || armedSpell === "shatter" ? "fireball" : "energy"));
+                        sfx(spellSfxOf(armedSpell));
                         dispatch({ type: "spell", spell: armedSpell, target: i });
                         setArmedSpell(null);
                       } else if (armedAbility) {
@@ -2932,7 +3031,7 @@ export function Kronmark() {
                                   onClick={() => {
                                     if (armedSpell) {
                                       const prev = spellPreview(state, armedSpell, i);
-                                      sfx(PSY_SPELL_SOUND[armedSpell] ?? "spell", { resonanceTriggered: Boolean(prev?.resonanceTriggered) });
+                                      sfx(spellSfxOf(armedSpell), { resonanceTriggered: Boolean(prev?.resonanceTriggered) });
                                       dispatch({ type: "spell", spell: armedSpell, target: i });
                                       setArmedSpell(null);
                                       
@@ -3016,7 +3115,7 @@ export function Kronmark() {
                           </span>
                         ) : hovLook ? (
                           <span className="font-semibold text-amber-200">
-                            Vorschau: −{hovLook.hit}{hovLook.back != null ? " · Gegen −" + hovLook.back : ""}{hovLook.note ? " · " + hovLook.note : ""}
+                            Vorschau: −{hovLook.hit}{(hovLook.kills ?? 0) > 0 ? " (" + hovLook.kills + " tot)" : ""}{hovLook.back != null ? " · Gegen −" + hovLook.back : ""}{hovLook.note ? " · " + hovLook.note : ""}
                           </span>
                         ) : armedSpell ? (
                           <span className="font-semibold text-gold">Ziel wählen: {SPELLS[armedSpell].name} ({SPELLS[armedSpell].cost} MP)</span>
@@ -3125,7 +3224,7 @@ export function Kronmark() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { sfx("wait"); dispatch({ type: "wait" }); }}>
+                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { dispatch({ type: "wait" }); }}>
                       Warten
                     </button>
                     <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || state.combat.guardUsed} onClick={() => dispatch({ type: "brace" })}>

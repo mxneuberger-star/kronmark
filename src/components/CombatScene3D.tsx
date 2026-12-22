@@ -86,9 +86,17 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       getCameraState: () => arena.getCameraState(),
     };
 
+    let lastW = 0;
+    let lastH = 0;
     const syncSize = () => {
       const r = host.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) arena.resize(r.width, r.height);
+      const w = Math.round(r.width);
+      const h = Math.round(r.height);
+      if (w > 0 && h > 0 && (w !== lastW || h !== lastH)) {
+        lastW = w;
+        lastH = h;
+        arena.resize(w, h);
+      }
     };
     syncSize();
     const ro = new ResizeObserver(syncSize);
@@ -163,9 +171,14 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       actorUnitId: props.combat.units[act.actorIdx]?.unitId,
       spellId: act.spellId,
       dmg: act.dmg,
+      backDmg: act.backDmg,
       killed: act.killed,
+      crit: act.crit,
       killedAll: act.killedAll,
       isCritOrKill: Boolean(act.crit || act.killedAll || act.killed > 0),
+      comboId: act.comboId,
+      synergyIds: act.synergyIds,
+      propKind: act.propKind,
     });
   }, [props.activeAnim, props.combat.lastAction]);
 

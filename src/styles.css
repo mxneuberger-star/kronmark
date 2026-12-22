@@ -294,3 +294,16 @@
   box-shadow: 0 0 0 1px #f3ce7a, 0 0 12px rgba(243, 206, 122, 0.55), inset 0 1px 0 rgba(255, 245, 210, 0.35);
   background: linear-gradient(180deg, #432b19 0%, #26160d 100%);
 }
+
+.km-init-strip {
+  background: linear-gradient(180deg, rgba(19, 14, 17, 0.92) 0%, rgba(10, 7, 10, 0.88) 100%);
+  border: 1px solid rgba(122, 88, 44, 0.78);
+  border-radius: 2px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(236, 226, 204, 0.14);
+}
+.km-init-pill {
+  transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+}
+.km-init-pill-active {
+  box-shadow: 0 0 10px rgba(212, 162, 76, 0.52);
+}

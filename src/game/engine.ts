@@ -638,6 +638,7 @@ export interface Combatant {
   bloodHealPctThisRound?: number;
   psyAegis?: number;
   psyWillBroken?: number;
+  shattered?: boolean;
   psyPrecog?: number;
 }
 
@@ -780,6 +781,7 @@ export interface CombatAction {
   chainIds?: string[];
   knockback?: KnockbackResult;
   comboId?: CombatComboId;
+  synergyIds?: TacticalSynergyId[];
   gateBreachedNow?: boolean;
 }
 
@@ -1904,6 +1906,88 @@ export function evaluateCombatCombo(
   return null;
 }
 
+export type TacticalSynergyId = "crossfire" | "shield_anchor" | "arcane_break";
+
+export interface TacticalSynergyResult {
+  ids: TacticalSynergyId[];
+  labels: string[];
+  offBonusPct: number;
+  defMitigationPct: number;
+}
+
+export const TACTICAL_SYNERGY_SPEC = {
+  crossfireBonusPct: 0.15,
+  shieldAnchorMitigationPct: 0.15,
+  arcaneBreakBonusPct: 0.15,
+  maxOffBonusPct: 0.3,
+} as const;
+
+function hasOrthogonalAlly(
+  c: Combat,
+  x: number,
+  y: number,
+  side: Side,
+  exclude: Combatant,
+  predicate?: (u: Combatant) => boolean,
+): boolean {
+  for (const u of c.units) {
+    if (u === exclude || u.count <= 0 || u.side !== side || u.x == null || u.y == null) continue;
+    if (Math.abs(u.x - x) + Math.abs(u.y - y) !== 1) continue;
+    if (!predicate || predicate(u)) return true;
+  }
+  return false;
+}
+
+export function evaluateTacticalSynergies(
+  c: Combat | null | undefined,
+  att: Combatant,
+  def: Combatant,
+  opts?: { isRetaliation?: boolean; hasStatusCombo?: boolean },
+): TacticalSynergyResult {
+  const ids: TacticalSynergyId[] = [];
+  const labels: string[] = [];
+  let offBonusPct = 0;
+  let defMitigationPct = 0;
+  if (!c) return { ids, labels, offBonusPct, defMitigationPct };
+
+  const ranged = UNITS[att.unitId].ranged;
+  if (
+    !opts?.isRetaliation &&
+    ranged &&
+    def.x != null &&
+    def.y != null &&
+    hasOrthogonalAlly(c, def.x, def.y, att.side, att)
+  ) {
+    ids.push("crossfire");
+    labels.push("Kreuzfeuer (+15 %)");
+    offBonusPct += TACTICAL_SYNERGY_SPEC.crossfireBonusPct;
+  }
+
+  const hasDebuff =
+    (def.burning ?? 0) > 0 ||
+    (def.haste ?? 0) < 0 ||
+    (def.psyWillBroken ?? 0) > 0 ||
+    Boolean(def.shattered);
+  if (!opts?.isRetaliation && !opts?.hasStatusCombo && hasDebuff) {
+    ids.push("arcane_break");
+    labels.push("Arkan-Bruch (+15 %)");
+    offBonusPct += TACTICAL_SYNERGY_SPEC.arcaneBreakBonusPct;
+  }
+
+  if (
+    def.x != null &&
+    def.y != null &&
+    hasOrthogonalAlly(c, def.x, def.y, def.side, def, (u) => Boolean(u.guard) || u.unitId === "pike")
+  ) {
+    ids.push("shield_anchor");
+    labels.push("Schild-Anker (−15 %)");
+    defMitigationPct = TACTICAL_SYNERGY_SPEC.shieldAnchorMitigationPct;
+  }
+
+  offBonusPct = Math.min(TACTICAL_SYNERGY_SPEC.maxOffBonusPct, offBonusPct);
+  return { ids, labels, offBonusPct, defMitigationPct };
+}
+
 function nextActionSeq(c: Combat): number { return (c.lastAction?.seq ?? 0) + 1; }
 
 function blowBetween(g: Game, att: Combatant, def: Combatant, opts?: Parameters<typeof blow>[5]) {
@@ -2000,7 +2084,13 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (opts?.isRetaliation && (att.psyPrecog ?? 0) > 0) {
     heroPct += PSY_SPEC.precognitionRetalBonus;
   }
-  if (combo) heroPct *= combo.dmgMult;
+  const synergy = evaluateTacticalSynergies(g.combat, att, def, {
+    isRetaliation: opts?.isRetaliation,
+    hasStatusCombo: Boolean(combo),
+  });
+  const comboOffPct = combo ? combo.dmgMult - 1 : 0;
+  const cappedOffBonus = Math.min(TACTICAL_SYNERGY_SPEC.maxOffBonusPct, comboOffPct + synergy.offBonusPct);
+  if (cappedOffBonus > 0) heroPct *= 1 + cappedOffBonus;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
   raw *= factor;
   const wall = heroForSide(g, def.side);
@@ -2020,6 +2110,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (hasRubble && A.ranged && !ignoreRubble) raw *= 0.85;
   const siegeCover = g.combat ? getSiegeCoverReduction(g.combat, def, A.ranged) : 0;
   if (siegeCover > 0) raw *= 1 - siegeCover;
+  if (synergy.defMitigationPct > 0) raw *= 1 - synergy.defMitigationPct;
   if ((defSurface === "fire" || defTile?.surface === "fire") && opts?.isFire) raw *= 1.1;
   return Math.max(1, Math.floor(raw));
 }
@@ -2680,6 +2771,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   const attOwner = heroForSide(g, att.side);
   const crit = Boolean(forced || (attOwner && luckMult(g, attOwner, att, def) > 1));
   const combo = evaluateCombatCombo(c, def);
+  const synergies = evaluateTacticalSynergies(c, att, def, { hasStatusCombo: Boolean(combo) });
   const amount = blowBetween(g, att, def);
   const defIdx = c.units.indexOf(def);
   consumeStrikeFlags(c, att, def, ranged, combo, defIdx, true);
@@ -2727,7 +2819,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       pushCombatLog(c, `Rückstoß: ${UNITS[def.unitId].name} wird 1 Feld zurückgeworfen.`);
     }
   }
-  const tags = [combo ? combo.label : "", flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "", (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "", (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockbackTag(knockback)].filter(Boolean).join(", ");
+  const tags = [combo ? combo.label : "", ...synergies.labels, flanking ? "Flanke" : "", volley ? "Salve" : "", charge ? "Ansturm" : "", forced ? "Glück" : "", blessed ? "Segen" : "", warded ? "Schild" : "", (def.psyAegis ?? 0) > 0 ? "Geistbarriere" : "", (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "", (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "", overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "", knockbackTag(knockback)].filter(Boolean).join(", ");
   pushCombatLog(c, `${UNITS[att.unitId].name} trifft ${UNITS[def.unitId].name} für ${amount}${tags ? ` (${tags})` : ""}.`);
   const backDmg = applyRetaliation(g, c, att, def, !ranged && !charge && !combo?.noRetaliation);
   c.lastAction = {
@@ -2743,6 +2835,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
     ...(crit ? { crit: true } : {}),
     ...(volley ? { statusTag: "exposed" } : {}),
     ...(combo ? { comboId: combo.id } : {}),
+    ...(synergies.ids.length ? { synergyIds: synergies.ids } : {}),
     ...(knockback ? { knockback } : {}),
     killedAll: def.count <= 0,
   };
@@ -2771,7 +2864,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
 export function preview(
   state: Game,
   target: number,
-): { hit: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult } | null {
+): { hit: number; kills?: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult; synergies?: TacticalSynergyResult } | null {
   if (!state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;
@@ -2788,9 +2881,11 @@ export function preview(
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
   const forced = c.sureLuck && att.side === 0;
   const combo = evaluateCombatCombo(c, def);
+  const synergies = evaluateTacticalSynergies(c, att, def, { hasStatusCombo: Boolean(combo) });
   const bias = edge(att.unitId, def.unitId);
   const notes = [
     combo ? combo.label : "",
+    ...synergies.labels,
     bias > 1 ? "Vorteil" : "",
     volley ? "Salve" : "",
     charge ? "Ansturm" : "",
@@ -2811,6 +2906,7 @@ export function preview(
     c.props?.some((p) => p.intact && p.allyAura && p.side === att.side) ? "Archonten-Pylon (+1)" : "",
     c.fortressContext?.unrestMoralePenalty && c.fortressContext.owner === g.turn ? "Provinz-Unruhe (−1 ANG)" : "",
   ].filter(Boolean);
+  const defCountBefore = def.count;
   const hit = blowBetween(g, att, def);
   consumeStrikeFlags(c, att, def, ranged, combo, target, true);
   if (volley) c.exposed = target;
@@ -2835,8 +2931,9 @@ export function preview(
     !ranged && !charge && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
       ? blowBetween(g, def, att, { isRetaliation: true })
       : null;
+  const kills = Math.max(0, defCountBefore - def.count);
   if (hazardDmg > 0) notes.push(`Feuer-Anmarsch −${hazardDmg} LP`);
-  return { hit, back, note: notes.length ? notes.join(" · ") : null, approachCell, hazardDmg, overchargeBurn, ...(knockback ? { knockback } : {}), ...(combo ? { combo } : {}) };
+  return { hit, kills, back, note: notes.length ? notes.join(" · ") : null, approachCell, hazardDmg, overchargeBurn, ...(knockback ? { knockback } : {}), ...(combo ? { combo } : {}), ...(synergies.ids.length ? { synergies } : {}) };
 }
 
 export function waitTurn(state: Game): Game {
@@ -5216,6 +5313,7 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
     c.exposed = targetIndex;
     tgt.guard = false;
     tgt.warded = false;
+    tgt.shattered = true;
     spellStatus = "exposed";
     pushCombatLog(c, `Rüstungsbruch macht ${UNITS[tgt.unitId].name} bloß (Schild & Deckung gelöst).`);
   } else if (spellId === "bolt") {
@@ -11878,7 +11976,7 @@ export function abilityPreview(
   state: Game,
   target?: number,
   allowAi = false
-): { ability: UnitAbilityDef; hit: number; back: number | null; note: string; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult } | null {
+): { ability: UnitAbilityDef; hit: number; kills?: number; back: number | null; note: string; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult; synergies?: TacticalSynergyResult } | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;
@@ -11891,7 +11989,9 @@ export function abilityPreview(
   if (target == null) return null;
   const def = c.units[target];
   if (!def || def.side === att.side || def.count <= 0) return null;
+  const defCountBefore = def.count;
   const combo = evaluateCombatCombo(c, def, ab.id);
+  const synergies = evaluateTacticalSynergies(c, att, def, { hasStatusCombo: Boolean(combo) });
   const hit = blowBetween(g, att, def, {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
@@ -11912,6 +12012,7 @@ export function abilityPreview(
   const tags = [
     ab.name,
     combo ? combo.label : "",
+    ...synergies.labels,
     ab.ignoreDefense ? "Rüstungsbruch" : "",
     ab.noRetaliation ? "Kein Gegenschlag" : "",
     ab.expose ? "Legt bloß" : "",
@@ -11925,7 +12026,8 @@ export function abilityPreview(
     overchargeBurn > 0 ? `Überladung −${overchargeBurn} LP` : "",
     knockbackTag(knockback, "Rückstoß 1 Feld"),
   ].filter(Boolean);
-  return { ability: ab, hit, back, note: tags.join(" · "), overchargeBurn, ...(knockback ? { knockback } : {}), ...(combo ? { combo } : {}) };
+  const kills = Math.max(0, defCountBefore - def.count);
+  return { ability: ab, hit, kills, back, note: tags.join(" · "), overchargeBurn, ...(knockback ? { knockback } : {}), ...(combo ? { combo } : {}), ...(synergies.ids.length ? { synergies } : {}) };
 }
 
 function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
@@ -11967,6 +12069,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   const forced = c.sureLuck && att.side === 0;
   const crit = Boolean(forced || (attOwner && luckMult(g, attOwner, att, def) > 1));
   const combo = evaluateCombatCombo(c, def, ab.id);
+  const synergies = evaluateTacticalSynergies(c, att, def, { hasStatusCombo: Boolean(combo) });
   const hit = blowBetween(g, att, def, {
     ignoreDefense: ab.ignoreDefense,
     abilityMult: ab.dmgMult ?? 1,
@@ -12005,7 +12108,8 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   applyPostHitCores(g, c, att, def, attOwner, defBefore);
   const knockback = tryAbilityKnockback(g, c, ab.id, att, def, target);
   att.abilityCd = ab.cooldown;
-  pushCombatLog(c, `${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!${combo ? ` (${combo.label})` : ""}`);
+  const abTagList = [combo ? combo.label : "", ...synergies.labels].filter(Boolean).join(", ");
+  pushCombatLog(c, `${UNITS[att.unitId].name} nutzt ${ab.name} auf ${UNITS[def.unitId].name} für ${hit}!${abTagList ? ` (${abTagList})` : ""}`);
   const ranged = UNITS[att.unitId].ranged;
   const backDmg = applyRetaliation(g, c, att, def, !ranged && !ab.noRetaliation && !combo?.noRetaliation);
   const statusTag = totalBleed > 0 ? "bleed" : ab.burn ? "burn" : ab.stun ? "stun" : ab.expose ? "exposed" : undefined;
@@ -12023,6 +12127,7 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     ...(crit ? { crit: true } : {}),
     ...(statusTag ? { statusTag } : {}),
     ...(combo ? { comboId: combo.id } : {}),
+    ...(synergies.ids.length ? { synergyIds: synergies.ids } : {}),
     ...(knockback ? { knockback } : {}),
     killedAll: def.count <= 0,
   };

@@ -40,9 +40,14 @@ export interface CombatActionTrigger {
   actorUnitId?: string;
   spellId?: string;
   dmg?: number;
+  backDmg?: number;
   killed?: number;
+  crit?: boolean;
   isCritOrKill?: boolean;
   killedAll?: boolean;
+  comboId?: string;
+  synergyIds?: string[];
+  propKind?: string;
 }
 
 export interface CombatArena25DOptions {
@@ -230,6 +235,9 @@ export class CombatArena25D {
   private enemyHeroCastT = 0;
   private shakeT = 0;
   private shakeAmp = 0;
+  private hitstopDelay = 0;
+  private hitstopT = 0;
+  private hitstopPending = 0;
   private projectiles: ActiveProjectile[] = [];
   private bursts: ImpactBurst[] = [];
   private floaters: FloatingText[] = [];
@@ -278,11 +286,16 @@ export class CombatArena25D {
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     const cw = Math.max(1, Math.round(this.width * dpr));
     const ch = Math.max(1, Math.round(this.height * dpr));
-    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+    const resized = this.canvas.width !== cw || this.canvas.height !== ch;
+    if (resized) {
       this.canvas.width = cw;
       this.canvas.height = ch;
     }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (resized) {
+      // Paint immediately so canvas backing-store reset never flashes a black frame
+      this.render(performance.now());
+    }
   }
 
   private ensureAnim(key: string): UnitAnim {
@@ -311,7 +324,7 @@ export class CombatArena25D {
           col: prev.col,
           row: prev.row,
           t: 0,
-          dur: 0.55,
+          dur: 0.68,
         });
         this.spawnDust(pos.x, pos.y, 4);
       } else if (prev.alive && u.alive && (prev.col !== u.col || prev.row !== u.row)) {
@@ -527,30 +540,79 @@ export class CombatArena25D {
       tAnim.recoilDir = attackDir;
 
       if ((act.dmg ?? 0) > 0) {
-        const label = act.killedAll
-          ? `-${act.dmg} VERNICHTET!`
-          : act.isCritOrKill
-            ? `KRIT! -${act.dmg}`
-            : `-${act.dmg}`;
+        const killPart = act.killedAll
+          ? " VERNICHTET!"
+          : (act.killed ?? 0) > 0
+            ? ` · ${act.killed} TOT`
+            : "";
+        const label = act.crit
+          ? `KRIT! -${act.dmg}${killPart}`
+          : `-${act.dmg}${killPart}`;
         this.floaters.push({
           text: label,
-          color: act.isCritOrKill ? "#fde047" : "#f87171",
+          color: act.killedAll || act.crit ? "#fde047" : (act.killed ?? 0) > 0 ? "#fb923c" : "#f87171",
           x: toPos.x,
           y: toPos.y - this.height * 0.19,
           t: -impactDelay,
-          dur: 1.05,
-          big: Boolean(act.isCritOrKill),
+          dur: 1.15,
+          big: Boolean(act.isCritOrKill || act.crit || act.killedAll),
         });
       }
+
+      // Floating tactical combo / synergy callout banner
+      const tagMap: Record<string, { label: string; color: string }> = {
+        crossfire: { label: "KREUZFEUER!", color: "#38bdf8" },
+        arcane_break: { label: "ARKAN-BRUCH!", color: "#e879f9" },
+        shield_anchor: { label: "SCHILD-ANKER", color: "#93c5fd" },
+        slag_burst: { label: "SCHLACKE-EXPLOSION!", color: "#fb923c" },
+        execution: { label: "HINRICHTUNG!", color: "#facc15" },
+        torn_open: { label: "AUFGERISSEN!", color: "#f87171" },
+      };
+      const bannerKeys: string[] = [];
+      if (act.comboId && tagMap[act.comboId]) bannerKeys.push(act.comboId);
+      for (const sid of act.synergyIds ?? []) {
+        if (tagMap[sid] && !bannerKeys.includes(sid)) bannerKeys.push(sid);
+      }
+      bannerKeys.slice(0, 2).forEach((k, idx) => {
+        const meta = tagMap[k];
+        this.floaters.push({
+          text: meta.label,
+          color: meta.color,
+          x: toPos.x,
+          y: toPos.y - this.height * (0.25 + idx * 0.045),
+          t: -(impactDelay + 0.03),
+          dur: 1.25,
+          big: true,
+        });
+      });
+    }
+
+    // Retaliation floater on attacker
+    if (actor && fromPos && (act.backDmg ?? 0) > 0) {
+      this.floaters.push({
+        text: `GEGENSCHLAG -${act.backDmg}`,
+        color: "#fca5a5",
+        x: fromPos.x,
+        y: fromPos.y - this.height * 0.21,
+        t: -(impactDelay + 0.16),
+        dur: 1.1,
+        big: false,
+      });
     }
 
     if (!this.reducedMotion) {
-      if (act.isCritOrKill) {
-        this.shakeT = 0.22;
-        this.shakeAmp = 4.5;
-      } else if (act.kind === "melee" || (act.kind === "spell" && this.resolveProjectileKind(act) === "lightning")) {
-        this.shakeT = 0.14;
-        this.shakeAmp = 2.8;
+      const isLightning = act.kind === "spell" && this.resolveProjectileKind(act) === "lightning";
+      const isOilExplosion = act.kind === "prop" && act.propKind === "oil_barrel";
+      const isHeavyImpact = Boolean(act.crit || act.killedAll || (act.killed ?? 0) > 0 || isLightning || isOilExplosion);
+      if (isHeavyImpact) {
+        this.shakeT = act.killedAll || isOilExplosion ? 0.26 : 0.21;
+        this.shakeAmp = act.killedAll || isOilExplosion ? 5.2 : isLightning ? 4.6 : 4.0;
+        // Subtle 42-52ms impact hitstop triggered right at impactDelay
+        this.hitstopDelay = Math.max(0.01, impactDelay);
+        this.hitstopPending = act.killedAll || isOilExplosion ? 0.052 : 0.042;
+      } else if (act.kind === "melee") {
+        this.shakeT = 0.12;
+        this.shakeAmp = 2.4;
       }
     }
   }
@@ -577,9 +639,20 @@ export class CombatArena25D {
   };
 
   private update(dt: number): void {
+    if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
+    if (this.hitstopDelay > 0) {
+      this.hitstopDelay -= dt;
+      if (this.hitstopDelay <= 0 && this.hitstopPending > 0) {
+        this.hitstopT = this.hitstopPending;
+        this.hitstopPending = 0;
+      }
+    }
+    if (this.hitstopT > 0) {
+      this.hitstopT = Math.max(0, this.hitstopT - dt);
+      return;
+    }
     if (this.heroCastT > 0) this.heroCastT = Math.max(0, this.heroCastT - dt);
     if (this.enemyHeroCastT > 0) this.enemyHeroCastT = Math.max(0, this.enemyHeroCastT - dt);
-    if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
 
     for (const [k, a] of this.unitAnims) {
       if (a.move) {
@@ -889,6 +962,9 @@ export class CombatArena25D {
     const targetBodyH = this.height * 0.168 * c.scale * unitScale;
     const desiredFacing: 1 | -1 = d.side === 0 ? 1 : -1;
 
+    const alpha = u < 0.75 ? 1 : Math.max(0, 1 - (u - 0.75) / 0.25);
+    ctx.save();
+    ctx.globalAlpha = alpha;
     drawAnimatedSheet(ctx, {
       sheetId: d.unitId,
       x: c.x,
@@ -900,6 +976,7 @@ export class CombatArena25D {
       actionProgress: u,
       reducedMotion: this.reducedMotion,
     });
+    ctx.restore();
   }
 
   private renderUnit(ctx: CanvasRenderingContext2D, u: CombatUnitSync, now: number): UnitScreenPos {

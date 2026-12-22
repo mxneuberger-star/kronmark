@@ -388,7 +388,7 @@ function triggerPsyResonanceLayer(audio: AudioContext, v: number, delay = 0, sca
  * Tiefpass-Oszillatoren + Sub-Bass + gefilterte Rausch-Bursts (Stahl, Stein, Blut, Amboss).
  */
 export function playSound(kind: SoundKind, settings: SoundSettings): void {
-  if (kind === "click" || kind === "hover" || kind === "edhover" || kind === "edselect") return;
+  if (kind === "click" || kind === "hover" || kind === "edhover" || kind === "edselect" || kind === "transition" || kind === "wait") return;
   if (!settings.enabled || settings.volume <= 0) return;
   const isCombat = COMBAT_SOUNDS.has(kind);
   if (isCombat && settings.combatSfx === false) return;
@@ -445,23 +445,28 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 92, 0.24, v * 0.85, "sine", 0.04, 36, 480);
       break;
     case "spell":
-      tone(audio, 196, 0.22, v * 0.8, "sawtooth", 0, 277, 1350);
-      tone(audio, 294, 0.28, v * 0.6, "triangle", 0.07, 415, 1900);
-      noiseBurst(audio, 0.16, v * 0.35, "bandpass", 1600, 2.6, 0.03);
+      // Klarer Heldenzauber-Runenakkord (Segen / Buff / Wirken)
+      tone(audio, 261, 0.18, v * 0.72, "triangle", 0, 392, 1750);
+      tone(audio, 523, 0.21, v * 0.52, "sine", 0.045, 659, 2600);
+      noiseBurst(audio, 0.1, v * 0.26, "highpass", 2800, 2.0, 0.03);
       break;
     case "arrow":
-      tone(audio, 240, 0.09, v * 0.8, "triangle", 0, 110, 1400);
-      noiseSweep(audio, 0.11, v * 0.55, "bandpass", 2800, 900, 2.4, 0.015, 0.008);
+      // Sehnen-Snap + enger Luft-Zisch + kurzer Einschlag-Thud
+      tone(audio, 290, 0.055, v * 0.85, "triangle", 0, 125, 1600);
+      noiseSweep(audio, 0.085, v * 0.6, "bandpass", 3400, 1100, 3.2, 0.01, 0.005);
+      tone(audio, 115, 0.055, v * 0.55, "sine", 0.075, 48, 520);
       break;
     case "fireball":
-      noiseSweep(audio, 0.24, v * 0.65, "lowpass", 180, 720, 1.4, 0, 0.02);
-      tone(audio, 130, 0.26, v * 0.9, "sawtooth", 0.06, 44, 620);
-      tone(audio, 82, 0.22, v * 0.85, "sine", 0.12, 34, 320);
+      // Flammen-Whoosh + tiefer Detonations-Boom + Knistern
+      noiseSweep(audio, 0.11, v * 0.62, "lowpass", 240, 1150, 1.5, 0, 0.012);
+      tone(audio, 92, 0.23, v * 1.0, "sine", 0.095, 28, 360);
+      noiseBurst(audio, 0.12, v * 0.55, "bandpass", 1850, 1.8, 0.105);
       break;
     case "energy":
-      tone(audio, 1120, 0.14, v * 0.72, "sawtooth", 0, 320, 3200);
-      tone(audio, 540, 0.16, v * 0.55, "triangle", 0.02, 180, 2200);
-      noiseSweep(audio, 0.11, v * 0.4, "highpass", 2600, 1200, 1.8, 0.01, 0.005);
+      // Scharfer Plasma-Zap + harmonischer Strahl-Abklang
+      tone(audio, 1480, 0.115, v * 0.78, "sawtooth", 0, 280, 3800);
+      tone(audio, 740, 0.13, v * 0.55, "triangle", 0.012, 190, 2400);
+      noiseSweep(audio, 0.08, v * 0.45, "highpass", 3600, 1400, 2.0, 0.008, 0.004);
       break;
     case "ward":
       tone(audio, 185, 0.2, v * 0.75, "triangle", 0, 247, 1200);
@@ -472,9 +477,6 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 147, 0.16, v * 0.8, "sawtooth", 0, 147, 980);
       tone(audio, 220, 0.18, v * 0.75, "triangle", 0.11, 220, 1300);
       tone(audio, 294, 0.28, v * 0.8, "triangle", 0.22, 262, 1500);
-      break;
-    case "wait":
-      tone(audio, 205, 0.1, v * 0.55, "sine", 0, 150, 780);
       break;
     case "forge":
       tone(audio, 165, 0.12, v * 0.95, "sawtooth", 0, 98, 1200);
@@ -647,10 +649,6 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       // Belagerungshorn: langgezogener tiefer Hornstoß
       tone(audio, 98, 0.48, v * 0.92, "sawtooth", 0, 104, 680);
       tone(audio, 147, 0.44, v * 0.74, "triangle", 0.06, 155, 980);
-      break;
-    case "transition":
-      noiseBurst(audio, 0.15, v * 0.18, "bandpass", 920, 1.0);
-      tone(audio, 196, 0.17, v * 0.34, "triangle", 0, 247, 1100);
       break;
     case "ability":
       noiseBurst(audio, 0.07, v * 0.42, "highpass", 2400, 2.2);
