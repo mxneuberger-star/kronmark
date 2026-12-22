@@ -2704,7 +2704,7 @@ function consumeStrikeFlags(c: Combat, att: Combatant, def: Combatant, ranged: b
   }
 }
 
-function applyPostHitCores(g: Game, c: Combat, att: Combatant, def: Combatant, attOwner: Hero | null, defBefore: number): number {
+function applyPostHitCores(g: Game, c: Combat, att: Combatant, def: Combatant, attOwner: Hero | null, defBefore: number, silent = false): number {
   const defOwner = heroForSide(g, def.side);
   if (heroHasCore(defOwner, "steam_veil") && !def.steamVeilUsed && def.count > 0) {
     def.steamVeilUsed = true;
@@ -2723,9 +2723,48 @@ function applyPostHitCores(g: Game, c: Combat, att: Combatant, def: Combatant, a
   const burn = computeOverchargeBurn(att, attOwner);
   if (burn > 0) {
     applyDamage(att, burn);
-    pushCombatLog(c, `Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${burn} Rückkopplungs-Brand.`);
+    if (!silent) pushCombatLog(c, `Okkulte Überladung: ${UNITS[att.unitId].name} erleidet ${burn} Rückkopplungs-Brand.`);
   }
   return burn;
+}
+
+function applyStrikePostHitEffects(
+  g: Game,
+  c: Combat,
+  att: Combatant,
+  def: Combatant,
+  attOwner: Hero | null,
+  defCountBefore: number,
+  flanking: boolean,
+  silent = false,
+): number {
+  const attProg = getStackProgression(att);
+  const defTile = c.grid && def.x != null && def.y != null ? c.grid[def.y * COMBAT_GRID_COLS + def.x] : null;
+  if (attProg.evolutionActive) {
+    if (attProg.evolution === "ash_lancer" && defTile?.surface === "oil") {
+      defTile.surface = "fire";
+      defTile.ttl = 2;
+      igniteStack(def, 1);
+    } else if (attProg.evolution === "null_halberdier" && def.count > 0) {
+      def.guard = false;
+      def.warded = false;
+      c.exposed = c.units.indexOf(def);
+    } else if (attProg.evolution === "phosphor_sniper" && defTile && (defTile.surface === "grass" || defTile.surface === "oil")) {
+      if (defTile.surface === "grass") defTile.wasGrass = true;
+      defTile.surface = "fire";
+      defTile.ttl = 2;
+      igniteStack(def, 1);
+    } else if (attProg.evolution === "pleroma_lancer" && flanking && def.count > 0) {
+      c.exposed = c.units.indexOf(def);
+    }
+  }
+  if (heroHasCore(attOwner, "nigredo_lens") && !att.nigredoOilUsed && defTile?.surface === "oil") {
+    att.nigredoOilUsed = true;
+    defTile.surface = "fire";
+    defTile.ttl = 2;
+    igniteStack(def, 1);
+  }
+  return applyPostHitCores(g, c, att, def, attOwner, defCountBefore, silent);
 }
 
 function applyRetaliation(g: Game, c: Combat, att: Combatant, def: Combatant, canRetal: boolean): number {
@@ -2777,34 +2816,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
   consumeStrikeFlags(c, att, def, ranged, combo, defIdx, true);
   if (volley) c.exposed = defIdx;
   applyDamage(def, amount);
-  const attProg = getStackProgression(att);
-  const defTile = c.grid && def.x != null && def.y != null ? c.grid[def.y * COMBAT_GRID_COLS + def.x] : null;
-  // Pass 16: Evolutions- & Gnosis-Kern-Treffereffekte
-  if (attProg.evolutionActive) {
-    if (attProg.evolution === "ash_lancer" && defTile?.surface === "oil") {
-      defTile.surface = "fire";
-      defTile.ttl = 2;
-      igniteStack(def, 1);
-    } else if (attProg.evolution === "null_halberdier" && def.count > 0) {
-      def.guard = false;
-      def.warded = false;
-      c.exposed = c.units.indexOf(def);
-    } else if (attProg.evolution === "phosphor_sniper" && defTile && (defTile.surface === "grass" || defTile.surface === "oil")) {
-      if (defTile.surface === "grass") defTile.wasGrass = true;
-      defTile.surface = "fire";
-      defTile.ttl = 2;
-      igniteStack(def, 1);
-    } else if (attProg.evolution === "pleroma_lancer" && flanking && def.count > 0) {
-      c.exposed = c.units.indexOf(def);
-    }
-  }
-  if (heroHasCore(attOwner, "nigredo_lens") && !att.nigredoOilUsed && defTile?.surface === "oil") {
-    att.nigredoOilUsed = true;
-    defTile.surface = "fire";
-    defTile.ttl = 2;
-    igniteStack(def, 1);
-  }
-  const overchargeBurn = applyPostHitCores(g, c, att, def, attOwner, defCountBefore);
+  const overchargeBurn = applyStrikePostHitEffects(g, c, att, def, attOwner, defCountBefore, flanking, false);
   let knockback: KnockbackResult | undefined;
   const shouldKnockback = canMeleeKnockback(c, att, def, ranged, approachSteps);
   if (shouldKnockback) {
@@ -2912,9 +2924,9 @@ export function preview(
   if (volley) c.exposed = target;
   applyDamage(def, hit);
   const attOwnerPrev = heroForSide(g, att.side);
-  const overchargeBurn = computeOverchargeBurn(att, attOwnerPrev);
+  const flankingPrev = isFlanking(c, att, def, heroForSide(g, def.side));
+  const overchargeBurn = applyStrikePostHitEffects(g, c, att, def, attOwnerPrev, defCountBefore, flankingPrev, true);
   if (overchargeBurn > 0) {
-    applyDamage(att, overchargeBurn);
     notes.push(`Überladung −${overchargeBurn} LP`);
   }
   let knockback: KnockbackResult | undefined;
@@ -11999,11 +12011,14 @@ export function abilityPreview(
     abilityId: ab.id,
   });
   const ranged = UNITS[att.unitId].ranged;
-  consumeStrikeFlags(c, att, def, ranged, combo, target, false);
+  consumeStrikeFlags(c, att, def, ranged, combo, target, true);
   applyDamage(def, hit);
+  if (ab.id === "archon_seal") {
+    def.guard = false;
+    def.warded = false;
+  }
   const attOwnerAb = heroForSide(g, att.side);
-  const overchargeBurn = computeOverchargeBurn(att, attOwnerAb);
-  if (overchargeBurn > 0) applyDamage(att, overchargeBurn);
+  const overchargeBurn = applyPostHitCores(g, c, att, def, attOwnerAb, defCountBefore, true);
   const knockback = tryAbilityKnockback(g, c, ab.id, att, def, target);
   const back =
     !ranged && !ab.noRetaliation && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated

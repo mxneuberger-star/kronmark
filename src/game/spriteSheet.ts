@@ -145,10 +145,10 @@ export const SPRITE_SHEETS: Record<string, SheetMeta> = {
       "hit": 3,
       "death": 7
     },
-    "footAnchorY": 0.9683,
-    "centerAnchorX": 0.5928,
+    "footAnchorY": 0.942,
+    "centerAnchorX": 0.532,
     "bodyHeightFrac": 0.7143,
-    "frameFootY": {"idle":[0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683],"walk":[0.9683,0.9524,0.9683,0.9683,0.9683,0.9683,0.9365,0.9683],"attack":[0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683],"hit":[0.9683,0.9683,0.9683],"death":[0.9683,0.9683,0.9683,0.9683,0.9683,0.9683,0.9683]},
+    "frameFootY": {"idle":[0.942,0.942,0.942,0.942,0.942,0.942,0.942,0.942,0.942,0.942],"walk":[0.942,0.928,0.942,0.942,0.942,0.942,0.916,0.942],"attack":[0.942,0.942,0.942,0.942,0.942,0.942,0.942],"hit":[0.942,0.942,0.942],"death":[0.942,0.942,0.942,0.942,0.942,0.942,0.942]},
     "isFlying": false
   },
   "wyrm": {
@@ -389,7 +389,9 @@ export function drawAnimatedSheet(ctx: CanvasRenderingContext2D, p: SheetDrawPar
   ctx.imageSmoothingEnabled = false;
   if (state === "death") {
     const u = Math.max(0, Math.min(1, p.actionProgress ?? 0));
-    ctx.globalAlpha = u > 0.72 ? Math.max(0, 1 - (u - 0.72) / 0.28) : 1;
+    if (u > 0.85 && ctx.globalAlpha >= 0.99) {
+      ctx.globalAlpha = Math.max(0, 1 - (u - 0.85) / 0.15);
+    }
   }
   ctx.translate(Math.round(p.x), Math.round(p.y - hoverLift));
   if (flipX === -1) ctx.scale(-1, 1);

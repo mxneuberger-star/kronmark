@@ -12398,6 +12398,60 @@ function totalHp(u: Combatant) {
         evaluateTacticalSynergies(loaded.combat, loaded.combat!.units[0], loaded.combat!.units[2]).ids.includes("crossfire"),
     );
   }
+
+  // 6. Gegenschlag-Parität (preview === strike & abilityPreview === useUnitAbility, inkl. Pikenwache vs. Oger mit Synergien & null_halberdier)
+  {
+    // 6a. Pikenwache vs. Oger mit Arkan-Bruch (shattered) & Schild-Anker (benachbarte verbündete Pike)
+    const gPikeOgre = makeSynergyCombat([
+      { unitId: "pike", side: 0, count: 12, x: 5, y: 2 },
+      { unitId: "pike", side: 0, count: 8, x: 5, y: 3 },
+      { unitId: "ogre", side: 1, count: 3, x: 6, y: 2, shattered: true },
+    ]);
+    const pvPO = preview(gPikeOgre, 2)!;
+    const afterPO = attackTarget(gPikeOgre, 2);
+    const actPO = afterPO.combat!.lastAction!;
+    check(
+      "Gegenschlag-Parität: Pikenwache vs. Oger mit Arkan-Bruch & Schild-Anker (preview.back === actual backDmg)",
+      pvPO.hit === actPO.dmg &&
+        pvPO.back !== null &&
+        pvPO.back === (actPO.backDmg ?? 0) &&
+        Boolean(pvPO.synergies?.ids.includes("arcane_break")),
+      JSON.stringify({ pvHit: pvPO.hit, actHit: actPO.dmg, pvBack: pvPO.back, actBack: actPO.backDmg, synergies: pvPO.synergies?.ids }),
+    );
+
+    // 6b. null_halberdier Evolution gegen verteidigenden Oger (guard=true -> Evolution bricht Schutzstellung vor Gegenschlag!)
+    const gNullHalb = makeSynergyCombat([
+      { unitId: "pike", side: 0, count: 14, x: 5, y: 2 },
+      { unitId: "ogre", side: 1, count: 3, x: 6, y: 2, guard: true },
+    ]);
+    gNullHalb.combat!.units[0].xp = 999;
+    gNullHalb.combat!.units[0].evolution = "null_halberdier";
+    const pvNH = preview(gNullHalb, 1)!;
+    const afterNH = attackTarget(gNullHalb, 1);
+    const actNH = afterNH.combat!.lastAction!;
+    check(
+      "Gegenschlag-Parität: null_halberdier Evolution bricht guard identisch in preview() und strike()",
+      pvNH.hit === actNH.dmg &&
+        pvNH.back !== null &&
+        pvNH.back === (actNH.backDmg ?? 0),
+      JSON.stringify({ pvHit: pvNH.hit, actHit: actNH.dmg, pvBack: pvNH.back, actBack: actNH.backDmg }),
+    );
+
+    // 6c. abilityPreview vs. useUnitAbility (archon_seal gegen verteidigenden Oger)
+    const gSeal = makeSynergyCombat([
+      { unitId: "inquisitor", side: 0, count: 8, x: 5, y: 2 },
+      { unitId: "ogre", side: 1, count: 4, x: 6, y: 2, guard: true },
+    ]);
+    const pvSeal = abilityPreview(gSeal, 1)!;
+    const afterSeal = useUnitAbility(gSeal, 1);
+    const actSeal = afterSeal.combat!.lastAction!;
+    check(
+      "Gegenschlag-Parität: abilityPreview === useUnitAbility (archon_seal gegen guard)",
+      pvSeal.hit === actSeal.dmg &&
+        (pvSeal.back ?? 0) === (actSeal.backDmg ?? 0),
+      JSON.stringify({ pvHit: pvSeal.hit, actHit: actSeal.dmg, pvBack: pvSeal.back, actBack: actSeal.backDmg }),
+    );
+  }
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

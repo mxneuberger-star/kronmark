@@ -722,6 +722,9 @@ export function Kronmark() {
       const heavy = la.kind === "prop" || la.kind === "spell" || la.kind === "ability" || Boolean(la.flanking) || la.killedAll;
       const delayMs = fastAnim ? 75 : 120;
       window.setTimeout(() => sfx(heavy ? "e33HeavyImpact" : "e33Impact"), delayMs);
+      if ((la.synergyIds?.length ?? 0) > 0 || Boolean(la.comboId)) {
+        window.setTimeout(() => sfx("synergy"), delayMs + 45);
+      }
     }
     if (la.targetIdx != null) {
       const tone: "hit" | "spell" = la.kind === "spell" || la.kind === "ability" ? "spell" : "hit";
@@ -2840,7 +2843,7 @@ export function Kronmark() {
                   {(hovLook || hovAbLook || hovSpLook) && hovUnit && (
                     <div
                       data-testid="combat-hover-preview"
-                      className="km-init-strip flex flex-wrap items-center justify-center gap-2 px-2.5 py-1 text-[11px] text-parchment"
+                      className="km-init-strip flex flex-wrap items-center justify-center gap-2.5 px-3 py-1 text-xs font-semibold tabular-nums text-parchment"
                     >
                       <span className="font-display font-semibold text-gold">
                         {hovUnit.count}× {unitLabel(hovUnit.unitId, hovUnit.upgraded)}

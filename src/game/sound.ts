@@ -18,6 +18,7 @@ export type SoundKind =
   | "kill"
   | "shatter"
   | "spell"
+  | "synergy"
   | "arrow"
   | "fireball"
   | "energy"
@@ -449,6 +450,12 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
       tone(audio, 261, 0.18, v * 0.72, "triangle", 0, 392, 1750);
       tone(audio, 523, 0.21, v * 0.52, "sine", 0.045, 659, 2600);
       noiseBurst(audio, 0.1, v * 0.26, "highpass", 2800, 2.0, 0.03);
+      break;
+    case "synergy":
+      // Knackiger taktischer Synergie-Klang (Kreuzfeuer / Arkan-Bruch / Schild-Anker)
+      tone(audio, 587, 0.13, v * 0.42, "triangle", 0, 880, 2600);
+      tone(audio, 880, 0.17, v * 0.34, "sine", 0.038, 1175, 3400);
+      noiseBurst(audio, 0.055, v * 0.14, "highpass", 3400, 2.2, 0.02);
       break;
     case "arrow":
       // Sehnen-Snap + enger Luft-Zisch + kurzer Einschlag-Thud

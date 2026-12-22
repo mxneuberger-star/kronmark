@@ -139,12 +139,13 @@ interface ActiveProjectile {
 }
 
 interface ImpactBurst {
-  kind: ProjKind | "melee";
+  kind: ProjKind | "melee" | "synergy";
   x: number;
   y: number;
   dir: 1 | -1;
   t: number;
   dur: number;
+  color?: string;
 }
 
 interface DustPuff {
@@ -195,6 +196,7 @@ interface UnitAnim {
 }
 
 interface DyingUnit {
+  key: string;
   unitId: string;
   side: 0 | 1;
   col: number;
@@ -316,15 +318,16 @@ export class CombatArena25D {
       if (!prev) continue;
 
       if (prev.alive && !u.alive && !this.reducedMotion) {
-        // Trigger clean grounded collapse death animation
+        // Queue grounded multi-frame death collapse synced to impactDelay (never vanishes early!)
         const pos = this.cellCenter(prev.col, prev.row);
         this.dyingUnits.push({
+          key: prev.key,
           unitId: prev.unitId,
           side: prev.side,
           col: prev.col,
           row: prev.row,
-          t: 0,
-          dur: 0.68,
+          t: -0.18,
+          dur: 0.92,
         });
         this.spawnDust(pos.x, pos.y, 4);
       } else if (prev.alive && u.alive && (prev.col !== u.col || prev.row !== u.row)) {
@@ -533,6 +536,10 @@ export class CombatArena25D {
     }
 
     if (target && toPos) {
+      if (act.killedAll) {
+        const dying = this.dyingUnits.find((d) => d.key === target.key);
+        if (dying) dying.t = -impactDelay;
+      }
       const tAnim = this.ensureAnim(target.key);
       tAnim.hitDur = 0.44;
       tAnim.hitT = 0.44;
@@ -552,26 +559,38 @@ export class CombatArena25D {
           text: label,
           color: act.killedAll || act.crit ? "#fde047" : (act.killed ?? 0) > 0 ? "#fb923c" : "#f87171",
           x: toPos.x,
-          y: toPos.y - this.height * 0.19,
+          y: toPos.y - this.height * 0.23,
           t: -impactDelay,
-          dur: 1.15,
+          dur: 1.18,
           big: Boolean(act.isCritOrKill || act.crit || act.killedAll),
         });
       }
 
-      // Floating tactical combo / synergy callout banner
-      const tagMap: Record<string, { label: string; color: string }> = {
-        crossfire: { label: "KREUZFEUER!", color: "#38bdf8" },
-        arcane_break: { label: "ARKAN-BRUCH!", color: "#e879f9" },
-        shield_anchor: { label: "SCHILD-ANKER", color: "#93c5fd" },
-        slag_burst: { label: "SCHLACKE-EXPLOSION!", color: "#fb923c" },
-        execution: { label: "HINRICHTUNG!", color: "#facc15" },
-        torn_open: { label: "AUFGERISSEN!", color: "#f87171" },
+      // Floating tactical combo / synergy callout banner + starburst ring VFX
+      const tagMap: Record<string, { label: string; color: string; burstColor: string }> = {
+        crossfire: { label: "KREUZFEUER!", color: "#38bdf8", burstColor: "#38bdf8" },
+        arcane_break: { label: "ARKAN-BRUCH!", color: "#e879f9", burstColor: "#facc15" },
+        shield_anchor: { label: "SCHILD-ANKER", color: "#93c5fd", burstColor: "#60a5fa" },
+        slag_burst: { label: "SCHLACKE-EXPLOSION!", color: "#fb923c", burstColor: "#fb923c" },
+        execution: { label: "HINRICHTUNG!", color: "#facc15", burstColor: "#fde047" },
+        torn_open: { label: "AUFGERISSEN!", color: "#f87171", burstColor: "#facc15" },
       };
       const bannerKeys: string[] = [];
       if (act.comboId && tagMap[act.comboId]) bannerKeys.push(act.comboId);
       for (const sid of act.synergyIds ?? []) {
         if (tagMap[sid] && !bannerKeys.includes(sid)) bannerKeys.push(sid);
+      }
+      if (bannerKeys.length > 0 && !this.reducedMotion) {
+        const primary = tagMap[bannerKeys[0]];
+        this.bursts.push({
+          kind: "synergy",
+          x: toPos.x,
+          y: toPos.y - this.height * 0.11,
+          dir: attackDir,
+          t: -(impactDelay + 0.01),
+          dur: 0.54,
+          color: primary.burstColor,
+        });
       }
       bannerKeys.slice(0, 2).forEach((k, idx) => {
         const meta = tagMap[k];
@@ -579,9 +598,9 @@ export class CombatArena25D {
           text: meta.label,
           color: meta.color,
           x: toPos.x,
-          y: toPos.y - this.height * (0.25 + idx * 0.045),
+          y: toPos.y - this.height * (0.285 + idx * 0.045),
           t: -(impactDelay + 0.03),
-          dur: 1.25,
+          dur: 1.28,
           big: true,
         });
       });
@@ -593,9 +612,9 @@ export class CombatArena25D {
         text: `GEGENSCHLAG -${act.backDmg}`,
         color: "#fca5a5",
         x: fromPos.x,
-        y: fromPos.y - this.height * 0.21,
+        y: fromPos.y - this.height * 0.23,
         t: -(impactDelay + 0.16),
-        dur: 1.1,
+        dur: 1.18,
         big: false,
       });
     }
@@ -605,14 +624,14 @@ export class CombatArena25D {
       const isOilExplosion = act.kind === "prop" && act.propKind === "oil_barrel";
       const isHeavyImpact = Boolean(act.crit || act.killedAll || (act.killed ?? 0) > 0 || isLightning || isOilExplosion);
       if (isHeavyImpact) {
-        this.shakeT = act.killedAll || isOilExplosion ? 0.26 : 0.21;
-        this.shakeAmp = act.killedAll || isOilExplosion ? 5.2 : isLightning ? 4.6 : 4.0;
-        // Subtle 42-52ms impact hitstop triggered right at impactDelay
+        this.shakeT = act.killedAll || isOilExplosion ? 0.30 : isLightning ? 0.26 : 0.21;
+        this.shakeAmp = act.killedAll || isOilExplosion ? 6.4 : isLightning ? 5.8 : 4.2;
+        // Tactile 45-68ms impact hitstop triggered right at impactDelay
         this.hitstopDelay = Math.max(0.01, impactDelay);
-        this.hitstopPending = act.killedAll || isOilExplosion ? 0.052 : 0.042;
+        this.hitstopPending = act.killedAll || isOilExplosion ? 0.068 : isLightning ? 0.056 : 0.044;
       } else if (act.kind === "melee") {
-        this.shakeT = 0.12;
-        this.shakeAmp = 2.4;
+        this.shakeT = 0.14;
+        this.shakeAmp = 2.8;
       }
     }
   }
@@ -957,12 +976,30 @@ export class CombatArena25D {
 
   private renderDyingUnit(ctx: CanvasRenderingContext2D, d: DyingUnit): void {
     const c = this.cellCenter(d.col, d.row);
-    const u = Math.min(1, d.t / Math.max(0.01, d.dur));
     const unitScale = UNIT_SCALE[d.unitId] ?? 1.0;
-    const targetBodyH = this.height * 0.168 * c.scale * unitScale;
+    const wolfScaleAdjust = d.unitId === "wolf" ? 0.68 : 1.0;
+    const targetBodyH = this.height * 0.168 * c.scale * unitScale * wolfScaleAdjust;
     const desiredFacing: 1 | -1 = d.side === 0 ? 1 : -1;
 
-    const alpha = u < 0.75 ? 1 : Math.max(0, 1 - (u - 0.75) / 0.25);
+    // Before the lethal blow/projectile arrives (d.t < 0), keep the unit visibly standing in idle pose
+    if (d.t < 0) {
+      drawAnimatedSheet(ctx, {
+        sheetId: d.unitId,
+        x: c.x,
+        y: c.y,
+        targetBodyH,
+        flipX: desiredFacing,
+        state: "idle",
+        timeSec: 0,
+        reducedMotion: this.reducedMotion,
+      });
+      return;
+    }
+
+    const u = Math.min(1, d.t / Math.max(0.01, d.dur));
+    // Play full multi-frame collapse over 0..0.74, hold fallen body briefly, fade out cleanly over 0.80..1.0
+    const deathProg = Math.min(0.9999, u / 0.74);
+    const alpha = u < 0.80 ? 1 : Math.max(0, 1 - (u - 0.80) / 0.20);
     ctx.save();
     ctx.globalAlpha = alpha;
     drawAnimatedSheet(ctx, {
@@ -973,7 +1010,8 @@ export class CombatArena25D {
       flipX: desiredFacing,
       state: "death",
       timeSec: d.t,
-      actionProgress: u,
+      actionProgress: deathProg,
+      hitFlash: u < 0.12,
       reducedMotion: this.reducedMotion,
     });
     ctx.restore();
@@ -1382,6 +1420,37 @@ export class CombatArena25D {
           ctx.beginPath();
           ctx.moveTo(Math.cos(ang) * r0, Math.sin(ang) * r0);
           ctx.lineTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
+          ctx.stroke();
+        }
+      } else if (b.kind === "synergy") {
+        // Golden / cyan tactical synergy starburst ring + 8-point rays + crisp spark burst
+        const hex = b.color ?? "#fde047";
+        const r = 16 + u * 58;
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = Math.max(0, alpha * 0.92);
+        ctx.strokeStyle = hex;
+        ctx.lineWidth = 4.2 * alpha;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Inner bright harmonic ring
+        ctx.strokeStyle = "#fffbeb";
+        ctx.lineWidth = 2.0 * alpha;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, r * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 8-point starburst rays + outer sparks
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2 + u * 0.55;
+          const r0 = r * 0.35;
+          const r1 = r * (i % 2 === 0 ? 1.28 : 0.96);
+          ctx.strokeStyle = i % 2 === 0 ? hex : "#ffffff";
+          ctx.lineWidth = (i % 2 === 0 ? 2.6 : 1.6) * alpha;
+          ctx.beginPath();
+          ctx.moveTo(b.x + Math.cos(ang) * r0, b.y + Math.sin(ang) * r0);
+          ctx.lineTo(b.x + Math.cos(ang) * r1, b.y + Math.sin(ang) * r1);
           ctx.stroke();
         }
       } else {
