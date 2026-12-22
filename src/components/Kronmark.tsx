@@ -747,10 +747,12 @@ export function Kronmark() {
             : `${la.flanking ? "⚔ Flanke -" : "⚔ -"}${la.dmg}${la.killed > 0 ? ` (☠${la.killed})` : ""}`;
       pushPopup(la.targetIdx, tag, tone);
     }
+    const actorSide = state.combat?.units[la.actorIdx]?.side ?? 0;
+    const animHoldMs = actorSide === 1 ? 840 : 540;
     const tid = window.setTimeout(() => {
       setActiveAnim((cur) => (cur?.seq === la.seq ? null : cur));
       setFlashUnit(null);
-    }, 440);
+    }, animHoldMs);
     return () => window.clearTimeout(tid);
   }, [state.combat?.lastAction?.seq]);
 
@@ -2840,7 +2842,7 @@ export function Kronmark() {
                       );
                     })}
                   </ol>
-                  {(hovLook || hovAbLook || hovSpLook) && hovUnit && (
+                  {!(activeAnim && state.combat.units[activeAnim.actorIdx]?.side === 1) && (hovLook || hovAbLook || hovSpLook) && hovUnit && (
                     <div
                       data-testid="combat-hover-preview"
                       className="km-init-strip flex flex-wrap items-center justify-center gap-2.5 px-3 py-1 text-xs font-semibold tabular-nums text-parchment"

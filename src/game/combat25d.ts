@@ -184,6 +184,12 @@ interface AttackAnim {
   dy: number;
   t: number;
   dur: number;
+  chargeDur?: number;
+  strikeDur?: number;
+  returnDur?: number;
+  chargeFacing?: 1 | -1;
+  lastStepIdx?: number;
+  delay?: number;
 }
 
 interface UnitAnim {
@@ -318,18 +324,16 @@ export class CombatArena25D {
       if (!prev) continue;
 
       if (prev.alive && !u.alive && !this.reducedMotion) {
-        // Queue grounded multi-frame death collapse synced to impactDelay (never vanishes early!)
-        const pos = this.cellCenter(prev.col, prev.row);
+        // Queue grounded multi-frame death collapse synced to impactDelay (zero white puff/dust hiding the body)
         this.dyingUnits.push({
           key: prev.key,
           unitId: prev.unitId,
           side: prev.side,
           col: prev.col,
           row: prev.row,
-          t: -0.18,
-          dur: 0.92,
+          t: -0.22,
+          dur: 1.15,
         });
-        this.spawnDust(pos.x, pos.y, 4);
       } else if (prev.alive && u.alive && (prev.col !== u.col || prev.row !== u.row)) {
         // Start smooth grounded walk interpolation from current visual position
         const anim = this.ensureAnim(u.key);
@@ -485,21 +489,55 @@ export class CombatArena25D {
 
     const attackDir: 1 | -1 = fromPos && toPos ? (toPos.x >= fromPos.x ? 1 : -1) : actor?.side === 0 ? 1 : -1;
 
+    let moveRem = 0;
+    let meleeImpactDelay = 0.20;
+    let contactPos = fromPos;
+
     if (act.kind !== "spell" && actor && toPos && fromPos) {
       const anim = this.ensureAnim(actor.key);
+      moveRem = anim.move ? Math.max(0, anim.move.dur - anim.move.t) : 0;
       const dx = toPos.x - fromPos.x;
       const dy = toPos.y - fromPos.y;
       const dist = Math.max(1, Math.hypot(dx, dy));
-      if (act.kind === "melee") {
-        // Crisp 3-beat grounded melee lunge along the floor plane
-        const lungeDist = Math.min(54, Math.max(24, dist * 0.38));
-        anim.attack = {
-          kind: "melee",
-          dx: (dx / dist) * lungeDist,
-          dy: (dy / dist) * Math.min(26, lungeDist * 0.48),
-          t: 0,
-          dur: 0.54,
-        };
+      const isMeleeAction = act.kind === "melee" || (act.kind === "ability" && !act.ranged);
+
+      if (isMeleeAction) {
+        if (dist > 95 && moveRem <= 0.02) {
+          // Full 3-phase grounded melee charge across the floor -> strike in contact -> return (zero ghost hits!)
+          const contactOffset = Math.min(58, Math.max(42, dist * 0.18));
+          const chargeDx = dx - (dx / dist) * contactOffset;
+          const chargeDy = dy - (dy / dist) * contactOffset * 0.65;
+          const chargeDur = this.reducedMotion ? 0.10 : Math.max(0.24, Math.min(0.44, 0.16 + dist / 1450));
+          const strikeDur = 0.36;
+          const returnDur = this.reducedMotion ? 0.10 : Math.max(0.22, Math.min(0.38, 0.14 + dist / 1650));
+          anim.attack = {
+            kind: "melee",
+            dx: chargeDx,
+            dy: chargeDy,
+            t: 0,
+            dur: chargeDur + strikeDur + returnDur,
+            chargeDur,
+            strikeDur,
+            returnDur,
+            chargeFacing: attackDir,
+            lastStepIdx: -1,
+            delay: 0,
+          };
+          meleeImpactDelay = chargeDur + strikeDur * 0.42;
+          contactPos = { x: fromPos.x + chargeDx, y: fromPos.y + chargeDy, scale: toPos.scale };
+        } else {
+          // Crisp grounded melee lunge from adjacent tile (waits for engine approach walk to complete)
+          const lungeDist = Math.min(48, Math.max(22, dist * 0.38));
+          anim.attack = {
+            kind: "melee",
+            dx: (dx / dist) * lungeDist,
+            dy: (dy / dist) * Math.min(24, lungeDist * 0.48),
+            t: 0,
+            dur: 0.48,
+            delay: moveRem,
+          };
+          meleeImpactDelay = moveRem + 0.18;
+        }
       } else if (act.kind === "ranged" || act.ranged || act.kind === "ability") {
         // Full 6-frame grounded bow draw -> hold -> release -> follow-through (planted in place, zero forward bump)
         anim.attack = {
@@ -508,6 +546,7 @@ export class CombatArena25D {
           dy: 0,
           t: 0,
           dur: 0.52,
+          delay: moveRem,
         };
       }
     }
@@ -517,8 +556,8 @@ export class CombatArena25D {
     if (isProj && fromPos && toPos) {
       const pKind = this.resolveProjectileKind(act);
       const dur = pKind === "lightning" ? 0.56 : pKind === "arrow" ? 0.22 : 0.34;
-      // Delay arrow launch until the archer's bowstring release frame (~0.26s)
-      const launchDelay = act.kind === "spell" ? 0 : pKind === "arrow" ? 0.20 : 0.16;
+      // Delay arrow launch until the archer's bowstring release frame (~0.20s)
+      const launchDelay = (act.kind === "spell" ? 0 : pKind === "arrow" ? 0.20 : 0.16) + moveRem;
       impactDelay = pKind === "lightning" ? 0.08 : launchDelay + dur * 0.85;
       this.projectiles.push({
         kind: pKind,
@@ -531,15 +570,13 @@ export class CombatArena25D {
       });
       this.bursts.push({ kind: pKind, x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -impactDelay, dur: 0.38 });
     } else if (toPos) {
-      impactDelay = 0.20;
+      impactDelay = meleeImpactDelay;
       this.bursts.push({ kind: "melee", x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -impactDelay, dur: 0.30 });
     }
 
     if (target && toPos) {
-      if (act.killedAll) {
-        const dying = this.dyingUnits.find((d) => d.key === target.key);
-        if (dying) dying.t = -impactDelay;
-      }
+      const dying = this.dyingUnits.find((d) => d.key === target.key);
+      if (dying) dying.t = -impactDelay;
       const tAnim = this.ensureAnim(target.key);
       tAnim.hitDur = 0.44;
       tAnim.hitT = 0.44;
@@ -548,7 +585,7 @@ export class CombatArena25D {
 
       if ((act.dmg ?? 0) > 0) {
         const killPart = act.killedAll
-          ? " VERNICHTET!"
+          ? " · VERNICHTET!"
           : (act.killed ?? 0) > 0
             ? ` · ${act.killed} TOT`
             : "";
@@ -606,14 +643,20 @@ export class CombatArena25D {
       });
     }
 
-    // Retaliation floater on attacker
-    if (actor && fromPos && (act.backDmg ?? 0) > 0) {
+    // Retaliation floater & grounded hit-recoil on attacker at melee contact point
+    if (actor && (contactPos ?? fromPos) && (act.backDmg ?? 0) > 0) {
+      const retPos = contactPos ?? fromPos!;
+      const aAnim = this.ensureAnim(actor.key);
+      aAnim.hitDur = 0.32;
+      aAnim.hitT = 0.32;
+      aAnim.hitDelay = impactDelay + 0.12;
+      aAnim.recoilDir = (-attackDir) as 1 | -1;
       this.floaters.push({
         text: `GEGENSCHLAG -${act.backDmg}`,
         color: "#fca5a5",
-        x: fromPos.x,
-        y: fromPos.y - this.height * 0.23,
-        t: -(impactDelay + 0.16),
+        x: retPos.x,
+        y: retPos.y - this.height * 0.23,
+        t: -(impactDelay + 0.14),
         dur: 1.18,
         big: false,
       });
@@ -691,8 +734,25 @@ export class CombatArena25D {
         if (a.move.t >= a.move.dur) a.move = null;
       }
       if (a.attack) {
-        a.attack.t += dt;
-        if (a.attack.t >= a.attack.dur) a.attack = null;
+        if ((a.attack.delay ?? 0) > 0) {
+          a.attack.delay = Math.max(0, (a.attack.delay ?? 0) - dt);
+        } else {
+          a.attack.t += dt;
+          if (a.attack.chargeDur && a.attack.t < a.attack.chargeDur) {
+            const cu = Math.min(1, a.attack.t / Math.max(0.01, a.attack.chargeDur));
+            const stepIdx = Math.floor(cu * 4);
+            if (stepIdx > (a.attack.lastStepIdx ?? -1) && cu < 0.92) {
+              a.attack.lastStepIdx = stepIdx;
+              const owner = this.units.find((u) => u.key === k);
+              if (owner) {
+                const bp = this.cellCenter(owner.col, owner.row);
+                const ease = cu < 0.5 ? 2 * cu * cu : 1 - Math.pow(-2 * cu + 2, 2) / 2;
+                this.spawnDust(bp.x + a.attack.dx * ease, bp.y + a.attack.dy * ease, 1);
+              }
+            }
+          }
+          if (a.attack.t >= a.attack.dur) a.attack = null;
+        }
       }
       if (a.hitDelay > 0) {
         a.hitDelay = Math.max(0, a.hitDelay - dt);
@@ -997,11 +1057,17 @@ export class CombatArena25D {
     }
 
     const u = Math.min(1, d.t / Math.max(0.01, d.dur));
-    // Play full multi-frame collapse over 0..0.74, hold fallen body briefly, fade out cleanly over 0.80..1.0
-    const deathProg = Math.min(0.9999, u / 0.74);
-    const alpha = u < 0.80 ? 1 : Math.max(0, 1 - (u - 0.80) / 0.20);
+    // Play full multi-frame death row over 0..0.68 (~0.78s), hold fallen body over 0.68..0.86, fade out cleanly over 0.86..1.0
+    const deathProg = Math.min(0.9999, u / 0.68);
+    const alpha = u < 0.86 ? 1 : Math.max(0, 1 - (u - 0.86) / 0.14);
+    const shadowRx = Math.max(20, targetBodyH * (0.36 + 0.12 * deathProg));
+    const shadowRy = Math.max(5, targetBodyH * 0.085);
     ctx.save();
     ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(8, 10, 14, 0.36)";
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, shadowRx, shadowRy, 0, 0, Math.PI * 2);
+    ctx.fill();
     drawAnimatedSheet(ctx, {
       sheetId: d.unitId,
       x: c.x,
@@ -1011,7 +1077,7 @@ export class CombatArena25D {
       state: "death",
       timeSec: d.t,
       actionProgress: deathProg,
-      hitFlash: u < 0.12,
+      hitFlash: false,
       reducedMotion: this.reducedMotion,
     });
     ctx.restore();
@@ -1045,15 +1111,43 @@ export class CombatArena25D {
     let ox = 0;
     let oy = 0;
 
-    if (anim?.attack) {
-      const au = Math.min(1, anim.attack.t / Math.max(0.01, anim.attack.dur));
-      actionProgress = au;
-      animState = "attack";
-      if (anim.attack.kind === "melee") {
-        // Subtle grounded forward step during strike, then return to tile
-        const lunge = au < 0.5 ? Math.sin((au / 0.5) * Math.PI * 0.5) : Math.cos(((au - 0.5) / 0.5) * Math.PI * 0.5);
-        ox += anim.attack.dx * 0.65 * lunge;
-        oy += anim.attack.dy * 0.65 * lunge;
+    if (anim?.attack && (anim.attack.delay ?? 0) <= 0) {
+      const atk = anim.attack;
+      if (atk.chargeDur != null && atk.strikeDur != null && atk.returnDur != null) {
+        if (atk.t < atk.chargeDur) {
+          const cu = Math.min(1, atk.t / Math.max(0.01, atk.chargeDur));
+          const ease = cu < 0.5 ? 2 * cu * cu : 1 - Math.pow(-2 * cu + 2, 2) / 2;
+          ox += atk.dx * ease;
+          oy += atk.dy * ease;
+          animState = "walk";
+          if (atk.chargeFacing) moveFacing = atk.chargeFacing;
+        } else if (atk.t < atk.chargeDur + atk.strikeDur) {
+          const su = Math.min(1, (atk.t - atk.chargeDur) / Math.max(0.01, atk.strikeDur));
+          const step = Math.sin(su * Math.PI) * 8;
+          const dirSign = atk.chargeFacing ?? (u.side === 0 ? 1 : -1);
+          ox += atk.dx + dirSign * step;
+          oy += atk.dy;
+          animState = "attack";
+          actionProgress = su;
+          if (atk.chargeFacing) moveFacing = atk.chargeFacing;
+        } else {
+          const ru = Math.min(1, (atk.t - atk.chargeDur - atk.strikeDur) / Math.max(0.01, atk.returnDur));
+          const ease = ru < 0.5 ? 2 * ru * ru : 1 - Math.pow(-2 * ru + 2, 2) / 2;
+          ox += atk.dx * (1 - ease);
+          oy += atk.dy * (1 - ease);
+          animState = "walk";
+          if (atk.chargeFacing) moveFacing = (-atk.chargeFacing) as 1 | -1;
+        }
+      } else {
+        const au = Math.min(1, atk.t / Math.max(0.01, atk.dur));
+        actionProgress = au;
+        animState = "attack";
+        if (atk.kind === "melee") {
+          // Subtle grounded forward step during strike, then return to tile
+          const lunge = au < 0.5 ? Math.sin((au / 0.5) * Math.PI * 0.5) : Math.cos(((au - 0.5) / 0.5) * Math.PI * 0.5);
+          ox += atk.dx * 0.65 * lunge;
+          oy += atk.dy * 0.65 * lunge;
+        }
       }
     }
 
@@ -1494,8 +1588,9 @@ export class CombatArena25D {
       ctx.globalAlpha = Math.max(0, alpha);
       ctx.font = f.big ? "800 20px system-ui, sans-serif" : "700 16px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "rgba(8, 6, 10, 0.92)";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 4.6;
+      ctx.strokeStyle = "rgba(8, 6, 10, 0.95)";
       ctx.strokeText(f.text, f.x, y);
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, f.x, y);
