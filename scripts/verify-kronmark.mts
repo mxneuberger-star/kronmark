@@ -122,6 +122,19 @@ import {
   tradePreview,
   trade,
   relicSetBonus,
+  computeHeroDerivedStats,
+  normalizeHeroAttributes,
+  spendAttributePoint,
+  spendTalentPoint,
+  unlockKeystone,
+  canUnlockTalent,
+  canUnlockKeystone,
+  getTalentBranchPoints,
+  equipItem,
+  unequipItem,
+  equipPreview,
+  unequipPreview,
+  resolveTelekinesisPush,
   SEASONS,
   seasonOfWeek,
   diplomacyAction,
@@ -136,6 +149,9 @@ import {
   MAP_EVENTS,
   PLAYABLE_FACTIONS,
   HERO_ORIGINS,
+  HERO_CLASSES,
+  SLOT_IDS,
+  GEAR_SETS,
   HERO_TRAITS,
   UNIT_ABILITIES,
   triggerMapEvent,
@@ -152,6 +168,7 @@ import {
   GEAR_UPGRADE_COSTS,
   attackOf,
   defenseOf,
+  moveOf,
   enchantGear,
   tradeMerchantBundle,
   GEAR_RUNES,
@@ -12452,6 +12469,263 @@ function totalHp(u: Combatant) {
       JSON.stringify({ pvHit: pvSeal.hit, actHit: actSeal.dmg, pvBack: pvSeal.back, actBack: actSeal.backDmg }),
     );
   }
+}
+
+
+// ── Welle A: HeroAttributes (5 Kern-Attribute, 10-Pkt Point-Buy, Breakpoints bei 4), Level-Up, Talentbaum, 6-Slot-Gear & Sets, equipPreview()-Parität, kronmark-v2 Save-Migration ──
+{
+  // 1. Point-Buy Validierung (0..5 je Attribut, max. 10 Punkte gesamt) & Determinismus
+  const clamped = normalizeHeroAttributes({ might: 7, fortitude: 6, arcana: 4, knowledge: 3, command: 2 }, true);
+  const sumClamped = clamped.might + clamped.fortitude + clamped.arcana + clamped.knowledge + clamped.command;
+  check(
+    "Welle A Point-Buy: Clamping auf 0..5 pro Attribut & Budget <= 10 deterministisch",
+    clamped.might === 5 && clamped.fortitude === 5 && clamped.arcana === 0 && sumClamped === 10,
+    JSON.stringify(clamped),
+  );
+
+  // 2. Charakter-Erstellung mit Archetyp + 10-Pkt Point-Buy + computeHeroDerivedStats()
+  const gA = startGame(
+    newGame(77, "foe", 36, "kronmark", {
+      solo: true,
+      faction: "crown",
+      origin: "runemage",
+      classId: "arcanist",
+      attrs: { might: 0, fortitude: 0, arcana: 4, knowledge: 4, command: 2 },
+    }),
+  );
+  const hA = gA.players[0].hero;
+  const dA = computeHeroDerivedStats(hA);
+  check(
+    "Welle A computeHeroDerivedStats: Archetyp, Attribute & Breakpoints (arcana4 + knowledge4) korrekt abgeleitet",
+    hA.classId === "arcanist" &&
+      (hA.skills.runeflow ?? 0) === 1 &&
+      dA.breakpoints.arcana4 &&
+      dA.breakpoints.knowledge4 &&
+      !dA.breakpoints.might4 &&
+      dA.spellPowerPct === 4 * 12 + 8 &&
+      dA.manaRegen === 4 + 2 &&
+      dA.firstSpellDiscount === 1 &&
+      dA.morale === 1 &&
+      dA.initiative === 1 &&
+      dA.maxMana === maxManaOf(hA) &&
+      dA.march === moveOf(hA),
+    JSON.stringify({ spellPowerPct: dA.spellPowerPct, manaRegen: dA.manaRegen, disc: dA.firstSpellDiscount, maxMana: dA.maxMana }),
+  );
+
+  // 3. Zauber-Parität mit arcana >= 4 (-1 Mana für 1. Zauber) & spellPowerMult & ash_cloak (Brennen)
+  const gSp = cloneForTest(gA);
+  gSp.players[0].hero.worn.armor = "ash_cloak";
+  gSp.players[0].hero.worn.relic = "ring"; // aktiviert Aschezirkel-Insignien (+15% Zaubermacht)
+  const dSp = computeHeroDerivedStats(gSp.players[0].hero);
+  const gSpBattle = makeCombatFixture(gSp, [{ unitId: "ogre", side: 1, count: 4, x: 7, y: 2 }]);
+  const boltPrev = spellPreview(gSpBattle, "bolt", 1, 0)!;
+  const manaBefore = gSpBattle.players[0].hero.mana ?? 0;
+  const afterBolt = castSpell(gSpBattle, "bolt", 1);
+  const manaAfter = afterBolt.players[0].hero.mana ?? 0;
+  const boltDmgActual = afterBolt.combat!.lastAction!.dmg;
+  const secondPrev = spellPreview(afterBolt, "bolt", 1, 0)!;
+  check(
+    "Welle A Arcana-4 Breakpoint + Aschemantel + Aschezirkel-Set: 100% spellPreview===castSpell Parität",
+    dSp.activeSets.includes("ash_circle") &&
+      boltPrev.manaCost === SPELLS.bolt.cost - 1 &&
+      manaBefore - manaAfter === boltPrev.manaCost &&
+      boltDmgActual === boltPrev.dmg &&
+      (afterBolt.combat!.units[1].burning ?? 0) >= 2 &&
+      secondPrev.manaCost === SPELLS.bolt.cost,
+    JSON.stringify({ activeSets: dSp.activeSets, firstCost: boltPrev.manaCost, spent: manaBefore - manaAfter, prevDmg: boltPrev.dmg, actDmg: boltDmgActual, burn: afterBolt.combat!.units[1].burning, secondCost: secondPrev.manaCost }),
+  );
+
+  // 4. Breakpoints: might >= 4 (+10% Kombo-Schaden) + warhammer (20% Rüstungsdurchdringung) mit 100% preview===strike Parität
+  const gWar0 = startGame(newGame(88, "foe", 36, "kronmark", { solo: true, attrs: { might: 0, fortitude: 0, arcana: 0, knowledge: 0, command: 0 } }));
+  const gWar4 = startGame(newGame(88, "foe", 36, "kronmark", { solo: true, attrs: { might: 4, fortitude: 0, arcana: 0, knowledge: 0, command: 0 } }));
+  gWar4.players[0].hero.worn.weapon = "warhammer";
+  const bWar0 = makeCombatFixture(gWar0, [{ unitId: "ogre", side: 1, count: 4, x: 6, y: 2 }]);
+  const bWar4 = makeCombatFixture(gWar4, [{ unitId: "ogre", side: 1, count: 4, x: 6, y: 2 }]);
+  bWar0.combat!.units[1].burning = 2; // trigger status combo via burning + exposed
+  bWar4.combat!.units[1].burning = 2;
+  const pvW0 = preview(bWar0, 1)!;
+  const pvW4 = preview(bWar4, 1)!;
+  const actW4 = attackTarget(bWar4, 1).combat!.lastAction!;
+  check(
+    "Welle A Might-4 + Kriegshammer der Mark (20% Def-Pen): erhöht Schaden & 100% preview===strike Parität",
+    pvW4.hit > pvW0.hit && pvW4.hit === actW4.dmg && (pvW4.back ?? 0) === (actW4.backDmg ?? 0),
+    JSON.stringify({ pvW0: pvW0.hit, pvW4: pvW4.hit, actW4: actW4.dmg }),
+  );
+
+  // 5. Breakpoint fortitude >= 4 & Runenplatte: Rückstoß-Immunität in resolveTelekinesisPush
+  const gFort = startGame(newGame(89, "foe", 36, "kronmark", { solo: true, attrs: { fortitude: 4 } }));
+  const bFort = makeCombatFixture(gFort, [{ unitId: "ogre", side: 1, count: 3, x: 7, y: 2 }]);
+  const kbFort = resolveTelekinesisPush(bFort, bFort.combat!, 0, { x: 6, y: 2 }, 1, false);
+  check(
+    "Welle A Fortitude-4 Breakpoint: Rückstoß-Immunität gegen Telekinese",
+    computeHeroDerivedStats(gFort.players[0].hero).knockbackImmune && !kbFort.moved,
+    JSON.stringify(kbFort),
+  );
+
+  // 6. Level-Up (+1 Attributpunkt +1 Talentpunkt), spendAttributePoint, spendTalentPoint, Tier-2 & Exklusive Keystones
+  const gLvl = startGame(newGame(91, "foe", 36, "kronmark", { solo: true }));
+  gLvl.players[0].hero.unspentAttrPoints = 2;
+  gLvl.players[0].hero.unspentTalentPoints = 6;
+  const gAttr1 = spendAttributePoint(gLvl, "command");
+  const gAttr2 = spendAttributePoint(gAttr1, "command");
+  const dCmd = computeHeroDerivedStats(gAttr2.players[0].hero);
+  // Tier-2 (tactics) ist vor 2 Punkten in warfare gesperrt
+  const lockT2 = canUnlockTalent(gAttr2.players[0].hero, "tactics");
+  let gTree = spendTalentPoint(gAttr2, "offense");
+  gTree = spendTalentPoint(gTree, "offense"); // 2 Punkte in warfare -> tactics frei!
+  const openT2 = canUnlockTalent(gTree.players[0].hero, "tactics");
+  gTree = spendTalentPoint(gTree, "tactics");
+  gTree = spendTalentPoint(gTree, "armorer"); // 4 Punkte in warfare -> Keystones frei!
+  const openKey = canUnlockKeystone(gTree.players[0].hero, "breaker_doctrine");
+  gTree = unlockKeystone(gTree, "breaker_doctrine");
+  const siblingLocked = canUnlockKeystone(gTree.players[0].hero, "iron_phalanx");
+  check(
+    "Welle A Level-Up & 3-Zweig-Talentbaum: spendAttributePoint, Tier-2-Gate (2 Pkt) & 1-aus-2 Keystone-Exklusivität (4 Pkt)",
+    gAttr2.players[0].hero.unspentAttrPoints === 0 &&
+      dCmd.attrs.command === 2 &&
+      dCmd.morale === 1 &&
+      !lockT2.ok &&
+      openT2.ok &&
+      getTalentBranchPoints(gTree.players[0].hero, "warfare") === 4 &&
+      openKey.ok &&
+      Boolean(gTree.players[0].hero.keystones?.includes("breaker_doctrine")) &&
+      !siblingLocked.ok,
+    JSON.stringify({ cmd: dCmd.attrs.command, branchPts: getTalentBranchPoints(gTree.players[0].hero, "warfare"), keystones: gTree.players[0].hero.keystones, siblingReason: siblingLocked.reason }),
+  );
+
+  // 7. 6-Slot Paperdoll Gear, 3 2-Teile-Sets & 100% equipPreview() === equipItem() Parität
+  const gEq = startGame(newGame(92, "foe", 36, "kronmark", { solo: true }));
+  gEq.players[0].hero.worn = { helm: "helm", boots: "boots" };
+  gEq.players[0].hero.bag = ["shield", "runeplate", "glass", "storm_banner"];
+  // Equip shield -> aktiviert Eisenkronen-Rüstzeug (helm + shield)
+  const epShield = equipPreview(gEq, 0)!;
+  const gEq1 = equipItem(gEq, 0);
+  const actual1 = computeHeroDerivedStats(gEq1.players[0].hero);
+  // Equip runeplate (armor slot!) -> +3 Def, -1 March
+  const epArmor = equipPreview(gEq1, 0)!;
+  const gEq2 = equipItem(gEq1, 0);
+  const actual2 = computeHeroDerivedStats(gEq2.players[0].hero);
+  // Equip glass -> aktiviert Späher-Gespann (boots + glass: +2 March, +1 Sight)
+  const epGlass = equipPreview(gEq2, 0)!;
+  const gEq3 = equipItem(gEq2, 0);
+  const actual3 = computeHeroDerivedStats(gEq3.players[0].hero);
+  // UnequipPreview Parität auf armor-Slot
+  const uepArmor = unequipPreview(gEq3, "armor")!;
+  const gEq4 = unequipItem(gEq3, "armor");
+  const actual4 = computeHeroDerivedStats(gEq4.players[0].hero);
+  check(
+    "Welle A 6-Slot Gear, Sets & equipPreview/unequipPreview: 100% Parität inkl. Set-Aktivierung & armor-Slot",
+    SLOT_IDS.length === 6 &&
+      SLOT_IDS.includes("armor") &&
+      Object.keys(GEAR_SETS).length === 3 &&
+      epShield.setsActivated.includes("iron_crown") &&
+      JSON.stringify(epShield.after) === JSON.stringify(actual1) &&
+      epArmor.slot === "armor" &&
+      epArmor.delta.march === -1 &&
+      epArmor.delta.defense > 0 &&
+      JSON.stringify(epArmor.after) === JSON.stringify(actual2) &&
+      epGlass.setsActivated.includes("scout_rig") &&
+      epGlass.delta.sightBonus === 3 &&
+      JSON.stringify(epGlass.after) === JSON.stringify(actual3) &&
+      JSON.stringify(uepArmor.after) === JSON.stringify(actual4),
+    JSON.stringify({ s1: epShield.setsActivated, armorDelta: epArmor.delta, s3: epGlass.setsActivated }),
+  );
+
+  // 8. Legacy kronmark-v2 Save-Migration (fehlende attrs, unspentAttrPoints, unspentTalentPoints, keystones, armor slot)
+  const rawLegacy = JSON.parse(serializeSave(gEq3));
+  for (const p of rawLegacy.players) {
+    delete p.hero.attrs;
+    delete p.hero.unspentAttrPoints;
+    delete p.hero.unspentTalentPoints;
+    delete p.hero.keystones;
+    delete p.hero.classId;
+    if (p.hero.worn) delete p.hero.worn.armor;
+  }
+  const migrated = deserializeSave(JSON.stringify(rawLegacy));
+  const mHero = migrated?.players[0].hero;
+  const roundtrip = deserializeSave(serializeSave(gTree));
+  check(
+    "Welle A kronmark-v2 Save-Kompatibilität: Legacy-Save migriert sauber & Wave-A-Save bleibt verlustfrei",
+    Boolean(migrated) &&
+      mHero?.attrs?.might === 0 &&
+      mHero?.unspentAttrPoints === 0 &&
+      mHero?.unspentTalentPoints === 0 &&
+      Array.isArray(mHero?.keystones) &&
+      mHero?.keystones.length === 0 &&
+      Boolean(roundtrip?.players[0].hero.keystones?.includes("breaker_doctrine")) &&
+      roundtrip?.players[0].hero.attrs?.command === 2,
+    JSON.stringify({ mAttrs: mHero?.attrs, rtKeys: roundtrip?.players[0].hero.keystones }),
+  );
+}
+
+function cloneForTest<T>(x: T): T {
+  return JSON.parse(JSON.stringify(x));
+}
+
+function makeCombatFixture(
+  baseGame: ReturnType<typeof startGame>,
+  enemies: Array<{ unitId: "pike" | "bow" | "rider" | "wolf" | "bandit" | "ogre"; side: 1; count: number; x: number; y: number }>,
+) {
+  const g = cloneForTest(baseGame);
+  const h = g.players[0].hero;
+  const ally = {
+    side: 0 as const,
+    unitId: "pike" as const,
+    count: 14,
+    topHp: 22,
+    acted: false,
+    retaliated: false,
+    waited: false,
+    haste: computeHeroDerivedStats(h).initiative,
+    guard: false,
+    x: 5,
+    y: 2,
+    mp: 4,
+    maxMp: 4,
+  };
+  const foes = enemies.map((e) => ({
+    side: e.side,
+    unitId: e.unitId,
+    count: e.count,
+    topHp: 60,
+    acted: false,
+    retaliated: false,
+    waited: false,
+    haste: 0,
+    guard: false,
+    x: e.x,
+    y: e.y,
+    mp: 4,
+    maxMp: 4,
+  }));
+  const units = [ally, ...foes];
+  g.mode = "combat";
+  g.combat = {
+    units,
+    order: units.map((_, i) => i),
+    cursor: 0,
+    round: 1,
+    terrain: "grass",
+    log: [],
+    kind: "monster",
+    monsterIndex: null,
+    destX: h.x,
+    destY: h.y,
+    standX: h.x,
+    standY: h.y,
+    waitPhase: false,
+    prize: 20,
+    relicUsed: false,
+    guardUsed: false,
+    volley: false,
+    bannerStrike: false,
+    sureLuck: false,
+    exposed: null,
+    props: [],
+    surfaces: { 0: "none", 1: "none" },
+    grid: Array.from({ length: 45 }, (_, i) => ({ x: i % 9, y: Math.floor(i / 9), surface: "none" as const })),
+  };
+  return g;
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

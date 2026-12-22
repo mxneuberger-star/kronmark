@@ -306,46 +306,321 @@ export const SKILL_IDS = [
   "estates",
   "luck",
   "tactics",
+  "runeflow",
+  "shieldwall",
+  "focus_channel",
 ] as const;
 export type SkillId = (typeof SKILL_IDS)[number];
 
-export const SKILLS: Record<SkillId, { name: string; blurb: string; max: number }> = {
-  offense: { name: "Angriff", blurb: "Nahkampf +12% je Rang. Mit Pikenbanner noch +10%.", max: 3 },
-  armorer: { name: "Harnisch", blurb: "Erlittener Schaden −8% je Rang. Mit Schild: einmal Halten.", max: 3 },
-  archery: { name: "Bogenkunst", blurb: "Fernkampf +15% je Rang. Mit Bogensehne: Salve.", max: 3 },
-  logistics: { name: "Logistik", blurb: "+3 Marsch je Rang. Mit Stiefeln: einmal Eilmarsch.", max: 3 },
-  pathfinding: { name: "Pfadkunde", blurb: "Rang 1: Wald kostet 1. Rang 2: auch Sand. Eilmarsch macht Sand schon ab Rang 1 leicht.", max: 2 },
-  scouting: { name: "Kundschaft", blurb: "+1 Sicht je Rang. Mit Fernglas: einmal weiter spähen.", max: 3 },
-  estates: { name: "Güter", blurb: "+200 Gold am Tag je Rang. Mit Kassenbuch: einmal sofort Gold.", max: 3 },
-  luck: { name: "Glück", blurb: "Je Rang 12% auf anderthalben Schaden. Mit Klee einmal erzwingen.", max: 3 },
-  tactics: { name: "Taktik", blurb: "+1 Initiative je Rang. Bleibt, wenn der Haufen wartet.", max: 2 },
+export const SKILLS: Record<SkillId, { name: string; blurb: string; max: number; branch?: TalentBranchId; tier?: 1 | 2; synergy?: string }> = {
+  offense: { name: "Angriff", blurb: "Nahkampf +12% je Rang. Mit Pikenbanner noch +10%.", max: 3, branch: "warfare", tier: 1, synergy: "Pikenbanner" },
+  armorer: { name: "Harnisch", blurb: "Erlittener Schaden −8% je Rang. Mit Schild: einmal Halten.", max: 3, branch: "warfare", tier: 1, synergy: "Schild" },
+  archery: { name: "Bogenkunst", blurb: "Fernkampf +15% je Rang. Mit Bogensehne: Salve.", max: 3, branch: "arcane", tier: 1, synergy: "Bogensehne" },
+  logistics: { name: "Logistik", blurb: "+3 Marsch je Rang. Mit Stiefeln: einmal Eilmarsch.", max: 3, branch: "empire", tier: 1, synergy: "Marschstiefel" },
+  pathfinding: { name: "Pfadkunde", blurb: "Rang 1: Wald kostet 1. Rang 2: auch Sand. Eilmarsch macht Sand schon ab Rang 1 leicht.", max: 2, branch: "empire", tier: 2, synergy: "Späher-Gespann" },
+  scouting: { name: "Kundschaft", blurb: "+1 Sicht je Rang. Mit Fernglas: einmal weiter spähen.", max: 3, branch: "arcane", tier: 2, synergy: "Fernglas" },
+  estates: { name: "Güter", blurb: "+200 Gold am Tag je Rang. Mit Kassenbuch: einmal sofort Gold.", max: 3, branch: "empire", tier: 1, synergy: "Kassenbuch" },
+  luck: { name: "Glück", blurb: "Je Rang 12% auf anderthalben Schaden. Mit Klee einmal erzwingen.", max: 3, branch: "empire", tier: 2, synergy: "Schicksals-Siegel" },
+  tactics: { name: "Taktik", blurb: "+1 Initiative je Rang. Bleibt, wenn der Haufen wartet.", max: 2, branch: "warfare", tier: 2, synergy: "Sturmbanner" },
+  runeflow: { name: "Runenfluss", blurb: "+2 Mana-Regen/Tag & +8% Zaubermacht je Rang.", max: 3, branch: "arcane", tier: 1, synergy: "Aschemantel" },
+  shieldwall: { name: "Schildwall", blurb: "Halten senkt Schaden zusätzlich um 15% & Gegenschlag +10% je Rang.", max: 2, branch: "warfare", tier: 2, synergy: "Runenplatte" },
+  focus_channel: { name: "Fokus-Kanal", blurb: "Zauber ignorieren 20% Deckung & Wehrgang je Rang.", max: 2, branch: "arcane", tier: 2, synergy: "Runenring" },
 };
 
-export const SLOT_IDS = ["weapon", "shield", "helm", "boots", "relic"] as const;
+// ── Welle A: 5 Kern-Attribute, Point-Buy & Breakpoints ──
+export const HERO_ATTR_IDS = ["might", "fortitude", "arcana", "knowledge", "command"] as const;
+export type HeroAttrId = (typeof HERO_ATTR_IDS)[number];
+export type HeroAttributes = Record<HeroAttrId, number>;
+
+export const HERO_POINT_BUY_BUDGET = 10;
+export const HERO_ATTR_START_MAX = 5;
+export const HERO_ATTR_CAP = 10;
+export const HERO_ATTR_BREAKPOINT = 4;
+
+export interface HeroAttrDef {
+  id: HeroAttrId;
+  name: string;
+  short: string;
+  perPoint: string;
+  breakpointName: string;
+  breakpointDesc: string;
+}
+
+export const HERO_ATTR_DEFS: Record<HeroAttrId, HeroAttrDef> = {
+  might: {
+    id: "might",
+    name: "Kriegsmacht",
+    short: "Macht",
+    perPoint: "+1 Armee-Angriff (+5 % Waffenschaden je Überschuss).",
+    breakpointName: "Brecher-Wucht",
+    breakpointDesc: "Ab 4: +10 % Kombo-Schaden auf alle Status-Kombos.",
+  },
+  fortitude: {
+    id: "fortitude",
+    name: "Standhaftigkeit",
+    short: "Standh.",
+    perPoint: "+1 Armee-Verteidigung (spürbar weniger erlittener Schaden).",
+    breakpointName: "Eisernes Geleit",
+    breakpointDesc: "Ab 4: +1 Def beim Halten & Rückstoß-Immunität.",
+  },
+  arcana: {
+    id: "arcana",
+    name: "Zaubermacht",
+    short: "Arkan",
+    perPoint: "+12 % Zauberschaden & Wirkungsstärke in der Vorschau.",
+    breakpointName: "Arkaner Fokus",
+    breakpointDesc: "Ab 4: Erster Zauber je Kampf kostet −1 Mana (min. 1).",
+  },
+  knowledge: {
+    id: "knowledge",
+    name: "Wissen",
+    short: "Wissen",
+    perPoint: "+4 Max-Mana & +1 Mana-Regeneration pro Tag.",
+    breakpointName: "Runengedächtnis",
+    breakpointDesc: "Ab 4: +1 Kampfzauber-Slot & +1 Start-Mana im Gefecht.",
+  },
+  command: {
+    id: "command",
+    name: "Führung",
+    short: "Führ.",
+    perPoint: "Ungerade Pkt.: +1 Marsch · Gerade Pkt.: +1 Moral & +1 Initiative.",
+    breakpointName: "Feldherrn-Präsenz",
+    breakpointDesc: "Ab 4: +1 Initiative für alle eigenen Haufen in Runde 1.",
+  },
+};
+
+// ── Welle A: Helden-Archetypen (Klassen) ──
+export const HERO_CLASS_IDS = ["commander", "arcanist", "ranger", "marshal"] as const;
+export type HeroClassId = (typeof HERO_CLASS_IDS)[number];
+
+export interface HeroClassDef {
+  id: HeroClassId;
+  name: string;
+  epithet: string;
+  doctrine: string;
+  startSkill: SkillId;
+  focusAttr: HeroAttrId;
+  blurb: string;
+}
+
+export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
+  commander: {
+    id: "commander",
+    name: "Feldherr",
+    epithet: "der Eiserne",
+    doctrine: "Frontlinie brechen, Moral halten, Nahkampf dominieren.",
+    startSkill: "offense",
+    focusAttr: "might",
+    blurb: "Startet mit Angriff I (+12 % Nahkampf).",
+  },
+  arcanist: {
+    id: "arcanist",
+    name: "Arkanist",
+    epithet: "der Runenweber",
+    doctrine: "Zaubermacht bündeln, Mana-Fluss sichern, Feinde zersetzen.",
+    startSkill: "runeflow",
+    focusAttr: "arcana",
+    blurb: "Startet mit Runenfluss I (+2 Mana-Regen/Tag, +8 % Zaubermacht).",
+  },
+  ranger: {
+    id: "ranger",
+    name: "Kundschafter",
+    epithet: "der Schattenläufer",
+    doctrine: "Fernkampf, Erstschlag-Initiative und präzise Flanken.",
+    startSkill: "archery",
+    focusAttr: "command",
+    blurb: "Startet mit Bogenkunst I (+15 % Fernkampf).",
+  },
+  marshal: {
+    id: "marshal",
+    name: "Reichsmarschall",
+    epithet: "der Kronvogt",
+    doctrine: "Logistik, Nachschub und unaufhaltsame Belagerungskraft.",
+    startSkill: "logistics",
+    focusAttr: "fortitude",
+    blurb: "Startet mit Logistik I (+3 Marschpunkte).",
+  },
+};
+
+// ── Welle A: 3-Zweig-Talentbaum & Exklusive Meister-Keystones ──
+export const TALENT_BRANCH_IDS = ["warfare", "arcane", "empire"] as const;
+export type TalentBranchId = (typeof TALENT_BRANCH_IDS)[number];
+
+export const HERO_KEYSTONE_IDS = [
+  "breaker_doctrine",
+  "iron_phalanx",
+  "kill_zone",
+  "pleroma_channel",
+  "war_commissar",
+  "blitz_march",
+] as const;
+export type HeroKeystoneId = (typeof HERO_KEYSTONE_IDS)[number];
+
+export const MAX_HERO_KEYSTONES = 2;
+export const TALENT_TIER2_REQ_POINTS = 2;
+export const TALENT_KEYSTONE_REQ_POINTS = 4;
+
+export interface HeroKeystoneDef {
+  id: HeroKeystoneId;
+  branch: TalentBranchId;
+  name: string;
+  blurb: string;
+  synergy: string;
+}
+
+export const HERO_KEYSTONES: Record<HeroKeystoneId, HeroKeystoneDef> = {
+  breaker_doctrine: {
+    id: "breaker_doctrine",
+    branch: "warfare",
+    name: "Brecher-Doktrin",
+    blurb: "+15 % Kombo-Schaden & erster Kill je Kampf gewährt +1 Moral.",
+    synergy: "Kriegsmacht 4+",
+  },
+  iron_phalanx: {
+    id: "iron_phalanx",
+    branch: "warfare",
+    name: "Eiserne Phalanx",
+    blurb: "Schild-Anker senkt Schaden auf −20 % & Garnisonen erhalten +1 Def.",
+    synergy: "Runenplatte",
+  },
+  kill_zone: {
+    id: "kill_zone",
+    branch: "arcane",
+    name: "Todeszone",
+    blurb: "+15 % Fernkampf-Schaden & Kreuzfeuer gewährt +1 Moral.",
+    synergy: "Bogensehne",
+  },
+  pleroma_channel: {
+    id: "pleroma_channel",
+    branch: "arcane",
+    name: "Pleroma-Kanal",
+    blurb: "Erster Zauber −1 Mana & Start mit +1 Psionik-Resonanz.",
+    synergy: "Aschezirkel",
+  },
+  war_commissar: {
+    id: "war_commissar",
+    branch: "empire",
+    name: "Kriegskommissar",
+    blurb: "−15 % Festungs-Unterhalt & +25 % Handelsrouten-Ertrag.",
+    synergy: "Kassenbuch",
+  },
+  blitz_march: {
+    id: "blitz_march",
+    branch: "empire",
+    name: "Blitzmarsch",
+    blurb: "+2 Marschpunkte & +1 Initiative für alle Haufen in Runde 1.",
+    synergy: "Späher-Gespann",
+  },
+};
+
+export interface TalentBranchDef {
+  id: TalentBranchId;
+  label: string;
+  tier1: readonly [SkillId, SkillId];
+  tier2: readonly [SkillId, SkillId];
+  keystones: readonly [HeroKeystoneId, HeroKeystoneId];
+}
+
+export const TALENT_TREE: Record<TalentBranchId, TalentBranchDef> = {
+  warfare: {
+    id: "warfare",
+    label: "I. Kriegskunst",
+    tier1: ["offense", "armorer"],
+    tier2: ["tactics", "shieldwall"],
+    keystones: ["breaker_doctrine", "iron_phalanx"],
+  },
+  arcane: {
+    id: "arcane",
+    label: "II. Arkane Macht & Fernkampf",
+    tier1: ["archery", "runeflow"],
+    tier2: ["scouting", "focus_channel"],
+    keystones: ["kill_zone", "pleroma_channel"],
+  },
+  empire: {
+    id: "empire",
+    label: "III. Reich & Logistik",
+    tier1: ["logistics", "estates"],
+    tier2: ["pathfinding", "luck"],
+    keystones: ["war_commissar", "blitz_march"],
+  },
+};
+
+export const SLOT_IDS = ["weapon", "shield", "armor", "helm", "boots", "relic"] as const;
 export type SlotId = (typeof SLOT_IDS)[number];
 
 export const SLOT_LABEL: Record<SlotId, string> = {
   weapon: "Waffe",
   shield: "Schild",
+  armor: "Rüstung",
   helm: "Helm",
   boots: "Stiefel",
   relic: "Reliquie",
 };
 
-export type ArtId = "sword" | "mace" | "shield" | "helm" | "boots" | "glass" | "ledger" | "string" | "banner" | "clover" | "ring";
+export type ArtId =
+  | "sword"
+  | "mace"
+  | "warhammer"
+  | "shield"
+  | "runeplate"
+  | "ash_cloak"
+  | "helm"
+  | "boots"
+  | "glass"
+  | "ledger"
+  | "string"
+  | "banner"
+  | "clover"
+  | "ring"
+  | "storm_banner";
 
-export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string }> = {
-  sword: { name: "Klinge", slot: "weapon", blurb: "+2 Angriff. Passiv." },
-  mace: { name: "Streitkolben", slot: "weapon", blurb: "+1 Angriff und +10% Nahkampf, addiert zum Angriffsrang." },
-  shield: { name: "Schild", slot: "shield", blurb: "+3 Rüstung. Mit Harnisch: einmal Halten je Schlacht." },
-  helm: { name: "Helm", slot: "helm", blurb: "+1 Angriff und +1 Rüstung. Passiv." },
-  boots: { name: "Marschstiefel", slot: "boots", blurb: "+4 Marsch. Mit Logistik einmal Eilmarsch." },
-  glass: { name: "Fernglas", slot: "relic", blurb: "+2 Sicht. Mit Kundschaft einmal weiter spähen." },
-  ledger: { name: "Kassenbuch", slot: "relic", blurb: "+300 Gold am Tag. Mit Güter einmal sofort Gold." },
-  string: { name: "Bogensehne", slot: "relic", blurb: "Mit Bogenkunst +15% Fernkampf und einmal Salve." },
-  banner: { name: "Pikenbanner", slot: "relic", blurb: "Piken +25%. Mit Angriff +10% dazu. Einmal Ansturm." },
-  clover: { name: "Schicksals-Siegel", slot: "relic", blurb: "Ein Rang Fügung. Erzwingt beim nächsten Hieb einen kritischen Treffer." },
-  ring: { name: "Runenring", slot: "relic", blurb: "+1 Angriff und +4 Max-Mana (mit Zauberbuch). Passiv." },
+export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string; setId?: GearSetId; sourceTag?: string }> = {
+  sword: { name: "Klinge", slot: "weapon", blurb: "+2 Angriff. Passiv.", sourceTag: "Schmiede" },
+  mace: { name: "Streitkolben", slot: "weapon", blurb: "+1 Angriff und +10% Nahkampf, addiert zum Angriffsrang.", sourceTag: "Beute" },
+  warhammer: { name: "Kriegshammer der Mark", slot: "weapon", blurb: "+2 Kriegsmacht (Angriff). Nahkampf-Haufen ignorieren 20% gegnerische Verteidigung.", sourceTag: "Ruine" },
+  shield: { name: "Schild", slot: "shield", blurb: "+3 Rüstung. Mit Harnisch: einmal Halten je Schlacht.", setId: "iron_crown", sourceTag: "Schmiede" },
+  runeplate: { name: "Runenplatte", slot: "armor", blurb: "+3 Standhaftigkeit (Def) & Rückstoß-Immunität. Trade-off: −1 Marschpunkt.", sourceTag: "Beute" },
+  ash_cloak: { name: "Aschemantel", slot: "armor", blurb: "+24% Zaubermacht & +6 Max-Mana. Erster Zauber je Kampf setzt Ziel in Brand.", setId: "ash_circle", sourceTag: "Ruine" },
+  helm: { name: "Helm", slot: "helm", blurb: "+1 Angriff und +1 Rüstung. Passiv.", setId: "iron_crown", sourceTag: "Beute" },
+  boots: { name: "Marschstiefel", slot: "boots", blurb: "+4 Marsch. Mit Logistik einmal Eilmarsch.", setId: "scout_rig", sourceTag: "Ruine" },
+  glass: { name: "Fernglas", slot: "relic", blurb: "+2 Sicht. Mit Kundschaft einmal weiter spähen.", setId: "scout_rig", sourceTag: "Ruine" },
+  ledger: { name: "Kassenbuch", slot: "relic", blurb: "+300 Gold am Tag. Mit Güter einmal sofort Gold.", sourceTag: "Beute" },
+  string: { name: "Bogensehne", slot: "relic", blurb: "Mit Bogenkunst +15% Fernkampf und einmal Salve.", sourceTag: "Schmiede" },
+  banner: { name: "Pikenbanner", slot: "relic", blurb: "Piken +25%. Mit Angriff +10% dazu. Einmal Ansturm.", sourceTag: "Ruine" },
+  clover: { name: "Schicksals-Siegel", slot: "relic", blurb: "Ein Rang Fügung. Erzwingt beim nächsten Hieb einen kritischen Treffer.", sourceTag: "Beute" },
+  ring: { name: "Runenring", slot: "relic", blurb: "+1 Angriff und +4 Max-Mana (mit Zauberbuch). Passiv.", setId: "ash_circle", sourceTag: "Schmiede" },
+  storm_banner: { name: "Sturmbanner", slot: "relic", blurb: "+2 Initiative für alle eigenen Haufen in Runde 1.", sourceTag: "Ruine" },
+};
+
+export const GEAR_SET_IDS = ["iron_crown", "ash_circle", "scout_rig"] as const;
+export type GearSetId = (typeof GEAR_SET_IDS)[number];
+
+export interface GearSetDef {
+  id: GearSetId;
+  name: string;
+  pieces: readonly [ArtId, ArtId];
+  blurb: string;
+}
+
+export const GEAR_SETS: Record<GearSetId, GearSetDef> = {
+  iron_crown: {
+    id: "iron_crown",
+    name: "Eisenkronen-Rüstzeug",
+    pieces: ["helm", "shield"],
+    blurb: "+1 Moral & +10 % Verteidigung bei Belagerungen.",
+  },
+  ash_circle: {
+    id: "ash_circle",
+    name: "Aschezirkel-Insignien",
+    pieces: ["ring", "ash_cloak"],
+    blurb: "+15 % Zaubermacht & +2 Mana nach jedem gewonnenen Kampf.",
+  },
+  scout_rig: {
+    id: "scout_rig",
+    name: "Späher-Gespann",
+    pieces: ["boots", "glass"],
+    blurb: "+2 Marschpunkte & +1 Sichtweite.",
+  },
 };
 
 export const BAG_MAX = 6;
@@ -618,15 +893,41 @@ export interface HeroOriginDef {
   id: HeroOriginId;
   name: string;
   blurb: string;
+  pro: string;
+  tradeoff: string;
 }
 
 export const HERO_ORIGIN_IDS: readonly HeroOriginId[] = ["warlord", "runemage", "treasurer", "pathfinder"] as const;
 
 export const HERO_ORIGINS: Record<HeroOriginId, HeroOriginDef> = {
-  warlord: { id: "warlord", name: "Kriegsherr", blurb: "+2 Angriff ab Tag 1 für wuchtige Erstschläge." },
-  runemage: { id: "runemage", name: "Runenmagier", blurb: "+10 Max-Mana & startet sofort mit Blitz, Albedo-Siegel, Gedankenriss und Geistbarriere." },
-  treasurer: { id: "treasurer", name: "Schatzmeister", blurb: "+1.000 Gold, +4 Holz & +4 Erz für schnellen Stadtausbau." },
-  pathfinder: { id: "pathfinder", name: "Späher", blurb: "+3 Bewegung & Kundschaften I ab dem ersten Zug." },
+  warlord: {
+    id: "warlord",
+    name: "Kriegsherr",
+    blurb: "+2 Angriff ab Tag 1 für wuchtige Erstschläge.",
+    pro: "+2 Angriff ab Tag 1 für wuchtige Erstschläge.",
+    tradeoff: "Höhere Sold-Disziplin: kein Start-Wirtschaftsbonus.",
+  },
+  runemage: {
+    id: "runemage",
+    name: "Runenmagier",
+    blurb: "+10 Max-Mana & startet sofort mit Blitz, Albedo-Siegel, Gedankenriss und Geistbarriere.",
+    pro: "+10 Max-Mana & 4 Kampfzauber ab Zug 1.",
+    tradeoff: "Kein direkter Rüstungs- oder Angriffsbonus zu Beginn.",
+  },
+  treasurer: {
+    id: "treasurer",
+    name: "Schatzmeister",
+    blurb: "+1.000 Gold, +4 Holz & +4 Erz für schnellen Stadtausbau.",
+    pro: "+1.000 Gold (600 Koop), +4 Holz & +4 Erz ab Tag 1.",
+    tradeoff: "Keine direkten Kampf- oder Marschboni am Start.",
+  },
+  pathfinder: {
+    id: "pathfinder",
+    name: "Späher",
+    blurb: "+3 Bewegung & Kundschaften I ab dem ersten Zug.",
+    pro: "+3 Marschpunkte & Kundschaft I ab Zug 1.",
+    tradeoff: "Kein direkter Kampf- oder Schatzbonus zum Start.",
+  },
 };
 
 export type HeroTraitId = "tactician" | "bloodblade" | "deadeye" | "ironwill" | "scholar" | "raider";
@@ -782,7 +1083,10 @@ export const UNIT_ABILITIES: Record<UnitId, UnitAbilityDef> = {
 export const GEAR_PRICES: Record<ArtId, number> = {
   sword: 650,
   mace: 800,
+  warhammer: 1050,
   shield: 750,
+  runeplate: 950,
+  ash_cloak: 900,
   helm: 700,
   boots: 600,
   glass: 550,
@@ -791,6 +1095,7 @@ export const GEAR_PRICES: Record<ArtId, number> = {
   banner: 950,
   clover: 750,
   ring: 900,
+  storm_banner: 950,
 };
 
 export const GEAR_UPGRADE_COSTS: ReadonlyArray<{ gold: number; ore: number; crystal: number }> = [

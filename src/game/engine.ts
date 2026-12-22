@@ -90,6 +90,26 @@ import {
   type MerchantBundleId,
   HERO_ORIGINS,
   HERO_TRAITS,
+  HERO_ATTR_IDS,
+  HERO_POINT_BUY_BUDGET,
+  HERO_ATTR_START_MAX,
+  HERO_ATTR_CAP,
+  HERO_ATTR_BREAKPOINT,
+  HERO_CLASSES,
+  HERO_KEYSTONE_IDS,
+  HERO_KEYSTONES,
+  MAX_HERO_KEYSTONES,
+  TALENT_TIER2_REQ_POINTS,
+  TALENT_KEYSTONE_REQ_POINTS,
+  TALENT_TREE,
+  GEAR_SET_IDS,
+  GEAR_SETS,
+  type HeroAttrId,
+  type HeroAttributes,
+  type HeroClassId,
+  type TalentBranchId,
+  type HeroKeystoneId,
+  type GearSetId,
   type UnitBranch,
   type PlayableFactionId,
   type HeroOriginId,
@@ -253,6 +273,7 @@ export interface Stack {
 }
 
 export type Stance = "off" | "foe" | "red" | "blue";
+export type { HeroAttrId, HeroAttributes, HeroClassId, TalentBranchId, HeroKeystoneId, GearSetId };
 export type HeroStance = "normal" | "march" | "camp";
 export type CrownDecree = "none" | "roads" | "tax" | "muster";
 export type Difficulty = "relaxed" | "kronmark" | "iron";
@@ -595,6 +616,11 @@ export interface Hero {
   crest?: string;
   epithet?: string;
   freeRunes?: GearRuneId[];
+  attrs?: HeroAttributes;
+  unspentAttrPoints?: number;
+  unspentTalentPoints?: number;
+  keystones?: HeroKeystoneId[];
+  classId?: HeroClassId;
 }
 
 export interface Player {
@@ -761,6 +787,8 @@ export interface Combat {
   coopFlankingBonus?: boolean;
   psyResonance?: Record<Side, number>;
   psyMoraleDelta?: Record<Side, number>;
+  firstSpellCast?: Record<Side, boolean>;
+  firstKillMorale?: Record<Side, boolean>;
 }
 
 export interface CombatAction {
@@ -1555,6 +1583,9 @@ export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
     if (provinceControl(g, ownerSide).active) m += 1;
     if (g.players[ownerSide].council?.includes("war3")) m += 1;
     if (g.players[ownerSide].hero.traits?.includes("ironwill")) m += 1;
+    const ownerDerived = computeHeroDerivedStats(g.players[ownerSide].hero);
+    m += Math.floor(ownerDerived.attrs.command / 2);
+    if (ownerDerived.activeSets.includes("iron_crown")) m += 1;
     if (side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, ownerSide)) {
       m += COOP_FLANKING_MORALE_BONUS;
     }
@@ -1718,38 +1749,204 @@ export function relicSetBonus(h: Hero): { tier: 0 | 1 | 2; name: string | null; 
   return { tier: 0, name: null, attack: 0, defense: 0, morale: 0, move: 0 };
 }
 
+export interface HeroActiveBreakpoints {
+  might4: boolean;
+  fortitude4: boolean;
+  arcana4: boolean;
+  knowledge4: boolean;
+  command4: boolean;
+}
+
+export interface HeroDerivedStats {
+  attrs: HeroAttributes;
+  attack: number;
+  defense: number;
+  maxMana: number;
+  manaRegen: number;
+  spellPowerPct: number;
+  spellPowerMult: number;
+  march: number;
+  morale: number;
+  initiative: number;
+  sightBonus: number;
+  comboBonusPct: number;
+  firstSpellDiscount: number;
+  armorPenPct: number;
+  knockbackImmune: boolean;
+  siegeDefBonusPct: number;
+  breakpoints: HeroActiveBreakpoints;
+  activeSets: GearSetId[];
+  setProgress: Record<GearSetId, { equipped: number; total: 2; active: boolean }>;
+}
+
+export function defaultHeroAttributes(): HeroAttributes {
+  return { might: 0, fortitude: 0, arcana: 0, knowledge: 0, command: 0 };
+}
+
+export function normalizeHeroAttributes(
+  raw?: Partial<HeroAttributes> | null,
+  enforcePointBuy = false,
+): HeroAttributes {
+  const maxPer = enforcePointBuy ? HERO_ATTR_START_MAX : HERO_ATTR_CAP;
+  const out = defaultHeroAttributes();
+  let spent = 0;
+  for (const id of HERO_ATTR_IDS) {
+    const v = raw?.[id];
+    const clean = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : 0;
+    let clamped = Math.max(0, Math.min(maxPer, clean));
+    if (enforcePointBuy) {
+      const rem = Math.max(0, HERO_POINT_BUY_BUDGET - spent);
+      clamped = Math.min(clamped, rem);
+      spent += clamped;
+    }
+    out[id] = clamped;
+  }
+  return out;
+}
+
+export function computeHeroDerivedStats(h: Hero): HeroDerivedStats {
+  const attrs = normalizeHeroAttributes(h.attrs);
+  const worn = h.worn ?? {};
+  const wornList = Object.values(worn).filter(Boolean) as ArtId[];
+  const wornSet = new Set<ArtId>(wornList);
+  const keystones = h.keystones ?? [];
+
+  const activeSets: GearSetId[] = [];
+  const setProgress = {} as Record<GearSetId, { equipped: number; total: 2; active: boolean }>;
+  for (const sid of GEAR_SET_IDS) {
+    const def = GEAR_SETS[sid];
+    const equipped = (wornSet.has(def.pieces[0]) ? 1 : 0) + (wornSet.has(def.pieces[1]) ? 1 : 0);
+    const active = equipped >= 2;
+    if (active) activeSets.push(sid);
+    setProgress[sid] = { equipped, total: 2, active };
+  }
+
+  const breakpoints: HeroActiveBreakpoints = {
+    might4: attrs.might >= HERO_ATTR_BREAKPOINT,
+    fortitude4: attrs.fortitude >= HERO_ATTR_BREAKPOINT,
+    arcana4: attrs.arcana >= HERO_ATTR_BREAKPOINT,
+    knowledge4: attrs.knowledge >= HERO_ATTR_BREAKPOINT,
+    command4: attrs.command >= HERO_ATTR_BREAKPOINT,
+  };
+
+  const relBonus = relicSetBonus(h);
+  const itemBonus = (id: ArtId | undefined) =>
+    id ? (h.gearUpgrades?.[id] ?? 0) + Math.max(0, (h.gearTiers?.[id] ?? 1) - 1) : 0;
+
+  let attack = h.attack + attrs.might;
+  if (worn.weapon === "sword" || worn.weapon === "warhammer") attack += 2;
+  if (worn.weapon === "mace") attack += 1;
+  attack += itemBonus(worn.weapon);
+  attack += itemBonus(worn.helm);
+  if (worn.relic === "ring") attack += 1 + itemBonus("ring");
+  if (worn.helm === "helm") attack += 1;
+  attack += relBonus.attack;
+  if (h.spec === "tactician") attack += 1;
+
+  let defense = h.defense + attrs.fortitude;
+  if (worn.shield === "shield") defense += 3;
+  if (worn.armor === "runeplate") defense += 3;
+  defense += itemBonus(worn.shield);
+  defense += itemBonus(worn.armor);
+  defense += itemBonus(worn.helm);
+  if (worn.helm === "helm") defense += 1;
+  if (h.marchStance === "camp") defense += 1;
+  defense += relBonus.defense;
+  if (h.spec === "warlord") defense += 1;
+
+  const baseMana = h.maxMana ?? 0;
+  const hasManaPool = baseMana > 0 || attrs.knowledge > 0 || worn.armor === "ash_cloak";
+  const maxMana = hasManaPool
+    ? baseMana +
+      (worn.relic === "ring" ? 4 : 0) +
+      (worn.armor === "ash_cloak" ? 6 : 0) +
+      (h.spec === "archmage" ? 6 : 0) +
+      attrs.knowledge * 4
+    : 0;
+
+  const manaRegen = attrs.knowledge + rank(h, "runeflow") * 2;
+
+  const spellPowerPct =
+    attrs.arcana * 12 +
+    rank(h, "runeflow") * 8 +
+    (worn.armor === "ash_cloak" ? 24 : 0) +
+    (activeSets.includes("ash_circle") ? 15 : 0);
+  const spellPowerMult = 1 + spellPowerPct / 100;
+
+  const oddCommand = Math.ceil(attrs.command / 2);
+  const evenCommand = Math.floor(attrs.command / 2);
+
+  let march = h.maxMp + rank(h, "logistics") * 3 + oddCommand;
+  if (worn.boots === "boots") march += 4;
+  march += itemBonus(worn.boots);
+  if (worn.armor === "runeplate") march -= 1;
+  if (activeSets.includes("scout_rig")) march += 2;
+  if (keystones.includes("blitz_march")) march += 2;
+  if (h.marchStance === "march") march = Math.round(march * 1.3);
+  march = Math.max(1, march);
+
+  const morale =
+    evenCommand +
+    (h.traits?.includes("ironwill") ? 1 : 0) +
+    (activeSets.includes("iron_crown") ? 1 : 0);
+
+  const initiative =
+    rank(h, "tactics") +
+    evenCommand +
+    (breakpoints.command4 ? 1 : 0) +
+    (worn.relic === "storm_banner" ? 2 : 0) +
+    (keystones.includes("blitz_march") ? 1 : 0);
+
+  const sightBonus =
+    rank(h, "scouting") +
+    (worn.relic === "glass" ? 2 : 0) +
+    (activeSets.includes("scout_rig") ? 1 : 0);
+
+  const comboBonusPct =
+    (breakpoints.might4 ? 10 : 0) +
+    (keystones.includes("breaker_doctrine") ? 15 : 0);
+
+  const firstSpellDiscount =
+    (breakpoints.arcana4 ? 1 : 0) +
+    (keystones.includes("pleroma_channel") ? 1 : 0);
+
+  const armorPenPct = worn.weapon === "warhammer" ? 0.2 : 0;
+  const knockbackImmune = breakpoints.fortitude4 || worn.armor === "runeplate";
+  const siegeDefBonusPct = activeSets.includes("iron_crown") ? 0.1 : 0;
+
+  return {
+    attrs,
+    attack,
+    defense,
+    maxMana,
+    manaRegen,
+    spellPowerPct,
+    spellPowerMult,
+    march,
+    morale,
+    initiative,
+    sightBonus,
+    comboBonusPct,
+    firstSpellDiscount,
+    armorPenPct,
+    knockbackImmune,
+    siegeDefBonusPct,
+    breakpoints,
+    activeSets,
+    setProgress,
+  };
+}
+
 export function attackOf(h: Hero) {
-  let n = h.attack;
-  if (h.worn?.weapon === "sword") n += 2;
-  if (h.worn?.weapon) n += (h.gearUpgrades?.[h.worn.weapon] ?? 0) + Math.max(0, (h.gearTiers?.[h.worn.weapon] ?? 1) - 1);
-  if (h.worn?.helm) n += (h.gearUpgrades?.[h.worn.helm] ?? 0) + Math.max(0, (h.gearTiers?.[h.worn.helm] ?? 1) - 1);
-  if (h.worn?.relic === "ring") n += (h.gearUpgrades?.ring ?? 0) + Math.max(0, (h.gearTiers?.ring ?? 1) - 1);
-  if (h.worn?.weapon === "mace") n += 1;
-  if (h.worn?.helm === "helm") n += 1;
-  if (h.worn?.relic === "ring") n += 1;
-  n += relicSetBonus(h).attack;
-  if (h.spec === "tactician") n += 1;
-  return n;
+  return computeHeroDerivedStats(h).attack;
 }
 
 export function defenseOf(h: Hero) {
-  let n = h.defense;
-  if (h.worn?.shield === "shield") n += 3;
-  if (h.worn?.shield) n += (h.gearUpgrades?.[h.worn.shield] ?? 0) + Math.max(0, (h.gearTiers?.[h.worn.shield] ?? 1) - 1);
-  if (h.worn?.helm) n += (h.gearUpgrades?.[h.worn.helm] ?? 0) + Math.max(0, (h.gearTiers?.[h.worn.helm] ?? 1) - 1);
-  if (h.worn?.helm === "helm") n += 1;
-  if (h.marchStance === "camp") n += 1;
-  n += relicSetBonus(h).defense;
-  if (h.spec === "warlord") n += 1;
-  return n;
+  return computeHeroDerivedStats(h).defense;
 }
 
 export function moveOf(h: Hero) {
-  let n = h.maxMp + rank(h, "logistics") * 3;
-  if (h.worn?.boots === "boots") n += 4;
-  if (h.worn?.boots) n += (h.gearUpgrades?.[h.worn.boots] ?? 0) + Math.max(0, (h.gearTiers?.[h.worn.boots] ?? 1) - 1);
-  if (h.marchStance === "march") n = Math.round(n * 1.3);
-  return n;
+  return computeHeroDerivedStats(h).march;
 }
 
 function igniteStack(u: Combatant, rounds: number): boolean {
@@ -2017,8 +2214,15 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const owner = heroForSide(g, att.side);
   const overchargedPhysAtk = !opts?.isRetaliation && heroHasOvercharge(owner) && !(opts?.abilityMult && opts.abilityMult !== 1) ? OVERCHARGE_SPEC.physicalAtkBonus : 0;
   const psyWillPenalty = (att.psyWillBroken ?? 0) > 0 ? PSY_SPEC.shatterWillAtkPenalty : 0;
+  const ownerDerived = owner ? computeHeroDerivedStats(owner) : null;
+  const wallHero = heroForSide(g, def.side);
+  const wallDerived = wallHero ? computeHeroDerivedStats(wallHero) : null;
   const a = Math.max(0, A.attack + (att.upgraded ? UPGRADE_PREVIEW_SPEC.attackBonus : 0) + (attB?.atk ?? 0) + attProg.atkBonus + atkBonus + weekAtk + overchargedPhysAtk - psyWillPenalty);
-  const d = Math.max(0, D.defense + (def.upgraded ? UPGRADE_PREVIEW_SPEC.defenseBonus : 0) + (defB?.def ?? 0) + defProg.defBonus + defBonus + terrainDef + weekDef);
+  let d = Math.max(0, D.defense + (def.upgraded ? UPGRADE_PREVIEW_SPEC.defenseBonus : 0) + (defB?.def ?? 0) + defProg.defBonus + defBonus + terrainDef + weekDef);
+  if (def.guard && !ignoreDef && wallDerived?.breakpoints.fortitude4) d += 1;
+  if (!A.ranged && !ignoreDef && ownerDerived && ownerDerived.armorPenPct > 0) {
+    d = Math.max(0, d - Math.floor(d * ownerDerived.armorPenPct));
+  }
   let factor = a >= d ? 1 + 0.05 * (a - d) : 1 / (1 + 0.05 * (d - a));
   factor = Math.max(0.3, Math.min(5, factor));
   let heroPct = 1;
@@ -2035,7 +2239,8 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
       if (rank(owner, "offense") >= 1) heroPct += 0.1;
       if (g.combat?.bannerStrike && att.side === 0) heroPct += RELIC_INVOKE_SPEC.bannerDamageBonus;
     }
-    if (att.guard) heroPct += BRACE_SPEC.retaliationBonus;
+    if (att.guard) heroPct += BRACE_SPEC.retaliationBonus + 0.1 * rank(owner, "shieldwall");
+    if (A.ranged && owner.keystones?.includes("kill_zone")) heroPct += 0.15;
   }
   if (att.blessed) heroPct += 0.25;
   if (att.vet) heroPct += DRILL_PREVIEW_SPEC.damageBonusPerRank * Math.min(DRILL_PREVIEW_SPEC.maxVet, att.vet);
@@ -2090,14 +2295,20 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     isRetaliation: opts?.isRetaliation,
     hasStatusCombo: Boolean(combo),
   });
-  const comboOffPct = combo ? combo.dmgMult - 1 : 0;
-  const cappedOffBonus = Math.min(TACTICAL_SYNERGY_SPEC.maxOffBonusPct, comboOffPct + synergy.offBonusPct);
+  const comboOffPct = combo ? combo.dmgMult - 1 + (ownerDerived ? ownerDerived.comboBonusPct / 100 : 0) : 0;
+  const cappedOffBonus = Math.min(TACTICAL_SYNERGY_SPEC.maxOffBonusPct + (ownerDerived ? ownerDerived.comboBonusPct / 100 : 0), comboOffPct + synergy.offBonusPct);
   if (cappedOffBonus > 0) heroPct *= 1 + cappedOffBonus;
   let raw = ((A.min + A.max) / 2) * att.count * edge(att.unitId, def.unitId) * heroPct * (owner ? luckMult(g, owner, att, def) : 1);
   raw *= factor;
-  const wall = heroForSide(g, def.side);
+  const wall = wallHero;
   if (wall) raw *= Math.max(0.55, 1 - 0.08 * rank(wall, "armorer"));
-  if (def.guard && !ignoreDef) raw *= BRACE_SPEC.damageMul;
+  if (def.guard && !ignoreDef) {
+    raw *= BRACE_SPEC.damageMul;
+    if (wall && rank(wall, "shieldwall") > 0) raw *= Math.max(0.7, 1 - 0.15 * rank(wall, "shieldwall"));
+  }
+  if (wallDerived && wallDerived.siegeDefBonusPct > 0 && g.combat?.kind === "siege") {
+    raw *= 1 - wallDerived.siegeDefBonusPct;
+  }
   if (def.warded) raw *= 0.75;
   if ((def.psyAegis ?? 0) > 0) raw *= 1 - PSY_SPEC.aegisDmgReduction;
   if ((def.psyPrecog ?? 0) > 0) raw *= 1 - PSY_SPEC.precognitionEvasionReduction;
@@ -2112,7 +2323,10 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   if (hasRubble && A.ranged && !ignoreRubble) raw *= 0.85;
   const siegeCover = g.combat ? getSiegeCoverReduction(g.combat, def, A.ranged) : 0;
   if (siegeCover > 0) raw *= 1 - siegeCover;
-  if (synergy.defMitigationPct > 0) raw *= 1 - synergy.defMitigationPct;
+  if (synergy.defMitigationPct > 0) {
+    const anchorMit = wall?.keystones?.includes("iron_phalanx") ? Math.max(synergy.defMitigationPct, 0.2) : synergy.defMitigationPct;
+    raw *= 1 - anchorMit;
+  }
   if ((defSurface === "fire" || defTile?.surface === "fire") && opts?.isFire) raw *= 1.1;
   return Math.max(1, Math.floor(raw));
 }
@@ -2145,6 +2359,8 @@ function tryLevel(g: Game) {
   if (h.xp < need) return;
   h.xp -= need;
   h.level += 1;
+  h.unspentAttrPoints = (h.unspentAttrPoints ?? 0) + 1;
+  h.unspentTalentPoints = (h.unspentTalentPoints ?? 0) + 1;
   const deals = dealFor(g);
   if (deals.length === 0) {
     h.attack += 1;
@@ -2154,7 +2370,7 @@ function tryLevel(g: Game) {
   }
   g.deals = deals;
   g.offer = g.turn;
-  g.note = `${h.name} erreicht Stufe ${h.level}.`;
+  g.note = `${h.name} erreicht Stufe ${h.level} (+1 Attributpunkt, +1 Talentpunkt).`;
 }
 
 function dealFor(g: Game): SkillId[] {
@@ -2174,11 +2390,135 @@ export function chooseGrowth(state: Game, pick: SkillId): Game {
   const h = g.players[g.turn].hero;
   const before = moveOf(h);
   h.skills[pick] = (h.skills[pick] ?? 0) + 1;
+  if ((h.unspentTalentPoints ?? 0) > 0) h.unspentTalentPoints = (h.unspentTalentPoints ?? 1) - 1;
   h.mp = Math.max(0, h.mp + moveOf(h) - before);
   g.offer = null;
   g.deals = [];
   pushLog(g, `${h.name} lernt ${SKILLS[pick].name} ${h.skills[pick]}.`);
   if (pick === "scouting") reveal(g, g.turn);
+  tryLevel(g);
+  return g;
+}
+
+export function getTalentBranchPoints(h: Hero, branch: TalentBranchId): number {
+  const def = TALENT_TREE[branch];
+  let pts = 0;
+  for (const s of def.tier1) pts += rank(h, s);
+  for (const s of def.tier2) pts += rank(h, s);
+  return pts;
+}
+
+export function canUnlockTalent(
+  h: Hero,
+  skillId: SkillId,
+): { ok: boolean; reason?: string; requiredBranchPts: number; currentBranchPts: number } {
+  const def = SKILLS[skillId];
+  const cur = rank(h, skillId);
+  const branch = def.branch ?? "warfare";
+  const req = def.tier === 2 ? TALENT_TIER2_REQ_POINTS : 0;
+  const currentBranchPts = getTalentBranchPoints(h, branch);
+  if ((h.unspentTalentPoints ?? 0) <= 0) {
+    return { ok: false, reason: "Keine freien Talentpunkte.", requiredBranchPts: req, currentBranchPts };
+  }
+  if (cur >= def.max) {
+    return { ok: false, reason: "Bereits auf Maximalrang.", requiredBranchPts: req, currentBranchPts };
+  }
+  if (currentBranchPts < req) {
+    return { ok: false, reason: `Benötigt ${req} Punkte in ${TALENT_TREE[branch].label}.`, requiredBranchPts: req, currentBranchPts };
+  }
+  return { ok: true, requiredBranchPts: req, currentBranchPts };
+}
+
+export function canUnlockKeystone(
+  h: Hero,
+  keystoneId: HeroKeystoneId,
+): { ok: boolean; reason?: string; requiredBranchPts: number; currentBranchPts: number } {
+  const def = HERO_KEYSTONES[keystoneId];
+  const currentBranchPts = getTalentBranchPoints(h, def.branch);
+  const req = TALENT_KEYSTONE_REQ_POINTS;
+  const owned = h.keystones ?? [];
+  if (owned.includes(keystoneId)) {
+    return { ok: false, reason: "Bereits freigeschaltet.", requiredBranchPts: req, currentBranchPts };
+  }
+  if ((h.unspentTalentPoints ?? 0) <= 0) {
+    return { ok: false, reason: "Keine freien Talentpunkte.", requiredBranchPts: req, currentBranchPts };
+  }
+  if (owned.length >= MAX_HERO_KEYSTONES) {
+    return { ok: false, reason: `Maximal ${MAX_HERO_KEYSTONES} Meister-Keystones pro Held.`, requiredBranchPts: req, currentBranchPts };
+  }
+  const branchKeys = TALENT_TREE[def.branch].keystones;
+  if (branchKeys.some((k) => owned.includes(k))) {
+    return { ok: false, reason: "In diesem Zweig wurde bereits ein Meister-Keystone gewählt.", requiredBranchPts: req, currentBranchPts };
+  }
+  if (currentBranchPts < req) {
+    return { ok: false, reason: `Benötigt ${req} Punkte in ${TALENT_TREE[def.branch].label}.`, requiredBranchPts: req, currentBranchPts };
+  }
+  return { ok: true, requiredBranchPts: req, currentBranchPts };
+}
+
+export function spendAttributePoint(state: Game, attr: HeroAttrId): Game {
+  if (state.mode === "title" || state.mode === "victory" || state.mode === "handoff") return state;
+  const h0 = state.players[state.turn].hero;
+  if ((h0.unspentAttrPoints ?? 0) <= 0) return state;
+  const curAttrs = normalizeHeroAttributes(h0.attrs);
+  if (curAttrs[attr] >= HERO_ATTR_CAP) return state;
+  const g = cloneGame(state);
+  const h = g.players[g.turn].hero;
+  const beforeMove = moveOf(h);
+  const beforeMana = maxManaOf(h);
+  const attrs = normalizeHeroAttributes(h.attrs);
+  attrs[attr] += 1;
+  h.attrs = attrs;
+  h.unspentAttrPoints = Math.max(0, (h.unspentAttrPoints ?? 1) - 1);
+  const moveDelta = moveOf(h) - beforeMove;
+  if (moveDelta !== 0) h.mp = Math.max(0, h.mp + moveDelta);
+  const manaDelta = maxManaOf(h) - beforeMana;
+  if (manaDelta > 0) h.mana = Math.min(maxManaOf(h), (h.mana ?? 0) + manaDelta);
+  pushLog(g, `${h.name} steigert ${attr} auf ${attrs[attr]}.`);
+  return g;
+}
+
+export const allocateAttribute = spendAttributePoint;
+
+export function spendTalentPoint(state: Game, skillId: SkillId): Game {
+  if (state.mode === "title" || state.mode === "victory" || state.mode === "handoff") return state;
+  const h0 = state.players[state.turn].hero;
+  const check = canUnlockTalent(h0, skillId);
+  if (!check.ok) return state;
+  const g = cloneGame(state);
+  const h = g.players[g.turn].hero;
+  const beforeMove = moveOf(h);
+  h.skills[skillId] = (h.skills[skillId] ?? 0) + 1;
+  h.unspentTalentPoints = Math.max(0, (h.unspentTalentPoints ?? 1) - 1);
+  h.mp = Math.max(0, h.mp + moveOf(h) - beforeMove);
+  if (g.offer === g.turn && h.unspentTalentPoints === 0) {
+    g.offer = null;
+    g.deals = [];
+  }
+  pushLog(g, `${h.name} lernt ${SKILLS[skillId].name} ${h.skills[skillId]}.`);
+  if (skillId === "scouting") reveal(g, g.turn);
+  tryLevel(g);
+  return g;
+}
+
+export const unlockTalent = spendTalentPoint;
+
+export function unlockKeystone(state: Game, keystoneId: HeroKeystoneId): Game {
+  if (state.mode === "title" || state.mode === "victory" || state.mode === "handoff") return state;
+  const h0 = state.players[state.turn].hero;
+  const check = canUnlockKeystone(h0, keystoneId);
+  if (!check.ok) return state;
+  const g = cloneGame(state);
+  const h = g.players[g.turn].hero;
+  const beforeMove = moveOf(h);
+  h.keystones = [...(h.keystones ?? []), keystoneId];
+  h.unspentTalentPoints = Math.max(0, (h.unspentTalentPoints ?? 1) - 1);
+  h.mp = Math.max(0, h.mp + moveOf(h) - beforeMove);
+  if (g.offer === g.turn && h.unspentTalentPoints === 0) {
+    g.offer = null;
+    g.deals = [];
+  }
+  pushLog(g, `${h.name} meistert ${HERO_KEYSTONES[keystoneId].name}.`);
   tryLevel(g);
   return g;
 }
@@ -2481,6 +2821,10 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     const myH = myP.hero;
     myH.x = c.destX;
     myH.y = c.destY;
+    if (computeHeroDerivedStats(myH).activeSets.includes("ash_circle")) {
+      const cap = maxManaOf(myH);
+      if (cap > 0) myH.mana = Math.min(cap, (myH.mana ?? 0) + 2);
+    }
     let lootGold = 0;
     let lootArtifactName: string | undefined;
     const addLootGold = (amt: number, msg: string) => { myP.resources.gold += amt; lootGold += amt; pushLog(g, msg); };
@@ -5122,8 +5466,10 @@ export function resolveTelekinesisPush(
   g: Game, c: Combat, targetIdx: number, sourcePos: { x: number; y: number } | null, actorSide: Side = 0, resonanceTriggered = false,
 ): KnockbackResult {
   const t = c.units[targetIdx];
+  const defHero = t ? heroForSide(g, t.side) : null;
+  const immune = defHero ? computeHeroDerivedStats(defHero).knockbackImmune : false;
   return resolveGridPush(g, c, targetIdx, sourcePos, actorSide, [
-    t?.unitId === "automaton" ? PSY_SPEC.telekinesisAutomatonPush : PSY_SPEC.telekinesisMaxPush,
+    immune ? 0 : t?.unitId === "automaton" ? PSY_SPEC.telekinesisAutomatonPush : PSY_SPEC.telekinesisMaxPush,
     t?.side === 1 ? 1 : -1,
     PSY_SPEC.telekinesisWallMinDmg, PSY_SPEC.telekinesisWallMaxDmg, PSY_SPEC.telekinesisWallDmgPct,
     PSY_SPEC.telekinesisUnitTargetMinDmg, PSY_SPEC.telekinesisUnitTargetMaxDmg, PSY_SPEC.telekinesisUnitTargetDmgPct,
@@ -5144,9 +5490,14 @@ export interface SpellPreviewResult {
   resonanceTriggered?: boolean;
 }
 
-function spellManaCost(c: Combat, spellId: SpellId): number {
-  const cost = SPELLS[spellId].cost;
-  return c.arenaMod === "runestone" ? Math.max(1, cost - 2) : cost;
+function spellManaCost(c: Combat, spellId: SpellId, caster?: Hero | null, casterSide: Side = 0): number {
+  let cost = SPELLS[spellId].cost;
+  if (c.arenaMod === "runestone") cost = Math.max(1, cost - 2);
+  if (caster && !c.firstSpellCast?.[casterSide]) {
+    const disc = computeHeroDerivedStats(caster).firstSpellDiscount;
+    if (disc > 0) cost = Math.max(1, cost - disc);
+  }
+  return cost;
 }
 
 function psyMoraleDeltaFor(c: Combat, side: Side, penalty: number): { delta: number; wardBlocked: boolean } {
@@ -5175,7 +5526,11 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
   const isOvercharged = caster ? heroHasOvercharge(caster) : false;
   const actorNow = activeUnit(c);
   const overchargeBurn = caster && actorNow && actorNow.side === casterSide ? computeOverchargeBurn(actorNow, caster) : 0;
-  const manaCost = spellManaCost(c, spellId);
+  const casterDerived = caster ? computeHeroDerivedStats(caster) : null;
+  const spellPowMult = casterDerived ? casterDerived.spellPowerMult : 1;
+  const focusBypass = caster ? Math.min(0.4, 0.2 * rank(caster, "focus_channel")) : 0;
+  const ashCloakBurn = Boolean(caster?.worn?.armor === "ash_cloak" && !c.firstSpellCast?.[casterSide] && tgt.side !== casterSide);
+  const manaCost = spellManaCost(c, spellId, caster, casterSide);
   const curRes = c.psyResonance?.[casterSide] ?? 0;
   const resonanceTriggered = isPsySpell(spellId) && curRes >= PSY_SPEC.resonanceThreshold;
 
@@ -5183,6 +5538,7 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
     const combo = c.exposed === targetIndex;
     const terrainBoost = c.terrain === "water" || c.terrain === "sand";
     let dmg = arcane ? 30 : 24;
+    if (spellPowMult !== 1) dmg = Math.round(dmg * spellPowMult);
     if (combo) dmg = Math.round(dmg * 1.25);
     if (terrainBoost) dmg = Math.round(dmg * 1.15);
     if (arch) dmg = Math.round(dmg * 1.2);
@@ -5194,7 +5550,7 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
     const hasCoil = caster ? heroHasCore(caster, "archon_coil") : false;
     if (hasCoil) dmg = Math.round(dmg * 1.15);
     if (isOvercharged) dmg = Math.round(dmg * (1 + OVERCHARGE_SPEC.dmgBonusPct));
-    const siegeCover = getSiegeCoverReduction(c, tgt, true);
+    const siegeCover = getSiegeCoverReduction(c, tgt, true) * (1 - focusBypass);
     if (siegeCover > 0) dmg = Math.max(1, Math.round(dmg * (1 - siegeCover)));
     const tags = [
       combo ? "bloß +25 %" : "",
@@ -5215,12 +5571,13 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
   if (spellId === "psy_mind_rend") {
     const lvlBonus = Math.min(PSY_SPEC.mindRendLevelCap, Math.max(0, (caster?.level ?? 1) - 1) * PSY_SPEC.mindRendLevelBonus);
     let dmg = (arcane ? PSY_SPEC.mindRendArcane3Dmg : PSY_SPEC.mindRendBaseDmg) + lvlBonus;
+    if (spellPowMult !== 1) dmg = Math.round(dmg * spellPowMult);
     const combo = c.exposed === targetIndex;
     if (combo) dmg = Math.round(dmg * 1.15);
     if (arch) dmg = Math.round(dmg * 1.15);
     if (resonanceTriggered) dmg = Math.round(dmg * (1 + PSY_SPEC.resonanceDmgBonusPct));
     if (isOvercharged) dmg = Math.round(dmg * (1 + OVERCHARGE_SPEC.dmgBonusPct));
-    const effCover = getSiegeCoverReduction(c, tgt, true) * (1 - PSY_SPEC.mindRendCoverBypassPct);
+    const effCover = getSiegeCoverReduction(c, tgt, true) * Math.max(0, 1 - PSY_SPEC.mindRendCoverBypassPct - focusBypass);
     if (effCover > 0) dmg = Math.max(1, Math.round(dmg * (1 - effCover)));
     const { delta: moraleDelta, wardBlocked } = psyMoraleDeltaFor(c, tgt.side, PSY_SPEC.mindRendMoralePenalty);
     const tags = [
@@ -5287,7 +5644,10 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
   const c = g.combat!;
   const tgt = c.units[targetIndex];
   const tgtName = unitLabel(tgt.unitId, tgt.upgraded);
-  const effCost = spellManaCost(c, spellId);
+  const casterHero = heroForSide(g, casterSide);
+  const wasFirstSpell = !c.firstSpellCast?.[casterSide];
+  const prev = spellPreview(g, spellId, targetIndex, casterSide)!;
+  const effCost = prev.manaCost ?? spellManaCost(c, spellId, casterHero, casterSide);
   if (casterSide === 0) {
     const h = g.players[g.turn].hero;
     h.mana = Math.max(0, (h.mana ?? 0) - effCost);
@@ -5301,11 +5661,14 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
     }
     c.aiSpellRound = c.round;
   }
+  c.firstSpellCast = { 0: Boolean(c.firstSpellCast?.[0]), 1: Boolean(c.firstSpellCast?.[1]), [casterSide]: true };
+  if (wasFirstSpell && casterHero?.worn?.armor === "ash_cloak" && tgt.side !== casterSide) {
+    igniteStack(tgt, 2);
+  }
 
   const actorNow = activeUnit(c);
   const actorIdx = actorNow ? c.units.indexOf(actorNow) : 0;
   const tgtBefore = tgt.count;
-  const prev = spellPreview(g, spellId, targetIndex, casterSide)!;
   let spellDmg = 0;
   let spellStatus: string | undefined;
   let spellKnockback: KnockbackResult | undefined;
@@ -5421,7 +5784,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
   if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
   const def = SPELLS[spellId];
   const mana = h0.mana ?? 0;
-  const spellCost = spellManaCost(state.combat, spellId);
+  const spellCost = spellManaCost(state.combat, spellId, h0, 0);
   if (mana < spellCost) return noted(state, `Zu wenig Magiepunkte (${mana}/${spellCost}).`);
   const tgt0 = state.combat.units[targetIndex];
   if (!tgt0 || tgt0.count <= 0) return noted(state, "Kein gültiges Ziel.");
@@ -5431,9 +5794,7 @@ export function castSpell(state: Game, spellId: SpellId, targetIndex: number): G
 }
 
 export function maxManaOf(h: Hero): number {
-  const base = h.maxMana ?? 0;
-  if (base <= 0) return 0;
-  return base + (h.worn?.relic === "ring" ? 4 : 0) + (h.spec === "archmage" ? 6 : 0);
+  return computeHeroDerivedStats(h).maxMana;
 }
 
 function refillMana(g: Game, player: 0 | 1) {
@@ -5696,9 +6057,16 @@ function beginCombat(
 ) {
   const fieldTerrain = terrainAt(g, destX, destY);
   const terrainInit = fieldTerrain === "road" ? 1 : fieldTerrain === "sand" ? -1 : 0;
+  const myHero = g.players[g.turn].hero;
+  const myDerived = computeHeroDerivedStats(myHero);
+  const foeHero = kind === "hero" ? g.players[otherIndex(g.turn)].hero : null;
+  const foeDerived = foeHero ? computeHeroDerivedStats(foeHero) : null;
+  if (myDerived.breakpoints.knowledge4 && myDerived.maxMana > 0) {
+    myHero.mana = Math.min(myDerived.maxMana, (myHero.mana ?? 0) + 1);
+  }
   const units = [
-    ...makeCombatants(0, g.players[g.turn].hero.army, rank(g.players[g.turn].hero, "tactics")),
-    ...makeCombatants(1, enemy, kind === "hero" ? rank(g.players[otherIndex(g.turn)].hero, "tactics") : 0),
+    ...makeCombatants(0, myHero.army, myDerived.initiative),
+    ...makeCombatants(1, enemy, foeDerived ? foeDerived.initiative : 0),
   ];
   if (terrainInit !== 0) {
     for (const u of units) u.haste += terrainInit;
@@ -5836,6 +6204,14 @@ function beginCombat(
     initialPlayerArmy: g.players[g.turn].hero.army.map((s) => ({ ...s })),
     initialEnemyArmy: enemy.map((s) => ({ ...s })),
     coopFlankingBonus,
+    ...((myHero.keystones?.includes("pleroma_channel") || foeHero?.keystones?.includes("pleroma_channel"))
+      ? {
+          psyResonance: {
+            0: myHero.keystones?.includes("pleroma_channel") ? 1 : 0,
+            1: foeHero?.keystones?.includes("pleroma_channel") ? 1 : 0,
+          },
+        }
+      : {}),
   };
   initCombatGrid(g, g.combat, propSeed);
   g.mode = "combat";
@@ -6477,8 +6853,7 @@ function hasUnseenInRadius(seen: boolean[], w: number, h: number, cx: number, cy
 export function heroSight(g: Game, player: 0 | 1) {
   const h = g.players[player].hero;
   let radius = terrainAt(g, h.x, h.y) === "forest" ? 3 : 5;
-  radius += rank(h, "scouting");
-  if (h.worn?.relic === "glass") radius += 2;
+  radius += computeHeroDerivedStats(h).sightBonus;
   return radius;
 }
 
@@ -6581,9 +6956,12 @@ function takeArt(g: Game, art: ArtId) {
 }
 
 function trophyOf(name: string, x: number): ArtId | null {
-  if (name.includes("Wyrm")) return x % 2 === 0 ? "sword" : "clover";
-  if (name.includes("Oger")) return "mace";
-  if (name.includes("Wegelager")) return "ledger";
+  if (name.includes("Wyrm")) {
+    const wyrmPool: ArtId[] = ["sword", "clover", "warhammer", "ash_cloak"];
+    return wyrmPool[Math.abs(x) % wyrmPool.length];
+  }
+  if (name.includes("Oger")) return Math.abs(x) % 2 === 0 ? "mace" : "runeplate";
+  if (name.includes("Wegelager")) return Math.abs(x) % 2 === 0 ? "ledger" : "storm_banner";
   if (name.includes("Strauch")) return "helm";
   return null;
 }
@@ -6605,6 +6983,90 @@ function retune(g: Game, before: number, sight: boolean) {
   if (sight) { reveal(g, g.turn); checkExplorationMilestones(g, g.turn); }
 }
 
+export interface EquipPreviewDelta {
+  attack: number;
+  defense: number;
+  maxMana: number;
+  manaRegen: number;
+  spellPowerPct: number;
+  march: number;
+  morale: number;
+  initiative: number;
+  sightBonus: number;
+}
+
+export interface EquipPreviewResult {
+  bagIndex: number;
+  artId: ArtId;
+  slot: SlotId;
+  replacedArtId: ArtId | null;
+  before: HeroDerivedStats;
+  after: HeroDerivedStats;
+  delta: EquipPreviewDelta;
+  setsActivated: GearSetId[];
+  setsDeactivated: GearSetId[];
+}
+
+function diffDerivedStats(before: HeroDerivedStats, after: HeroDerivedStats): EquipPreviewDelta {
+  return {
+    attack: after.attack - before.attack,
+    defense: after.defense - before.defense,
+    maxMana: after.maxMana - before.maxMana,
+    manaRegen: after.manaRegen - before.manaRegen,
+    spellPowerPct: after.spellPowerPct - before.spellPowerPct,
+    march: after.march - before.march,
+    morale: after.morale - before.morale,
+    initiative: after.initiative - before.initiative,
+    sightBonus: after.sightBonus - before.sightBonus,
+  };
+}
+
+export function equipPreview(state: Game, bagIndex: number): EquipPreviewResult | null {
+  const h = state.players[state.turn]?.hero;
+  if (!h) return null;
+  const art = h.bag[bagIndex];
+  if (!art) return null;
+  const slot = ARTS[art].slot;
+  const replacedArtId = h.worn[slot] ?? null;
+  const before = computeHeroDerivedStats(h);
+  const simHero: Hero = { ...h, worn: { ...h.worn, [slot]: art } };
+  const after = computeHeroDerivedStats(simHero);
+  return {
+    bagIndex,
+    artId: art,
+    slot,
+    replacedArtId,
+    before,
+    after,
+    delta: diffDerivedStats(before, after),
+    setsActivated: after.activeSets.filter((s) => !before.activeSets.includes(s)),
+    setsDeactivated: before.activeSets.filter((s) => !after.activeSets.includes(s)),
+  };
+}
+
+export function unequipPreview(state: Game, slot: SlotId): EquipPreviewResult | null {
+  const h = state.players[state.turn]?.hero;
+  if (!h) return null;
+  const art = h.worn[slot];
+  if (!art) return null;
+  const before = computeHeroDerivedStats(h);
+  const nextWorn = { ...h.worn };
+  delete nextWorn[slot];
+  const simHero: Hero = { ...h, worn: nextWorn };
+  const after = computeHeroDerivedStats(simHero);
+  return {
+    bagIndex: -1,
+    artId: art,
+    slot,
+    replacedArtId: art,
+    before,
+    after,
+    delta: diffDerivedStats(before, after),
+    setsActivated: after.activeSets.filter((s) => !before.activeSets.includes(s)),
+    setsDeactivated: before.activeSets.filter((s) => !after.activeSets.includes(s)),
+  };
+}
+
 export function equipItem(state: Game, index: number): Game {
   if (state.mode === "combat" || state.mode === "handoff" || state.mode === "title" || state.mode === "victory") return state;
   const g = cloneGame(state);
@@ -6614,7 +7076,7 @@ export function equipItem(state: Game, index: number): Game {
   const slot = ARTS[art].slot;
   const before = moveOf(h);
   const prev = h.worn[slot];
-  const saw = h.worn.relic === "glass" || art === "glass" || prev === "glass";
+  const saw = h.worn.relic === "glass" || art === "glass" || prev === "glass" || art === "boots" || prev === "boots";
   h.worn[slot] = art;
   h.bag.splice(index, 1);
   if (prev) h.bag.splice(index, 0, prev);
@@ -6636,7 +7098,7 @@ export function unequipItem(state: Game, slot: SlotId): Game {
   const before = moveOf(h);
   delete h.worn[slot];
   h.bag.push(art);
-  retune(g, before, art === "glass");
+  retune(g, before, art === "glass" || art === "boots");
   pushLog(g, `${ARTS[art].name} abgelegt.`);
   return g;
 }
@@ -9689,7 +10151,7 @@ export function endTurn(state: Game): Game {
         cathedralMana += getTownEconomySummary(g, t.id).manaRegenPerDay;
       }
     }
-    const manaRegen = (p.hero.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0) + cathedralMana;
+    const manaRegen = (p.hero.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0) + cathedralMana + computeHeroDerivedStats(p.hero).manaRegen;
     if (manaRegen > 0) {
       const cap = maxManaOf(p.hero);
       if (cap > 0) p.hero.mana = Math.min(cap, (p.hero.mana ?? 0) + manaRegen);
@@ -10319,6 +10781,8 @@ export interface HeroConfig {
   epithet?: string;
   heroCfgP2?: HeroConfig;
   oaths?: ExpeditionOathId[];
+  attrs?: Partial<HeroAttributes>;
+  classId?: HeroClassId;
 }
 
 export function newGame(
@@ -11186,6 +11650,12 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     const h = p.hero;
     h.xp ??= 0; h.mana ??= 0; h.maxMana ??= 0; h.level ??= 1; h.trail ??= false;
     h.spells ||= []; h.skills ||= {}; h.bag ||= []; h.worn ||= {}; h.spent ||= [];
+    h.attrs = normalizeHeroAttributes(h.attrs);
+    h.unspentAttrPoints = Math.max(0, Math.floor(typeof h.unspentAttrPoints === "number" ? h.unspentAttrPoints : 0));
+    h.unspentTalentPoints = Math.max(0, Math.floor(typeof h.unspentTalentPoints === "number" ? h.unspentTalentPoints : 0));
+    h.keystones = Array.isArray(h.keystones)
+      ? h.keystones.filter((k): k is HeroKeystoneId => (HERO_KEYSTONE_IDS as readonly string[]).includes(k)).slice(0, MAX_HERO_KEYSTONES)
+      : [];
     if (h.maxMana > 0 && h.spells.length > 0) {
       if (!h.spells.includes("ward")) h.spells = [...h.spells, "ward"];
       if (!h.spells.includes("shatter")) h.spells = [...h.spells, "shatter"];
@@ -12174,6 +12644,31 @@ export function useUnitAbility(state: Game, target?: number): Game {
 }
 
 export { PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, UNIT_ABILITIES, type PlayableFactionId, type HeroOriginId, type HeroTraitId, type UnitAbilityDef } from "./content";
+export {
+  HERO_ATTR_IDS,
+  HERO_ATTR_DEFS,
+  HERO_POINT_BUY_BUDGET,
+  HERO_ATTR_START_MAX,
+  HERO_ATTR_CAP,
+  HERO_ATTR_BREAKPOINT,
+  HERO_CLASS_IDS,
+  HERO_CLASSES,
+  TALENT_BRANCH_IDS,
+  TALENT_TREE,
+  HERO_KEYSTONE_IDS,
+  HERO_KEYSTONES,
+  MAX_HERO_KEYSTONES,
+  TALENT_TIER2_REQ_POINTS,
+  TALENT_KEYSTONE_REQ_POINTS,
+  SLOT_IDS,
+  GEAR_SET_IDS,
+  GEAR_SETS,
+  type HeroAttrDef,
+  type HeroClassDef,
+  type HeroKeystoneDef,
+  type TalentBranchDef,
+  type GearSetDef,
+} from "./content";
 
 // ── Pass 10b: Stadt-Händler, Wandernde Händler & Waffen-/Rüstungs-Upgrades ──
 export interface WanderingMerchant {
@@ -12190,9 +12685,9 @@ export function townMerchantOffer(g: Game, townId: number): Array<{ artId: ArtId
   const town = g.towns.find((t) => t.id === townId);
   if (!town) return [];
   const week = Math.floor((g.day - 1) / 7) + 1;
-  const weapons: ArtId[] = ["sword", "mace"];
-  const armors: ArtId[] = ["shield", "helm", "boots"];
-  const relics: ArtId[] = ["glass", "ledger", "string", "banner", "clover", "ring"];
+  const weapons: ArtId[] = ["sword", "mace", "warhammer"];
+  const armors: ArtId[] = ["shield", "runeplate", "ash_cloak", "helm", "boots"];
+  const relics: ArtId[] = ["glass", "ledger", "string", "banner", "clover", "ring", "storm_banner"];
   const h = (g.seed * 31 + week * 17 + townId * 13) >>> 0;
   const pick: ArtId[] = [
     weapons[h % weapons.length],
@@ -12887,10 +13382,22 @@ function applyHeroConfig(game: Game, playerIdx: 0 | 1, cfg: HeroConfig, isCoopMo
   h.attack += cappedAtk;
   h.defense += cappedDef;
   h.maxMp += cappedMp;
-  h.mp = h.maxMp;
   p.resources.gold += cappedGold;
   p.resources.wood += cappedWood;
   p.resources.ore += cappedOre;
+
+  if (cfg.classId && HERO_CLASSES[cfg.classId]) {
+    const cls = HERO_CLASSES[cfg.classId];
+    h.classId = cfg.classId;
+    h.skills[cls.startSkill] = Math.min(SKILLS[cls.startSkill].max, (h.skills[cls.startSkill] ?? 0) + 1);
+    if (!h.epithet) h.epithet = cls.epithet;
+  }
+  if (cfg.attrs) {
+    h.attrs = normalizeHeroAttributes(cfg.attrs, true);
+  }
+  h.mp = moveOf(h);
+  const nextCap = maxManaOf(h);
+  if (nextCap > 0) h.mana = nextCap;
 }
 
 // ── 14B: Civilization / Total-War Forschungssystem (Tech Tree) ──
