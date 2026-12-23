@@ -76,7 +76,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
           <div>
-            <h2 className="font-display text-lg text-gold">🕊️ Lebendige Welt, Sieben Siegel &amp; Diplomatie-Gedächtnis</h2>
+            <h2 className="font-display text-lg text-gold">Lebendige Welt, Sieben Siegel &amp; Diplomatie-Gedächtnis</h2>
             <p className="text-xs text-muted">
               Utility-KI-Telegraphing (Fog-of-War-treu), Endgame-Krise, Fraktions-Haltung (−100 bis +100) &amp; Seed-Code
             </p>
@@ -88,7 +88,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
               onClick={handleCopySeed}
               title="Teilbaren Expeditions-Seed kopieren"
             >
-              {copiedSeed ? "✓ Seed kopiert" : `🧬 ${shareCode}`}
+              {copiedSeed ? "Seed kopiert" : `Seed: ${shareCode}`}
             </button>
             <button className="btn btn-tiny" onClick={onClose}>
               Schließen [D]
@@ -120,7 +120,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
         <div className="km-eco-panel mt-3 border border-purple-500/40 bg-purple-950/15">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <strong className="text-xs text-purple-200">
-              🕯️ Die Sieben Siegel des Demiurgen — {sealPhase.name} ({seals.sealedCount}/7 versiegelt)
+              Die Sieben Siegel des Demiurgen — {sealPhase.name} ({seals.sealedCount}/7 versiegelt)
             </strong>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="rounded bg-purple-950/70 px-2 py-0.5 text-purple-200">{sealPhase.badge}</span>
@@ -149,7 +149,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                   >
                     <div>
                       <span className="font-semibold text-purple-200">
-                        {r.sealed ? "✓" : "🌀"} Siegel #{r.sealIndex} — {r.sectorLabel}
+                        [{r.sealed ? "Versiegelt" : "Offen"}] Siegel #{r.sealIndex} — {r.sectorLabel}
                       </span>{" "}
                       <span className="text-muted">
                         ({r.x}, {r.y}) · {r.sealed ? "Versiegelt" : r.pairedRiftId ? "Koop-Sync-Riss" : `Distanz ${dist}`}
@@ -165,7 +165,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                             onClose();
                           }}
                         >
-                          📍 Karte
+                          Karte
                         </button>
                         <button
                           type="button"
@@ -178,7 +178,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                               : "Held muss innerhalb von 2 Feldern am Riss stehen"
                           }
                         >
-                          🕯️ Versiegeln ({SEVEN_SEALS_RIFT_SEAL_COST.gold}g/{SEVEN_SEALS_RIFT_SEAL_COST.crystal}💎)
+                          Versiegeln ({SEVEN_SEALS_RIFT_SEAL_COST.gold}G / {SEVEN_SEALS_RIFT_SEAL_COST.crystal} Kristall)
                         </button>
                       </div>
                     )}
@@ -192,7 +192,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
         <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
           {/* Fürst Calder Spähbericht + Tech-Konter */}
           <div className="km-eco-panel">
-            <strong className="mb-1.5 block text-xs text-gold">👁 Fürst Calder — Taktischer Spähbericht</strong>
+            <strong className="mb-1.5 block text-xs text-gold">Fürst Calder — Taktischer Spähbericht</strong>
             {!lord?.alive ? (
               <div className="text-xs text-emerald-300">Fürst Calder ist geschlagen. Die Kronmark atmet auf.</div>
             ) : !lordVisible || !lordIntent ? (
@@ -210,7 +210,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                 <div className="text-[11px] text-parchment/85">{AI_INTENT_LABELS_DE[lordIntent.intent].blurb}</div>
                 {lordIntent.counterBranch && (
                   <div className="rounded border border-red-500/35 bg-red-950/25 px-2 py-1 text-[11px] text-red-200">
-                    <strong>⚡ {CALDER_TECH_COUNTER_DE[lordIntent.counterBranch].label}:</strong>{" "}
+                    <strong>{CALDER_TECH_COUNTER_DE[lordIntent.counterBranch].label}:</strong>{" "}
                     {CALDER_TECH_COUNTER_DE[lordIntent.counterBranch].strategy}
                   </div>
                 )}
@@ -222,7 +222,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
 
             {/* Welt-Boss & Karawanen-Gefahr */}
             <div className="mt-3 border-t border-gold-dim/25 pt-2.5">
-              <strong className="mb-1 block text-xs text-gold">🌀 Welt-Boss &amp; Karawanen-Sicherheit</strong>
+              <strong className="mb-1 block text-xs text-gold">Welt-Boss &amp; Karawanen-Sicherheit</strong>
               {bosses.length === 0 ? (
                 <div className="text-[11px] text-muted">Derzeit kein aktiver Welt-Boss auf der Karte.</div>
               ) : (
@@ -237,7 +237,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                 })
               )}
               {routes.length === 0 ? (
-                <div className="text-[11px] text-muted">Keine aktiven Handelsrouten (siehe 🏛️ Reich [W]).</div>
+                <div className="text-[11px] text-muted">Keine aktiven Handelsrouten (siehe Reich [W]).</div>
               ) : (
                 <div className="flex flex-col gap-1">
                   {routes.map((r) => {
@@ -246,9 +246,9 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                     const col = rep.dangerWarning ? "#ef4444" : rep.threatScore >= 30 ? "#f97316" : "#22c55e";
                     return (
                       <div key={r.id} className="flex items-center justify-between text-[11px]">
-                        <span>🐪 Route #{r.fromTownId}⇄#{r.toTownId}</span>
+                        <span>Route #{r.fromTownId}⇄#{r.toTownId}</span>
                         <span style={{ color: col }}>
-                          {rep.dangerWarning ? "⚠ HOHE GEFAHR" : "Stabil"} ({Math.round(rep.threatScore)}% · Empf. Eskorte 🛡{rep.recommendedEscort})
+                          {rep.dangerWarning ? "HOHE GEFAHR" : "Stabil"} ({Math.round(rep.threatScore)}% · Empf. Eskorte {rep.recommendedEscort})
                         </span>
                       </div>
                     );
@@ -260,7 +260,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
 
           {/* Diplomatie-Gedächtnis */}
           <div className="km-eco-panel flex flex-col gap-2">
-            <strong className="block text-xs text-gold">⚖ Diplomatie-Gedächtnis (−100 bis +100)</strong>
+            <strong className="block text-xs text-gold">Diplomatie-Gedächtnis (−100 bis +100)</strong>
             {memories.map((fm) => {
               const bonus = getFactionTradeBonusPct(state, fm.factionId);
               const pct = Math.max(0, Math.min(100, ((fm.attitude + 100) / 200) * 100));
@@ -306,7 +306,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
         {/* Welt-Chronik & Expeditions-Archiv */}
         <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
           <div className="km-eco-panel">
-            <strong className="mb-1.5 block text-xs text-gold">📜 Welt-Chronik, Reaktionen &amp; Gerüchte ({ticker.length})</strong>
+            <strong className="mb-1.5 block text-xs text-gold">Welt-Chronik, Reaktionen &amp; Gerüchte ({ticker.length})</strong>
             {ticker.length === 0 ? (
               <div className="text-xs text-muted">Die Kronmark liegt still. Beende einen Tag, um neue Berichte zu erhalten.</div>
             ) : (
@@ -321,7 +321,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
             )}
           </div>
           <div className="km-eco-panel">
-            <strong className="mb-1.5 block text-xs text-gold">🏆 Lokale Expeditions-Chronik ({chronicle.length})</strong>
+            <strong className="mb-1.5 block text-xs text-gold">Lokale Expeditions-Chronik ({chronicle.length})</strong>
             {chronicle.length === 0 ? (
               <div className="text-xs text-muted">Noch keine abgeschlossenen Feldzüge gespeichert.</div>
             ) : (
@@ -329,7 +329,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                 {chronicle.map((c) => (
                   <div key={c.id} className="flex items-center justify-between rounded bg-white/5 px-2 py-1">
                     <span className="truncate">
-                      <strong>{c.heroName}</strong> · {c.outcome === "sealed" ? "🕯️ Versiegelt" : c.outcome === "victory" ? "👑 Sieg" : "☠ Gefallen"} · Tag {c.days}
+                      <strong>{c.heroName}</strong> · {c.outcome === "sealed" ? "Versiegelt" : c.outcome === "victory" ? "Sieg" : "Gefallen"} · Tag {c.days}
                     </span>
                     <span className="shrink-0 font-mono text-gold">{c.score} Pkt · {c.shareCode}</span>
                   </div>

@@ -1564,7 +1564,7 @@ export function dismissCombatSummary(state: Game): Game {
 export function startGame(state: Game): Game {
   if (state.mode !== "title") return state;
   const g = cloneGame(state);
-  if (g.solo && !g.coop) {
+  if (g.solo || g.coop) {
     g.turn = 0;
     g.mode = "map";
     reveal(g, 0);
@@ -11136,8 +11136,8 @@ export function newGame(
     xp: 0,
     level: 1,
     skills: {},
-    bag: [],
-    worn: {},
+    bag: ["runeplate"],
+    worn: { relic: "glass" },
     spent: [],
     trail: false,
     mana: HERO_BASE_START_MANA,

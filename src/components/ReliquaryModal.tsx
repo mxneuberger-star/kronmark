@@ -62,7 +62,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
                   <div>
-                    <h2 className="font-display text-lg text-gold">🔮 Einheiten-Evolution (T1–T4) &amp; Reliquiar-Schmiede</h2>
+                    <h2 className="font-display text-lg text-gold">Einheiten-Evolution (T1–T4) &amp; Reliquiar-Schmiede</h2>
                     <p className="text-xs text-muted">
                       Verzweigende Trupp-Evolution, okkulte Spezial-Einheiten, Gnosis-Kerne, 2→1 Transmutation &amp; Überladung
                     </p>
@@ -72,13 +72,13 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                       className={`btn btn-tiny ${relTab === "evo" ? "btn-primary" : ""}`}
                       onClick={() => { setRelTab("evo"); }}
                     >
-                      🛡️ Evolution {evolvableCount > 0 ? `(${evolvableCount} bereit!)` : ""}
+                      Evolution {evolvableCount > 0 ? `(${evolvableCount} bereit!)` : ""}
                     </button>
                     <button
                       className={`btn btn-tiny ${relTab === "forge" ? "btn-primary" : ""}`}
                       onClick={() => { setRelTab("forge"); }}
                     >
-                      🔮 Reliquiar-Schmiede ({allOwnedArts.length})
+                      Reliquiar-Schmiede ({allOwnedArts.length})
                       {(() => {
                         const disc = getReliquaryDiscount(state, state.turn);
                         if (disc.discountPct <= 0) return null;
@@ -102,7 +102,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                 {relTab === "evo" ? (
                   <div className="mt-3 flex flex-col gap-3">
                     <div className="km-eco-panel">
-                      <strong className="mb-2 block text-xs text-gold">⚔️ Heer von {hero.name} — Veteranen-Ränge &amp; Evolution</strong>
+                      <strong className="mb-2 block text-xs text-gold">Heer von {hero.name} — Veteranen-Ränge &amp; Evolution</strong>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {hero.army.filter((s) => s.count > 0).map((s, idx) => {
                           const prog = getStackProgression(s);
@@ -125,11 +125,11 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                               </div>
                               {evoDef ? (
                                 <div className="text-[11px] text-sky-300">
-                                  ✦ Pfad {evoDef.path}: {evoDef.blurb} {prog.evolutionActive ? `· ${evoDef.effectBlurb}` : "(T3-Signatur ab Rang 3 aktiv)"}
+                                  Pfad {evoDef.path}: {evoDef.blurb} {prog.evolutionActive ? `· ${evoDef.effectBlurb}` : "(T3-Signatur ab Rang 3 aktiv)"}
                                 </div>
                               ) : prog.canEvolve && prog.availableEvolutions.length > 0 ? (
                                 <div className="mt-1.5 flex flex-col gap-1">
-                                  <div className="text-[11px] font-semibold text-purple-300">✦ Verzweigung wählen (dauerhaft):</div>
+                                  <div className="text-[11px] font-semibold text-purple-300">Verzweigung wählen (dauerhaft):</div>
                                   {prog.availableEvolutions.map((eid) => {
                                     const ed = UNIT_EVOLUTIONS[eid as EvolutionId];
                                     return (
@@ -162,7 +162,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                     </div>
 
                     <div className="km-eco-panel">
-                      <strong className="mb-2 block text-xs text-gold">🧪 Grimdark-Spezial-Einheiten (Freischaltung über Festungs-Slots T2)</strong>
+                      <strong className="mb-2 block text-xs text-gold">Grimdark-Spezial-Einheiten (Freischaltung über Festungs-Slots T2)</strong>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         {specialUnits.map((su) => {
                           const uDef = UNITS[su.id];
@@ -173,7 +173,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                               <div className="flex items-center justify-between text-xs">
                                 <strong className="text-gold">{uDef.name}</strong>
                                 <span className={unlocked ? "text-emerald-400 font-semibold" : "text-muted"}>
-                                  {unlocked ? "✓ Rekrutierbar" : `🔒 ${su.req}`}
+                                  {unlocked ? "Rekrutierbar" : `Gesperrt: ${su.req}`}
                                 </span>
                               </div>
                               <div className="mt-1 text-[11px] text-muted">
@@ -194,7 +194,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                   <div className="mt-3 flex flex-col gap-3">
                     <div className="km-eco-panel">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <strong className="text-gold">🔮 Artefakte — Gnosis-Sockelung &amp; Okkulte Überladung</strong>
+                        <strong className="text-gold">Artefakte — Gnosis-Sockelung &amp; Okkulte Überladung</strong>
                         <span className="text-[11px] text-muted">{OVERCHARGE_SPEC.blurb}</span>
                       </div>
                       {allOwnedArts.length === 0 ? (
@@ -222,7 +222,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                       onReplaceGame(toggleArtifactOvercharge(state, artId));
                                     }}
                                   >
-                                    {overcharged ? "⚡ Überladen AN" : "⚡ Überladung"}
+                                    {overcharged ? "Überladen AN" : "Überladung"}
                                   </button>
                                 </div>
                                 <div className="my-1 text-[11px] text-sky-300">
@@ -257,7 +257,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                     </div>
 
                     <div className="km-eco-panel">
-                      <strong className="mb-1.5 block text-xs text-gold">⚗️ 2→1 Reliquiar-Transmutation (Rucksack-Artefakte gleicher Stufe → T+1)</strong>
+                      <strong className="mb-1.5 block text-xs text-gold">2→1 Reliquiar-Transmutation (Rucksack-Artefakte gleicher Stufe → T+1)</strong>
                       {hero.bag.length < 2 ? (
                         <div className="text-xs text-muted">Lege mindestens zwei unangelegte Artefakte gleicher Stufe in den Rucksack, um sie aufzuwerten.</div>
                       ) : (
@@ -298,7 +298,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                               setTransSac("");
                             }}
                           >
-                            ⚗️ Transmutieren (T+1)
+                            Transmutieren (T+1)
                           </button>
                         </div>
                       )}

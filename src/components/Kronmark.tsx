@@ -1295,6 +1295,7 @@ export function Kronmark() {
               researchActionable={!getResearchState(state).active && getAvailableTechs(state).length > 0}
               councilActionable={COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id))}
               questActionable={getCampaignState(state).pendingAct != null || state.quests.some((q) => !q.done)}
+              campaignPendingAct={getCampaignState(state).pendingAct}
               onCenterHero={() => {
                 focus3dTile(player.hero.x, player.hero.y);
               }}
@@ -1663,7 +1664,7 @@ export function Kronmark() {
             <div className="absolute inset-0 flex items-center justify-center bg-ink/85 p-4">
               <div className={`frame w-full max-w-md p-6 text-center ${coopInfo ? "border-sky-400/70" : ""}`}>
                 <p className={`text-xs uppercase tracking-[0.18em] ${coopInfo ? "text-sky-300" : "text-muted"}`}>
-                  {coopInfo ? `🤝 Koop-Übergabe · Tag ${state.day}` : "Heißer Stuhl"}
+                  {coopInfo ? `Koop-Übergabe · Tag ${state.day}` : "Heißer Stuhl"}
                 </p>
                 <h2 className={`mt-2 font-display text-3xl ${tone}`}>{player.name}</h2>
                 <p className="mt-2 text-parchment">{player.hero.name} übernimmt den Marsch.</p>
@@ -1759,7 +1760,7 @@ export function Kronmark() {
               <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
                   <div>
-                    <h2 className="font-display text-lg text-gold">⚗️ Forschungsbaum & Hermetische Gnosis (3×4)</h2>
+                    <h2 className="font-display text-lg text-gold">Forschungsbaum & Hermetische Gnosis (3×4)</h2>
                     <p className="text-xs text-muted">
                       Forschungsrate: <span className="text-sky-300 font-semibold">{rate}× / Tag</span> (Magierturm verdoppelt Tempo) · Abgeschlossen: {rs.completed.length}/{TECH_IDS.length}
                     </p>
@@ -1828,7 +1829,7 @@ export function Kronmark() {
                                   T{t.tier} · {t.name}
                                 </span>
                                 {done ? (
-                                  <span className="text-[10px] font-bold text-gold">✓ Erforscht</span>
+                                  <span className="text-[10px] font-bold text-gold">Erforscht</span>
                                 ) : active ? (
                                   <span className="text-[10px] font-bold text-sky-300">{rs.active!.daysLeft}T</span>
                                 ) : (
@@ -1838,7 +1839,7 @@ export function Kronmark() {
                               <p className="mt-1 text-[11px] leading-snug text-parchment/85">{t.summary}</p>
                               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted">
                                 <span>{costStr}</span>
-                                {partnerHas && <span className="text-sky-300">🤝 Koop</span>}
+                                {partnerHas && <span className="text-sky-300">Koop</span>}
                               </div>
                               {!done && !active && (
                                 <button
@@ -2267,7 +2268,7 @@ export function Kronmark() {
                           <span className="text-muted">Macht:</span> Heer {cs.armyPower} · Garnison {cs.garrisonPower}
                         </div>
                         <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
-                          <span className="text-muted">Blutzoll:</span> 🩸 {cs.bloodToll} · {cs.scarsCount} Narben
+                          <span className="text-muted">Blutzoll:</span> {cs.bloodToll} · {cs.scarsCount} Narben
                         </div>
                         <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
                           <span className="text-muted">Held:</span> St. {cs.heroLevel}{cs.heroSpec ? ` · ${HERO_SPECS[cs.heroSpec].name}` : ""}{cs.relicSet ? ` · ${cs.relicSet}` : ""}
@@ -2381,7 +2382,7 @@ export function Kronmark() {
                 {coop && summary ? (
                   <>
                     <p className="text-xs uppercase tracking-[0.2em] text-sky-300">
-                      🤝 2-Spieler-Koop · Tag {summary.day}
+                      2-Spieler-Koop · Tag {summary.day}
                     </p>
                     <h2 className={`mt-2 font-display text-3xl ${coopWon ? "text-gold" : "text-red-400"}`}>
                       {coopWon ? "Gemeinsamer Sieg über Fürst Calder!" : "Das Bündnis ist gefallen"}
@@ -2408,7 +2409,7 @@ export function Kronmark() {
                       className="btn btn-primary mt-5"
                       onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } })}
                     >
-                      🤝 Neuer Koop-Feldzug
+                      Neuer Koop-Feldzug
                     </button>
                   </>
                 ) : (
@@ -2489,7 +2490,7 @@ export function Kronmark() {
                     />
                     <div>
                       <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · -{merch.discountPct}% Rabatt</p>
-                      <h2 className="mt-1 font-display text-2xl text-parchment">⚖ {merch.name}</h2>
+                      <h2 className="mt-1 font-display text-2xl text-parchment">{merch.name}</h2>
                     </div>
                   </div>
                   <button className="btn btn-tiny" onClick={() => dispatch({ type: "closeMerchant" })}>
@@ -2529,7 +2530,7 @@ export function Kronmark() {
                 </div>
                 <div className="mt-4 border-t border-gold-dim/40 pt-3">
                   <p className="text-xs font-semibold uppercase tracking-wider text-gold">
-                    📦 Karawanen-Rohstoffpakete ({merch.tradesLeft ?? 3}/3 Täusche übrig)
+                    Karawanen-Rohstoffpakete ({merch.tradesLeft ?? 3}/3 Täusche übrig)
                   </p>
                   <div className="mt-2 grid gap-1.5">
                     {(Object.keys(MERCHANT_BUNDLES) as MerchantBundleId[]).map((bid) => {
@@ -2906,11 +2907,11 @@ export function Kronmark() {
                                     <span className="block truncate text-[10px] text-muted">
                                       Init {initiative(u)}{u.count > 0 ? ` · ${u.topHp}/${def.health} TP` : ""}
                                       {(u.psyAegis ?? 0) > 0 ? ` · ◈${u.psyAegis}` : ""}
-                                      {(u.psyPrecog ?? 0) > 0 ? ` · 👁${u.psyPrecog}` : ""}
-                                      {(u.psyWillBroken ?? 0) > 0 ? ` · 💔${u.psyWillBroken}` : ""}
+                                      {(u.psyPrecog ?? 0) > 0 ? ` · Voraussicht ${u.psyPrecog}` : ""}
+                                      {(u.psyWillBroken ?? 0) > 0 ? ` · Gebrochen ${u.psyWillBroken}` : ""}
                                       {look && !spLook && !abLook ? ` · −${look.hit}` : ""}
-                                      {abLook ? ` · ⚡−${abLook.hit}` : ""}
-                                      {spLook ? ` · ✦${spLook.dmg != null ? `−${spLook.dmg}` : spLook.note}` : ""}
+                                      {abLook ? ` · Fähigkeit −${abLook.hit}` : ""}
+                                      {spLook ? ` · Zauber ${spLook.dmg != null ? `−${spLook.dmg}` : spLook.note}` : ""}
                                     </span>
                                   </span>
                                 </button>

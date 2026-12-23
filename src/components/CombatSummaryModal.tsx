@@ -23,10 +23,10 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
 
   const title =
     summary.victor === "player"
-      ? "⚔ Sieg auf dem Schlachtfeld"
+      ? "Sieg auf dem Schlachtfeld"
       : summary.victor === "retreat"
-        ? "🏳 Rückzug geordnet"
-        : "☠ Niederlage im Gefecht";
+        ? "Rückzug geordnet"
+        : "Niederlage im Gefecht";
 
   const toneBorder =
     summary.victor === "player"
@@ -64,12 +64,12 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
           <div className="flex flex-wrap gap-1.5">
             {summary.gateBreached && (
               <span className="rounded border border-amber-400/70 bg-amber-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
-                🔥 Torhaus durchbrochen
+                Torhaus durchbrochen
               </span>
             )}
             {summary.flankingBonus && (
               <span className="rounded border border-sky-400/70 bg-sky-950/60 px-2 py-0.5 text-[11px] font-semibold text-sky-200">
-                🤝 Koop-Flanke (+1 Moral)
+                Koop-Flanke (+1 Moral)
               </span>
             )}
           </div>

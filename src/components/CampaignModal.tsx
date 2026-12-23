@@ -90,7 +90,7 @@ export const CampaignModal = memo(function CampaignModal({
                 <div className="flex items-center justify-between gap-1 font-semibold">
                   <span>Akt {ACT_ROMAN[ch.act]}</span>
                   <span className="text-[10px] uppercase tracking-wider">
-                    {isPending ? "⚠ Entscheidung" : picked ? "✓ Besiegelt" : `Ab Tag ${ch.minDay}`}
+                    {isPending ? "Entscheidung offen" : picked ? "Besiegelt" : `Ab Tag ${ch.minDay}`}
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-[11px] opacity-90">{ch.title.replace(/^Akt [IVX]+:\s*/, "")}</p>

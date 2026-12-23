@@ -264,7 +264,7 @@ export default function Stronghold3D({
       />
 
       {/* 1. THIN TOP BAR (~44px) — Zero Emojis */}
-      <header className="fixed inset-x-0 top-0 z-40 flex h-11 items-center justify-between border-b border-amber-300/20 bg-[#090c14]/86 px-3.5 backdrop-blur-md">
+      <header className="fixed inset-x-0 top-0 z-40 flex h-11 items-center justify-between border-b border-amber-300/20 bg-[#090c14]/95 px-3.5">
         <div className="flex items-center gap-3">
           <button
             className="flex items-center gap-1.5 border border-amber-400/35 bg-[#121724]/90 px-2.5 py-1 text-xs font-medium text-amber-100 transition hover:border-amber-300 hover:bg-amber-500/15"
@@ -336,7 +336,7 @@ export default function Stronghold3D({
       </header>
 
       {/* 2. BOTTOM-LEFT PLOT INSPECTOR PILL */}
-      <div className="fixed bottom-4 left-4 z-40 w-80 border border-amber-400/25 bg-[#090d16]/84 p-3 backdrop-blur-md">
+      <div className="fixed bottom-4 left-4 z-40 w-80 border border-amber-400/25 bg-[#090d16]/95 p-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-[10px] uppercase tracking-[0.18em] text-amber-300/80">
@@ -379,7 +379,7 @@ export default function Stronghold3D({
 
       {/* 3. COMPACT RIGHT-SIDE FLOATING COMMAND DOCK (332px) */}
       {dockOpen && (
-        <aside className="fixed top-14 right-4 bottom-4 z-40 flex w-[332px] flex-col border border-amber-400/25 bg-[#090d16]/84 backdrop-blur-md">
+        <aside className="fixed top-14 right-4 bottom-4 z-40 flex w-[332px] flex-col border border-amber-400/25 bg-[#090d16]/95">
           <nav className="grid grid-cols-4 border-b border-slate-700/60 bg-[#0d121d]/90">
             {(
               [

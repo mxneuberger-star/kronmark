@@ -12728,5 +12728,36 @@ function makeCombatFixture(
   return g;
 }
 
+
+// ── QA P1-Fixes: Tag-1 Start-Ausrüstung & 2P-Koop Tag-1 ohne redundante Übergabe ──
+{
+  const gStarter = startGame(newGame(701, "foe", 36, "kronmark", { gameMode: "solo" }));
+  const h0 = gStarter.players[0].hero;
+  const ep0 = equipPreview(gStarter, 0);
+  const gAfterEp = equipItem(gStarter, 0);
+  check(
+    "QA P1.1 Tag-1 Start-Ausrüstung: >=1 angelegt + >=1 im Rucksack mit Grün/Rot-Delta in equipPreview()",
+    Object.keys(h0.worn).length >= 1 &&
+      h0.bag.length >= 1 &&
+      ep0 != null &&
+      ep0.delta.defense > 0 &&
+      ep0.delta.march < 0 &&
+      JSON.stringify(ep0.after) === JSON.stringify(computeHeroDerivedStats(gAfterEp.players[0].hero)),
+    JSON.stringify({ worn: h0.worn, bag: h0.bag, delta: ep0?.delta }),
+  );
+
+  const gCoopStart = startGame(newGame(702, "foe", 36, "kronmark", { gameMode: "coop" }));
+  const gCoopTurn2 = endTurn(gCoopStart);
+  check(
+    "QA P1.4 2P-Koop Tag-1: startet direkt auf der Karte (kein redundantes Übergabe-Overlay), erst Zugwechsel zeigt handoff",
+    gCoopStart.coop === true &&
+      gCoopStart.mode === "map" &&
+      gCoopStart.turn === 0 &&
+      gCoopTurn2.mode === "handoff" &&
+      gCoopTurn2.turn === 1,
+    JSON.stringify({ startMode: gCoopStart.mode, startTurn: gCoopStart.turn, nextMode: gCoopTurn2.mode, nextTurn: gCoopTurn2.turn }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

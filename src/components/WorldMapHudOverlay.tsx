@@ -36,9 +36,9 @@ export const WorldMapHudOverlay = memo(function WorldMapHudOverlay({
       {/* Pass 19: Collapsible Turn-Start Priority Strip (max 4 clickable items) */}
       {alerts.length > 0 && (
         <div
-          className="fixed left-1/2 top-14 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] shadow-lg backdrop-blur-md"
+          className="fixed left-1/2 top-14 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] shadow-lg"
           style={{
-            background: "rgba(10, 12, 18, 0.84)",
+            background: "rgba(9, 13, 22, 0.95)",
             borderColor: "rgba(196, 154, 69, 0.35)",
           }}
         >
@@ -87,9 +87,9 @@ export const WorldMapHudOverlay = memo(function WorldMapHudOverlay({
 
       {/* Pass 19: 4 Strategic World Map Lenses (F1-F4) */}
       <div
-        className="fixed bottom-12 left-3 z-30 flex items-center gap-1 rounded-md border p-1 text-[11px] shadow-lg backdrop-blur-md"
+        className="fixed bottom-12 left-3 z-30 flex items-center gap-1 rounded-md border p-1 text-[11px] shadow-lg"
         style={{
-          background: "rgba(10, 12, 18, 0.86)",
+          background: "rgba(9, 13, 22, 0.95)",
           borderColor: "rgba(148, 163, 184, 0.28)",
         }}
       >

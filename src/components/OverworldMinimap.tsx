@@ -92,7 +92,7 @@ export const OverworldMinimap = memo(function OverworldMinimap({
   };
 
   return (
-    <div className="relative overflow-hidden rounded-md border border-gold/45 bg-[#090d16]/90 p-1 shadow-[0_8px_28px_rgba(0,0,0,0.72)] backdrop-blur-md">
+    <div className="relative overflow-hidden rounded-md border border-gold/45 bg-[#090d16]/95 p-1 shadow-[0_8px_28px_rgba(0,0,0,0.72)]">
       <canvas
         ref={canvasRef}
         width={SIZE}

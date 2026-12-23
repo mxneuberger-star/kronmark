@@ -46,6 +46,7 @@ export interface OverworldHudProps {
   researchActionable: boolean;
   councilActionable: boolean;
   questActionable: boolean;
+  campaignPendingAct?: number | null;
   onCenterHero: () => void;
   onToggleFullscreen: () => void;
   onOpenMainMenu: () => void;
@@ -69,6 +70,7 @@ export const OverworldHud = memo(function OverworldHud({
   researchActionable,
   councilActionable,
   questActionable,
+  campaignPendingAct,
   onCenterHero,
   onToggleFullscreen,
   onOpenMainMenu,
@@ -100,7 +102,7 @@ export const OverworldHud = memo(function OverworldHud({
     { id: "research", label: "Forschung", Icon: FlaskConical, badge: researchActionable, onClick: onOpenResearch },
     { id: "council", label: "Kronrat", Icon: Crown, badge: councilActionable, onClick: onOpenCouncil },
     { id: "realm", label: "Reich", Icon: Landmark, badge: false, onClick: onOpenRealm },
-    { id: "quest", label: "Quest", Icon: ScrollText, badge: questActionable, onClick: onOpenQuest },
+    { id: "quest", label: "Kampagne", Icon: ScrollText, badge: questActionable, pendingAct: campaignPendingAct ?? null, onClick: onOpenQuest },
   ];
 
   const stances: Array<{ id: HeroStance; label: string; Icon: typeof Shield }> = [
@@ -114,7 +116,7 @@ export const OverworldHud = memo(function OverworldHud({
       {/* ANCHOR 1: Slim 44px Top Bar */}
       <header
         data-hud-anchor="top"
-        className="pointer-events-auto fixed inset-x-0 top-0 flex h-11 items-center justify-between border-b border-gold/25 bg-[#090d16]/82 px-3.5 text-xs text-parchment shadow-[0_6px_24px_rgba(0,0,0,0.55)] backdrop-blur-md"
+        className="pointer-events-auto fixed inset-x-0 top-0 flex h-11 items-center justify-between border-b border-gold/25 bg-[#090d16]/95 px-3.5 text-xs text-parchment shadow-[0_6px_24px_rgba(0,0,0,0.55)]"
       >
         {/* Left: Realm & Date + Weather SVG */}
         <div className="flex items-center gap-3">
@@ -219,7 +221,7 @@ export const OverworldHud = memo(function OverworldHud({
         data-hud-anchor="bottom-left"
         className="pointer-events-auto fixed bottom-3 left-3 flex items-end gap-2.5"
       >
-        <div className="w-[258px] rounded-md border border-gold/35 bg-[#090d16]/86 p-2.5 text-parchment shadow-[0_10px_30px_rgba(0,0,0,0.7)] backdrop-blur-md">
+        <div className="w-[258px] rounded-md border border-gold/35 bg-[#090d16]/95 p-2.5 text-parchment shadow-[0_10px_30px_rgba(0,0,0,0.7)]">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -289,20 +291,28 @@ export const OverworldHud = memo(function OverworldHud({
         data-hud-anchor="bottom-right"
         className="pointer-events-auto fixed right-3 bottom-3 flex items-center gap-2"
       >
-        <div className="flex items-center gap-1 rounded-md border border-gold/30 bg-[#090d16]/86 p-1 shadow-[0_10px_30px_rgba(0,0,0,0.7)] backdrop-blur-md">
-          {navButtons.map(({ id, label, Icon, badge, onClick }) => (
+        <div className="flex items-center gap-1 rounded-md border border-gold/30 bg-[#090d16]/95 p-1 shadow-[0_10px_30px_rgba(0,0,0,0.7)]">
+          {navButtons.map(({ id, label, Icon, badge, pendingAct, onClick }) => (
             <button
               key={id}
               type="button"
               onClick={onClick}
               className="relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[10px] font-medium text-parchment/85 transition hover:bg-white/8 hover:text-gold"
             >
-              {badge && (
+              {pendingAct != null ? (
+                <span
+                  data-campaign-badge="pending"
+                  className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#090d16] bg-amber-400 px-1 text-[9px] font-bold text-[#090d16] shadow-[0_0_8px_rgba(245,158,11,0.85)]"
+                  title={`Kampagnen-Entscheidung Akt ${pendingAct} offen`}
+                >
+                  {pendingAct}
+                </span>
+              ) : badge ? (
                 <span
                   className="absolute top-1 right-1.5 h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"
                   aria-hidden
                 />
-              )}
+              ) : null}
               <Icon className="size-4 text-gold/90" aria-hidden />
               <span>{label}</span>
             </button>
