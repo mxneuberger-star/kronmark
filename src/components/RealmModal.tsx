@@ -80,7 +80,7 @@ export const RealmModal = memo(function RealmModal({
             gems: "Edelsteine",
           };
           return (
-            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm" onClick={() => { onClose(); setEcoPickSlot(null); }}>
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-3" onClick={() => { onClose(); setEcoPickSlot(null); }}>
               <div
                 className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]"
                 onClick={(e) => e.stopPropagation()}

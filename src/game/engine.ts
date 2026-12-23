@@ -9782,16 +9782,33 @@ function actLord(g: Game): number {
     );
   }
 
-  // Transparente Wochen-Rekrutierung im Lager (nur aus eigenem Goldpool, kein Gratis-Spawn)
+  // Transparente Wochen-Rekrutierung (nur aus eigenem Goldpool, kein Gratis-Spawn; im Lager günstiger als Feldsöldner)
   const atCamp = Math.abs(lord.x - lord.campX) + Math.abs(lord.y - lord.campY) <= 2;
-  if (!g.coop && g.day > 1 && (g.day - 1) % 7 === 0 && atCamp && lord.gold >= 180) {
-    const buyWolves = Math.min(4, Math.floor(lord.gold / 90));
-    if (buyWolves > 0) {
-      lord.gold -= buyWolves * 60;
-      const existing = lord.army.find((st) => st.unitId === "wolf");
-      if (existing) existing.count += buyWolves;
-      else lord.army.push({ unitId: "wolf", count: buyWolves });
-      pushLog(g, `${lord.name} verstärkt sich im Lager (+${buyWolves} Wölfe aus eigenem Gold).`);
+  const hasOutpost = heldMines > 0 || g.towns.some((t) => t.lordHold);
+  if (!g.coop && g.day > 1 && (g.day - 1) % 7 === 0 && lord.gold >= 180) {
+    const wolfCost = atCamp || hasOutpost ? 60 : 75;
+    const banditCost = atCamp || hasOutpost ? 90 : 110;
+    const buyBandits = Math.min(2, Math.floor((lord.gold * 0.45) / banditCost));
+    const remGold = lord.gold - buyBandits * banditCost;
+    const buyWolves = Math.min(5, Math.floor((remGold * 0.75) / wolfCost));
+    const spent = buyBandits * banditCost + buyWolves * wolfCost;
+    if (buyWolves + buyBandits > 0 && spent <= lord.gold) {
+      lord.gold -= spent;
+      if (buyWolves > 0) {
+        const existingW = lord.army.find((st) => st.unitId === "wolf");
+        if (existingW) existingW.count += buyWolves;
+        else lord.army.push({ unitId: "wolf", count: buyWolves });
+      }
+      if (buyBandits > 0) {
+        const existingB = lord.army.find((st) => st.unitId === "bandit");
+        if (existingB) existingB.count += buyBandits;
+        else lord.army.push({ unitId: "bandit", count: buyBandits });
+      }
+      const where = atCamp ? "im Lager" : hasOutpost ? "an seinen Stützpunkten" : "im Feld";
+      const parts: string[] = [];
+      if (buyWolves > 0) parts.push(`+${buyWolves} Wölfe`);
+      if (buyBandits > 0) parts.push(`+${buyBandits} Banditen`);
+      pushLog(g, `${lord.name} verstärkt sich ${where} (${parts.join(", ")} für ${spent} Gold).`);
     }
   }
 
@@ -9822,7 +9839,7 @@ function actLord(g: Game): number {
     const foe = g.players[preyIdx].hero;
     const distFoe = manhattan(lord, foe);
     const truceActive = preyIdx === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
-    if (!truceActive && distFoe === 1 && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 0.9) {
+    if (!truceActive && distFoe === 1 && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 1.05) {
       const ap = Math.max(1, power(lord.army));
       const dp = Math.max(1, power(foe.army));
       if (ap >= dp) {
@@ -9870,6 +9887,45 @@ function actLord(g: Game): number {
         continue;
       }
       if (heroAt(g, step.x, step.y) != null) break;
+      const stepTown = townAt(g, step.x, step.y);
+      if (stepTown && !stepTown.lordHold && isLordHostileTo(lord, stepTown.owner)) {
+        const townTruce = stepTown.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+        if (townTruce) break;
+        const defenders = (stepTown.garrison ?? []).filter((st) => st.count > 0);
+        const wallMul = stepTown.buildings.length >= 2 ? 1.15 : 1;
+        const garPow = power(defenders) * wallMul;
+        const lordPow = Math.max(1, power(lord.army));
+        if (lordPow < garPow) break;
+        if (garPow > 0) {
+          lord.army = thin(lord.army, Math.max(0.55, 1 - (garPow / lordPow) * 0.45));
+          if (lord.army.length === 0) {
+            lord.alive = false;
+            pushLog(g, `Die Garnison von ${stepTown.name} reibt ${lord.name} auf.`);
+            pushCalderReaction(g, "defeat", { x: step.x, y: step.y });
+            break;
+          }
+        }
+        lord.mp -= price;
+        lord.x = step.x;
+        lord.y = step.y;
+        moved = true;
+        stepTown.garrison = [];
+        stepTown.lordHold = true;
+        lord.gold = (lord.gold ?? 0) + 220;
+        syncSupplyRoutes(g);
+        pruneInvalidTradeRoutes(g);
+        syncCoopCapitalCountdown(g, false);
+        recordFactionMemory(g, "calder", "convoy_raided");
+        pushLog(g, `${lord.name} besetzt ${stepTown.name}!`);
+        pushWorldTicker(g, {
+          day: g.day,
+          category: "calder",
+          speaker: lord.name,
+          text: `${stepTown.name} fällt unter die Eisenmark-Besatzung!`,
+          targetPos: { x: stepTown.x, y: stepTown.y },
+        });
+        continue;
+      }
       lord.mp -= price;
       lord.x = step.x;
       lord.y = step.y;
@@ -9908,6 +9964,60 @@ function actLord(g: Game): number {
           mine.lordHold = false;
           syncSupplyRoutes(g);
           pushLog(g, `${lord.name} sichert ${labelRes(mine.resource)} für ${g.players[friend].name}.`);
+        }
+      }
+    }
+  }
+  // P0.1: Belagerungs-Auflösung aus direkter Nachbarschaft (lordField blockt Stadt-Felder im Routing)
+  if (lord.alive && aiState.intent === "siege" && aiState.targetId?.startsWith("town:")) {
+    const tid = Number(aiState.targetId.slice(5));
+    const siegeTown = g.towns.find((tw) => tw.id === tid);
+    if (
+      siegeTown &&
+      !siegeTown.lordHold &&
+      isLordHostileTo(lord, siegeTown.owner) &&
+      manhattan(lord, siegeTown) <= 1
+    ) {
+      const townTruce = siegeTown.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+      const heroDefending = g.players.some(
+        (pl, pi) =>
+          (pi === siegeTown.owner || g.coop) &&
+          pl.hero.army.some((st) => st.count > 0) &&
+          manhattan(pl.hero, siegeTown) <= 1,
+      );
+      const coopDoubleCapBlocked = Boolean(g.coop && g.coopCapitalCountdown != null);
+      if (!townTruce && !heroDefending && !coopDoubleCapBlocked) {
+        const defenders = (siegeTown.garrison ?? []).filter((st) => st.count > 0);
+        const wallMul = siegeTown.buildings.length >= 2 ? 1.15 : 1;
+        const garPow = Math.max(20, power(defenders)) * wallMul;
+        const lordPow = Math.max(1, power(lord.army));
+        if (lordPow >= garPow) {
+          if (garPow > 0) {
+            lord.army = thin(lord.army, Math.max(0.55, 1 - (garPow / lordPow) * 0.45));
+            if (lord.army.length === 0) {
+              lord.alive = false;
+              pushLog(g, `Die Garnison von ${siegeTown.name} reibt ${lord.name} auf.`);
+              pushCalderReaction(g, "defeat", { x: siegeTown.x, y: siegeTown.y });
+            }
+          }
+          if (lord.alive) {
+            siegeTown.garrison = [];
+            siegeTown.lordHold = true;
+            lord.gold = (lord.gold ?? 0) + 220;
+            syncSupplyRoutes(g);
+            pruneInvalidTradeRoutes(g);
+            syncCoopCapitalCountdown(g, false);
+            recordFactionMemory(g, "calder", "convoy_raided");
+            pushLog(g, `${lord.name} besetzt ${siegeTown.name}!`);
+            pushWorldTicker(g, {
+              day: g.day,
+              category: "calder",
+              speaker: lord.name,
+              text: `${siegeTown.name} fällt unter die Eisenmark-Besatzung!`,
+              targetPos: { x: siegeTown.x, y: siegeTown.y },
+            });
+            moved = true;
+          }
         }
       }
     }
@@ -16219,8 +16329,33 @@ function reconstructLordPath(
   goal: { x: number; y: number },
 ): Array<{ x: number; y: number }> {
   const { dist, prev, start, w, h } = field;
-  const key = goal.y * w + goal.x;
-  if (!dist.has(key) || key === start) return [];
+  let key = goal.y * w + goal.x;
+  if (!dist.has(key)) {
+    // Stadt-Felder sind in lordField maskiert: auf den nächsten erreichbaren Nachbarn routen
+    let bestKey = -1;
+    let bestDist = Infinity;
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const;
+    for (const [dx, dy] of dirs) {
+      const nx = goal.x + dx;
+      const ny = goal.y + dy;
+      if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+      const nk = ny * w + nx;
+      if (nk === start) return [];
+      const nd = dist.get(nk);
+      if (nd != null && nd < bestDist) {
+        bestDist = nd;
+        bestKey = nk;
+      }
+    }
+    if (bestKey < 0) return [];
+    key = bestKey;
+  }
+  if (key === start) return [];
   const rev: Array<{ x: number; y: number }> = [];
   let k = key;
   let guard = 0;
@@ -16352,7 +16487,15 @@ export function evaluateCommanderIntent(
 
   // 3. Belagerung (siege)
   for (const town of g.towns) {
+    if (town.lordHold) continue;
     if (town.owner == null || !hostileSides.includes(town.owner)) continue;
+    const guardedByStrongerHero = g.players.some(
+      (pl, pi) =>
+        (pi === town.owner || g.coop) &&
+        manhattan(pl.hero, town) <= 1 &&
+        power(pl.hero.army) >= myPower * 0.95,
+    );
+    if (guardedByStrongerHero) continue;
     const truceActive = town.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
     if (truceActive) continue;
     const mDist = manhattan(lord, town);

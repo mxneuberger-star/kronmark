@@ -55,7 +55,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
           ];
           const evolvableCount = hero.army.filter((s) => s.count > 0 && getStackProgression(s).canEvolve).length;
           return (
-            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm" onClick={() => onClose()}>
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-3" onClick={() => onClose()}>
               <div
                 className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]"
                 onClick={(e) => e.stopPropagation()}

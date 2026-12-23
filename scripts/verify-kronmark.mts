@@ -4957,9 +4957,13 @@ function totalHp(u: Combatant) {
       if (day === 30 && g.sevenSeals && g.sevenSeals.activeRifts.length > 0) {
         const openRift = g.sevenSeals.activeRifts.find((r) => !r.sealed);
         if (openRift) {
+          const prevX = g.players[0].hero.x;
+          const prevY = g.players[0].hero.y;
           g.players[0].hero.x = openRift.x;
           g.players[0].hero.y = openRift.y;
           g = sealPleromaRift(g, openRift.id);
+          g.players[0].hero.x = prevX;
+          g.players[0].hero.y = prevY;
         }
       }
       // Deterministisches Fuzzer-Gefecht an Tag 20 & 40 für preview() === strike() Parität
@@ -12756,6 +12760,61 @@ function makeCombatFixture(
       gCoopTurn2.mode === "handoff" &&
       gCoopTurn2.turn === 1,
     JSON.stringify({ startMode: gCoopStart.mode, startTurn: gCoopStart.turn, nextMode: gCoopTurn2.mode, nextTurn: gCoopTurn2.turn }),
+  );
+}
+
+// ── Phase 2 Meilenstein 1: Langzeittest-Regressionen (Calder Belagerung, Wochen-Verstärkung & 35-Tage-Stabilität) ──
+{
+  // P0.1: Calder Belagerungspfad & Besetzung (kein Freeze auf townMask) + Zielwechsel am Folgetag
+  let gSiegeAi = startGame(newGame(7, "foe", 84, "iron", { gameMode: "solo" }));
+  // P1-Held zieht auf Expedition, sodass seine Festung unbewacht ist und Calder sie realistisch belagern kann
+  gSiegeAi.players[1].hero.x = Math.max(2, gSiegeAi.players[1].hero.x - 10);
+  const startPow = power(gSiegeAi.lord!.army);
+  let lordCapturedTown = false;
+  let lordPositions = new Set<string>();
+  let saveOk = false;
+  for (let d = 1; d <= 35; d++) {
+    if (gSiegeAi.mode !== "map" || gSiegeAi.winner != null) break;
+    gSiegeAi = endTurn(gSiegeAi);
+    if (gSiegeAi.lord) lordPositions.add(`${gSiegeAi.lord.x},${gSiegeAi.lord.y}`);
+    if (gSiegeAi.towns.some((t) => Boolean(t.lordHold))) lordCapturedTown = true;
+    if (d === 15) {
+      const raw = serializeSave(gSiegeAi);
+      const parsed = deserializeSave(raw);
+      saveOk = Boolean(parsed && parsed.day === gSiegeAi.day && parsed.players[0].resources.gold === gSiegeAi.players[0].resources.gold);
+    }
+  }
+  const endPow = gSiegeAi.lord ? power(gSiegeAi.lord.army) : 0;
+  check(
+    "M1 P0.1 Calder Belagerung & Langzeit-Bewegung (35 Tage Eisern): kein Stadt-Freeze, besetzt Festung & bewegt sich aktiv",
+    lordCapturedTown && lordPositions.size >= 10 && gSiegeAi.day >= 35,
+    JSON.stringify({ lordCapturedTown, uniquePos: lordPositions.size, day: gSiegeAi.day }),
+  );
+  check(
+    "M1 P0.2 Solo-Calder transparente Wochen-Verstärkung im Feld (aus eigenem Goldpool): Armee wächst & Save/Reload Tag 15 intakt",
+    endPow > startPow && saveOk,
+    JSON.stringify({ startPow, endPow, saveOk }),
+  );
+
+  // 2P-Koop 35-Tage-Stabilität & Zugwechsel-Kette
+  let gCoop35 = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "coop" }));
+  let handoffs = 0;
+  let maxStepMs = 0;
+  for (let i = 0; i < 70 && gCoop35.day <= 35 && gCoop35.winner == null; i++) {
+    if (gCoop35.mode === "handoff") {
+      handoffs++;
+      gCoop35 = takeSeat(gCoop35);
+    }
+    const dayBefore = gCoop35.day;
+    const t0 = performance.now();
+    gCoop35 = endTurn(gCoop35);
+    const dt = performance.now() - t0;
+    if (gCoop35.day > dayBefore && dt > maxStepMs) maxStepMs = dt;
+  }
+  check(
+    "M1 2P-Koop 35-Tage-Langzeitlauf: 65+ Zugübergaben ohne Softlock & Tages-KI im Budget",
+    gCoop35.day >= 35 && handoffs >= 65 && maxStepMs <= 15,
+    JSON.stringify({ day: gCoop35.day, handoffs, maxStepMs: Number(maxStepMs.toFixed(2)) }),
   );
 }
 

@@ -67,7 +67,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-3"
       onClick={onClose}
     >
       <div

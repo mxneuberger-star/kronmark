@@ -45,7 +45,7 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4"
       onClick={onDismiss}
     >
       <div

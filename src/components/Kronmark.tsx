@@ -551,6 +551,7 @@ export function Kronmark() {
   const [heroSheetTab, setHeroSheetTab] = useState<"tree" | "gear">("tree");
   const [showWorldIntel, setShowWorldIntel] = useState(false);
   const [showCampaign, setShowCampaign] = useState(false);
+  const lastPromptedCampaignKeyRef = useRef<string | null>(null);
   const [relTab, setRelTab] = useState<"evo" | "forge">("evo");
   const [transTarget, setTransTarget] = useState<ArtId | "">("");
   const [transSac, setTransSac] = useState<ArtId | "">("");
@@ -968,6 +969,7 @@ export function Kronmark() {
         ui?: number;
         alpha?: number;
         soundOn?: boolean;
+        ambientOn?: boolean;
         volume?: number;
         uiSfx?: boolean;
         combatSfx?: boolean;
@@ -983,6 +985,7 @@ export function Kronmark() {
       if (saved.ui) setUiScale(saved.ui);
       if (saved.alpha) setPanelAlpha(saved.alpha);
       if (saved.soundOn != null) setSoundOn(saved.soundOn);
+      if (saved.ambientOn != null) setAmbientOn(saved.ambientOn);
       if (saved.volume != null) setVolume(saved.volume);
       if (saved.uiSfx != null) setUiSfx(saved.uiSfx);
       if (saved.combatSfx != null) setCombatSfx(saved.combatSfx);
@@ -1004,14 +1007,26 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth }),
+          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [menu, zoom, uiScale, panelAlpha, soundOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth]);
+  }, [menu, zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth]);
+
+  // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
+  useEffect(() => {
+    if (state.mode !== "map" || state.winner != null) return;
+    if (introOpen || showMainMenu || state.event || state.activeMapEvent || state.offer || state.lastCombatSummary) return;
+    const pendingAct = getCampaignState(state).pendingAct;
+    if (pendingAct == null) return;
+    const key = `${state.seed}:${pendingAct}`;
+    if (lastPromptedCampaignKeyRef.current === key) return;
+    lastPromptedCampaignKeyRef.current = key;
+    setShowCampaign(true);
+  }, [state.mode, state.winner, state.seed, state.day, state.campaign?.pendingAct, state.event, state.activeMapEvent, state.offer, state.lastCombatSummary, introOpen, showMainMenu]);
 
   useEffect(() => {
     if (state.mode === "victory") sfx("victory");
@@ -1499,7 +1514,7 @@ export function Kronmark() {
         {saveToast && (
         <div
           role="status"
-          className="fixed left-1/2 top-3 z-[90] -translate-x-1/2 border border-gold/75 bg-ink/95 px-4 py-2 text-xs text-parchment shadow-lg backdrop-blur"
+          className="fixed left-1/2 top-3 z-[90] -translate-x-1/2 border border-gold/75 bg-ink/95 px-4 py-2 text-xs text-parchment shadow-lg"
         >
           <span className="font-semibold text-gold">Speicherstand: </span>
           {saveToast}
@@ -1683,7 +1698,7 @@ export function Kronmark() {
           );
         })()}
         {reachToast && state.mode === "map" && (
-          <div className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl backdrop-blur-sm">
+          <div className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
             {reachToast}
           </div>
         )}
@@ -1756,7 +1771,7 @@ export function Kronmark() {
           const partnerRs = isCoop(state) ? getResearchState(state, state.turn === 0 ? 1 : 0) : null;
           const branches: TechBranch[] = ["economy", "warfare", "elemental"];
           return (
-            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm">
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3">
               <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
                   <div>
@@ -1933,7 +1948,7 @@ export function Kronmark() {
         )}
         {showMainMenu && (
           <div
-            className="fixed inset-0 z-[65] flex items-center justify-center bg-ink/85 p-4 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-ink/85 p-4"
             onClick={() => setShowMainMenu(false)}
           >
             <div
@@ -2356,6 +2371,7 @@ export function Kronmark() {
                       setPanelAlpha(0.94);
                       setSidebarWidth(320);
                       setSoundOn(true);
+                      setAmbientOn(true);
                       setVolume(0.7);
                       setUiSfx(true);
                       setCombatSfx(true);
@@ -2449,7 +2465,7 @@ export function Kronmark() {
           </Suspense>
         )}
         {state.activeMapEvent && MAP_EVENTS[state.activeMapEvent] && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4 backdrop-blur-xs">
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
             <div className="frame w-full max-w-lg p-5">
               <p className="text-xs uppercase tracking-[0.2em] text-gold">Ereignis unterwegs</p>
               <h2 className="mt-1 font-display text-2xl text-parchment">
@@ -2479,7 +2495,7 @@ export function Kronmark() {
           const merch = state.merchants?.find((m) => m.id === state.activeMerchantId);
           if (!merch) return null;
           return (
-            <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4 backdrop-blur-xs">
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
               <div className="frame max-h-full w-full max-w-xl overflow-auto p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
