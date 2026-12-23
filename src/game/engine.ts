@@ -632,6 +632,7 @@ export interface Player {
   exploredTier?: number;
   council?: CouncilTechId[];
   research?: ResearchState;
+  warChestSpent?: Partial<Record<WarChestActionId, number>>;
 }
 
 export interface Combatant {
@@ -852,6 +853,9 @@ export interface Game {
   truceUntilDay?: number;
   activeMapEvent?: MapEventId | null;
   resolvedMapEvents?: string[];
+  activeCrisisEvent?: CrisisEventId | null;
+  resolvedCrisisEvents?: string[];
+  crisisEventsTriggered?: number;
   eventSites?: MapEventSite[];
   merchants?: WanderingMerchant[];
   activeMerchantId?: string | null;
@@ -9340,6 +9344,10 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
     const ownedTowns = g.towns.filter((t) => t.owner === player).length;
     out.gold += Math.min(techB.townGoldBonusCap, ownedTowns * 150);
   }
+  if (g.day >= 15) {
+    const armyPow = power(hero.army);
+    if (armyPow > 120) out.gold -= Math.round((armyPow - 120) * 2.5);
+  }
   if (techB.dailyMineBonus > 0) {
     const hasMine = g.mines.some((m) => m.owner === player && !m.lordHold) ||
       g.towns.some((t) => t.owner === player && (t.buildings.includes("sawmill") || t.buildings.includes("foundry")));
@@ -10281,6 +10289,9 @@ export function endTurn(state: Game): Game {
   tickSevenSeals(g);
   tickCampaignChapter(g);
   emitDailyWorldRumors(g);
+  if (g.day >= 4 && g.day % 4 === 0 && g.winner == null && !g.event && !g.activeMapEvent && g.offer == null) {
+    maybeTriggerDailyCrisis(g);
+  }
   const aiElapsed = Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - aiT0);
   g.aiTelemetry = {
     lastDayMs: Number(aiElapsed.toFixed(3)),
@@ -12559,6 +12570,416 @@ export interface MapEventSite {
   y: number;
   eventId: MapEventId;
   visited?: boolean;
+}
+
+// ── Phase 2 M2: Dynamische Hochdruck-Krisen-Ereignisse & Late-Game Kriegskasse ──
+export type CrisisEventId =
+  | "blood_tax_ultimatum"
+  | "calder_convoy_ambush"
+  | "cursed_archon_gamble"
+  | "iron_legion_pact"
+  | "border_mutiny"
+  | "ash_omen_war_council";
+
+export interface CrisisEventChoice {
+  label: string;
+  hint: string;
+  baseGold?: number;
+  goldPerDay?: number;
+}
+
+export interface CrisisEventDef {
+  id: CrisisEventId;
+  title: string;
+  tagline: string;
+  text: string;
+  choices: readonly [CrisisEventChoice, CrisisEventChoice, CrisisEventChoice];
+}
+
+export const CRISIS_EVENTS: Record<CrisisEventId, CrisisEventDef> = {
+  blood_tax_ultimatum: {
+    id: "blood_tax_ultimatum",
+    title: "Blutsteuer-Ultimatum der Eisernen Kompanie",
+    tagline: "STRAẞENBLOCKADE · ERPRESSUNG",
+    text: "Schwarze Söldnerreiter versperren die Heerstraße. Ihr Hauptmann schleudert einen blutigen Fehdehandschuh vor dein Pferd: „Zahlt Tribut — oder eure Nachschublinien brennen bis auf die Knochen.“",
+    choices: [
+      { label: "Kriegskasse öffnen & Söldner brechen", hint: "+4 Ritter, +2 Angriff dauerhaft & +180 EP", baseGold: 450, goldPerDay: 45 },
+      { label: "Hinterhalt! Kein Kupfer für Blutsauger", hint: "−15 % Verluste im stärksten Trupp, aber +650 Gold Beute, +1 Angriff & +280 EP" },
+      { label: "Provinz-Zehnt eintreiben", hint: "−12 Ordnung in eigenen Städten, aber +450 Gold & +2 Marschpunkte" },
+    ],
+  },
+  calder_convoy_ambush: {
+    id: "calder_convoy_ambush",
+    title: "Calders Schwarzer Nachschubkonvoi",
+    tagline: "FRONT-CHANCE · HOCHRISIKO",
+    text: "Späher melden einen gepanzerten Munitionszug Fürst Calders in einer engen Schlucht. Du kannst dem Bastard die Kehle zudrücken — aber seine Leibwache ist bis an die Zähne bewaffnet.",
+    choices: [
+      { label: "Voller Sturmangriff auf die Schlucht", hint: "−20 % im stärksten Trupp, aber Calders Heer verliert 20 %, +4 Erz, +3 Kristalle & +320 EP" },
+      { label: "Sprengmeister & Söldner anheuern", hint: "Keine Verluste, Calders Heer verliert 15 %, +2 Edelsteine & +220 EP", baseGold: 550, goldPerDay: 50 },
+      { label: "Routen kartieren & Flanke sichern", hint: "+4 Marschpunkte sofort, +8 Mana & +1 Verteidigung dauerhaft" },
+    ],
+  },
+  cursed_archon_gamble: {
+    id: "cursed_archon_gamble",
+    title: "Verfluchtes Archonten-Siegel",
+    tagline: "OKKULTES WAGNISSPIEL",
+    text: "Unter einem geborstenen Schlachtfeld pulsiert ein lebender Okkult-Reaktor. Deine Psioniker knurren: „Wer hineingreift, wird zum Kriegsgott — oder verbrennt im eigenen Fleisch.“",
+    choices: [
+      { label: "Mit bloßer Hand zugreifen (Wagnis)", hint: "Erfolg: +3 Ang, +2 Vert, +10 Mana, +350 EP · Fehlschlag: −25 % stärkster Trupp & −500 Gold, aber +2 Ang" },
+      { label: "Bann-Schmiede finanzieren", hint: "Sichere Bindung: +2 Angriff, +2 Verteidigung dauerhaft & +250 EP", baseGold: 650, goldPerDay: 55 },
+      { label: "Reaktor sprengen & Schrott bergen", hint: "+450 Gold, +4 Erz & +120 EP, aber −4 Mana" },
+    ],
+  },
+  iron_legion_pact: {
+    id: "iron_legion_pact",
+    title: "Pakt der Verdammten Garde",
+    tagline: "ELITE-SÖLDNER · MACHTPROBE",
+    text: "Veteranen der zerschlagenen Kron-Garde lagern vor deinen Toren — Narben im Gesicht, Mordlust in den Augen. Sie kämpfen nicht für Ideale, nur für schweres Gold oder Blut.",
+    choices: [
+      { label: "Vollkontrakt unterzeichnen", hint: "+3 Ritter, +6 Armbrustschützen sofort ins Heer & +150 EP", baseGold: 850, goldPerDay: 65 },
+      { label: "Hauptmann im Zweikampf brechen", hint: "Kostet −6 Mana & −2 Marschpunkte, aber +4 Hellebardiere, +2 Angriff & +260 EP" },
+      { label: "Vom Hof jagen & Wegzoll kassieren", hint: "+400 Gold & +2 Holz, aber Calders Feldheer gewinnt +10 % Verstärkung" },
+    ],
+  },
+  border_mutiny: {
+    id: "border_mutiny",
+    title: "Meuterei in der Grenzmark",
+    tagline: "REBELLION · INNERER DRUCK",
+    text: "Die Steuereintreiber hängen an den Stadttoren. Veteranen und Bauern fordern Sold, Brot oder deinen Kopf. Zögerst du, brennt die ganze Provinz.",
+    choices: [
+      { label: "Doppelten Sold & Kriegsprämie zahlen", hint: "+15 Ordnung in eigenen Städten, +4 Hellebardiere & +1 Verteidigung dauerhaft", baseGold: 600, goldPerDay: 50 },
+      { label: "Exempel statuieren — Eisen & Feuer", hint: "−10 Ordnung in eigenen Städten, aber +2 Angriff dauerhaft, +550 Gold & +200 EP" },
+      { label: "Zwangsrekrutierung & Brotkorn", hint: "+8 Ordnung, +5 Bogenschützen & +120 EP", baseGold: 250, goldPerDay: 15 },
+    ],
+  },
+  ash_omen_war_council: {
+    id: "ash_omen_war_council",
+    title: "Blutmond-Kriegsrat",
+    tagline: "GROẞOFFENSIVE · ESKALATION",
+    text: "Ein roter Komet reißt den Himmel über der Kronmark auf. Deine Offiziere hämmern auf die Kriegskarte: „Entweder wir schlagen jetzt mit voller Wucht zu, oder Calder überrollt uns.“",
+    choices: [
+      { label: "Großoffensive ausrüsten", hint: "+5 Marschpunkte, +12 Mana, +2 Angriff dauerhaft & +220 EP", baseGold: 750, goldPerDay: 60 },
+      { label: "Bollwerke & Eisenwälle härten", hint: "Kostet 3 Holz & 3 Erz: +10 Ordnung, +2 Verteidigung dauerhaft & +220 EP" },
+      { label: "Okkulte Blut-Mobilmachung", hint: "−10 % im stärksten Trupp, aber +15 Mana, +4 Kristalle & +300 EP" },
+    ],
+  },
+};
+
+export const CRISIS_EVENT_IDS = Object.keys(CRISIS_EVENTS) as CrisisEventId[];
+
+export function crisisEventCost(id: CrisisEventId, choiceIndex: number, day: number): number {
+  const ch = CRISIS_EVENTS[id]?.choices[choiceIndex];
+  if (!ch || !ch.baseGold) return 0;
+  return ch.baseGold + Math.max(0, day) * (ch.goldPerDay ?? 0);
+}
+
+function maybeTriggerDailyCrisis(g: Game): void {
+  const count = g.crisisEventsTriggered ?? 0;
+  const lastTag = g.resolvedCrisisEvents?.[g.resolvedCrisisEvents.length - 1]?.split("@")[0];
+  let pickIdx = Math.abs(g.seed + g.day * 11 + count * 5) % CRISIS_EVENT_IDS.length;
+  if (CRISIS_EVENT_IDS[pickIdx] === lastTag) pickIdx = (pickIdx + 1) % CRISIS_EVENT_IDS.length;
+  const pick = CRISIS_EVENT_IDS[pickIdx];
+  g.activeCrisisEvent = pick;
+  g.crisisEventsTriggered = count + 1;
+  pushLog(g, `Krisen-Ereignis: ${CRISIS_EVENTS[pick].title}.`);
+}
+
+export function triggerCrisisEvent(state: Game, eventId?: CrisisEventId): Game {
+  const g = cloneGame(state);
+  const pick = eventId ?? CRISIS_EVENT_IDS[Math.abs(g.seed + g.day * 11 + (g.crisisEventsTriggered ?? 0) * 5) % CRISIS_EVENT_IDS.length];
+  g.activeCrisisEvent = pick;
+  g.crisisEventsTriggered = (g.crisisEventsTriggered ?? 0) + 1;
+  pushLog(g, `Krisen-Ereignis: ${CRISIS_EVENTS[pick].title}.`);
+  return g;
+}
+
+function scaleArmyCounts(army: Stack[], pctLoss: number): number {
+  let lost = 0;
+  let best: Stack | null = null;
+  for (const st of army) {
+    if (st.count > 1 && (!best || st.count > best.count)) best = st;
+  }
+  if (!best) return 0;
+  const d = Math.max(1, Math.min(best.count - 1, Math.round(best.count * pctLoss)));
+  best.count -= d;
+  lost += d;
+  return lost;
+}
+
+function damageCalderArmy(g: Game, pctLoss: number): number {
+  if (!g.lord?.alive) return 0;
+  let lost = 0;
+  for (const st of g.lord.army) {
+    if (st.count <= 1) continue;
+    const d = Math.max(1, Math.min(st.count - 1, Math.round(st.count * pctLoss)));
+    st.count -= d;
+    lost += d;
+  }
+  return lost;
+}
+
+function shiftPlayerOrder(g: Game, side: 0 | 1, delta: number): void {
+  for (const t of g.towns) {
+    if (t.owner !== side) continue;
+    const eco = ensureTownEconomy(t);
+    eco.order = Math.max(-100, Math.min(100, eco.order + delta));
+  }
+}
+
+export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
+  const id = state.activeCrisisEvent;
+  if (!id) return state;
+  const def = CRISIS_EVENTS[id];
+  if (!def || choiceIndex < 0 || choiceIndex >= def.choices.length) return state;
+  const g = cloneGame(state);
+  const side = g.turn;
+  const p = g.players[side];
+  const h = p.hero;
+  const r = p.resources;
+  const addArmy = (uid: UnitId, cnt: number) => {
+    const st = h.army.find((s) => s.unitId === uid);
+    if (st) st.count += cnt;
+    else h.army.push({ unitId: uid, count: cnt });
+  };
+  const goldCost = crisisEventCost(id, choiceIndex, g.day);
+  if (goldCost > 0) {
+    if (r.gold < goldCost) return noted(state, `Benötigt ${goldCost} Gold.`);
+    r.gold -= goldCost;
+  }
+  if (id === "blood_tax_ultimatum") {
+    if (choiceIndex === 0) { addArmy("rider", 4); h.attack += 2; h.xp += 180; }
+    else if (choiceIndex === 1) { scaleArmyCounts(h.army, 0.15); r.gold += 650; h.attack += 1; h.xp += 280; }
+    else { shiftPlayerOrder(g, side, -12); r.gold += 450; h.mp += 2; }
+  } else if (id === "calder_convoy_ambush") {
+    if (choiceIndex === 0) { scaleArmyCounts(h.army, 0.2); damageCalderArmy(g, 0.2); r.ore += 4; r.crystal += 3; h.xp += 320; }
+    else if (choiceIndex === 1) { damageCalderArmy(g, 0.15); r.gems += 2; h.xp += 220; }
+    else { h.mp += 4; h.mana = (h.mana ?? 0) + 8; h.defense += 1; }
+  } else if (id === "cursed_archon_gamble") {
+    if (choiceIndex === 0) {
+      const won = Math.abs(g.seed + g.day * 13 + h.x * 3 + h.y) % 2 === 0;
+      if (won) { h.attack += 3; h.defense += 2; h.mana = (h.mana ?? 0) + 10; h.xp += 350; }
+      else { scaleArmyCounts(h.army, 0.25); r.gold = Math.max(0, r.gold - 500); h.attack += 2; h.xp += 120; }
+    } else if (choiceIndex === 1) { h.attack += 2; h.defense += 2; h.xp += 250; }
+    else { r.gold += 450; r.ore += 4; h.xp += 120; h.mana = Math.max(0, (h.mana ?? 0) - 4); }
+  } else if (id === "iron_legion_pact") {
+    if (choiceIndex === 0) { addArmy("rider", 3); addArmy("bow", 6); h.xp += 150; }
+    else if (choiceIndex === 1) {
+      if ((h.mana ?? 0) < 6) return noted(state, "Benötigt 6 Mana für den Zweikampf.");
+      h.mana = (h.mana ?? 0) - 6;
+      h.mp = Math.max(0, h.mp - 2);
+      addArmy("pike", 4); h.attack += 2; h.xp += 260;
+    } else {
+      r.gold += 400; r.wood += 2;
+      if (g.lord?.alive) {
+        for (const st of g.lord.army) st.count += Math.max(1, Math.round(st.count * 0.1));
+      }
+    }
+  } else if (id === "border_mutiny") {
+    if (choiceIndex === 0) { shiftPlayerOrder(g, side, 15); addArmy("pike", 4); h.defense += 1; }
+    else if (choiceIndex === 1) { shiftPlayerOrder(g, side, -10); h.attack += 2; r.gold += 550; h.xp += 200; }
+    else { shiftPlayerOrder(g, side, 8); addArmy("bow", 5); h.xp += 120; }
+  } else if (id === "ash_omen_war_council") {
+    if (choiceIndex === 0) { h.mp += 5; h.mana = (h.mana ?? 0) + 12; h.attack += 2; h.xp += 220; }
+    else if (choiceIndex === 1) {
+      if (r.wood < 3 || r.ore < 3) return noted(state, "Benötigt 3 Holz und 3 Erz.");
+      r.wood -= 3; r.ore -= 3; shiftPlayerOrder(g, side, 10); h.defense += 2; h.xp += 220;
+    } else { scaleArmyCounts(h.army, 0.1); h.mana = (h.mana ?? 0) + 15; r.crystal += 4; h.xp += 300; }
+  }
+  g.activeCrisisEvent = null;
+  g.resolvedCrisisEvents = [...(g.resolvedCrisisEvents ?? []), `${id}@${g.day}`].slice(-60);
+  pushLog(g, `${def.title}: ${def.choices[choiceIndex].label}.`);
+  return g;
+}
+
+export interface CrisisEventPreviewResult {
+  allowed: boolean;
+  reasonDe: string | null;
+  goldCost: number;
+  goldDelta: number;
+  attackDelta: number;
+  defenseDelta: number;
+  manaDelta: number;
+  mpDelta: number;
+  xpDelta: number;
+  armyCountDelta: number;
+  calderArmyDelta: number;
+  summaryDe: string;
+}
+
+export function crisisEventPreview(state: Game, choiceIndex: number): CrisisEventPreviewResult | null {
+  const id = state.activeCrisisEvent;
+  if (!id || !CRISIS_EVENTS[id]) return null;
+  const goldCost = crisisEventCost(id, choiceIndex, state.day);
+  const after = resolveCrisisEvent(state, choiceIndex);
+  const allowed = after.activeCrisisEvent === null;
+  const pb = state.players[state.turn];
+  const pa = after.players[state.turn];
+  const armyCnt = (a: Stack[]) => a.reduce((s, x) => s + x.count, 0);
+  const calderBefore = state.lord?.alive ? armyCnt(state.lord.army) : 0;
+  const calderAfter = after.lord?.alive ? armyCnt(after.lord.army) : 0;
+  const goldDelta = pa.resources.gold - pb.resources.gold;
+  const attackDelta = pa.hero.attack - pb.hero.attack;
+  const defenseDelta = pa.hero.defense - pb.hero.defense;
+  const manaDelta = (pa.hero.mana ?? 0) - (pb.hero.mana ?? 0);
+  const mpDelta = pa.hero.mp - pb.hero.mp;
+  const xpDelta = pa.hero.xp - pb.hero.xp;
+  const armyCountDelta = armyCnt(pa.hero.army) - armyCnt(pb.hero.army);
+  const calderArmyDelta = calderAfter - calderBefore;
+  const parts: string[] = [];
+  if (goldDelta !== 0) parts.push(`${goldDelta > 0 ? "+" : ""}${goldDelta} G`);
+  if (armyCountDelta !== 0) parts.push(`${armyCountDelta > 0 ? "+" : ""}${armyCountDelta} Truppen`);
+  if (calderArmyDelta !== 0) parts.push(`Calder ${calderArmyDelta > 0 ? "+" : ""}${calderArmyDelta}`);
+  if (attackDelta !== 0) parts.push(`+${attackDelta} Ang`);
+  if (defenseDelta !== 0) parts.push(`+${defenseDelta} Vert`);
+  if (mpDelta !== 0) parts.push(`${mpDelta > 0 ? "+" : ""}${mpDelta} MP`);
+  if (manaDelta !== 0) parts.push(`${manaDelta > 0 ? "+" : ""}${manaDelta} Mana`);
+  if (xpDelta !== 0) parts.push(`+${xpDelta} EP`);
+  return {
+    allowed,
+    reasonDe: allowed ? null : after.note,
+    goldCost,
+    goldDelta,
+    attackDelta,
+    defenseDelta,
+    manaDelta,
+    mpDelta,
+    xpDelta,
+    armyCountDelta,
+    calderArmyDelta,
+    summaryDe: allowed ? (parts.join(" · ") || "Ausführen") : after.note,
+  };
+}
+
+export type WarChestActionId = "elite_garde" | "war_arsenal" | "bounty_strike";
+
+export interface WarChestDef {
+  id: WarChestActionId;
+  title: string;
+  desc: string;
+  baseGold: number;
+  stepGold: number;
+  maxUses: number;
+}
+
+export const WAR_CHEST_ACTIONS: Record<WarChestActionId, WarChestDef> = {
+  elite_garde: {
+    id: "elite_garde",
+    title: "Eiserne Garde ausheben",
+    desc: "+3 Ritter & +6 Hellebardiere sofort ins Heldenheer + 150 EP.",
+    baseGold: 1500,
+    stepGold: 750,
+    maxUses: 8,
+  },
+  war_arsenal: {
+    id: "war_arsenal",
+    title: "Kriegsarsenal & Runen-Härtung",
+    desc: "+2 Angriff & +2 Verteidigung dauerhaft für deinen Helden + 10 Mana.",
+    baseGold: 2200,
+    stepGold: 1100,
+    maxUses: 6,
+  },
+  bounty_strike: {
+    id: "bounty_strike",
+    title: "Kopfgeld & Sabotage gegen Calder",
+    desc: "Calders Feldheer verliert 15 % Truppen, +10 Ordnung in Städten & +3 Marschpunkte.",
+    baseGold: 2800,
+    stepGold: 1200,
+    maxUses: 6,
+  },
+};
+
+export const WAR_CHEST_IDS = Object.keys(WAR_CHEST_ACTIONS) as WarChestActionId[];
+
+export function warChestCost(state: Game, actionId: WarChestActionId, side: 0 | 1 = state.turn): number {
+  const def = WAR_CHEST_ACTIONS[actionId];
+  const uses = state.players[side].warChestSpent?.[actionId] ?? 0;
+  return def.baseGold + uses * def.stepGold;
+}
+
+export function spendWarChest(state: Game, actionId: WarChestActionId): Game {
+  if ((state.mode !== "map" && state.mode !== "town") || state.winner != null) return state;
+  const def = WAR_CHEST_ACTIONS[actionId];
+  const side = state.turn;
+  const uses = state.players[side].warChestSpent?.[actionId] ?? 0;
+  if (uses >= def.maxUses) return noted(state, `${def.title}: Maximum (${def.maxUses}/${def.maxUses}) erreicht.`);
+  if (actionId === "bounty_strike" && !state.lord?.alive) {
+    return noted(state, "Fürst Calder ist bereits gefallen.");
+  }
+  const cost = warChestCost(state, actionId, side);
+  if (state.players[side].resources.gold < cost) {
+    return noted(state, `Benötigt ${cost} Gold für ${def.title}.`);
+  }
+  const g = cloneGame(state);
+  const p = g.players[side];
+  const h = p.hero;
+  p.resources.gold -= cost;
+  p.warChestSpent = { ...(p.warChestSpent ?? {}), [actionId]: uses + 1 };
+  if (actionId === "elite_garde") {
+    const add = (uid: UnitId, cnt: number) => {
+      const st = h.army.find((s) => s.unitId === uid);
+      if (st) st.count += cnt;
+      else h.army.push({ unitId: uid, count: cnt });
+    };
+    add("rider", 3);
+    add("pike", 6);
+    h.xp += 150;
+  } else if (actionId === "war_arsenal") {
+    h.attack += 2;
+    h.defense += 2;
+    h.mana = (h.mana ?? 0) + 10;
+  } else if (actionId === "bounty_strike") {
+    damageCalderArmy(g, 0.15);
+    shiftPlayerOrder(g, side, 10);
+    h.mp += 3;
+  }
+  g.note = `Kriegskasse: ${def.title} (−${cost} Gold).`;
+  pushLog(g, `Kriegskasse (${p.name}): ${def.title} (−${cost} Gold).`);
+  return g;
+}
+
+export interface WarChestPreviewResult {
+  allowed: boolean;
+  reasonDe: string | null;
+  goldCost: number;
+  uses: number;
+  maxUses: number;
+  goldAfter: number;
+  attackDelta: number;
+  defenseDelta: number;
+  armyCountDelta: number;
+  calderArmyDelta: number;
+  mpDelta: number;
+  manaDelta: number;
+  xpDelta: number;
+}
+
+export function warChestPreview(state: Game, actionId: WarChestActionId): WarChestPreviewResult {
+  const def = WAR_CHEST_ACTIONS[actionId];
+  const side = state.turn;
+  const uses = state.players[side].warChestSpent?.[actionId] ?? 0;
+  const goldCost = warChestCost(state, actionId, side);
+  const after = spendWarChest(state, actionId);
+  const pb = state.players[side];
+  const pa = after.players[side];
+  const allowed = (pa.warChestSpent?.[actionId] ?? 0) === uses + 1;
+  const armyCnt = (a: Stack[]) => a.reduce((s, x) => s + x.count, 0);
+  const calderBefore = state.lord?.alive ? armyCnt(state.lord.army) : 0;
+  const calderAfter = after.lord?.alive ? armyCnt(after.lord.army) : 0;
+  return {
+    allowed,
+    reasonDe: allowed ? null : after.note,
+    goldCost,
+    uses,
+    maxUses: def.maxUses,
+    goldAfter: pa.resources.gold,
+    attackDelta: pa.hero.attack - pb.hero.attack,
+    defenseDelta: pa.hero.defense - pb.hero.defense,
+    armyCountDelta: armyCnt(pa.hero.army) - armyCnt(pb.hero.army),
+    calderArmyDelta: calderAfter - calderBefore,
+    mpDelta: pa.hero.mp - pb.hero.mp,
+    manaDelta: (pa.hero.mana ?? 0) - (pb.hero.mana ?? 0),
+    xpDelta: pa.hero.xp - pb.hero.xp,
+  };
 }
 
 // ── Pass 10: Aktive Einheiten-Fähigkeiten im Kampf (mit exakter Vorschau-Parität) ──

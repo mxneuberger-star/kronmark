@@ -30,7 +30,11 @@ import {
   setTradeDiplomacy,
   setTradeRouteEscort,
   startSlotBuild,
+  spendWarChest,
   tradeMarketGood,
+  WAR_CHEST_ACTIONS,
+  WAR_CHEST_IDS,
+  warChestPreview,
   type Game,
 } from "@/game/engine";
 import type { SoundKind } from "@/game/sound";
@@ -48,7 +52,7 @@ export const RealmModal = memo(function RealmModal({
   onReplaceGame,
   sfx,
 }: RealmModalProps) {
-  const [ecoTab, setEcoTab] = useState<"fortress" | "edicts" | "trade" | "market">("fortress");
+  const [ecoTab, setEcoTab] = useState<"fortress" | "edicts" | "trade" | "market" | "warchest">("fortress");
   const [ecoTownId, setEcoTownId] = useState<number | null>(null);
   const [ecoPickSlot, setEcoPickSlot] = useState<number | null>(null);
   const [routeTargetTownId, setRouteTargetTownId] = useState<number | null>(null);
@@ -105,6 +109,12 @@ export const RealmModal = memo(function RealmModal({
                     >
                       Handel &amp; Markt ({routes.length})
                     </button>
+                    <button
+                      className={`btn btn-tiny ${ecoTab === "warchest" ? "btn-primary" : ""}`}
+                      onClick={() => { setEcoTab("warchest"); }}
+                    >
+                      Kriegskasse ({state.players[state.turn].resources.gold}G)
+                    </button>
                     <button className="btn btn-tiny" onClick={() => { onClose(); setEcoPickSlot(null); }}>
                       Schließen [W]
                     </button>
@@ -125,7 +135,68 @@ export const RealmModal = memo(function RealmModal({
                   </div>
                 )}
 
-                {!activeTown || !eco || !sum ? (
+                {ecoTab === "warchest" ? (
+                  <div className="mt-3 flex flex-col gap-3">
+                    <div className="km-eco-panel flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        <strong className="text-gold">Kriegskasse &amp; Spätspiel-Offensive</strong>
+                        <p className="text-[11px] text-muted">
+                          Skalierende Großinvestitionen für volle Schatzkammern — 100 % exakte Vorschau.
+                        </p>
+                      </div>
+                      <span className="font-display text-sm text-gold">
+                        Schatzkammer: {state.players[state.turn].resources.gold} Gold
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                      {WAR_CHEST_IDS.map((wid) => {
+                        const def = WAR_CHEST_ACTIONS[wid];
+                        const pv = warChestPreview(state, wid);
+                        return (
+                          <div key={wid} className="km-eco-slot flex flex-col justify-between gap-2 p-3">
+                            <div>
+                              <div className="flex items-center justify-between gap-1">
+                                <strong className="font-display text-sm text-parchment">{def.title}</strong>
+                                <span className="text-[11px] text-muted">{pv.uses}/{pv.maxUses}</span>
+                              </div>
+                              <p className="mt-1 text-xs text-muted">{def.desc}</p>
+                              <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
+                                <span className="rounded bg-black/50 px-1.5 py-0.5 font-semibold text-gold">
+                                  Kosten: {pv.goldCost} Gold
+                                </span>
+                                {pv.armyCountDelta > 0 && (
+                                  <span className="rounded bg-black/50 px-1.5 py-0.5 text-emerald-300">
+                                    +{pv.armyCountDelta} Truppen
+                                  </span>
+                                )}
+                                {pv.attackDelta > 0 && (
+                                  <span className="rounded bg-black/50 px-1.5 py-0.5 text-emerald-300">
+                                    +{pv.attackDelta} Ang / +{pv.defenseDelta} Vert
+                                  </span>
+                                )}
+                                {pv.calderArmyDelta < 0 && (
+                                  <span className="rounded bg-black/50 px-1.5 py-0.5 text-amber-300">
+                                    Calder {pv.calderArmyDelta} Truppen
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              className="btn btn-tiny btn-primary w-full"
+                              disabled={!pv.allowed}
+                              onClick={() => {
+                                sfx("gold");
+                                onReplaceGame(spendWarChest(state, wid));
+                              }}
+                            >
+                              {pv.allowed ? `Freigeben (−${pv.goldCost}G)` : (pv.reasonDe ?? "Nicht verfügbar")}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : !activeTown || !eco || !sum ? (
                   <div className="p-4 text-sm text-muted">Du kontrollierst derzeit keine Festung.</div>
                 ) : ecoTab === "fortress" ? (
                   <div className="mt-3 flex flex-col gap-3">

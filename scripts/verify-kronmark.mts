@@ -146,6 +146,15 @@ import {
   UNIT_BRANCHES,
   chooseUnitBranch,
   unitHealth,
+  CRISIS_EVENTS,
+  CRISIS_EVENT_IDS,
+  crisisEventPreview,
+  triggerCrisisEvent,
+  resolveCrisisEvent,
+  WAR_CHEST_IDS,
+  warChestCost,
+  warChestPreview,
+  spendWarChest,
   MAP_EVENTS,
   PLAYABLE_FACTIONS,
   HERO_ORIGINS,
@@ -12815,6 +12824,89 @@ function makeCombatFixture(
     "M1 2P-Koop 35-Tage-Langzeitlauf: 65+ Zugübergaben ohne Softlock & Tages-KI im Budget",
     gCoop35.day >= 35 && handoffs >= 65 && maxStepMs <= 15,
     JSON.stringify({ day: gCoop35.day, handoffs, maxStepMs: Number(maxStepMs.toFixed(2)) }),
+  );
+}
+
+
+// ── Phase 2 M2: Dynamische Krisen-Ereignisse & Kriegskasse (Late-Game Goldsinks) ──
+{
+  let gCr = startGame(newGame(17, "foe", 84, "kronmark", { solo: true }));
+  gCr.players[0].resources.gold = 25000;
+  let crisisFired = 0;
+  let previewParityOk = true;
+  let day1Clean = gCr.activeCrisisEvent == null;
+  for (let d = 0; d < 35 && gCr.winner == null; d++) {
+    gCr = endTurn(gCr);
+    if (gCr.activeCrisisEvent) {
+      crisisFired++;
+      const pv = crisisEventPreview(gCr, 0);
+      const after = resolveCrisisEvent(gCr, 0);
+      const goldDelta = after.players[0].resources.gold - gCr.players[0].resources.gold;
+      const atkDelta = after.players[0].hero.attack - gCr.players[0].hero.attack;
+      if (!pv || !pv.allowed || pv.goldDelta !== goldDelta || pv.attackDelta !== atkDelta || after.activeCrisisEvent !== null) {
+        previewParityOk = false;
+      }
+      gCr = after;
+    }
+  }
+  check(
+    "M2.1 Dynamische Krisen-Ereignisse über 35 Tage: >= 6 Events ausgelöst (nicht Tag 1) & 100 % crisisEventPreview-Parität",
+    day1Clean && crisisFired >= 6 && previewParityOk && (gCr.resolvedCrisisEvents?.length ?? 0) >= 6,
+    JSON.stringify({ day1Clean, crisisFired, previewParityOk, resolved: gCr.resolvedCrisisEvents?.length ?? 0 }),
+  );
+
+  // Alle 6 Krisen-Ereignisse direkt auf Parität prüfen
+  let all6Ok = CRISIS_EVENT_IDS.length === 6;
+  for (const cid of CRISIS_EVENT_IDS) {
+    let gOne = startGame(newGame(23, "foe", 84, "kronmark"));
+    gOne.day = 16;
+    gOne.players[0].resources.gold = 10000;
+    gOne.players[0].resources.wood = 20;
+    gOne.players[0].resources.ore = 20;
+    gOne.players[0].hero.mana = 20;
+    gOne = triggerCrisisEvent(gOne, cid);
+    for (let ch = 0; ch < 3; ch++) {
+      const pv = crisisEventPreview(gOne, ch);
+      const res = resolveCrisisEvent(gOne, ch);
+      if (!pv || pv.allowed !== (res.activeCrisisEvent === null) || pv.goldDelta !== (res.players[0].resources.gold - gOne.players[0].resources.gold)) {
+        all6Ok = false;
+      }
+    }
+  }
+  check("M2.2 Alle 6 Hochdruck-Krisen-Ereignisse (18 Entscheidungen) mit 100 % Vorschau-Parität", all6Ok, JSON.stringify({ count: CRISIS_EVENT_IDS.length }));
+
+  // Kriegskasse (Late-Game Goldsinks): Parität, Kostenskalierung, Calder-Sabotage & Save/Reload
+  let gWc = startGame(newGame(31, "foe", 84, "kronmark"));
+  if (gWc.mode === "handoff") gWc = takeSeat(gWc);
+  gWc.players[0].resources.gold = 30000;
+  let wcParityOk = true;
+  const costBefore = warChestCost(gWc, "elite_garde");
+  for (const wid of WAR_CHEST_IDS) {
+    const pv = warChestPreview(gWc, wid);
+    const after = spendWarChest(gWc, wid);
+    if (
+      !pv.allowed ||
+      pv.goldAfter !== after.players[0].resources.gold ||
+      pv.attackDelta !== after.players[0].hero.attack - gWc.players[0].hero.attack ||
+      pv.defenseDelta !== after.players[0].hero.defense - gWc.players[0].hero.defense
+    ) {
+      wcParityOk = false;
+    }
+    gWc = after;
+  }
+  const costAfter = warChestCost(gWc, "elite_garde");
+  const savedWc = deserializeSave(serializeSave(gWc));
+  const wcSaveOk = Boolean(
+    savedWc &&
+      savedWc.players[0].resources.gold === gWc.players[0].resources.gold &&
+      savedWc.players[0].warChestSpent?.elite_garde === 1 &&
+      savedWc.players[0].warChestSpent?.war_arsenal === 1 &&
+      savedWc.players[0].warChestSpent?.bounty_strike === 1
+  );
+  check(
+    "M2.3 Kriegskasse Late-Game Goldsinks: 100 % warChestPreview-Parität, Kostenskalierung & kronmark-v2 Save/Reload",
+    wcParityOk && costAfter > costBefore && gWc.players[0].resources.gold < 30000 && wcSaveOk,
+    JSON.stringify({ wcParityOk, costBefore, costAfter, goldLeft: gWc.players[0].resources.gold, wcSaveOk }),
   );
 }
 

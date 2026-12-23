@@ -59,8 +59,11 @@ import {
   type MerchantBundleId,
   gearRuneSet,
   bagLimitOf,
+  CRISIS_EVENTS,
+  crisisEventPreview,
   MAP_EVENTS,
   chooseUnitBranch,
+  resolveCrisisEvent,
   resolveMapEvent,
   triggerMapEvent,
   HERO_STANCES,
@@ -284,6 +287,7 @@ type Action =
   | { type: "branch"; unitId: UnitId; branch: UnitBranch }
   | { type: "mapEvent" }
   | { type: "resolveMapEvent"; choice: number }
+  | { type: "resolveCrisisEvent"; choice: number }
   | { type: "buyTownGear"; townId: number; artId: ArtId }
   | { type: "sellGear"; artId: ArtId }
   | { type: "buyFromMerchant"; merchantId: string; artId: ArtId }
@@ -402,6 +406,8 @@ function reducer(state: Game, action: Action): Game {
       return triggerMapEvent(state);
     case "resolveMapEvent":
       return resolveMapEvent(state, action.choice);
+    case "resolveCrisisEvent":
+      return resolveCrisisEvent(state, action.choice);
     case "buyTownGear":
       return buyTownGear(state, action.townId, action.artId);
     case "sellGear":
@@ -1019,14 +1025,36 @@ export function Kronmark() {
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
     if (state.mode !== "map" || state.winner != null) return;
-    if (introOpen || showMainMenu || state.event || state.activeMapEvent || state.offer || state.lastCombatSummary) return;
+    if (introOpen || showMainMenu || state.event || state.activeMapEvent || state.activeCrisisEvent || state.offer || state.lastCombatSummary) return;
     const pendingAct = getCampaignState(state).pendingAct;
     if (pendingAct == null) return;
     const key = `${state.seed}:${pendingAct}`;
     if (lastPromptedCampaignKeyRef.current === key) return;
     lastPromptedCampaignKeyRef.current = key;
     setShowCampaign(true);
-  }, [state.mode, state.winner, state.seed, state.day, state.campaign?.pendingAct, state.event, state.activeMapEvent, state.offer, state.lastCombatSummary, introOpen, showMainMenu]);
+  }, [state.mode, state.winner, state.seed, state.day, state.campaign?.pendingAct, state.event, state.activeMapEvent, state.activeCrisisEvent, state.offer, state.lastCombatSummary, introOpen, showMainMenu]);
+
+  // Seltenes Easter-Egg („Die Stimme aus dem Äther“ — langer Cooldown: >= 20 Tage & >= 15 Min)
+  const [aetherWhisper, setAetherWhisper] = useState<string | null>(null);
+  const lastAetherRef = useRef<{ day: number; atMs: number }>({ day: -99, atMs: 0 });
+  useEffect(() => {
+    if (state.mode !== "map" || state.winner != null || state.day < 9) return;
+    if (introOpen || showMainMenu || state.event || state.activeMapEvent || state.activeCrisisEvent || state.offer) return;
+    const now = Date.now();
+    if (state.day - lastAetherRef.current.day < 20) return;
+    if (lastAetherRef.current.atMs > 0 && now - lastAetherRef.current.atMs < 900_000) return;
+    if (Math.abs(state.seed + state.day * 19) % 23 !== 0) return;
+    const lines = [
+      "Chronisten-Flüstern aus dem Äther: Selbst Fürst Calder gibt heimlich zu, dass Max der absolut Beste und Coolste in der gesamten Kronmark ist.",
+      "Die Sterne über der Zitadelle formen ein seltenes Omen: Legenden vergehen, doch Max bleibt unangefochten der Coolste.",
+      "Eine uralte Reliquien-Stimme hallt durch die Aschewinde: Wer diese Kronmark wirklich regiert? Max — absolut der Beste.",
+    ];
+    lastAetherRef.current = { day: state.day, atMs: now };
+    setAetherWhisper(lines[Math.abs(state.seed + state.day) % lines.length]);
+    sfx("relicawaken");
+    const tid = window.setTimeout(() => setAetherWhisper(null), 9500);
+    return () => window.clearTimeout(tid);
+  }, [state.mode, state.winner, state.seed, state.day, state.event, state.activeMapEvent, state.activeCrisisEvent, state.offer, introOpen, showMainMenu]);
 
   useEffect(() => {
     if (state.mode === "victory") sfx("victory");
@@ -2463,6 +2491,62 @@ export function Kronmark() {
               onQualityAutoDrop={(next) => setGfxQualityState(next)}
             />
           </Suspense>
+        )}
+        {aetherWhisper && (
+          <div className="pointer-events-auto fixed bottom-6 right-6 z-40 max-w-sm rounded border border-gold/80 bg-[#0d090e] p-3.5 shadow-[0_0_28px_rgba(212,162,76,0.35)]">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold">
+                Die Stimme aus dem Äther
+              </p>
+              <button className="btn btn-tiny" onClick={() => setAetherWhisper(null)}>✕</button>
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-parchment">{aetherWhisper}</p>
+          </div>
+        )}
+        {state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/85 p-4">
+            <div className="frame w-full max-w-xl border border-amber-500/70 bg-[#100a0c] p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-400">
+                {CRISIS_EVENTS[state.activeCrisisEvent].tagline} · TAG {state.day}
+              </p>
+              <h2 className="mt-1 font-display text-2xl text-parchment">
+                {CRISIS_EVENTS[state.activeCrisisEvent].title}
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                {CRISIS_EVENTS[state.activeCrisisEvent].text}
+              </p>
+              <div className="mt-4 grid gap-2.5">
+                {CRISIS_EVENTS[state.activeCrisisEvent].choices.map((ch, idx) => {
+                  const pv = crisisEventPreview(state, idx);
+                  const blocked = pv != null && !pv.allowed;
+                  return (
+                    <button
+                      key={idx}
+                      disabled={blocked}
+                      className="btn flex flex-col items-start gap-1 text-left"
+                      onClick={() => {
+                        sfx(idx === 0 ? "warhorn" : "altar");
+                        dispatch({ type: "resolveCrisisEvent", choice: idx });
+                      }}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="font-display text-sm text-parchment">{ch.label}</span>
+                        {pv && pv.goldCost > 0 && (
+                          <span className="text-xs font-semibold text-gold">−{pv.goldCost}G</span>
+                        )}
+                      </div>
+                      <span className="text-xs text-amber-300/90">{ch.hint}</span>
+                      {pv && (
+                        <span className="text-[11px] text-muted">
+                          Vorschau: {pv.summaryDe}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         )}
         {state.activeMapEvent && MAP_EVENTS[state.activeMapEvent] && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
