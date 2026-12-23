@@ -21,6 +21,7 @@ import {
   Sun,
   Tent,
   Trees,
+  User,
   Wind,
 } from "lucide-react";
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
@@ -55,6 +56,7 @@ export interface OverworldHudProps {
   onOpenCouncil: () => void;
   onOpenRealm: () => void;
   onOpenQuest: () => void;
+  onOpenHeroSheet: (tab?: "tree" | "gear") => void;
   onEndTurn: () => void;
 }
 
@@ -77,6 +79,7 @@ export const OverworldHud = memo(function OverworldHud({
   onOpenCouncil,
   onOpenRealm,
   onOpenQuest,
+  onOpenHeroSheet,
   onEndTurn,
 }: OverworldHudProps) {
   const player = current(state);
@@ -86,6 +89,7 @@ export const OverworldHud = memo(function OverworldHud({
   const season = seasonOfWeek(state.day);
   const factionName = hero.faction ? PLAYABLE_FACTIONS[hero.faction]?.name ?? "Kronmark" : "Kronmark";
   const mpPct = hero.maxMp > 0 ? Math.max(0, Math.min(100, (hero.mp / hero.maxMp) * 100)) : 0;
+  const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
   const curStance: HeroStance = hero.marchStance ?? "normal";
 
   const SeasonIcon =
@@ -217,11 +221,30 @@ export const OverworldHud = memo(function OverworldHud({
       >
         <div className="w-[258px] rounded-md border border-gold/35 bg-[#090d16]/86 p-2.5 text-parchment shadow-[0_10px_30px_rgba(0,0,0,0.7)] backdrop-blur-md">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="truncate font-serif text-sm font-semibold text-parchment">{hero.name}</p>
-              <p className="text-[10px] tracking-wider text-gold/85 uppercase">Stufe {hero.level}</p>
-            </div>
-            <div className="rounded border border-sky-400/35 bg-sky-950/50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-sky-200">
+            <button
+              type="button"
+              data-testid="hud-hero-sheet-btn"
+              onClick={() => onOpenHeroSheet("tree")}
+              title="Heldenbogen, Talente & Ausrüstung (H)"
+              className="group flex min-w-0 flex-1 items-center gap-2 rounded border border-transparent p-0.5 text-left transition hover:border-gold/45 hover:bg-gold/10"
+            >
+              <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded border border-gold/45 bg-black/65 text-gold group-hover:border-gold">
+                <User className="size-4" aria-hidden />
+                {unspentHeroPoints > 0 && (
+                  <span
+                    data-testid="hud-hero-unspent-badge"
+                    className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-amber-200 bg-amber-500 px-1 text-[9px] font-bold tabular-nums text-black shadow-[0_0_8px_rgba(245,158,11,0.75)]"
+                  >
+                    +{unspentHeroPoints}
+                  </span>
+                )}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate font-serif text-sm font-semibold text-parchment group-hover:text-gold">{hero.name}</p>
+                <p className="text-[10px] tracking-wider text-gold/85 uppercase">Stufe {hero.level} · Heldenbogen [H]</p>
+              </div>
+            </button>
+            <div className="shrink-0 rounded border border-sky-400/35 bg-sky-950/50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-sky-200">
               {hero.mp}/{hero.maxMp} MP
             </div>
           </div>

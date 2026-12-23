@@ -6,6 +6,8 @@ const LazyTitleStage3D = lazy(() => import("./TitleStage3D"));
 const OVERWORLD_3D_READY = true;
 const LazyOverworld3D = lazy(() => import("./Overworld3D"));
 import { OverworldHud } from "@/components/OverworldHud";
+import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
+import { HeroSheetModal } from "@/components/HeroSheetModal";
 import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
 import { Check, Coins, Crown, Dices, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, User, Users, X, Zap } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
@@ -22,7 +24,7 @@ function spellSfxOf(sid: SpellId): SoundKind {
           : "fireball")
   );
 }
-import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, PSY_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
+import { ARTS, BUILDINGS, MARKET, MARKET_GOODS, RES_KEYS, RES_LABEL, SKILLS, SLOT_IDS, SLOT_LABEL, SPELLS, UNIT_BRANCHES, UNIT_ABILITIES, PLAYABLE_FACTIONS, PLAYABLE_FACTION_IDS, HERO_ORIGINS, HERO_ORIGIN_IDS, HERO_TRAITS, HERO_TRAIT_IDS, type PlayableFactionId, type HeroAttrId, type HeroKeystoneId, type HeroOriginId, type HeroTraitId, UNITS, unitLabel, type UnitBranch, type BuildingId, type SkillId, type SlotId, type SpellId, type UnitId, FORTRESS_SLOTS, CHAIN_IDS, BUILDING_CHAINS, EDICT_IDS, PROVINCE_EDICTS, TAX_LEVEL_IDS, TAX_TIERS, MARKET_ESCORT_COSTS, REBEL_ORDER_THRESHOLD, type ChainId, type BuildingTier, type MarketGood, SPECIAL_UNIT_UNLOCKS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, GNOSIS_CORE_IDS, OVERCHARGE_SPEC, PSY_SPEC, type EvolutionId, type GnosisCoreId, type ArtifactTier, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, EXPEDITION_OATH_IDS, EXPEDITION_OATHS, MEMORY_REASON_SPEC, type ExpeditionOathId, type ArtId, type ResKey } from "@/game/content";
 import {
   COUNCIL_TECHS,
   CROWN_DECREES,
@@ -144,6 +146,9 @@ import {
   trade,
   tryMove,
   turnQueue,
+  spendAttributePoint,
+  spendTalentPoint,
+  unlockKeystone,
   unequipItem,
   waitTurn,
   brace,
@@ -244,6 +249,9 @@ type Action =
   | { type: "grow"; pick: SkillId }
   | { type: "equip"; index: number }
   | { type: "unequip"; slot: SlotId }
+  | { type: "spendAttr"; attr: HeroAttrId }
+  | { type: "spendTalent"; skillId: SkillId }
+  | { type: "unlockKeystone"; keystoneId: HeroKeystoneId }
   | { type: "drop"; bag: number | null; slot: SlotId | null }
   | { type: "wait" }
   | { type: "seal_rift"; riftId: string }
@@ -317,6 +325,12 @@ function reducer(state: Game, action: Action): Game {
       return equipItem(state, action.index);
     case "unequip":
       return unequipItem(state, action.slot);
+    case "spendAttr":
+      return spendAttributePoint(state, action.attr);
+    case "spendTalent":
+      return spendTalentPoint(state, action.skillId);
+    case "unlockKeystone":
+      return unlockKeystone(state, action.keystoneId);
     case "drop":
       return dropItem(state, action.bag, action.slot);
     case "wait":
@@ -533,6 +547,8 @@ export function Kronmark() {
 
   const [showEco, setShowEco] = useState(false);
   const [showReliquary, setShowReliquary] = useState(false);
+  const [showHeroSheet, setShowHeroSheet] = useState(false);
+  const [heroSheetTab, setHeroSheetTab] = useState<"tree" | "gear">("tree");
   const [showWorldIntel, setShowWorldIntel] = useState(false);
   const [showCampaign, setShowCampaign] = useState(false);
   const [relTab, setRelTab] = useState<"evo" | "forge">("evo");
@@ -597,14 +613,24 @@ export function Kronmark() {
   const [closingCombat, setClosingCombat] = useState<{ battleId: string; combat: Combat } | null>(null);
   const prevCombatRef = useRef<Combat | null>(null);
   const finishedClosingBattleRef = useRef<string | null>(null);
-  const [heroNameInput, setHeroNameInput] = useState("Vaelen Ascheklinge");
-  const [startFaction, setStartFaction] = useState<PlayableFactionId>("crown");
-  const [startOrigin, setStartOrigin] = useState<HeroOriginId>("warlord");
+  const [p1Draft, setP1Draft] = useState<CreatorPlayerDraft>(() => ({
+    name: "Vaelen Ascheklinge",
+    crest: "krone",
+    faction: "crown",
+    origin: "warlord",
+    classId: "commander",
+    attrs: { ...CLASS_DEFAULT_ATTRS.commander },
+  }));
+  const [p2Draft, setP2Draft] = useState<CreatorPlayerDraft>(() => ({
+    name: "Seraphina Aschevogt",
+    crest: "asche",
+    faction: "ash",
+    origin: "runemage",
+    classId: "arcanist",
+    attrs: { ...CLASS_DEFAULT_ATTRS.arcanist },
+  }));
   const [startTraits] = useState<HeroTraitId[]>(["tactician", "bloodblade"]);
   const [startDoctrine] = useState<DoctrineId>("ash_inquisitor");
-  const [p2NameInput, setP2NameInput] = useState("Seraphina Aschevogt");
-  const [p2Faction, setP2Faction] = useState<PlayableFactionId>("ash");
-  const [p2Origin, setP2Origin] = useState<HeroOriginId>("runemage");
   const [p2Doctrine] = useState<DoctrineId>("iron_technocrat");
   const [combatPopups, setCombatPopups] = useState<{ id: number; idx: number; text: string; tone: "hit" | "spell" }[]>([]);
   const pushPopup = (idx: number, text: string, tone: "hit" | "spell") => {
@@ -627,9 +653,10 @@ export function Kronmark() {
   const [mapLens, setMapLensState] = useState<MapLens>("normal");
   const [perfAutoAdjusted, setPerfAutoAdjusted] = useState<string | null>(null);
   const [finisherActive, setFinisherActive] = useState(false);
-  const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() =>
-    presetToGfxQuality(loadSavedQuality())
-  );
+  const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() => presetToGfxQuality("low"));
+  useEffect(() => {
+    setGfxQualityState(presetToGfxQuality(loadSavedQuality()));
+  }, []);
   const gfxPreset: QualityPreset = gfxQualityToPreset(gfxQuality);
   const setGfxPreset = (preset: QualityPreset) => {
     saveQuality(preset);
@@ -1037,6 +1064,7 @@ export function Kronmark() {
     showCouncil: false,
     showEco: false,
     showReliquary: false,
+    showHeroSheet: false,
     showWorldIntel: false,
     showCampaign: false,
     menu: false,
@@ -1051,6 +1079,7 @@ export function Kronmark() {
     showCouncil,
     showEco,
     showReliquary,
+    showHeroSheet,
     showWorldIntel,
     showCampaign,
     menu,
@@ -1072,6 +1101,7 @@ export function Kronmark() {
         if (m.showTechTree) { setShowTechTree(false); return; }
         if (m.showCouncil) { setShowCouncil(false); return; }
         if (m.showEco) { setShowEco(false); return; }
+        if (m.showHeroSheet) { setShowHeroSheet(false); return; }
         if (m.showReliquary) { setShowReliquary(false); return; }
         if (m.showWorldIntel) { setShowWorldIntel(false); return; }
         if (m.showCampaign) { setShowCampaign(false); return; }
@@ -1103,6 +1133,16 @@ export function Kronmark() {
           setShowEco((v) => !v);
           setShowTechTree(false);
           setShowReliquary(false);
+        }
+      }
+      if ((e.key === "h" || e.key === "H") && document.activeElement?.tagName !== "INPUT") {
+        if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
+          setHeroSheetTab("tree");
+          setShowHeroSheet((v) => !v);
+          setShowTechTree(false);
+          setShowEco(false);
+          setShowReliquary(false);
+          setShowWorldIntel(false);
         }
       }
       if ((e.key === "e" || e.key === "E") && document.activeElement?.tagName !== "INPUT") {
@@ -1299,6 +1339,16 @@ export function Kronmark() {
                 setShowTechTree(false);
                 setShowCouncil(false);
                 setShowEco(false);
+                setShowHeroSheet(false);
+              }}
+              onOpenHeroSheet={(tab = "tree") => {
+                setHeroSheetTab(tab);
+                setShowHeroSheet((v) => !v);
+                setShowTechTree(false);
+                setShowCouncil(false);
+                setShowEco(false);
+                setShowCampaign(false);
+                setShowReliquary(false);
               }}
               onEndTurn={() => {
                 dispatch({ type: "end" });
@@ -1456,69 +1506,23 @@ export function Kronmark() {
       )}
       {state.mode === "title" && (() => {
         const baseUrl = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
-        const FactionIcon = ({ id, className }: { id: PlayableFactionId; className?: string }) =>
-          id === "crown" ? <Crown className={className} /> :
-          id === "ash" ? <Flame className={className} /> :
-          id === "wild" ? <Skull className={className} /> :
-          <Shield className={className} />;
-
-        const ORIGIN_TAG: Record<HeroOriginId, string> = {
-          warlord: "+2 ANG",
-          runemage: "+10 Mana · Zauber",
-          treasurer: "+Gold · Bauholz",
-          pathfinder: "+3 Bewegung",
-        };
-
-        const MAP_CHOICES: readonly { size: number; label: string }[] = [
-          { size: 36, label: "Klein" },
-          { size: 84, label: "Mittel" },
-          { size: 160, label: "Groß" },
-        ];
-
-        const DIFF_CHOICES: readonly { id: Difficulty; label: string; sub: string }[] = [
-          { id: "relaxed", label: "Entspannt", sub: "+1.000 Gold · mild" },
-          { id: "kronmark", label: "Normal", sub: "Standard-Balance" },
-          { id: "iron", label: "Eisern", sub: "−500 Gold · hart" },
-        ];
-
-        const MODE_LABEL: Record<GameMode, string> = {
-          solo: "Solo",
-          coop: "2P Koop",
-          hotseat: "1v1 Hotseat",
-        };
-
-        const P1_NAMES = [
-          "Vaelen Ascheklinge",
-          "Kaelen Eisenwacht",
-          "Morwen Blutkrone",
-          "Theron Sturmspeer",
-          "Isolde Schattenmark",
-          "Draven Runenbrecher",
-        ];
-        const P2_NAMES = [
-          "Seraphina Aschevogt",
-          "Lyra Glutklinge",
-          "Cassian Nebelwart",
-          "Valeria Stahlherz",
-          "Orin Runenschmied",
-          "Nyx Rabenkrone",
-        ];
 
         const launchCampaign = () => {
           sfx("spec");
-          const cleanName = heroNameInput.trim() || undefined;
           dispatch({
             type: "boot",
             stance: coopMode ? "foe" : stance,
             size: mapSize,
             difficulty,
             heroCfg: {
-              name: cleanName,
-              faction: startFaction,
-              origin: startOrigin,
+              name: p1Draft.name.trim() || undefined,
+              faction: p1Draft.faction,
+              origin: p1Draft.origin,
+              classId: p1Draft.classId,
+              attrs: p1Draft.attrs,
               traits: startTraits,
               doctrine: startDoctrine,
-              crest: "krone",
+              crest: p1Draft.crest,
               gameMode,
               solo: gameMode === "solo",
               coop: coopMode,
@@ -1526,145 +1530,24 @@ export function Kronmark() {
             heroCfgP2:
               gameMode !== "solo"
                 ? {
-                    name: p2NameInput.trim() || "Seraphina Aschevogt",
-                    faction: p2Faction,
-                    origin: p2Origin,
+                    name: p2Draft.name.trim() || "Seraphina Aschevogt",
+                    faction: p2Draft.faction,
+                    origin: p2Draft.origin,
+                    classId: p2Draft.classId,
+                    attrs: p2Draft.attrs,
                     doctrine: p2Doctrine,
-                    crest: "krone",
+                    crest: p2Draft.crest,
                     coop: coopMode,
                   }
                 : undefined,
           });
         };
 
-        const renderPlayerCard = (slot: 0 | 1) => {
-          const isP1 = slot === 0;
-          const nameVal = isP1 ? heroNameInput : p2NameInput;
-          const setNameVal = isP1 ? setHeroNameInput : setP2NameInput;
-          const facVal = isP1 ? startFaction : p2Faction;
-          const setFacVal = isP1 ? setStartFaction : setP2Faction;
-          const origVal = isP1 ? startOrigin : p2Origin;
-          const setOrigVal = isP1 ? setStartOrigin : setP2Origin;
-          const facDef = PLAYABLE_FACTIONS[facVal];
-          const namesPool = isP1 ? P1_NAMES : P2_NAMES;
-          const accentBorder = isP1 ? "border-red-500/35" : "border-sky-400/35";
-          const badgeColor = isP1 ? "text-red-300" : "text-sky-300";
-
-          return (
-            <div
-              key={slot}
-              data-testid={isP1 ? "player-card-1" : "player-card-2"}
-              className={`rounded-sm border ${accentBorder} bg-black/50 p-3.5 space-y-3`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <User className={`h-3.5 w-3.5 ${badgeColor}`} />
-                  <span className={`text-[11px] font-bold uppercase tracking-[0.16em] ${badgeColor}`}>
-                    {isP1 ? "Spieler 1 · Rot" : "Spieler 2 · Blau"}
-                  </span>
-                </div>
-                <span className="text-[11px] font-medium text-gold/90">
-                  {facDef.name} · {HERO_ORIGINS[origVal].name}
-                </span>
-              </div>
-
-              {/* Character Name */}
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  data-testid={isP1 ? "p1-name-input" : "p2-name-input"}
-                  value={nameVal}
-                  onChange={(e) => setNameVal(e.target.value)}
-                  maxLength={28}
-                  placeholder={isP1 ? "Name Spieler 1" : "Name Spieler 2"}
-                  className="min-w-0 flex-1 rounded-sm border border-white/15 bg-black/70 px-2.5 py-1.5 text-xs text-parchment outline-none focus:border-gold"
-                />
-                <button
-                  type="button"
-                  title="Zufälliger Name"
-                  onClick={() => setNameVal(namesPool[Math.floor(Math.random() * namesPool.length)])}
-                  className="flex items-center justify-center rounded-sm border border-white/15 bg-black/60 px-2 text-gold transition hover:border-gold hover:bg-gold/15"
-                >
-                  <Dices className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              {/* Faction Selector (Single Source of Truth) */}
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
-                  Fraktion
-                </p>
-                <div className={`mt-1.5 grid gap-1.5 ${gameMode === "solo" ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"}`}>
-                  {PLAYABLE_FACTION_IDS.map((fid) => {
-                    const f = PLAYABLE_FACTIONS[fid];
-                    const active = facVal === fid;
-                    return (
-                      <button
-                        key={fid}
-                        type="button"
-                        data-testid={`p${slot + 1}-faction-${fid}`}
-                        onClick={() => setFacVal(fid)}
-                        className={
-                          "relative flex items-center gap-1.5 overflow-hidden rounded-sm border px-2.5 py-2 text-left text-xs font-semibold transition " +
-                          (active
-                            ? "border-gold/85 bg-gold/15 text-parchment shadow-[0_0_14px_rgba(212,162,76,0.16)]"
-                            : "border-white/10 bg-black/45 text-parchment/75 hover:border-gold-dim/50 hover:text-parchment")
-                        }
-                      >
-                        <span
-                          className="absolute top-0 left-0 h-full w-[3px]"
-                          style={{ backgroundColor: active ? f.color : "rgba(255,255,255,0.14)" }}
-                        />
-                        <FactionIcon id={fid} className="h-3.5 w-3.5 shrink-0 text-gold" />
-                        <span className="leading-tight">{f.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-1.5 text-[11px] leading-snug text-parchment/75">
-                  {facDef.blurb}
-                </p>
-              </div>
-
-              {/* Origin / Archetype */}
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
-                  Herkunft
-                </p>
-                <div className={`mt-1.5 grid gap-1.5 ${gameMode === "solo" ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"}`}>
-                  {HERO_ORIGIN_IDS.map((oid) => {
-                    const o = HERO_ORIGINS[oid];
-                    const active = origVal === oid;
-                    return (
-                      <button
-                        key={oid}
-                        type="button"
-                        data-testid={`p${slot + 1}-origin-${oid}`}
-                        onClick={() => setOrigVal(oid)}
-                        className={
-                          "rounded-sm border px-2.5 py-1.5 text-left transition " +
-                          (active
-                            ? "border-gold/80 bg-gold/15 text-parchment"
-                            : "border-white/10 bg-black/40 text-muted hover:border-gold-dim/45 hover:text-parchment")
-                        }
-                      >
-                        <div className="text-xs font-semibold leading-tight">{o.name}</div>
-                        <div className="text-[10px] text-gold/80 leading-tight">{ORIGIN_TAG[oid]}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          );
-        };
-
         return (
           <div
             data-testid="kronmark-title-screen"
-            className="fixed inset-0 z-[100] flex flex-col justify-between overflow-y-auto bg-[#05060b]"
+            className="fixed inset-0 z-[100] flex flex-col justify-between overflow-hidden bg-[#05060b]"
           >
-            {/* Zero-Lag Backdrop on Laptop (low); 3D Stage only on medium/high */}
             {gfxPreset === "low" ? (
               <>
                 <div
@@ -1672,24 +1555,23 @@ export function Kronmark() {
                   className="pointer-events-none fixed inset-0 bg-cover bg-center"
                   style={{ backgroundImage: `url(${baseUrl}game/title-bg.jpg)` }}
                 />
-                <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#05060b]/80 via-[#05060b]/70 to-[#05060b]/92" />
+                <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#05060b]/82 via-[#05060b]/74 to-[#05060b]/94" />
               </>
             ) : (
               <>
                 <Suspense fallback={<div className="fixed inset-0 bg-[#05060b]" />}>
-                  <LazyTitleStage3D key={gfxQuality} factionId={startFaction} originId={startOrigin} quality={gfxQuality} />
+                  <LazyTitleStage3D key={gfxQuality} factionId={p1Draft.faction} originId={p1Draft.origin} quality={gfxQuality} />
                 </Suspense>
                 <div className="pointer-events-none fixed inset-0 z-[1] bg-[#05060b]/58" />
               </>
             )}
 
-            {/* Top Bar */}
-            <header className="relative z-10 mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-2">
-              <div>
-                <h1 className="font-display text-3xl sm:text-4xl leading-none tracking-[0.16em] uppercase text-parchment drop-shadow-[0_4px_20px_rgba(0,0,0,0.95)]">
+            <header className="relative z-10 mx-auto flex w-full max-w-[1160px] flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
+              <div className="flex items-baseline gap-3">
+                <h1 className="font-display text-2xl sm:text-3xl leading-none tracking-[0.16em] uppercase text-parchment drop-shadow-[0_4px_20px_rgba(0,0,0,0.95)]">
                   Kronmark
                 </h1>
-                <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.26em] text-gold/80">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/80">
                   Grimdark-Strategie · Saat {state.seed}
                 </p>
               </div>
@@ -1697,7 +1579,7 @@ export function Kronmark() {
               <div className="flex flex-wrap items-center gap-2">
                 <div
                   data-testid="kronmark-gfx-switcher"
-                  className="flex items-center gap-1 rounded-sm border border-white/15 bg-[#070910]/90 px-2.5 py-1.5 text-[10px] uppercase tracking-[0.14em]"
+                  className="flex items-center gap-1 rounded-sm border border-white/15 bg-[#070910]/90 px-2 py-1 text-[10px] uppercase tracking-[0.14em]"
                 >
                   <span className="mr-1 text-muted">Grafik</span>
                   {(
@@ -1728,7 +1610,7 @@ export function Kronmark() {
                     type="button"
                     data-testid="kronmark-continue-btn"
                     onClick={loadBestSaveWithNotice}
-                    className="flex items-center gap-1.5 rounded-sm border border-gold/65 bg-gold/15 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-gold transition hover:bg-gold/25"
+                    className="flex items-center gap-1.5 rounded-sm border border-gold/65 bg-gold/15 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-gold transition hover:bg-gold/25"
                   >
                     <Play className="h-3.5 w-3.5" />
                     <span>Fortsetzen</span>
@@ -1738,7 +1620,7 @@ export function Kronmark() {
                 <button
                   type="button"
                   onClick={() => setShowMainMenu(true)}
-                  className="flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#070910]/90 px-3 py-1.5 text-xs font-medium text-parchment/85 transition hover:border-gold/60 hover:text-parchment"
+                  className="flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#070910]/90 px-2.5 py-1 text-xs font-medium text-parchment/85 transition hover:border-gold/60 hover:text-parchment"
                 >
                   <Settings className="h-3.5 w-3.5" />
                   <span>Optionen</span>
@@ -1746,164 +1628,30 @@ export function Kronmark() {
               </div>
             </header>
 
-            {/* Centered Clean Single-Screen Setup Panel */}
-            <main className="relative z-10 mx-auto my-auto w-full max-w-5xl px-6 py-3">
-              <div
-                data-testid="kronmark-title-panel"
-                className="km-stone-panel p-5 sm:p-6 space-y-4"
-              >
-                {/* Step 1: Spielmodus */}
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
-                    1 · Spielmodus
-                  </p>
-                  <div className="mt-1.5 grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        ["solo", "Solo", "Alleine gegen Fürst Calder"],
-                        ["coop", "2P Koop", "Gemeinsam im Team gegen Calder"],
-                        ["hotseat", "1v1 Hotseat", "Zwei Spieler gegeneinander"],
-                      ] as const
-                    ).map(([id, title, sub]) => {
-                      const active = gameMode === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          data-testid={`mode-btn-${id}`}
-                          onClick={() => {
-                            setGameMode(id);
-                            if (id === "coop") setStance("foe");
-                          }}
-                          className={
-                            "rounded-sm border px-3 py-2 text-left transition " +
-                            (active
-                              ? id === "coop"
-                                ? "border-sky-400/85 bg-sky-500/15 text-parchment shadow-[0_0_16px_rgba(56,189,248,0.16)]"
-                                : "border-gold/85 bg-gold/15 text-parchment shadow-[0_0_16px_rgba(212,162,76,0.14)]"
-                              : "border-white/10 bg-black/45 text-muted hover:border-gold-dim/50 hover:text-parchment")
-                          }
-                        >
-                          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider">
-                            {id === "coop" ? <Users className="h-3.5 w-3.5 text-sky-300" /> : <Swords className="h-3.5 w-3.5 text-gold" />}
-                            <span>{title}</span>
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-parchment/70">{sub}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Step 2: Spieler & Team */}
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
-                      2 · Spieler &amp; Team
-                    </p>
-                    {gameMode === "coop" && (
-                      <span
-                        data-testid="coop-team-banner"
-                        className="inline-flex items-center gap-1.5 rounded-sm border border-sky-400/45 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200"
-                      >
-                        <Users className="h-3.5 w-3.5" />
-                        Team: Gemeinsam gegen Fürst Calder
-                      </span>
-                    )}
-                    {gameMode === "hotseat" && (
-                      <span className="inline-flex items-center gap-1.5 rounded-sm border border-amber-400/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
-                        <Swords className="h-3.5 w-3.5" />
-                        Duell: Spieler 1 gegen Spieler 2
-                      </span>
-                    )}
-                  </div>
-                  <div className={`mt-2 grid gap-3 ${gameMode === "solo" ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"}`}>
-                    {renderPlayerCard(0)}
-                    {gameMode !== "solo" && renderPlayerCard(1)}
-                  </div>
-                </div>
-
-                {/* Step 3: Karte & Schwierigkeit */}
-                <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-3.5 md:grid-cols-2">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
-                      3 · Kartengröße
-                    </p>
-                    <div className="mt-1.5 grid grid-cols-3 gap-2">
-                      {MAP_CHOICES.map(({ size, label }) => {
-                        const active = mapSize === size;
-                        return (
-                          <button
-                            key={size}
-                            type="button"
-                            data-testid={`map-size-${size}`}
-                            onClick={() => {
-                              setMapSize(size);
-                              dispatch({ type: "fresh", seed: state.seed, stance, size, difficulty });
-                            }}
-                            className={
-                              "rounded-sm border px-2.5 py-2 text-center transition " +
-                              (active
-                                ? "border-gold/85 bg-crimson/55 text-parchment"
-                                : "border-white/10 bg-black/45 text-muted hover:border-gold-dim/50 hover:text-parchment")
-                            }
-                          >
-                            <div className="text-xs font-bold">{label}</div>
-                            <div className="text-[10px] opacity-80">{size}×{size}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/85">
-                      Schwierigkeit
-                    </p>
-                    <div className="mt-1.5 grid grid-cols-3 gap-2">
-                      {DIFF_CHOICES.map(({ id, label, sub }) => {
-                        const active = difficulty === id;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            data-testid={`diff-btn-${id}`}
-                            onClick={() => {
-                              setDifficulty(id);
-                              dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty: id });
-                            }}
-                            className={
-                              "rounded-sm border px-2.5 py-2 text-center transition " +
-                              (active
-                                ? "border-gold/85 bg-gold/18 text-parchment"
-                                : "border-white/10 bg-black/45 text-muted hover:border-gold-dim/50 hover:text-parchment")
-                            }
-                          >
-                            <div className="text-xs font-bold">{label}</div>
-                            <div className="text-[10px] opacity-80 leading-tight">{sub}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Start CTA directly beneath settings */}
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    data-testid="kronmark-start-btn"
-                    onClick={launchCampaign}
-                    className="km-plaque km-plaque-primary flex w-full items-center justify-center gap-2.5 px-6 py-3.5 text-sm font-bold uppercase tracking-[0.18em] text-parchment"
-                  >
-                    <Swords className="h-4 w-4 text-gold" />
-                    <span>Feldzug starten · {MODE_LABEL[gameMode]}</span>
-                  </button>
-                </div>
-              </div>
+            <main className="relative z-10 mx-auto my-auto flex w-full max-w-[1160px] flex-1 items-center justify-center px-4 py-1.5">
+              <CharacterCreatorOverlay
+                gameMode={gameMode}
+                onChangeGameMode={(m) => {
+                  setGameMode(m);
+                  if (m === "coop") setStance("foe");
+                }}
+                mapSize={mapSize}
+                onChangeMapSize={(size) => {
+                  setMapSize(size);
+                  dispatch({ type: "fresh", seed: state.seed, stance, size, difficulty });
+                }}
+                difficulty={difficulty}
+                onChangeDifficulty={(d) => {
+                  setDifficulty(d);
+                  dispatch({ type: "fresh", seed: state.seed, stance, size: mapSize, difficulty: d });
+                }}
+                p1={p1Draft}
+                p2={p2Draft}
+                onChangeP1={setP1Draft}
+                onChangeP2={setP2Draft}
+                onLaunch={launchCampaign}
+              />
             </main>
-
-            <div className="h-3 shrink-0" />
           </div>
         );
       })()}
@@ -1970,6 +1718,18 @@ export function Kronmark() {
             onFocusTile={(x, y) => {
               focus3dTile(x, y);
             }}
+          />
+        )}
+        {showHeroSheet && (state.mode === "map" || state.mode === "town") && (
+          <HeroSheetModal
+            state={state}
+            initialTab={heroSheetTab}
+            onClose={() => setShowHeroSheet(false)}
+            onSpendAttr={(attr) => dispatch({ type: "spendAttr", attr })}
+            onSpendTalent={(skillId) => dispatch({ type: "spendTalent", skillId })}
+            onUnlockKeystone={(keystoneId) => dispatch({ type: "unlockKeystone", keystoneId })}
+            onEquipBagIndex={(bagIndex) => dispatch({ type: "equip", index: bagIndex })}
+            onUnequipSlot={(slot) => dispatch({ type: "unequip", slot })}
           />
         )}
         {showReliquary && (state.mode === "map" || state.mode === "town") && (
