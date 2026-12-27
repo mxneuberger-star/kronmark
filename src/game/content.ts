@@ -2741,3 +2741,34 @@ export const CAMPAIGN_CHAPTERS_DE: readonly CampaignChapterDef[] = [
     ],
   },
 ] as const;
+
+// ── M4B: Chronik & Lore (kompakt wegen Bundle-Budget) ──
+export type LoreCategoryId = "biome" | "faction" | "relic" | "hero";
+export const LORE_CATEGORIES: readonly { id: LoreCategoryId; label: string }[] = [
+  { id: "biome", label: "Biome" },
+  { id: "faction", label: "Fraktionen & Häuser" },
+  { id: "relic", label: "Relikte & Bauwerke" },
+  { id: "hero", label: "Helden" },
+];
+export const LORE_CODEX: readonly (readonly [LoreCategoryId, string, string])[] = [
+  ["biome", "Kronmark", "Zerfallende Grenzmark unter toten Orbitalschalen; im Kronherz ringen Rotsiegel und Blaupakt."],
+  ["biome", "Frostmark", "Eisige Nordlande, deren alte Wachtürme unter Schnee begraben liegen."],
+  ["biome", "Aschewüste", "Verbrannte Weite aus Schlacke und Glas; Karawanen folgen den Knochen früherer Züge."],
+  ["biome", "Blutmoor", "Rotes Sumpfland, das die Gefallenen bewahrt und Weg wie Blut fordert."],
+  ["faction", "Eisenkrone", "Bollwerk der alten Mark mit Pikenwachen und Langbogen-Schützen."],
+  ["faction", "Aschezirkel", "Runenmagier und Blut-Alchemisten, die Gnosis in Stahl brennen."],
+  ["faction", "Blutrudel", "Wilde Bestien und Grenz-Plünderer mit schnellen Schattenwölfen."],
+  ["faction", "Eisenpakt", "Belagerungs-Ingenieure und Erz-Barone, deren Schmieden für den Krieg arbeiten."],
+  ["faction", "Fürst Calder · Eisenmark", "Archont des Kesselthrons, der die Siegel an sich riss und Widerstand Zinsrückstand nennt."],
+  ["faction", "Hanse & Siegelwächter", "Die Dampfkarawanen-Hanse hält den Nachschub, der Zirkel der Siegelwächter die Archive."],
+  ["relic", "Die Sieben Siegel", "Von der Kalten Asche bis zum Siegel des Demiurgen: sieben Stufen der Endzeit."],
+  ["relic", "Archonten-Maschine", "Unter der Schlacke pulsiert die zerbrochene Maschine und taktet das Schicksal der Mark."],
+  ["relic", "Gnosis-Kerne", "Nigredo-Linse, Spulenkern, Blut-Sigil und Dampf-Schleier-Kern veredeln Artefakte."],
+  ["relic", "Kesselthron", "Calders Sitz aus Schlacke; unter ihm, so flüstert man, spricht noch etwas."],
+  ["hero", "Severin · Rotsiegel", "Knapp und nüchtern; er hält die Linie, damit morgen noch jemand das Banner trägt."],
+  ["hero", "Maelis · Blaupakt", "Präzise und beobachtend; sie will die Pleroma-Risse entschlüsseln."],
+  ["hero", "Fürst Calder", "Kalt und sakral-bürokratisch; er hält sich für den Herrn der Maschine und ist ihr Werkzeug."],
+  ["hero", "Max · Stimme aus dem Äther", "Seltene Legende der Chronisten: Wo Max das Banner führt, verstummen Calders Herolde."],
+];
+
+export const BLURB_ROOTS: readonly unknown[] = [BUILDINGS, SKILLS, HERO_CLASSES, HERO_KEYSTONES, ARTS, GEAR_SETS, SPELLS, UNIT_BRANCHES, PLAYABLE_FACTIONS, HERO_ORIGINS, HERO_TRAITS, UNIT_ABILITIES, GEAR_RUNES, ARENA_MODIFIERS, MERCHANT_BUNDLES, HERO_EPITHETS, BUILDING_CHAINS, PROVINCE_EDICTS, TAX_TIERS, VETERAN_RANKS, UNIT_EVOLUTIONS, GNOSIS_CORES, OVERCHARGE_SPEC, AI_INTENT_LABELS_DE, DIPLOMACY_STANCE_LABELS_DE, SEVEN_SEALS_DEFS, SEAL_PHASE_LABELS_DE, EXPEDITION_OATHS, COMBAT_PROPS, SURFACE_INFO, GRID_SURFACE_INFO, FORTRESS_SLOTS, WORLD_RUMORS_DE];

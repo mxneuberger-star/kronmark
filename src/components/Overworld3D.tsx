@@ -101,7 +101,7 @@ const Overworld3D = memo(function Overworld3D({
     const syncSize = () => {
       const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const maxDpr = qualityRef.current === "perf" ? 1 : qualityRef.current === "high" ? 1.25 : 1.5;
+      const maxDpr = qualityRef.current === "perf" ? 1 : 1.25;
       const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       viewRef.current = { w: rect.width, h: rect.height };
       const cw = Math.max(1, Math.round(rect.width * dpr));
@@ -249,6 +249,12 @@ const Overworld3D = memo(function Overworld3D({
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
 
+    let lastDrawAt = -1e9;
+    let lastCamX = Number.NaN;
+    let lastCamY = Number.NaN;
+    let lastStateSeen: Game | null = null;
+    let lastHoverSeen: { x: number; y: number } | null = null;
+    let busyUntil = 0;
     let frames = 0;
     let fps = 60;
     let fpsAt = performance.now();
@@ -333,6 +339,18 @@ const Overworld3D = memo(function Overworld3D({
       }
 
       const { w, h } = viewRef.current;
+      // M4B P0: Idle-Drossel — ohne Kamerabewegung/Zustands-/Hover-Wechsel nur ~24 Ambient-Frames/s statt 60 Vollbilder
+      const camMoved = camRef.current.x !== lastCamX || camRef.current.y !== lastCamY;
+      const stateChanged = stateRef.current !== lastStateSeen;
+      const hoverChanged = hoverTileRef.current !== lastHoverSeen;
+      if (camMoved || stateChanged || hoverChanged || targetCamRef.current || keys.size > 0 || pointerDown) busyUntil = now + 900;
+      lastCamX = camRef.current.x;
+      lastCamY = camRef.current.y;
+      lastStateSeen = stateRef.current;
+      lastHoverSeen = hoverTileRef.current;
+      const idle = now > busyUntil;
+      if (idle && now - lastDrawAt < 41) return;
+      lastDrawAt = now;
       if (w > 0 && h > 0) {
         renderWorld(
           ctx,

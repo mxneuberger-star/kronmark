@@ -18134,3 +18134,5 @@ export {
   type ExpeditionOathId,
   type ExpeditionOathDef,
 } from "./content";
+
+export const ENGINE_BLURB_ROOTS: readonly unknown[] = [DIFFICULTIES, HERO_SPECS, HERO_STANCES, CROWN_DECREES, COUNCIL_TECHS, CALDER_BOSS_SPEC, WAR_CHEST_ACTIONS, MAP_EVENTS, CRISIS_EVENTS, TRADE_PREVIEW_SPEC];

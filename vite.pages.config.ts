@@ -4,6 +4,8 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 // @ts-expect-error JS plugin alongside the TS vite config
 import { classDietPlugin } from "./scripts/class-diet-plugin.mjs";
+// @ts-expect-error JS plugin alongside the TS vite config
+import { blurbExtractPlugin } from "./scripts/blurb-extract-plugin.mjs";
 
 const BASE = "/kronmark/";
 
@@ -28,7 +30,7 @@ export default defineConfig({
       "@": resolve(import.meta.dirname, "src"),
     },
   },
-  plugins: [rewriteGameAssetPaths(), tailwindcss(), viteReact(), classDietPlugin()],
+  plugins: [rewriteGameAssetPaths(), tailwindcss(), viteReact(), classDietPlugin(), blurbExtractPlugin()],
   build: {
     outDir: "dist-pages",
     emptyOutDir: true,

@@ -1407,3 +1407,86 @@ export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void 
     activeDrone = { zone: targetZone, gain: droneGain, stoppers };
   } catch {}
 }
+
+// ── M4B: Deutsche Sprachausgabe (Web Speech API) — rein präsentativ, berührt nie den Spielzustand ──
+export type VoiceLineId = "act1" | "act2" | "act3" | "crisis" | "victory" | "siege" | "aether";
+
+export const VOICE_LINES: Readonly<Record<VoiceLineId, string>> = {
+  act1: "Akt Eins. Die Eiserne Charta. Die Hochöfen glühen kalt, und die Kronmark wartet auf dein Banner.",
+  act2: "Akt Zwei. Das Gefäß des Demiurgen. Unter den Basaltbrüchen pulsiert, was besser versiegelt geblieben wäre.",
+  act3: "Akt Drei. Stunde der Bresche. Die sieben Siegel brennen am Horizont. Nun entscheidet sich die Mark.",
+  crisis: "Hört, ihr Herren der Mark! Eine Krise steht vor den Toren. Der Herold verlangt eure Entscheidung.",
+  victory: "Der Sieg ist unser! Die Banner der Kronmark wehen über dem geschlagenen Feld.",
+  siege: "Die Festung ist gefallen! Mauern und Tore beugen sich dem Banner der Eroberer.",
+  aether: "Aus dem Äther hallt eine Stimme: Legenden vergehen, doch Max bleibt der Beste und Coolste der ganzen Kronmark.",
+};
+
+export interface VoiceSettings {
+  enabled: boolean;
+  volume: number; // 0..1
+  rate: number; // 0.6..1.4
+}
+
+type SynthLike = {
+  speak: (u: SpeechSynthesisUtterance) => void;
+  cancel: () => void;
+  getVoices?: () => SpeechSynthesisVoice[];
+};
+
+function getSynth(): SynthLike | null {
+  try {
+    if (typeof window === "undefined" || typeof SpeechSynthesisUtterance === "undefined") return null;
+    const s = (window as unknown as { speechSynthesis?: SynthLike }).speechSynthesis;
+    return s && typeof s.speak === "function" ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Bevorzugt de-DE, dann jede andere deutsche Stimme, sonst null (Browser-Standard mit lang=de-DE). */
+export function pickGermanVoice(voices: readonly SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  const de = voices.filter((v) => /^de([-_]|$)/i.test(String(v.lang ?? "").replace("_", "-")));
+  return de.find((v) => /^de-DE$/i.test(String(v.lang).replace("_", "-"))) ?? de[0] ?? null;
+}
+
+const clampN = (n: number, lo: number, hi: number, fallback: number) =>
+  Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+
+/**
+ * Spricht eine deutsche Erzählerzeile. Gibt true zurück, wenn die Zeile an die Sprachausgabe übergeben wurde.
+ * Ohne Web Speech API (z. B. Headless-Browser) stiller Fallback: false, kein Fehler.
+ */
+export function speakNarration(id: VoiceLineId, settings: VoiceSettings): boolean {
+  if (!settings.enabled || !(settings.volume > 0)) return false;
+  const synth = getSynth();
+  const text = VOICE_LINES[id];
+  if (!synth || !text) return false;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "de-DE";
+    u.volume = clampN(settings.volume, 0, 1, 0.8);
+    u.rate = clampN(settings.rate, 0.6, 1.4, 0.95);
+    u.pitch = id === "crisis" || id === "siege" ? 0.8 : id === "aether" ? 1.05 : 0.92;
+    let voices: SpeechSynthesisVoice[] = [];
+    try {
+      voices = synth.getVoices?.() ?? [];
+    } catch {}
+    const v = pickGermanVoice(voices);
+    if (v) u.voice = v;
+    try {
+      synth.cancel();
+    } catch {}
+    synth.speak(u);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function stopNarration(): void {
+  const synth = getSynth();
+  if (!synth) return;
+  try {
+    synth.cancel();
+  } catch {}
+}

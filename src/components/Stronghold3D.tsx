@@ -143,7 +143,7 @@ export default function Stronghold3D({
   player,
   income,
   gfxQuality,
-  reducedMotion: _reducedMotion,
+  reducedMotion,
   unitSpriteSrc,
   onDispatch,
   onSfx,
@@ -222,7 +222,7 @@ export default function Stronghold3D({
               }`}
             >
               <div
-                className={`relative overflow-hidden rounded-[2px] border p-0.5 shadow-[0_8px_24px_rgba(0,0,0,0.9)] ${
+                className={`relative ${owned ? "" : "overflow-hidden"} rounded-[2px] border p-0.5 shadow-[0_8px_24px_rgba(0,0,0,0.9)] ${
                   owned
                     ? isSel
                       ? "border-amber-300 bg-[#1a130b]/95 ring-1 ring-amber-400/70"
@@ -237,6 +237,14 @@ export default function Stronghold3D({
                   alt={b.name}
                   className={`h-14 w-20 object-cover ${owned ? "" : "grayscale brightness-90 contrast-110"}`}
                 />
+                {owned && (
+                  <span className={`km-sh-live pointer-events-none absolute inset-0 ${reducedMotion ? "km-sh-still" : ""}`} aria-hidden="true" data-built="1">
+                    <span className="km-sh-glow" />
+                    <span className={`km-sh-banner ${town.owner === 1 ? "km-sh-banner-blue" : ""}`} />
+                    <span className="km-sh-smoke" />
+                    <span className="km-sh-smoke km-sh-smoke-b" />
+                  </span>
+                )}
               </div>
               <span
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide shadow-[0_3px_12px_rgba(0,0,0,0.92)] ${

@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import type { SoundKind } from "@/game/sound";
 import {
   CAMPAIGN_CHAPTERS_DE,
@@ -7,6 +7,7 @@ import {
   type CampaignActId,
   type Game,
 } from "@/game/engine";
+import { LORE_CATEGORIES, LORE_CODEX } from "@/game/content";
 
 interface CampaignModalProps {
   state: Game;
@@ -26,6 +27,8 @@ export const CampaignModal = memo(function CampaignModal({
   onChoiceSealed,
 }: CampaignModalProps) {
   const campaign = getCampaignState(state);
+  const [loreOpen, setLoreOpen] = useState(false);
+  const [loreCat, setLoreCat] = useState<(typeof LORE_CATEGORIES)[number]["id"]>("biome");
   const pendingChapter =
     campaign.pendingAct != null
       ? CAMPAIGN_CHAPTERS_DE.find((ch) => ch.act === campaign.pendingAct) ?? null
@@ -60,16 +63,51 @@ export const CampaignModal = memo(function CampaignModal({
               Akt {ACT_ROMAN[campaign.currentAct]} — Pfad des Demiurgen
             </h2>
           </div>
-          <button
-            className="btn btn-tiny"
-            onClick={() => {
-              onClose();
-            }}
-          >
-            Schließen
-          </button>
+          <div className="flex gap-1.5">
+            <button
+              data-testid="lore-codex-toggle"
+              className={`btn btn-tiny ${loreOpen ? "btn-primary" : ""}`}
+              onClick={() => setLoreOpen((v) => !v)}
+            >
+              {loreOpen ? "Kampagne" : "Chronik & Lore"}
+            </button>
+            <button
+              className="btn btn-tiny"
+              onClick={() => {
+                onClose();
+              }}
+            >
+              Schließen
+            </button>
+          </div>
         </div>
 
+        {loreOpen && (
+          <div className="mt-3" data-testid="lore-codex">
+            <div className="flex flex-wrap gap-1.5 border-b border-gold-dim/40 pb-2">
+              {LORE_CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  data-testid={`lore-cat-${c.id}`}
+                  className={`btn btn-tiny ${loreCat === c.id ? "btn-primary" : ""}`}
+                  onClick={() => setLoreCat(c.id)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {LORE_CODEX.filter((e) => e[0] === loreCat).map((e) => (
+                <article key={e[1]} className="border border-gold-dim/40 bg-black/35 p-3">
+                  <h3 className="font-display text-base text-gold">{e[1]}</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-parchment">{e[2]}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+        {!loreOpen && (
+        <>
         {/* 3-Akt-Fortschrittsleiste */}
         <div className="mt-3 grid grid-cols-3 gap-2">
           {CAMPAIGN_CHAPTERS_DE.map((ch) => {
@@ -168,6 +206,8 @@ export const CampaignModal = memo(function CampaignModal({
               ))}
             </ul>
           </div>
+        )}
+      </>
         )}
       </div>
     </div>

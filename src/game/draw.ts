@@ -148,6 +148,7 @@ function resolveAssetUrl(src: string): string {
 }
 
 let packedState = 0; // 0=idle, 1=loading, 2=done
+let sheetEpoch = 0;
 function sheet(src: string): HTMLImageElement | null {
   if (src.endsWith(".webp") && !src.includes("/pbr/") && !src.includes("/sheets/") && !src.includes("/fx/")) {
     if (typeof Image === "undefined") return null;
@@ -161,7 +162,7 @@ function sheet(src: string): HTMLImageElement | null {
             const img = new Image();
             if (k.includes("meadow")) img.dataset.seamless = "1";
             const rec: Sheet = { img, ok: false, bad: false, at: 0 };
-            img.onload = () => { rec.ok = true; };
+            img.onload = () => { rec.ok = true; sheetEpoch++; };
             img.src = uri;
             sheets.set(k.slice(k.lastIndexOf("/") + 1), rec);
           }
@@ -181,6 +182,7 @@ function sheet(src: string): HTMLImageElement | null {
     img.onload = () => {
       rec!.ok = true;
       rec!.bad = false;
+      sheetEpoch++;
     };
     img.onerror = () => {
       rec!.bad = true;
@@ -243,13 +245,18 @@ const TERRAIN_WASH: Partial<Record<Terrain, string>> = {
   sand: "rgba(208, 178, 118, 0.44)",
   water: "rgba(22, 86, 118, 0.72)",
 };
-const patCache = new WeakMap<HTMLImageElement, CanvasPattern | null>();
+const patCache = new WeakMap<CanvasRenderingContext2D, WeakMap<HTMLImageElement, CanvasPattern | null>>();
 let gcamX = 0;
 let gcamY = 0;
 let scratch: HTMLCanvasElement | null = null;
 
 function patternFor(ctx: CanvasRenderingContext2D, img: HTMLImageElement) {
-  let p = patCache.get(img);
+  let perCtx = patCache.get(ctx);
+  if (!perCtx) {
+    perCtx = new WeakMap<HTMLImageElement, CanvasPattern | null>();
+    patCache.set(ctx, perCtx);
+  }
+  let p = perCtx.get(img);
   if (p === undefined) {
     // Seamless meadow tiles directly without mirror symmetry; legacy textures use mirrored 2x2 fallback
     if (img.dataset?.seamless === "1" || img.src.includes("meadow-painterly")) {
@@ -272,7 +279,7 @@ function patternFor(ctx: CanvasRenderingContext2D, img: HTMLImageElement) {
       }
       p = ctx.createPattern(g ? c : img, "repeat");
     }
-    patCache.set(img, p);
+    perCtx.set(img, p);
   }
   if (p && typeof DOMMatrix !== "undefined") {
     const s = (tw() / 150) * (img.naturalWidth > 1200 ? 0.5 : 1);
@@ -958,7 +965,9 @@ function drawFrontierMistPass(
       const lift = 10 * zoom;
       const cx = p.x + ((hash(x, y) % 17) - 8) * zoom + drift * ((hash(x, y) % 3) - 1) * 0.35;
       const cy = p.y - lift + th() * 0.5 + ((hash(y, x) % 13) - 6) * zoom;
-      if (cx < -220 || cy < -180 || cx > viewW + 220 || cy > viewH + 180) continue;
+      const mistPad = worldLayer === "static" ? STATIC_PAD : 0;
+      if (cx < -220 - mistPad || cy < -180 - mistPad || cx > viewW + 220 + mistPad || cy > viewH + 180 + mistPad) continue;
+      if (staticBand && (cy < staticBand.y0 - 220 || cy > staticBand.y1 + 220)) continue;
       const rx = tw() * (1.25 + (hash(x + 3, y) % 5) * 0.14);
       const ry = th() * (1.35 + (hash(x, y + 7) % 4) * 0.16);
       const mg = ctx.createRadialGradient(cx, cy, rx * 0.05, cx, cy, rx);
@@ -974,7 +983,7 @@ function drawFrontierMistPass(
   ctx.restore();
 }
 
-export function renderWorld(
+function renderWorldLayers(
   ctx: CanvasRenderingContext2D,
   viewW: number,
   viewH: number,
@@ -988,13 +997,16 @@ export function renderWorld(
 ) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = currentGfxQuality === "perf" ? "medium" : "high";
-  ctx.clearRect(0, 0, viewW, viewH);
-  // M4A: Vollbild-Landschaft statt schwarzem Nichts — Umland in Basis-Terrain, zum Rand hin im Nebel abgedunkelt
   gcamX = cam.x;
   gcamY = cam.y;
-  fillPattern(ctx, baseImg(game.biome), 0, 0, viewW, viewH, "#2c4226");
-  ctx.fillStyle = game.biome === "aschewueste" ? "rgba(60, 34, 12, 0.22)" : game.biome === "frostmark" ? "rgba(150, 190, 225, 0.22)" : "rgba(8, 12, 8, 0.16)";
-  ctx.fillRect(0, 0, viewW, viewH);
+  const bgPad = worldLayer === "static" ? STATIC_PAD : 0;
+  if (worldLayer !== "dynamic") {
+    ctx.clearRect(-bgPad, -bgPad, viewW + bgPad * 2, viewH + bgPad * 2);
+    // M4A: Vollbild-Landschaft statt schwarzem Nichts — Umland in Basis-Terrain, zum Rand hin im Nebel abgedunkelt
+    fillPattern(ctx, baseImg(game.biome), -bgPad, -bgPad, viewW + bgPad * 2, viewH + bgPad * 2, "#2c4226");
+    ctx.fillStyle = game.biome === "aschewueste" ? "rgba(60, 34, 12, 0.22)" : game.biome === "frostmark" ? "rgba(150, 190, 225, 0.22)" : "rgba(8, 12, 8, 0.16)";
+    ctx.fillRect(-bgPad, -bgPad, viewW + bgPad * 2, viewH + bgPad * 2);
+  }
 
   const W = game.w;
   const H = game.h;
@@ -1006,16 +1018,19 @@ export function renderWorld(
 
   const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap } = getEntityIndex(game);
 
-  const cTL = fromIso(-180, -260, cam);
-  const cTR = fromIso(viewW + 180, -260, cam);
-  const cBL = fromIso(-180, viewH + 140, cam);
-  const cBR = fromIso(viewW + 180, viewH + 140, cam);
+  const cullPad = worldLayer === "static" ? STATIC_PAD : 0;
+  const cTL = fromIso(-180 - cullPad, -260 - cullPad, cam);
+  const cTR = fromIso(viewW + 180 + cullPad, -260 - cullPad, cam);
+  const cBL = fromIso(-180 - cullPad, viewH + 140 + cullPad, cam);
+  const cBR = fromIso(viewW + 180 + cullPad, viewH + 140 + cullPad, cam);
   const minX = Math.max(0, Math.min(cTL.x, cTR.x, cBL.x, cBR.x) - 3);
   const maxX = Math.min(W - 1, Math.max(cTL.x, cTR.x, cBL.x, cBR.x) + 3);
   const minY = Math.max(0, Math.min(cTL.y, cTR.y, cBL.y, cBR.y) - 3);
   const maxY = Math.min(H - 1, Math.max(cTL.y, cTR.y, cBL.y, cBR.y) + 3);
 
   for (let pass = 0; pass < 2; pass++) {
+    if (worldLayer === "static" && pass === 1) continue;
+    if (worldLayer === "dynamic" && pass === 0) continue;
     for (let sum = minX + minY; sum <= maxX + maxY; sum++) {
       const xStart = Math.max(minX, sum - maxY);
       const xEnd = Math.min(maxX, sum - minY);
@@ -1024,7 +1039,8 @@ export function renderWorld(
         const t = terrainAt(game, x, y);
         const base = iso(x, y, cam);
         if (!explored(game, x, y)) {
-          if (pass === 0 && base.x > -140 && base.y > -100 && base.x < viewW + 140 && base.y < viewH + 100) {
+          if (staticBand && (base.y < staticBand.y0 - 180 || base.y > staticBand.y1 + 80)) continue;
+          if (pass === 0 && base.x > -140 - bgPad && base.y > -100 - bgPad && base.x < viewW + 140 + bgPad && base.y < viewH + 100 + bgPad) {
             const ulift = 10 * zoom;
             const uy = base.y - ulift;
             paintBase(ctx, base.x, uy, game.biome);
@@ -1039,7 +1055,8 @@ export function renderWorld(
         }
         const lift = liftOf(t);
         const p = { x: base.x, y: base.y - lift };
-        if (p.x < -220 || p.y < -300 || p.x > viewW + 220 || p.y > viewH + 140) continue;
+        if (p.x < -220 - bgPad || p.y < -300 - bgPad || p.x > viewW + 220 + bgPad || p.y > viewH + 140 + bgPad) continue;
+        if (staticBand && (p.y < staticBand.y0 - 280 || p.y > staticBand.y1 + 80)) continue;
 
         if (pass === 0) {
           if (t !== "water") drawWalls(ctx, game, x, y, base.x, base.y, lift, t);
@@ -1251,7 +1268,20 @@ export function renderWorld(
         if (mine && live) {
           const icon = sheet(`/game/mine-${mine.resource}.png`);
           const nearTown = game.towns.some((tn) => Math.abs(tn.x - x) <= 3 && Math.abs(tn.y - y) <= 3);
-          if (icon) blit(ctx, icon, cx, foot, th() * (nearTown ? 1.05 : 1.4));
+          // M4B: Minen direkt hinter einer Burg seitlich/nach hinten versetzen, damit die Burg-Silhouette frei steht
+          let mcx = cx;
+          let mfoot = foot;
+          for (const tn of game.towns) {
+            const ddx = x - tn.x;
+            const ddy = y - tn.y;
+            if (ddx + ddy >= 0 || Math.abs(ddx) > 4 || Math.abs(ddy) > 4) continue;
+            if (!explored(game, tn.x, tn.y)) continue;
+            const side = ddx - ddy === 0 ? (hash(x, y) % 2 === 0 ? 1 : -1) : Math.sign(ddx - ddy);
+            mcx += side * tw() * 0.95;
+            mfoot -= th() * 0.35;
+            break;
+          }
+          if (icon) blit(ctx, icon, mcx, mfoot, th() * (nearTown ? 1.05 : 1.4));
           const px = cx + tw() * 0.24;
           const py = foot - th() * 0.22;
           if (mine.owner != null || mine.lordHold) {
@@ -1589,7 +1619,8 @@ export function renderWorld(
       drawContinuousRoadPass(ctx, game, cam, minX, maxX, minY, maxY, townMap, mineMap);
     }
   }
-  drawFrontierMistPass(ctx, game, cam, viewW, viewH, minX, maxX, minY, maxY, time);
+  if (worldLayer !== "dynamic") drawFrontierMistPass(ctx, game, cam, viewW, viewH, minX, maxX, minY, maxY, worldLayer === "static" ? 0 : time);
+  if (worldLayer === "static") return;
 
   const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
   const season = seasonOfWeek(game.day).id;
@@ -2022,4 +2053,226 @@ function getColdIndustrialVignette(w: number, h: number, biome: MapBiome = "kron
 
 export function stackLabel(unitId: keyof typeof UNITS, count: number) {
   return `${count} ${UNITS[unitId].name}`;
+}
+
+// ── M4B P0: Offscreen-Cache der statischen Weltebene (Boden, Terrain, Straßen, Nebelrand) ──
+const STATIC_PAD = 480;
+const STATIC_BANDS = 8;
+let worldLayer: "all" | "static" | "dynamic" = "all";
+let staticBand: { y0: number; y1: number } | null = null;
+let staticCache: HTMLCanvasElement | null = null;
+let staticCacheCtx: CanvasRenderingContext2D | null = null;
+let staticBack: HTMLCanvasElement | null = null;
+let staticBackCtx: CanvasRenderingContext2D | null = null;
+let staticKey = "";
+let staticViewKey = "";
+let staticCamX = 0;
+let staticCamY = 0;
+let staticGame: Game | null = null;
+const EMPTY_REACH = new Set<string>();
+const EMPTY_PATH: PathNode[] = [];
+export let staticCacheStats = { rebuilds: 0, hits: 0, bands: 0 };
+
+type StaticJob = {
+  camX: number;
+  camY: number;
+  key: string;
+  game: Game;
+  band: number;
+  dpr: number;
+  viewW: number;
+  viewH: number;
+};
+let staticJob: StaticJob | null = null;
+
+function ensureCanvas(
+  canvas: HTMLCanvasElement | null,
+  ctx: CanvasRenderingContext2D | null,
+  cw: number,
+  ch: number,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } {
+  if (!canvas) canvas = document.createElement("canvas");
+  if (canvas.width !== cw || canvas.height !== ch) {
+    canvas.width = cw;
+    canvas.height = ch;
+    ctx = canvas.getContext("2d", { alpha: false });
+  }
+  if (!ctx) ctx = canvas.getContext("2d", { alpha: false });
+  return { canvas, ctx };
+}
+
+function paintStaticBand(
+  target: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  game: Game,
+  cam: { x: number; y: number },
+  dpr: number,
+  band: number,
+  bands: number,
+  options?: { showCanvasMinimap?: boolean },
+) {
+  const top = -STATIC_PAD;
+  const height = viewH + STATIC_PAD * 2;
+  const y0 = top + (height * band) / bands;
+  const y1 = top + (height * (band + 1)) / bands;
+  target.setTransform(dpr, 0, 0, dpr, STATIC_PAD * dpr, STATIC_PAD * dpr);
+  target.save();
+  target.beginPath();
+  target.rect(-STATIC_PAD, y0, viewW + STATIC_PAD * 2, y1 - y0);
+  target.clip();
+  worldLayer = "static";
+  staticBand = bands > 1 ? { y0, y1 } : null;
+  try {
+    renderWorldLayers(target, viewW, viewH, game, cam, null, EMPTY_REACH, EMPTY_PATH, 0, options);
+  } finally {
+    staticBand = null;
+    worldLayer = "all";
+    target.restore();
+  }
+}
+
+function rebuildStaticFull(
+  viewW: number,
+  viewH: number,
+  game: Game,
+  cam: { x: number; y: number },
+  dpr: number,
+  key: string,
+  options?: { showCanvasMinimap?: boolean },
+) {
+  const cw = Math.ceil((viewW + STATIC_PAD * 2) * dpr);
+  const ch = Math.ceil((viewH + STATIC_PAD * 2) * dpr);
+  const made = ensureCanvas(staticCache, staticCacheCtx, cw, ch);
+  staticCache = made.canvas;
+  staticCacheCtx = made.ctx;
+  if (!staticCacheCtx) return;
+  paintStaticBand(staticCacheCtx, viewW, viewH, game, cam, dpr, 0, 1, options);
+  staticKey = key;
+  staticViewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+  staticCamX = cam.x;
+  staticCamY = cam.y;
+  staticGame = game;
+  staticJob = null;
+  staticCacheStats.rebuilds++;
+}
+
+function stepStaticJob(
+  viewW: number,
+  viewH: number,
+  game: Game,
+  cam: { x: number; y: number },
+  dpr: number,
+  key: string,
+  options?: { showCanvasMinimap?: boolean },
+  finish = false,
+) {
+  if (!staticJob || staticJob.key !== key || staticJob.game !== game) {
+    // Zentrum etwas voraus in Bewegungsrichtung, damit der neue Cache die Fahrt abdeckt.
+    const dirX = cam.x - staticCamX;
+    const dirY = cam.y - staticCamY;
+    const leadX = Math.abs(dirX) < 1 ? 0 : Math.sign(dirX) * STATIC_PAD * 0.42;
+    const leadY = Math.abs(dirY) < 1 ? 0 : Math.sign(dirY) * STATIC_PAD * 0.42;
+    staticJob = { camX: cam.x + leadX, camY: cam.y + leadY, key, game, band: 0, dpr, viewW, viewH };
+  }
+  const job = staticJob;
+  const cw = Math.ceil((viewW + STATIC_PAD * 2) * dpr);
+  const ch = Math.ceil((viewH + STATIC_PAD * 2) * dpr);
+  const made = ensureCanvas(staticBack, staticBackCtx, cw, ch);
+  staticBack = made.canvas;
+  staticBackCtx = made.ctx;
+  if (!staticBackCtx) return;
+  const limit = finish ? STATIC_BANDS : job.band + 1;
+  while (job.band < limit && job.band < STATIC_BANDS) {
+    paintStaticBand(staticBackCtx, viewW, viewH, game, { x: job.camX, y: job.camY }, dpr, job.band, STATIC_BANDS, options);
+    job.band++;
+    staticCacheStats.bands++;
+  }
+  if (job.band >= STATIC_BANDS) {
+    const prev = staticCache;
+    const prevCtx = staticCacheCtx;
+    staticCache = staticBack;
+    staticCacheCtx = staticBackCtx;
+    staticBack = prev;
+    staticBackCtx = prevCtx;
+    staticKey = job.key;
+    staticViewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+    staticCamX = job.camX;
+    staticCamY = job.camY;
+    staticGame = job.game;
+    staticJob = null;
+    staticCacheStats.rebuilds++;
+  }
+}
+
+export function renderWorld(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  game: Game,
+  cam: { x: number; y: number },
+  hover: { x: number; y: number } | null,
+  reach: Set<string>,
+  path: PathNode[],
+  time: number,
+  options?: { showCanvasMinimap?: boolean },
+) {
+  if (typeof document === "undefined" || viewW <= 0 || viewH <= 0) {
+    worldLayer = "all";
+    renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);
+    return;
+  }
+  const dpr = ctx.getTransform().a || 1;
+  const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.day}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
+  const viewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+  const contentDirty = !staticCache || staticGame !== game || staticKey !== key;
+  const viewChanged = !staticCache || staticViewKey !== viewKey;
+  if (contentDirty && viewChanged) {
+    rebuildStaticFull(viewW, viewH, game, cam, dpr, key, options);
+    staticViewKey = viewKey;
+  } else if (contentDirty) {
+    // Sprite-Load, Zug oder Nebel: alten Cache weiterzeigen und streifenweise erneuern.
+    const edgeNow = Math.max(Math.abs(cam.x - staticCamX), Math.abs(cam.y - staticCamY));
+    stepStaticJob(viewW, viewH, game, cam, dpr, key, options, edgeNow > STATIC_PAD - 2);
+  } else {
+    const dx = cam.x - staticCamX;
+    const dy = cam.y - staticCamY;
+    const edge = Math.max(Math.abs(dx), Math.abs(dy));
+    const inside = edge <= STATIC_PAD - 2;
+    if (!inside) {
+      stepStaticJob(viewW, viewH, game, cam, dpr, key, options, true);
+    } else if (edge > STATIC_PAD * 0.22 || staticJob) {
+      stepStaticJob(viewW, viewH, game, cam, dpr, key, options, false);
+    } else {
+      staticCacheStats.hits++;
+    }
+  }
+  if (!staticCache || !staticCacheCtx) {
+    worldLayer = "all";
+    renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);
+    return;
+  }
+  const ox = cam.x - staticCamX;
+  const oy = cam.y - staticCamY;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(
+    staticCache,
+    Math.round((STATIC_PAD - ox) * dpr),
+    Math.round((STATIC_PAD - oy) * dpr),
+    Math.round(viewW * dpr),
+    Math.round(viewH * dpr),
+    0,
+    0,
+    Math.round(viewW * dpr),
+    Math.round(viewH * dpr),
+  );
+  ctx.restore();
+  worldLayer = "dynamic";
+  try {
+    renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);
+  } finally {
+    worldLayer = "all";
+  }
 }

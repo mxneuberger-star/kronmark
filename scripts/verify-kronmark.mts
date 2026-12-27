@@ -370,8 +370,8 @@ import {
 } from "../src/game/engine.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { UNITS, SPELLS, SPELL_IDS, PSY_SPELL_IDS, PSY_SPEC, unitLabel } from "../src/game/content.ts";
-import { SOUND_KINDS } from "../src/game/sound.ts";
+import { UNITS, SPELLS, SPELL_IDS, PSY_SPELL_IDS, PSY_SPEC, unitLabel, LORE_CODEX, LORE_CATEGORIES } from "../src/game/content.ts";
+import { SOUND_KINDS, VOICE_LINES, speakNarration, pickGermanVoice } from "../src/game/sound.ts";
 
 let passed = 0;
 let failed = 0;
@@ -13067,7 +13067,7 @@ function makeCombatFixture(
     uiSrc.includes('data-testid="opt-show-grid"') &&
     uiSrc.includes("Raster anzeigen") &&
     uiSrc.includes("const [showGrid, setShowGridState] = useState(false)") &&
-    uiSrc.includes("sidebarWidth, showGrid, edgeScroll, largeText })");
+    uiSrc.includes("sidebarWidth, showGrid, edgeScroll, largeText");
   check(
     "M3C.1 Raster standardmaessig aus (Overworld + Kampf), Option 'Raster anzeigen' vorhanden & in kronmark-ui gespeichert",
     defaultOff && togglesOn && draw.getShowGrid() === false && overworldGated && battleGated && optionWired,
@@ -13096,7 +13096,7 @@ function makeCombatFixture(
   const persisted =
     uiSrc.includes("const [edgeScroll, setEdgeScroll] = useState(true)") &&
     uiSrc.includes("const [largeText, setLargeText] = useState(false)") &&
-    uiSrc.includes("showGrid, edgeScroll, largeText })") &&
+    uiSrc.includes("showGrid, edgeScroll, largeText") &&
     uiSrc.includes("setEdgeScroll(Boolean((saved as { edgeScroll?: boolean }).edgeScroll))") &&
     uiSrc.includes("setLargeText(Boolean((saved as { largeText?: boolean }).largeText))") &&
     uiSrc.includes("setEdgeScroll(true);") &&
@@ -13125,6 +13125,46 @@ function makeCombatFixture(
     "M4A.2 Rand-Scroll-Kamera (28 px Randzone) verdrahtet; keine Dauer-Textlabels; durchgehender Boden ohne Kachel-Schachbrett",
     edgeCam && noLabels && continuousGround,
     JSON.stringify({ edgeCam, noLabels, continuousGround }),
+  );
+}
+
+
+{
+  const cats = new Set(LORE_CODEX.map((e) => e[0]));
+  const biomes = LORE_CODEX.filter((e) => e[0] === "biome").map((e) => e[1]);
+  const loreUi = readFileSync("src/components/CampaignModal.tsx", "utf8");
+  check(
+    "M4B.1 Chronik & Lore: 4 Biome, Fraktionen, Relikte, Helden und UI-Tab",
+    LORE_CATEGORIES.length === 4 &&
+      ["biome", "faction", "relic", "hero"].every((c) => cats.has(c as (typeof LORE_CODEX)[number][0])) &&
+      ["Kronmark", "Frostmark", "Aschewüste", "Blutmoor"].every((b) => biomes.includes(b)) &&
+      LORE_CODEX.every((e) => e[1].length > 0 && e[2].length > 8 && !/^#\d+$/.test(e[2])) &&
+      loreUi.includes('data-testid="lore-codex-toggle"') &&
+      loreUi.includes('data-testid="lore-codex"') &&
+      loreUi.includes("Chronik & Lore"),
+    JSON.stringify({ cats: [...cats], biomes, n: LORE_CODEX.length }),
+  );
+  const ui = readFileSync("src/components/Kronmark.tsx", "utf8");
+  const ids = Object.keys(VOICE_LINES);
+  const silentOff = speakNarration("act1", { enabled: false, volume: 1, rate: 1 }) === false;
+  const silentMissing = speakNarration("crisis", { enabled: true, volume: 0.8, rate: 1 }) === false;
+  const de = pickGermanVoice([
+    { lang: "en-US" } as SpeechSynthesisVoice,
+    { lang: "de-AT" } as SpeechSynthesisVoice,
+    { lang: "de-DE" } as SpeechSynthesisVoice,
+  ]);
+  check(
+    "M4B.2 Sprachausgabe: deutsche Zeilen, Options-Schalter, Persistenz und stiller Fallback ohne Speech API",
+    ["act1", "act2", "act3", "crisis", "victory", "siege", "aether"].every((id) => ids.includes(id)) &&
+      silentOff &&
+      silentMissing &&
+      de?.lang === "de-DE" &&
+      ui.includes('data-testid="opt-voice"') &&
+      ui.includes('data-testid="opt-voice-volume"') &&
+      ui.includes('data-testid="opt-voice-rate"') &&
+      ui.includes("voiceOn") &&
+      ui.includes("Sprachausgabe (Stimmen)"),
+    JSON.stringify({ ids, silentOff, silentMissing, de: de?.lang }),
   );
 }
 

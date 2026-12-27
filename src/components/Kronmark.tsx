@@ -1,3 +1,6 @@
+import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
+import { BLURB_ROOTS as CONTENT_BLURB_ROOTS } from "@/game/content";
+import { ENGINE_BLURB_ROOTS } from "@/game/engine";
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
 // Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
 const COMBAT_3D_READY = true;
@@ -9,8 +12,8 @@ import { OverworldHud } from "@/components/OverworldHud";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
 import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
-import { Check, Coins, Crown, Dices, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, User, Users, X, Zap } from "lucide-react";
-import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, type SoundKind } from "@/game/sound";
+import { Coins, Crown, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, X, Zap } from "lucide-react";
+import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
 
 function spellSfxOf(sid: SpellId): SoundKind {
   return (
@@ -545,6 +548,17 @@ function propSfxOf(kind: CombatPropKind): SoundKind {
 }
 
 export function Kronmark() {
+  const [blurbsReady, setBlurbsReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void loadBlurbs([CONTENT_BLURB_ROOTS, ENGINE_BLURB_ROOTS]).then(() => {
+      refillBlurbs(stateRef.current);
+      if (alive) setBlurbsReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [canLoad, setCanLoad] = useState(false);
@@ -618,6 +632,12 @@ export function Kronmark() {
   const [showGrid, setShowGridState] = useState(false);
   const [edgeScroll, setEdgeScroll] = useState(true);
   const [largeText, setLargeText] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [voiceVolume, setVoiceVolume] = useState(0.85);
+  const [voiceRate, setVoiceRate] = useState(0.95);
+  const voiceRef = useRef({ enabled: true, volume: 0.85, rate: 0.95 });
+  voiceRef.current = { enabled: voiceOn, volume: voiceVolume, rate: voiceRate };
+  const narrate = (id: VoiceLineId) => speakNarration(id, voiceRef.current);
   useEffect(() => {
     document.documentElement.classList.toggle("ui-large-text", largeText);
   }, [largeText]);
@@ -1022,6 +1042,10 @@ export function Kronmark() {
       if ((saved as { showGrid?: boolean }).showGrid != null) setShowGridState(Boolean((saved as { showGrid?: boolean }).showGrid));
       if ((saved as { edgeScroll?: boolean }).edgeScroll != null) setEdgeScroll(Boolean((saved as { edgeScroll?: boolean }).edgeScroll));
       if ((saved as { largeText?: boolean }).largeText != null) setLargeText(Boolean((saved as { largeText?: boolean }).largeText));
+      const sv = saved as { voiceOn?: boolean; voiceVolume?: number; voiceRate?: number };
+      if (sv.voiceOn != null) setVoiceOn(Boolean(sv.voiceOn));
+      if (typeof sv.voiceVolume === "number") setVoiceVolume(Math.max(0, Math.min(1, sv.voiceVolume)));
+      if (typeof sv.voiceRate === "number") setVoiceRate(Math.max(0.6, Math.min(1.4, sv.voiceRate)));
       if ((saved as { yieldLens?: boolean }).yieldLens != null) {
         const yl = Boolean((saved as { yieldLens?: boolean }).yieldLens);
         setYieldLens(yl);
@@ -1039,14 +1063,14 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid, edgeScroll, largeText }),
+          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [menu, zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid, edgeScroll, largeText]);
+  }, [menu, zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
 
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
@@ -1085,6 +1109,42 @@ export function Kronmark() {
   useEffect(() => {
     if (state.mode === "victory") sfx("victory");
   }, [state.mode]);
+
+  // M4B: Deutsche Sprachausgabe bei Kampagnen-Akten, Krisen, Siegen/Belagerungen & Äther-Osterei
+  const spokenActsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const cp = state.campaign;
+    if (!cp) return;
+    const acts = new Set<number>(cp.completedActs ?? []);
+    if (cp.pendingAct != null) acts.add(cp.pendingAct);
+    if (cp.currentAct != null) acts.add(cp.currentAct);
+    for (const act of [...acts].sort()) {
+      const key = `${state.seed}:${act}`;
+      if (spokenActsRef.current.has(key)) continue;
+      spokenActsRef.current.add(key);
+      narrate(`act${act}` as VoiceLineId);
+      break;
+    }
+  }, [state.seed, state.campaign?.pendingAct, state.campaign?.currentAct, state.campaign?.completedActs?.length]);
+  const spokenCrisisRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = state.activeCrisisEvent ?? null;
+    if (id && id !== spokenCrisisRef.current) narrate("crisis");
+    spokenCrisisRef.current = id;
+  }, [state.activeCrisisEvent]);
+  const combatKindRef = useRef<string | null>(null);
+  if (state.combat) combatKindRef.current = state.combat.kind;
+  const spokenBattleRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sum = state.lastCombatSummary;
+    if (!sum || spokenBattleRef.current === sum.battleId) return;
+    spokenBattleRef.current = sum.battleId;
+    if (sum.victor !== "player") return;
+    narrate(combatKindRef.current === "siege" || sum.gateBreached ? "siege" : "victory");
+  }, [state.lastCombatSummary?.battleId]);
+  useEffect(() => {
+    if (aetherWhisper) narrate("aether");
+  }, [aetherWhisper]);
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -1329,6 +1389,7 @@ export function Kronmark() {
   const town = state.towns.find((t) => t.id === state.focusTown) ?? null;
   const tone = state.turn === 0 ? "text-crimson" : "text-azure";
 
+  if (!blurbsReady) return null;
   return (
     <main className="flex h-screen flex-col bg-ink text-parchment lg:flex-row">
       <div
@@ -2365,6 +2426,20 @@ export function Kronmark() {
                       {combatSfx ? "An" : "Aus"}
                     </button>
                   </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Sprachausgabe (Stimmen)</span>
+                    <button data-testid="opt-voice" className={`btn ${voiceOn ? "btn-primary" : ""}`} onClick={() => { setVoiceOn((v) => !v); if (voiceOn) stopNarration(); }}>
+                      {voiceOn ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Stimmen-Lautstärke ({Math.round(voiceVolume * 100)}%)</span>
+                    <input data-testid="opt-voice-volume" type="range" min={0} max={1} step={0.05} value={voiceVolume} onChange={(e) => setVoiceVolume(Number(e.target.value))} />
+                  </label>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Sprechtempo ({voiceRate.toFixed(2)}×)</span>
+                    <input data-testid="opt-voice-rate" type="range" min={0.6} max={1.4} step={0.05} value={voiceRate} onChange={(e) => setVoiceRate(Number(e.target.value))} />
+                  </label>
                 </section>
                 </div>
                 )}
@@ -2485,6 +2560,9 @@ export function Kronmark() {
                       setShowGridState(false);
                       setEdgeScroll(true);
                       setLargeText(false);
+                      setVoiceOn(true);
+                      setVoiceVolume(0.85);
+                      setVoiceRate(0.95);
                     }}
                   >
                     Standard wiederherstellen

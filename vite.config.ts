@@ -13,6 +13,8 @@ import { appEnvPlugin } from "./scripts/app-env-plugin.mjs";
 import { isMigrationFile } from "./scripts/migration-plan.mjs";
 // @ts-expect-error JS plugin alongside the TS vite config
 import { classDietPlugin } from "./scripts/class-diet-plugin.mjs";
+// @ts-expect-error JS plugin alongside the TS vite config
+import { blurbExtractPlugin } from "./scripts/blurb-extract-plugin.mjs";
 
 /** The files `src/lib/db.ts` globs — same directory, same non-recursive scope. */
 function hasGlobbedMigrations(root: string): boolean {
@@ -202,6 +204,7 @@ export default defineConfig(({ command, isPreview }) => ({
     // PWA head + ?install=1 tutorial page; runs before Start/Nitro.
     grokPwaPlugin(),
     tailwindcss(),
+    blurbExtractPlugin(),
     classDietPlugin(),
     tanstackStart(),
     ...(command === "build" || isPreview
