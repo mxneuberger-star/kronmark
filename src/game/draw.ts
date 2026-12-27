@@ -51,6 +51,14 @@ export function getViewZoom() {
   return zoom;
 }
 let showYields = true;
+// M3C: Dauerhaftes Kachel-Raster standardmaessig aus (Option "Raster anzeigen")
+let showGrid = false;
+export function setShowGrid(on: boolean) {
+  showGrid = on;
+}
+export function getShowGrid() {
+  return showGrid;
+}
 export type MapLens = "normal" | "trade" | "order" | "ai";
 let currentMapLens: MapLens = "normal";
 export function setMapLens(lens: MapLens) {
@@ -270,6 +278,19 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.closePath();
 }
 
+// M3C: Boden-Clip ~1 px ueber die Kachelkante hinaus, damit keine dunklen Nahtlinien zwischen Kacheln bleiben
+function groundClip(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  const hw = w / 2 + 1.1;
+  const hh = h / 2 + 0.55;
+  const cy = y + h / 2;
+  ctx.beginPath();
+  ctx.moveTo(x, cy - hh);
+  ctx.lineTo(x + hw, cy);
+  ctx.lineTo(x, cy + hh);
+  ctx.lineTo(x - hw, cy);
+  ctx.closePath();
+}
+
 function groundSrc(t: Terrain, x: number, y: number) {
   if (t === "grass") return hash(x, y) % 5 === 0 ? "/game/grass2.png" : "/game/grass.png";
   if (t === "forest") return "/game/forest.png";
@@ -321,12 +342,7 @@ function getCachedTileCanvas(
   const px = cw / 2 + 1;
   const py = 1;
   g.save();
-  g.beginPath();
-  g.moveTo(px, py);
-  g.lineTo(px + cw / 2, py + ch / 2);
-  g.lineTo(px, py + ch);
-  g.lineTo(px - cw / 2, py + ch / 2);
-  g.closePath();
+  groundClip(g, px, py, cw, ch);
   g.clip();
   const win = 220;
   const sw = Math.max(1, img.naturalWidth - win);
@@ -335,9 +351,9 @@ function getCachedTileCanvas(
   const sy = (variant * 4391) % sh;
   g.drawImage(img, sx, sy, win, win, px - cw / 2 - 2, py - 2, cw + 4, ch + 4);
   const shade = g.createLinearGradient(px, py, px, py + ch);
-  shade.addColorStop(0, "rgba(255,244,210,0.20)");
+  shade.addColorStop(0, "rgba(255,244,210,0.07)");
   shade.addColorStop(0.38, "rgba(0,0,0,0)");
-  shade.addColorStop(1, "rgba(6,4,3,0.38)");
+  shade.addColorStop(1, "rgba(6,4,3,0.12)");
   g.fillStyle = shade;
   g.fillRect(px - cw / 2 - 2, py - 2, cw + 4, ch + 4);
   if (tint) {
@@ -368,7 +384,7 @@ function paintGround(
     }
   }
   ctx.save();
-  diamond(ctx, px, py);
+  groundClip(ctx, px, py, tw(), th());
   ctx.clip();
   const win = 220;
   const sw = Math.max(1, img.naturalWidth - win);
@@ -377,9 +393,9 @@ function paintGround(
   const sy = Math.abs((h >> 8) + scroll) % sh;
   ctx.drawImage(img, sx, sy, win, win, px - tw() / 2 - 3, py - 3, tw() + 6, th() + 6);
   const shade = ctx.createLinearGradient(px, py, px, py + th());
-  shade.addColorStop(0, "rgba(255,244,210,0.20)");
+  shade.addColorStop(0, "rgba(255,244,210,0.07)");
   shade.addColorStop(0.38, "rgba(0,0,0,0)");
-  shade.addColorStop(1, "rgba(6,4,3,0.38)");
+  shade.addColorStop(1, "rgba(6,4,3,0.12)");
   ctx.fillStyle = shade;
   ctx.fillRect(px - tw() / 2 - 2, py - 2, tw() + 4, th() + 4);
   if (tint) {
@@ -575,19 +591,21 @@ function drawTop(
       ctx.stroke();
     }
 
-    ctx.strokeStyle = t === "water" ? "rgba(148, 198, 224, 0.12)" : "rgba(255, 236, 198, 0.08)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(px - hw, py + hh);
-    ctx.lineTo(px, py);
-    ctx.lineTo(px + hw, py + hh);
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(4, 2, 6, 0.22)";
-    ctx.beginPath();
-    ctx.moveTo(px - hw, py + hh);
-    ctx.lineTo(px, py + th());
-    ctx.lineTo(px + hw, py + hh);
-    ctx.stroke();
+    if (showGrid) {
+      ctx.strokeStyle = t === "water" ? "rgba(148, 198, 224, 0.12)" : "rgba(255, 236, 198, 0.08)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px - hw, py + hh);
+      ctx.lineTo(px, py);
+      ctx.lineTo(px + hw, py + hh);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(4, 2, 6, 0.22)";
+      ctx.beginPath();
+      ctx.moveTo(px - hw, py + hh);
+      ctx.lineTo(px, py + th());
+      ctx.lineTo(px + hw, py + hh);
+      ctx.stroke();
+    }
   }
   if (t === "road") {
     const wet =
@@ -638,10 +656,12 @@ function drawTop(
     }
     ctx.stroke();
   } else {
-    ctx.strokeStyle = t === "road" ? "rgba(240, 212, 152, 0.22)" : "rgba(255, 244, 214, 0.07)";
-    ctx.lineWidth = 1;
-    diamond(ctx, px, py);
-    ctx.stroke();
+    if (showGrid) {
+      ctx.strokeStyle = t === "road" ? "rgba(240, 212, 152, 0.22)" : "rgba(255, 244, 214, 0.07)";
+      ctx.lineWidth = 1;
+      diamond(ctx, px, py);
+      ctx.stroke();
+    }
   }
 }
 
@@ -815,8 +835,10 @@ export function renderWorld(
             diamond(ctx, base.x, base.y);
             ctx.fillStyle = "#0c0907";
             ctx.fill();
-            ctx.strokeStyle = "rgba(48, 36, 22, 0.35)";
-            ctx.stroke();
+            if (showGrid) {
+              ctx.strokeStyle = "rgba(48, 36, 22, 0.35)";
+              ctx.stroke();
+            }
           }
           continue;
         }
@@ -831,9 +853,16 @@ export function renderWorld(
 
         const key = `${x},${y}`;
         if (reach.has(key)) {
-          diamond(ctx, p.x, p.y);
-          ctx.fillStyle = "rgba(232, 196, 110, 0.16)";
+          ctx.fillStyle = "rgba(232, 196, 110, 0.15)";
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y + th() / 2, tw() * 0.3, th() * 0.3, 0, 0, Math.PI * 2);
           ctx.fill();
+          if (showGrid) {
+            diamond(ctx, p.x, p.y);
+            ctx.strokeStyle = "rgba(232, 196, 110, 0.35)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
         }
         const pathIdx = pathIndexMap.get(key);
         if (pathIdx !== undefined) {
@@ -862,11 +891,16 @@ export function renderWorld(
         }
         if (hover && hover.x === x && hover.y === y) {
           const hp = 0.65 + 0.35 * Math.sin(time / 220);
-          diamond(ctx, p.x, p.y);
-          ctx.fillStyle = `rgba(246, 224, 160, ${(0.1 * hp).toFixed(2)})`;
+          const hcx = p.x;
+          const hcy = p.y + th() / 2;
+          ctx.fillStyle = `rgba(246, 224, 160, ${(0.13 * hp).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(hcx, hcy, tw() * 0.36, th() * 0.36, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.lineWidth = 2.2;
-          ctx.strokeStyle = `rgba(250, 236, 196, ${hp.toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = `rgba(250, 236, 196, ${(0.85 * hp).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(hcx, hcy, tw() * 0.3, th() * 0.3, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
         if (pass === 0) {

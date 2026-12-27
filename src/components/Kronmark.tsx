@@ -232,7 +232,7 @@ import {
   type PathNode,
   type Stance,
 } from "@/game/engine";
-import type { GfxQuality, MapLens } from "@/game/draw";
+import { setShowGrid, type GfxQuality, type MapLens } from "@/game/draw";
 import { gfxQualityToPreset, loadSavedQuality, presetToGfxQuality, saveQuality, type QualityPreset } from "@/game/three/quality";
 import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
@@ -608,6 +608,10 @@ export function Kronmark() {
   const [combatSfx, setCombatSfx] = useState(true);
   const [ambientOn, setAmbientOn] = useState(false);
   const [smoothAnim, setSmoothAnim] = useState(true);
+  const [showGrid, setShowGridState] = useState(false);
+  useEffect(() => {
+    setShowGrid(showGrid);
+  }, [showGrid]);
   const [sidebarWidth, setSidebarWidth] = useState(320);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
@@ -1003,6 +1007,7 @@ export function Kronmark() {
       if (saved.uiSfx != null) setUiSfx(saved.uiSfx);
       if (saved.combatSfx != null) setCombatSfx(saved.combatSfx);
       if (saved.smoothAnim != null) setSmoothAnim(saved.smoothAnim);
+      if ((saved as { showGrid?: boolean }).showGrid != null) setShowGridState(Boolean((saved as { showGrid?: boolean }).showGrid));
       if ((saved as { yieldLens?: boolean }).yieldLens != null) {
         const yl = Boolean((saved as { yieldLens?: boolean }).yieldLens);
         setYieldLens(yl);
@@ -1020,14 +1025,14 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth }),
+          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [menu, zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth]);
+  }, [menu, zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid]);
 
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
@@ -2308,6 +2313,12 @@ export function Kronmark() {
                       {smoothAnim ? "An" : "Aus"}
                     </button>
                   </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Raster anzeigen</span>
+                    <button data-testid="opt-show-grid" className={`btn btn-tiny ${showGrid ? "btn-primary" : ""}`} onClick={() => setShowGridState((v) => !v)}>
+                      {showGrid ? "An" : "Aus"}
+                    </button>
+                  </div>
                   <label className="flex items-center justify-between gap-3">
                     <span>Schrift ({Math.round(uiScale * 100)}%)</span>
                     <input type="range" min={0.85} max={1.35} step={0.05} value={uiScale} onChange={(e) => setUiScale(Number(e.target.value))} />
@@ -2437,6 +2448,7 @@ export function Kronmark() {
                       setUiSfx(true);
                       setCombatSfx(true);
                       setSmoothAnim(true);
+                      setShowGridState(false);
                     }}
                   >
                     Standard wiederherstellen

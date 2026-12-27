@@ -13048,5 +13048,32 @@ function makeCombatFixture(
   );
 }
 
+// ── Phase 2 M3C: Rasterfreies organisches Karten-/Kampfbild + Option "Raster anzeigen" ──
+{
+  const drawSrc = readFileSync(join(process.cwd(), "src/game/draw.ts"), "utf8");
+  const battleSrc = readFileSync(join(process.cwd(), "src/game/combat25d.ts"), "utf8");
+  const uiSrc = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const draw = await import("../src/game/draw.ts");
+  const defaultOff = draw.getShowGrid() === false;
+  draw.setShowGrid(true);
+  const togglesOn = draw.getShowGrid() === true;
+  draw.setShowGrid(false);
+  const overworldGated =
+    (drawSrc.match(/if \(showGrid\) \{/g) ?? []).length >= 3 &&
+    drawSrc.includes("groundClip(g, px, py, cw, ch)") &&
+    drawSrc.includes("ctx.ellipse(hcx, hcy, tw() * 0.3, th() * 0.3");
+  const battleGated = battleSrc.includes("const gridOn = getShowGrid();") && battleSrc.includes("ctx.ellipse(mx, my, erx * 1.25, ery * 1.25");
+  const optionWired =
+    uiSrc.includes('data-testid="opt-show-grid"') &&
+    uiSrc.includes("Raster anzeigen") &&
+    uiSrc.includes("const [showGrid, setShowGridState] = useState(false)") &&
+    uiSrc.includes("sidebarWidth, showGrid })");
+  check(
+    "M3C.1 Raster standardmaessig aus (Overworld + Kampf), Option 'Raster anzeigen' vorhanden & in kronmark-ui gespeichert",
+    defaultOff && togglesOn && draw.getShowGrid() === false && overworldGated && battleGated && optionWired,
+    JSON.stringify({ defaultOff, togglesOn, overworldGated, battleGated, optionWired }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

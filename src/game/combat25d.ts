@@ -1,4 +1,4 @@
-import type { GfxQuality } from "./draw";
+import { getShowGrid, type GfxQuality } from "./draw";
 import { drawRiggedSprite } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
 import type { Terrain } from "./engine";
@@ -924,6 +924,7 @@ export class CombatArena25D {
 
   private renderGrid(ctx: CanvasRenderingContext2D, now: number): void {
     const pulse = 0.65 + 0.35 * Math.sin(now / 260);
+    const gridOn = getShowGrid();
     for (let row = 0; row < ARENA_ROWS; row++) {
       for (let col = 0; col < ARENA_COLS; col++) {
         const tl = this.gridToScreen(col, row);
@@ -942,30 +943,37 @@ export class CombatArena25D {
         ctx.lineTo(bl.x, bl.y);
         ctx.closePath();
 
+        const mx = (tl.x + tr.x + br.x + bl.x) / 4;
+        const my = (tl.y + tr.y + br.y + bl.y) / 4;
+        const erx = (Math.abs(tr.x - tl.x) + Math.abs(br.x - bl.x)) * 0.2;
+        const ery = Math.max(4, (bl.y + br.y - tl.y - tr.y) * 0.2);
         if (isHover) {
           const m = this.hoverCell!.mode;
-          ctx.fillStyle =
-            m === "attack"
-              ? "rgba(220, 48, 56, 0.34)"
-              : m === "spell"
-                ? "rgba(56, 189, 248, 0.34)"
-                : "rgba(250, 204, 21, 0.28)";
-          ctx.fill();
-          ctx.strokeStyle =
-            m === "attack"
-              ? "rgba(254, 140, 140, 0.95)"
-              : m === "spell"
-                ? "rgba(125, 211, 252, 0.95)"
-                : "rgba(254, 240, 138, 0.95)";
+          ctx.fillStyle = m === "attack" ? "rgba(220, 48, 56, 0.34)" : m === "spell" ? "rgba(56, 189, 248, 0.34)" : "rgba(250, 204, 21, 0.28)";
+          ctx.strokeStyle = m === "attack" ? "rgba(254, 140, 140, 0.95)" : m === "spell" ? "rgba(125, 211, 252, 0.95)" : "rgba(254, 240, 138, 0.95)";
           ctx.lineWidth = 2.2;
-          ctx.stroke();
+          if (gridOn) {
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.ellipse(mx, my, erx * 1.25, ery * 1.25, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         } else if (isReach) {
           ctx.fillStyle = `rgba(232, 192, 98, ${(0.16 + 0.06 * pulse).toFixed(3)})`;
-          ctx.fill();
-          ctx.strokeStyle = "rgba(238, 204, 124, 0.45)";
-          ctx.lineWidth = 1.25;
-          ctx.stroke();
-        } else {
+          if (gridOn) {
+            ctx.fill();
+            ctx.strokeStyle = "rgba(238, 204, 124, 0.45)";
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.ellipse(mx, my, erx, ery, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (gridOn) {
           // Höhenstaffelung: hintere Reihen (Anhöhe) liegen heller im Licht, vordere im Bodenschatten
           const depth = row / (ARENA_ROWS - 1);
           ctx.fillStyle = row <= 1
@@ -975,6 +983,10 @@ export class CombatArena25D {
           ctx.strokeStyle = row <= 1 ? "rgba(236, 210, 150, 0.16)" : "rgba(210, 188, 140, 0.10)";
           ctx.lineWidth = 0.9;
           ctx.stroke();
+        } else if (row <= 1) {
+          // Ohne Raster: nur ein sehr dezenter Lichtschleier auf der Anhöhe (hintere Reihen)
+          ctx.fillStyle = "rgba(255, 226, 170, 0.035)";
+          ctx.fill();
         }
       }
     }
