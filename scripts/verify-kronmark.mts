@@ -370,6 +370,7 @@ import {
 } from "../src/game/engine.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { UNITS, SPELLS, SPELL_IDS, PSY_SPELL_IDS, PSY_SPEC, unitLabel, LORE_CODEX, LORE_CATEGORIES } from "../src/game/content.ts";
 import { SOUND_KINDS, VOICE_LINES, VOICE_FILES, speakNarration, stopNarration, preloadVoicePack, voicePackUrl, voicePackKey } from "../src/game/sound.ts";
 
@@ -13173,14 +13174,24 @@ function makeCombatFixture(
       size = buf.length;
       mp3 = (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0);
     } catch {}
-    return { id, f, size, mp3, mapped: VOICE_FILES[id as keyof typeof VOICE_FILES] === f };
+    return { id, f, size, mp3, present: size > 0, mapped: VOICE_FILES[id as keyof typeof VOICE_FILES] === f };
   });
-  const filesOk = fileInfo.every((x) => x.mp3 && x.size > 8000 && x.mapped);
+  // Rohe MP3s sind optional (Quelle der Wahrheit ist das ASCII-Paket); liegen sie im Baum, müssen sie gültige MP3s sein.
+  const filesOk = fileInfo.every((x) => x.mapped && (!x.present || (x.mp3 && x.size > 8000)));
   const urlsOk =
     voicePackUrl().endsWith("game/voice/voice-pack.json") &&
     voicePackKey("aether") === "max_aether" &&
     voicePackKey("act1") === "act1";
   // GB-66 Option B: ASCII-Stimmenpaket public/game/voice/voice-pack.json (Base64-MP3s), byte-identisch zu den Aufnahmen
+  const expectSha: Record<string, string> = {
+    act1: "561f980b14bb6433d89809a75747167964abf81e71a944b93e422e8fb1926024",
+    act2: "3fc901edf1a64f35b3615033cd48c5b16136f5b2411e42ee0f13b069a4f238bc",
+    act3: "4608a549b7c92ca9d3dfeb550f4c9775019f9a409ab3375c431e4d3ebc41bf73",
+    crisis: "c2b6546e97590e98d12fe4381cdb575b3e3a9b90b9926c80e59179291be7b135",
+    victory: "3d9db7a20fd44b05499850682630a3b59d0b9a09cf5d56c944e8c6c643d6cce9",
+    siege: "968d9da7bbe333fd301ed65e259840179aa7b38323045515935cbc719d9ed5cd",
+    max_aether: "859017e8a3038c08397451ddff318e21b392635ae7f0866902ebcf3fc329b4d7",
+  };
   let packAscii = false;
   let packKeysOk = false;
   let packIdentical = false;
@@ -13199,7 +13210,16 @@ function makeCombatFixture(
       if (typeof v !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(v)) return false;
       const dec = Buffer.from(v, "base64");
       packDecoded[k] = dec;
-      return dec.equals(readFileSync(join("public/game/voice", f)));
+      const isMp3 = dec.length > 8000 && ((dec[0] === 0x49 && dec[1] === 0x44 && dec[2] === 0x33) || (dec[0] === 0xff && (dec[1] & 0xe0) === 0xe0));
+      if (!isMp3) return false;
+      // Fester SHA-256 der Original-Aufnahme: gilt auch, wenn die rohe MP3 nicht im Baum liegt.
+      if (createHash("sha256").update(dec).digest("hex") !== expectSha[k]) return false;
+      // Liegt die rohe MP3 im Baum, muss der dekodierte Inhalt zusätzlich byte-identisch sein.
+      try {
+        return dec.equals(readFileSync(join("public/game/voice", f)));
+      } catch {
+        return true;
+      }
     });
   } catch {}
   const loaderUsesPack =
