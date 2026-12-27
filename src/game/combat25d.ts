@@ -148,6 +148,9 @@ interface ImpactBurst {
   color?: string;
 }
 
+interface GoreFx { x: number; y: number; gy: number; dir: 1 | -1; power: number; t: number; seed: number }
+interface GoreDecal { x: number; y: number; rx: number; ry: number; scorch: boolean }
+
 interface DustPuff {
   x: number;
   y: number;
@@ -248,6 +251,8 @@ export class CombatArena25D {
   private hitstopPending = 0;
   private projectiles: ActiveProjectile[] = [];
   private bursts: ImpactBurst[] = [];
+  private goreFx: GoreFx[] = [];
+  private goreDecals: GoreDecal[] = [];
   private floaters: FloatingText[] = [];
 
   public isDragging = false;
@@ -582,6 +587,11 @@ export class CombatArena25D {
       this.bursts.push({ kind: "melee", x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -impactDelay, dur: 0.30 });
     }
 
+    if (target && toPos && (act.dmg ?? 0) > 0) {
+      const kill = act.killedAll || (act.killed ?? 0) > 0;
+      const power = act.killedAll ? 3 : kill || act.crit ? 2 : 1;
+      this.goreFx.push({ x: toPos.x, y: toPos.y - this.height * 0.09, gy: toPos.y, dir: attackDir, power, t: -impactDelay, seed: Math.random() * 1000 });
+    }
     if (target && toPos) {
       const dying = this.dyingUnits.find((d) => d.key === target.key);
       if (dying) dying.t = -impactDelay;
@@ -680,6 +690,11 @@ export class CombatArena25D {
         // Tactile 45-68ms impact hitstop triggered right at impactDelay
         this.hitstopDelay = Math.max(0.01, impactDelay);
         this.hitstopPending = act.killedAll || isOilExplosion ? 0.068 : isLightning ? 0.056 : 0.044;
+        if (act.killedAll) {
+          this.shakeT = 0.4;
+          this.shakeAmp = 8.4;
+          this.hitstopPending = 0.095;
+        }
       } else if (act.kind === "melee") {
         this.shakeT = 0.14;
         this.shakeAmp = 2.8;
@@ -799,6 +814,17 @@ export class CombatArena25D {
       this.projectiles[i].t += dt;
       if (this.projectiles[i].t >= this.projectiles[i].dur) this.projectiles.splice(i, 1);
     }
+    for (let i = this.goreFx.length - 1; i >= 0; i--) {
+      const q = this.goreFx[i];
+      const wasNeg = q.t < 0;
+      q.t += dt;
+      if (wasNeg && q.t >= 0) {
+        if (this.goreDecals.length >= 80) this.goreDecals.shift();
+        if (q.power === 3) this.goreDecals.push({ x: q.x - q.dir * 4, y: q.gy + 3, rx: 30, ry: 12, scorch: true });
+        this.goreDecals.push({ x: q.x + q.dir * 6, y: q.gy + 2, rx: 16 + q.power * 11, ry: 6 + q.power * 4, scorch: false });
+      }
+      if (q.t >= 1.1) this.goreFx.splice(i, 1);
+    }
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       this.bursts[i].t += dt;
       if (this.bursts[i].t >= this.bursts[i].dur) this.bursts.splice(i, 1);
@@ -843,6 +869,7 @@ export class CombatArena25D {
 
     this.renderGrid(ctx, now);
     this.renderDust(ctx);
+    this.renderGoreDecals(ctx);
     this.renderHeroFlank(ctx, 0, now);
     if (this.hasEnemyHero) {
       this.renderHeroFlank(ctx, 1, now);
@@ -887,6 +914,7 @@ export class CombatArena25D {
 
     this.renderProjectiles(ctx);
     this.renderBursts(ctx);
+    this.renderGoreDrops(ctx);
     this.renderFloaters(ctx);
 
     ctx.restore();
@@ -943,6 +971,51 @@ export class CombatArena25D {
           ctx.lineWidth = 0.85;
           ctx.stroke();
         }
+      }
+    }
+  }
+
+  private renderGoreDecals(ctx: CanvasRenderingContext2D): void {
+    for (const d of this.goreDecals) {
+      ctx.fillStyle = d.scorch ? "rgba(18, 10, 8, 0.55)" : "rgba(110, 8, 14, 0.68)";
+      ctx.beginPath();
+      ctx.ellipse(d.x, d.y, d.rx, d.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (!d.scorch) {
+        ctx.fillStyle = "rgba(176, 16, 22, 0.5)";
+        ctx.beginPath();
+        ctx.ellipse(d.x - d.rx * 0.2, d.y - d.ry * 0.25, d.rx * 0.4, d.ry * 0.35, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private renderGoreDrops(ctx: CanvasRenderingContext2D): void {
+    for (const q of this.goreFx) {
+      if (q.t < 0 || q.t > 0.9 || this.reducedMotion) continue;
+      const n = Math.round((q.power === 3 ? 30 : q.power === 2 ? 18 : 9) * (this.quality === "perf" ? 0.6 : 1));
+      ctx.lineCap = "round";
+      for (let i = 0; i < n; i++) {
+        const h1 = Math.abs(Math.sin(q.seed + i * 12.9898));
+        const h2 = Math.abs(Math.sin(q.seed * 1.7 + i * 78.233));
+        const spread = (h1 - 0.35) * (q.power === 3 ? 1.5 : 0.9);
+        const speed = (90 + h2 * 190) * (q.power === 3 ? 1.35 : 1);
+        const vx = q.dir * Math.cos(spread) * speed;
+        const vy0 = -Math.abs(Math.sin(spread)) * speed * 0.7 - 40 - h1 * 80;
+        const t = q.t;
+        const x = q.x + vx * t;
+        const y = q.y + vy0 * t + 260 * t * t;
+        if (y >= q.gy && vy0 + 520 * t > 0) continue;
+        const vy = vy0 + 520 * t;
+        const sp = Math.hypot(vx, vy) || 1;
+        const r = 1.4 + h2 * (q.power >= 2 ? 3.2 : 2.2);
+        const len = Math.min(14, sp * 0.035) + r;
+        ctx.strokeStyle = r > 3 ? "rgba(120, 6, 12, 0.92)" : "rgba(168, 12, 20, 0.9)";
+        ctx.lineWidth = r;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - (vx / sp) * len, y - (vy / sp) * len);
+        ctx.stroke();
       }
     }
   }

@@ -16,6 +16,8 @@ import {
   type PathNode,
   terrainAt,
   type Terrain,
+  type MapBiome,
+  type HeroLook,
   MAP_EVENTS,
 } from "./engine";
 
@@ -277,7 +279,15 @@ function groundSrc(t: Terrain, x: number, y: number) {
   return "/game/pbr/basalt_stone.webp";
 }
 
-function groundTint(t: Terrain) {
+const BIOME_WASH: Partial<Record<MapBiome, string>> = {
+  frostmark: "rgba(198,226,246,0.36)",
+  aschewueste: "rgba(184,116,40,0.30)",
+  blutmoor: "rgba(64,8,22,0.36)",
+};
+
+function groundTint(t: Terrain, biome?: MapBiome) {
+  const bt = biome ? BIOME_WASH[biome] : undefined;
+  if (bt) return bt;
   if (t === "grass") return "rgba(12, 22, 10, 0.15)";
   if (t === "forest") return "rgba(8, 22, 6, 0.26)";
   if (t === "mountain") return "rgba(8, 8, 10, 0.18)";
@@ -420,11 +430,6 @@ function blit(
   }
 }
 
-function beastProfile(name: string): RigProfile {
-  if (name.includes("Wyrm")) return "winged";
-  if (name.includes("Oger") || name.includes("Wegelager") || name.includes("Dieb")) return "biped";
-  return "quadruped";
-}
 
 function nameplate(_ctx: CanvasRenderingContext2D, x: number, y: number, text: string, priority = 1) {
   if (zoom < 0.55) return;
@@ -438,12 +443,6 @@ function beastSheetId(name: string): string {
   return "wolf";
 }
 
-function beastSrc(name: string) {
-  if (name.includes("Wyrm")) return "/game/wyrm.png";
-  if (name.includes("Oger")) return "/game/ogre.png";
-  if (name.includes("Wegelager") || name.includes("Dieb")) return "/game/bandit.png";
-  return "/game/wolf.png";
-}
 
 function paintWall(ctx: CanvasRenderingContext2D, pts: [number, number][], src: string, tint: string) {
   const img = sheet(src);
@@ -523,7 +522,7 @@ function drawTop(
   scroll: number,
 ) {
   const ground = sheet(groundSrc(t, x, y));
-  if (ground) paintGround(ctx, ground, x, y, px, py, 0, groundTint(t));
+  if (ground) paintGround(ctx, ground, x, y, px, py, 0, groundTint(t, game.biome));
   else {
     diamond(ctx, px, py);
     ctx.fillStyle = t === "water" ? "#1b4e68" : t === "mountain" ? "#6a675f" : "#3d6a34";
@@ -815,6 +814,34 @@ for (let i = 0; i < AMBIENT_COUNT; i++) {
   ambVy[i] = -0.008 - (i % 4) * 0.003;
   ambSize[i] = 1.2 + (i % 3) * 0.85;
   ambKind[i] = i % 3;
+}
+
+
+function drawHeroLookOverlay(ctx: CanvasRenderingContext2D, look: HeroLook, cx: number, foot: number, bh: number, face: number, moving: boolean) {
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = look.cloak;
+  ctx.beginPath();
+  ctx.moveTo(cx - face * bh * 0.05, foot - bh * 0.66);
+  ctx.lineTo(cx - face * bh * (moving ? 0.44 : 0.3), foot - bh * 0.04);
+  ctx.lineTo(cx - face * bh * 0.02, foot - bh * 0.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHeroLookFront(ctx: CanvasRenderingContext2D, look: HeroLook, cx: number, foot: number, bh: number) {
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = look.armor;
+  ctx.fillRect(cx - bh * 0.14, foot - bh * 0.58, bh * 0.28, bh * 0.24);
+  ctx.globalAlpha = 0.96;
+  const helm = look.helm;
+  if (helm !== "ohne") {
+    ctx.fillStyle = helm === "krone" ? "#e2b84a" : helm === "kapuze" ? look.cloak : look.armor;
+    ctx.fillRect(cx - bh * 0.11, foot - bh * (helm === "krone" ? 0.9 : 0.86), bh * 0.22, bh * (helm === "krone" ? 0.07 : 0.12));
+  }
+  ctx.restore();
 }
 
 export function renderWorld(
@@ -1224,6 +1251,8 @@ export function renderWorld(
             ctx.fill();
             ctx.restore();
 
+            const look = pl.hero.look;
+            if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot, th() * 1.48, desiredFacing, isMoving);
             drawAnimatedSheet(ctx, {
               sheetId: i === 0 ? "hero-red" : "hero-blue",
               x: hcx,
@@ -1234,6 +1263,7 @@ export function renderWorld(
               timeSec: time / 1000,
               phase: i * 1.7,
             });
+            if (look) drawHeroLookFront(ctx, look, hcx, hfoot, th() * 1.48);
           }
         });
         const site = siteMap.get(tileKey);

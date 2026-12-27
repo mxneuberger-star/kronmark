@@ -41,6 +41,7 @@ import {
   type Combat,
   type CombatAction,
   type HeroConfig,
+  type MapBiome,
   townMerchantOffer,
   buyTownGear,
   sellGear,
@@ -737,6 +738,7 @@ export function Kronmark() {
   const tabFocusRef = useRef<"hero" | "town">("hero");
   const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
   const [mapSize, setMapSize] = useState<number>(MAP_W);
+  const [mapBiome, setMapBiome] = useState<MapBiome>("kronmark");
   const zoomRef = useRef(1);
   const wrapRef = useRef<HTMLDivElement>(null);
   const smoothAnimRef = useRef(true);
@@ -1567,6 +1569,8 @@ export function Kronmark() {
               traits: startTraits,
               doctrine: startDoctrine,
               crest: p1Draft.crest,
+              look: p1Draft.look,
+              biome: mapBiome,
               gameMode,
               solo: gameMode === "solo",
               coop: coopMode,
@@ -1581,6 +1585,7 @@ export function Kronmark() {
                     attrs: p2Draft.attrs,
                     doctrine: p2Doctrine,
                     crest: p2Draft.crest,
+                    look: p2Draft.look,
                     coop: coopMode,
                   }
                 : undefined,
@@ -1694,6 +1699,8 @@ export function Kronmark() {
                 onChangeP1={setP1Draft}
                 onChangeP2={setP2Draft}
                 onLaunch={launchCampaign}
+                biome={mapBiome}
+                onChangeBiome={setMapBiome}
               />
             </main>
           </div>

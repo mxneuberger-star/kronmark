@@ -1,4 +1,5 @@
 import { Fragment, memo, useMemo, useState } from "react";
+import { HeroLookFigure } from "@/components/CharacterCreatorOverlay";
 import { Award, Shield, Sparkles, Swords, X } from "lucide-react";
 import {
   ARTS,
@@ -107,6 +108,8 @@ export const HeroSheetModal = memo(function HeroSheetModal({
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/25 pb-2.5">
+          <div className="flex items-center gap-2">
+            {hero.look ? <HeroLookFigure look={hero.look} size={40} /> : null}
           <div>
             <h2 className="font-serif text-lg font-bold leading-tight text-parchment">
               {hero.name}
@@ -116,6 +119,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               Stufe {hero.level} · {facName}
               {clsDef ? " · " + clsDef.name : ""} · Keystones {ownedKeystones.length}/{MAX_HERO_KEYSTONES}
             </p>
+          </div>
           </div>
 
           <div className="flex items-center gap-2">

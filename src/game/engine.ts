@@ -195,6 +195,17 @@ export type MapSize = (typeof MAP_SIZES)[number];
 export const SAVE_KEY = "kronmark-v2";
 
 export type Terrain = "grass" | "forest" | "water" | "mountain" | "road" | "sand";
+export type MapBiome = "kronmark" | "frostmark" | "aschewueste" | "blutmoor";
+export const MAP_BIOME_IDS: readonly string[] = ["kronmark", "frostmark", "aschewueste", "blutmoor"];
+export type HeroHelm = "krone" | "kapuze" | "vollhelm" | "ohne";
+export interface HeroLook { armor: string; cloak: string; helm: HeroHelm }
+const HERO_HELMS: readonly string[] = ["krone", "kapuze", "vollhelm", "ohne"];
+function normalizeHeroLook(v: unknown): HeroLook | undefined {
+  const l = v as Partial<HeroLook> | undefined;
+  if (!l || typeof l !== "object") return undefined;
+  const hex = (c: unknown, d: string) => (typeof c === "string" && c.length === 7 && c[0] === "#" ? c : d);
+  return { armor: hex(l.armor, "#4b5563"), cloak: hex(l.cloak, "#7f1d1d"), helm: (HERO_HELMS.includes(l.helm as string) ? l.helm : "ohne") as HeroHelm };
+}
 export type Mode = "title" | "handoff" | "map" | "town" | "combat" | "victory";
 export type GameMode = "solo" | "hotseat" | "coop";
 
@@ -621,6 +632,7 @@ export interface Hero {
   unspentTalentPoints?: number;
   keystones?: HeroKeystoneId[];
   classId?: HeroClassId;
+  look?: HeroLook;
 }
 
 export interface Player {
@@ -888,6 +900,7 @@ export interface Game {
   oaths?: ExpeditionOathId[];
   sevenSeals?: SevenSealsState | null;
   campaign?: CampaignState | null;
+  biome?: MapBiome;
 }
 
 export interface CampaignState {
@@ -9727,23 +9740,6 @@ function lordField(g: Game, lord: Lord, _stub: Hero) {
   return { dist, prev, start, w, h };
 }
 
-function lordStepFromField(field: ReturnType<typeof lordField>, lord: Lord, goal: { x: number; y: number }) {
-  const { dist, prev, start, w, h } = field;
-  const key = goal.y * w + goal.x;
-  if (!dist.has(key) || key === start) return null;
-  let k = key;
-  let guard = 0;
-  while (prev.get(k) !== start && guard < w * h) {
-    const back = prev.get(k);
-    if (back == null) return null;
-    k = back;
-    guard += 1;
-  }
-  if (prev.get(k) !== start) return null;
-  const price = dist.get(k) ?? 99;
-  if (price > lord.mp) return null;
-  return { x: k % w, y: Math.floor(k / w) };
-}
 
 function actLord(g: Game): number {
   const lord = g.lord;
@@ -10783,7 +10779,7 @@ function route(start: Pt, goal: Pt, w: number, h: number, priceAt: (x: number, y
   return [start, goal];
 }
 
-function buildMap(rand: () => number, w: number, h: number) {
+function buildMap(rand: () => number, w: number, h: number, biome: MapBiome = "kronmark") {
   const pad = Math.max(4, Math.round(w * 0.14));
   const red: Pt = { x: pad, y: h - 1 - pad };
   const blue = mirrorPt(red, w, h);
@@ -10817,9 +10813,13 @@ function buildMap(rand: () => number, w: number, h: number) {
       const d = home(x, y);
       if (d <= 3) continue;
       const n = field(x, y);
-      if (n < 0.3 && d > 6) terrain[idx(x, y, w)] = "water";
-      else if (n > 0.74 && d > 5) terrain[idx(x, y, w)] = "mountain";
-      else if (n > 0.46 && (x * 13 + y * 7) % 5 !== 0 && d > 4) terrain[idx(x, y, w)] = "forest";
+      // Biome thresholds (kronmark keeps the exact original values)
+      const tw = biome === "frostmark" ? 0.35 : biome === "aschewueste" ? 0.21 : biome === "blutmoor" ? 0.39 : 0.3;
+      const tm = biome === "frostmark" ? 0.64 : biome === "aschewueste" ? 0.81 : biome === "blutmoor" ? 0.79 : 0.74;
+      const tf = biome === "frostmark" ? 0.52 : biome === "aschewueste" ? 0.6 : biome === "blutmoor" ? 0.38 : 0.46;
+      if (n < tw && d > 6) terrain[idx(x, y, w)] = "water";
+      else if (n > tm && d > 5) terrain[idx(x, y, w)] = "mountain";
+      else if (n > tf && (x * 13 + y * 7) % 5 !== 0 && d > 4) terrain[idx(x, y, w)] = "forest";
     }
   }
   const cx = Math.floor(w / 2);
@@ -10853,6 +10853,11 @@ function buildMap(rand: () => number, w: number, h: number) {
   }
   terrain[idx(red.x, red.y, w)] = "road";
   terrain[idx(blue.x, blue.y, w)] = "road";
+  if (biome === "aschewueste") {
+    for (let i = 0; i < terrain.length; i++) if (terrain[i] === "grass") terrain[i] = "sand";
+  } else if (biome === "frostmark") {
+    for (let i = 0; i < terrain.length; i++) if (terrain[i] === "sand") terrain[i] = "grass";
+  }
   return { terrain, red, blue };
 }
 
@@ -10904,6 +10909,8 @@ export interface HeroConfig {
   oaths?: ExpeditionOathId[];
   attrs?: Partial<HeroAttributes>;
   classId?: HeroClassId;
+  look?: HeroLook;
+  biome?: MapBiome;
 }
 
 export function newGame(
@@ -10926,7 +10933,8 @@ export function newGame(
   const cy = Math.floor(h / 2);
 
   const rand = rng32(seed);
-  const { terrain, red, blue } = buildMap(rand, w, h);
+  const biome: MapBiome = heroCfg?.biome && MAP_BIOME_IDS.includes(heroCfg.biome) ? heroCfg.biome : "kronmark";
+  const { terrain, red, blue } = buildMap(rand, w, h, biome);
 
   const occupied = new Set([`${red.x},${red.y}`, `${blue.x},${blue.y}`]);
   const claim = (p: Pt) => {
@@ -11369,9 +11377,35 @@ export function newGame(
     game.solo = true;
     game.log = ["Solo-Feldzug: Rotsiegel zieht allein in die Kronmark."];
   }
+  if (biome !== "kronmark") {
+    game.biome = biome;
+    applyBiomePoiMix(game, biome);
+  }
   reveal(game, 0);
   reveal(game, 1);
   return game;
+}
+
+/** Biome POI mix: deterministic renames/resource shifts by tile hash (no RNG consumption). */
+function applyBiomePoiMix(g: Game, biome: MapBiome) {
+  // Prefix keeps original name keywords (Strauch/Dieb/Wegelager/Oger/Wyrm) so trophy & sprite mapping stays intact
+  const pre = biome === "frostmark" ? "Frost-" : biome === "aschewueste" ? "Aschen-" : "Moor-";
+  for (const m of g.monsters) {
+    const ids = m.army.map((s) => s.unitId as string);
+    if (ids.includes("wyrm")) continue;
+    const hsh = ((m.x * 73856093) ^ (m.y * 19349663)) >>> 0;
+    m.name = pre + m.name + (hsh % 3 === 0 ? " (Horde)" : "");
+    if (biome === "blutmoor" && !ids.includes("bandit") && !ids.includes("ogre") && hsh % 4 === 0) m.army = m.army.map((s) => ({ ...s, count: s.count + 2 }));
+    if (biome === "aschewueste" && ids.includes("bandit") && hsh % 4 === 1) m.army = m.army.map((s) => ({ ...s, count: s.count + 1 }));
+  }
+  for (const m of g.mines) {
+    const hsh = ((m.x * 83492791) ^ (m.y * 2971215073)) >>> 0;
+    if (biome === "frostmark" && m.resource === "wood" && hsh % 2 === 0) { m.resource = "ore"; }
+    else if (biome === "frostmark" && m.resource === "gold" && hsh % 3 === 0) { m.resource = "crystal"; m.yield = 1; }
+    else if (biome === "aschewueste" && (m.resource === "wood" || m.resource === "ore") && hsh % 3 === 0) { m.resource = "gold"; m.yield = 1000; }
+    else if (biome === "blutmoor" && m.resource === "ore" && hsh % 2 === 1) { m.resource = "gems"; m.yield = 1; }
+    else if (biome === "blutmoor" && m.resource === "wood" && hsh % 3 === 2) { m.resource = "crystal"; m.yield = 1; }
+  }
 }
 
 export const SAVE_SLOTS = [1, 2, 3] as const;
@@ -11434,19 +11468,6 @@ function decodeTerrainRle(rle: string): Terrain[] {
   return out;
 }
 
-function encodeSeenHex(seen: boolean[]): string {
-  const hex = "0123456789abcdef";
-  let out = "";
-  for (let i = 0; i < seen.length; i += 4) {
-    let v = 0;
-    if (seen[i]) v |= 1;
-    if (seen[i + 1]) v |= 2;
-    if (seen[i + 2]) v |= 4;
-    if (seen[i + 3]) v |= 8;
-    out += hex[v];
-  }
-  return out;
-}
 
 function decodeSeenHex(hex: string, len: number): boolean[] {
   const out = Array.from({ length: len }, () => false);
@@ -11772,6 +11793,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     h.xp ??= 0; h.mana ??= 0; h.maxMana ??= 0; h.level ??= 1; h.trail ??= false;
     h.spells ||= []; h.skills ||= {}; h.bag ||= []; h.worn ||= {}; h.spent ||= [];
     h.attrs = normalizeHeroAttributes(h.attrs);
+    if (h.look !== undefined) h.look = normalizeHeroLook(h.look);
     h.unspentAttrPoints = Math.max(0, Math.floor(typeof h.unspentAttrPoints === "number" ? h.unspentAttrPoints : 0));
     h.unspentTalentPoints = Math.max(0, Math.floor(typeof h.unspentTalentPoints === "number" ? h.unspentTalentPoints : 0));
     h.keystones = Array.isArray(h.keystones)
@@ -13838,6 +13860,7 @@ function applyHeroConfig(game: Game, playerIdx: 0 | 1, cfg: HeroConfig, isCoopMo
   if (cfg.name && cfg.name.trim()) h.name = cfg.name.trim().slice(0, 28);
   if (cfg.portrait) h.portrait = cfg.portrait;
   if (cfg.crest) h.crest = cfg.crest.slice(0, 32);
+  if (cfg.look) h.look = normalizeHeroLook(cfg.look);
   if (cfg.epithet) h.epithet = cfg.epithet.slice(0, 48);
 
   if (cfg.faction && PLAYABLE_FACTIONS[cfg.faction]) {

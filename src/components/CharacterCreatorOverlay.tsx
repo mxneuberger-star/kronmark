@@ -27,6 +27,8 @@ import {
   type Difficulty,
   type GameMode,
   type Hero,
+  type HeroLook,
+  type MapBiome,
 } from "@/game/engine";
 
 export interface CreatorPlayerDraft {
@@ -36,6 +38,7 @@ export interface CreatorPlayerDraft {
   origin: HeroOriginId;
   classId: HeroClassId;
   attrs: HeroAttributes;
+  look?: HeroLook;
 }
 
 export const CREATOR_CRESTS = [
@@ -75,6 +78,27 @@ const MAP_CHOICES: readonly { size: number; label: string }[] = [
   { size: 84, label: "Mittel" },
   { size: 160, label: "Groß" },
 ];
+
+export const DEFAULT_LOOK: HeroLook = { armor: "#4b5563", cloak: "#7f1d1d", helm: "ohne" };
+const LOOK_SWATCHES = ["#4b5563", "#1f2937", "#7f1d1d", "#1e3a8a", "#14532d", "#78350f", "#d4a24c", "#e5e7eb"] as const;
+const HELM_CHOICES = [["krone", "Krone"], ["kapuze", "Kapuze"], ["vollhelm", "Vollhelm"], ["ohne", "Ohne"]] as const;
+const BIOME_CHOICES: readonly { id: MapBiome; label: string }[] = [
+  { id: "kronmark", label: "Kronmark" },
+  { id: "frostmark", label: "Frostmark" },
+  { id: "aschewueste", label: "Aschewüste" },
+  { id: "blutmoor", label: "Blutmoor" },
+];
+
+export function HeroLookFigure({ look, size = 52 }: { look?: HeroLook; size?: number }) {
+  const l = look ?? DEFAULT_LOOK;
+  return (
+    <span className="inline-flex shrink-0 flex-col items-center justify-end" style={{ width: size * 0.8, height: size }}>
+      <i className="h-[14%] w-[36%] rounded-t-full" style={{ background: l.helm === "krone" ? "#e2b84a" : l.helm === "ohne" ? "#c8a27a" : l.helm === "kapuze" ? l.cloak : l.armor }} />
+      <i className="h-[12%] w-[30%] rounded-full bg-[#c8a27a]" />
+      <i className="h-[46%] w-[78%] rounded-sm border-x-[5px]" style={{ background: l.armor, borderColor: l.cloak }} />
+    </span>
+  );
+}
 
 const DIFF_CHOICES: readonly { id: Difficulty; label: string }[] = [
   { id: "relaxed", label: "Entspannt" },
@@ -141,6 +165,8 @@ export interface CharacterCreatorOverlayProps {
   onChangeP1: (next: CreatorPlayerDraft) => void;
   onChangeP2: (next: CreatorPlayerDraft) => void;
   onLaunch: () => void;
+  biome: MapBiome;
+  onChangeBiome: (b: MapBiome) => void;
 }
 
 export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
@@ -155,6 +181,8 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
   onChangeP1,
   onChangeP2,
   onLaunch,
+  biome,
+  onChangeBiome,
 }: CharacterCreatorOverlayProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [activeSlot, setActiveSlot] = useState<0 | 1>(0);
@@ -296,6 +324,14 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
               </button>
             ))}
           </div>
+          <label className="flex items-center gap-1 rounded-sm border border-white/10 bg-black/45 px-1.5 py-0.5 uppercase tracking-wider text-muted">
+            Biom
+            <select value={biome} onChange={(e) => onChangeBiome(e.target.value as MapBiome)} className="bg-black/60 text-[10px] font-semibold normal-case text-emerald-50 outline-none">
+              {BIOME_CHOICES.map(({ id, label }) => (
+                <option key={id} value={id} data-testid={"biome-" + id}>{label}</option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
@@ -439,6 +475,38 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+              <div className="rounded-sm border border-white/10 bg-black/35 p-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-gold/85">Aussehen</p>
+                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px]">
+                  {([["armor", "Rüstung"], ["cloak", "Umhang"]] as const).map(([key, lbl]) => (
+                    <div key={key} className="flex items-center gap-1">
+                      <span className="w-12 text-muted">{lbl}</span>
+                      {LOOK_SWATCHES.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setDraft({ ...draft, look: { ...(draft.look ?? DEFAULT_LOOK), [key]: c } })}
+                          className={"h-4 w-4 rounded-full border " + ((draft.look ?? DEFAULT_LOOK)[key] === c && draft.look ? "border-gold ring-1 ring-gold" : "border-white/25")}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-1">
+                    <span className="text-muted">Helm</span>
+                    {HELM_CHOICES.map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setDraft({ ...draft, look: { ...(draft.look ?? DEFAULT_LOOK), helm: id } })}
+                        className={"rounded-xs border px-1.5 py-0.5 font-semibold " + (draft.look?.helm === id ? "border-gold bg-gold/18 text-gold" : "border-white/12 text-parchment/75")}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -656,9 +724,12 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                 <span>Live-Heldenbogen</span>
                 <span>{crestLabel}</span>
               </div>
-              <h2 className="mt-0.5 truncate font-serif text-base font-bold text-parchment">
-                {draft.name.trim() || "Held"}
-              </h2>
+              <div className="flex items-start gap-2">
+                <HeroLookFigure look={draft.look} size={52} />
+                <h2 className="mt-0.5 truncate font-serif text-base font-bold text-parchment">
+                  {draft.name.trim() || "Held"}
+                </h2>
+              </div>
               <p className="text-[11px] text-gold/85">
                 {clsDef.name} · {clsDef.epithet}
               </p>

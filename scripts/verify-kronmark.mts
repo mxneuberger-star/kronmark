@@ -12910,5 +12910,67 @@ function makeCombatFixture(
   );
 }
 
+// ── Phase 2 M3A: Karten-Biome & Helden-Aussehen ──
+{
+  const base = newGame(7, "foe", 84, "kronmark", { gameMode: "solo" });
+  const explicit = newGame(7, "foe", 84, "kronmark", { gameMode: "solo", biome: "kronmark" });
+  const baseSave = serializeSave(base);
+  check(
+    "M3A.1 Biom 'kronmark' (Standard) ist bit-identisch zum bisherigen Seed-Verhalten & ohne biome-Feld im Save",
+    baseSave === serializeSave(explicit) && base.biome === undefined && !baseSave.includes('"biome"'),
+    JSON.stringify({ identical: baseSave === serializeSave(explicit), biome: base.biome ?? null }),
+  );
+  const counts = (g: Game) => {
+    const c: Record<string, number> = {};
+    for (const t of g.terrain) c[t] = (c[t] ?? 0) + 1;
+    return c;
+  };
+  const baseC = counts(base);
+  const sigs = new Set<string>();
+  let biomesOk = true;
+  const details: Record<string, unknown> = {};
+  for (const b of ["frostmark", "aschewueste", "blutmoor"] as const) {
+    const g1 = newGame(7, "foe", 84, "kronmark", { gameMode: "solo", biome: b });
+    const g2 = newGame(7, "foe", 84, "kronmark", { gameMode: "solo", biome: b });
+    const s1 = serializeSave(g1);
+    const loaded = deserializeSave(s1);
+    const c = counts(g1);
+    const terrainDiffers = g1.terrain.join(",") !== base.terrain.join(",");
+    const namesDiffer = g1.monsters.some((m, i) => m.name !== base.monsters[i]?.name);
+    const townsOk = g1.towns.length === base.towns.length && g1.mines.length > 0 && g1.monsters.length > 0;
+    const ok = s1 === serializeSave(g2) && g1.biome === b && loaded?.biome === b && terrainDiffers && namesDiffer && townsOk;
+    if (!ok) biomesOk = false;
+    sigs.add(g1.terrain.join(","));
+    details[b] = { deterministic: s1 === serializeSave(g2), saved: loaded?.biome ?? null, terrainDiffers, namesDiffer, townsOk, terrain: c };
+  }
+  check(
+    "M3A.2 Frostmark/Aschewüste/Blutmoor: deterministisch, eigenes Terrain & POI-Mix, kronmark-v2 Save/Reload erhält Biom",
+    biomesOk && sigs.size === 3,
+    JSON.stringify({ distinctTerrains: sigs.size, base: baseC, ...details }),
+  );
+  const lookA = { armor: "#1e3a8a", cloak: "#14532d", helm: "vollhelm" as const };
+  const lookB = { armor: "#d4a24c", cloak: "#1f2937", helm: "kapuze" as const };
+  const gl = newGame(9, "foe", 36, "kronmark", { gameMode: "coop", coop: true, look: lookA }, true, { name: "P2", look: lookB });
+  const glLoaded = deserializeSave(serializeSave(gl));
+  const legacy = deserializeSave(baseSave);
+  const bad = JSON.parse(serializeSave(gl));
+  bad.players[0].hero.look = { armor: "javascript:x", cloak: 5, helm: "zzz" };
+  bad._checksum = undefined;
+  delete bad._checksum;
+  const badLoaded = deserializeSave(JSON.stringify(bad));
+  const lookOk =
+    JSON.stringify(gl.players[0].hero.look) === JSON.stringify(lookA) &&
+    JSON.stringify(gl.players[1].hero.look) === JSON.stringify(lookB) &&
+    JSON.stringify(glLoaded?.players[0].hero.look) === JSON.stringify(lookA) &&
+    JSON.stringify(glLoaded?.players[1].hero.look) === JSON.stringify(lookB) &&
+    legacy !== null && legacy.players[0].hero.look === undefined &&
+    badLoaded?.players[0].hero.look?.helm === "ohne" && badLoaded?.players[0].hero.look?.armor === "#4b5563";
+  check(
+    "M3A.3 Helden-Aussehen (Rüstung/Umhang/Helm) für P1 & P2 persistiert in kronmark-v2, Alt-Saves ohne look laden unverändert",
+    lookOk,
+    JSON.stringify({ p1: glLoaded?.players[0].hero.look, p2: glLoaded?.players[1].hero.look, legacyLook: legacy?.players[0].hero.look ?? null, sanitized: badLoaded?.players[0].hero.look }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
