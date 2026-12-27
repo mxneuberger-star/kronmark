@@ -1,3 +1,6 @@
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { gzipSync, gunzipSync } from "node:zlib";
+import { join } from "node:path";
 // Deterministic post-build class shortening.
 // Renames long hyphenated/arbitrary Tailwind classes to short tokens in CSS selectors
 // and in JS class strings. Plain word classes (absolute, relative, ...) stay unchanged.
@@ -76,6 +79,18 @@ export function classDietPlugin() {
         }
         return out;
       };
+
+      // GB-67: ausgelagerte Klassennamen in km-texts.bin genauso kürzen wie im JS.
+      const rewriteTexts = (file) => {
+        if (!existsSync(file)) return;
+        const stored = readFileSync(file);
+        const gzBytes = stored.length >= 2 && stored[0] === 0x1f && stored[1] === 0x8b ? stored : Buffer.from(stored.toString("ascii").replace(/\s+/g, ""), "base64");
+        const list = JSON.parse(gunzipSync(gzBytes).toString("utf8"));
+        if (!Array.isArray(list)) return;
+        const next = list.map((v) => (typeof v === "string" ? replaceJs(v) : v));
+        writeFileSync(file, gzipSync(Buffer.from(JSON.stringify(next)), { level: 9 }).toString("base64") + "\n");
+      };
+      rewriteTexts(join(process.cwd(), "public", "game", "km-texts.bin"));
 
       for (const item of Object.values(bundle)) {
         if (item.type === "asset" && item.fileName.endsWith(".css")) {

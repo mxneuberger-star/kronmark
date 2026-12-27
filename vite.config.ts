@@ -15,6 +15,8 @@ import { isMigrationFile } from "./scripts/migration-plan.mjs";
 import { classDietPlugin } from "./scripts/class-diet-plugin.mjs";
 // @ts-expect-error JS plugin alongside the TS vite config
 import { blurbExtractPlugin } from "./scripts/blurb-extract-plugin.mjs";
+// @ts-expect-error JS plugin alongside the TS vite config
+import { textExtractPlugin } from "./scripts/text-extract-plugin.mjs";
 
 /** The files `src/lib/db.ts` globs — same directory, same non-recursive scope. */
 function hasGlobbedMigrations(root: string): boolean {
@@ -174,12 +176,16 @@ export default defineConfig(({ command, isPreview }) => ({
             minify: {
               compress: {
                 dropDebugger: true,
+                dropConsole: true,
               },
               codegen: {
                 removeWhitespace: true,
               },
             },
             manualChunks(id: string) {
+              if (id.includes("/src/game/blurbLoader")) {
+                return "km-text";
+              }
               if (
                 id.includes("node_modules/three") ||
                 (id.includes("/src/game/three/") &&
@@ -204,6 +210,7 @@ export default defineConfig(({ command, isPreview }) => ({
     // PWA head + ?install=1 tutorial page; runs before Start/Nitro.
     grokPwaPlugin(),
     tailwindcss(),
+    textExtractPlugin(),
     blurbExtractPlugin(),
     classDietPlugin(),
     tanstackStart(),

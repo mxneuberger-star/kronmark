@@ -10,8 +10,117 @@ import {
   setViewZoom,
   type GfxQuality,
 } from "@/game/draw";
-import { findPath, reachable, type Game, type PathNode } from "@/game/engine";
+import { applyCameraDrag, applyCameraPan, clampCameraToMap } from "@/game/cameraPan";
+import { explored, findPath, reachable, terrainAt, type Game, type PathNode } from "@/game/engine";
+import {
+  TILE_INTENT_CURSOR,
+  TILE_INTENT_RING,
+  classifyTileIntent,
+  clickRippleEase,
+  clickRippleProgress,
+  type TileIntent,
+} from "@/game/tileIntent";
 import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
+
+/** GB-70: Nebelfeld unter dem Zeiger (pickTile überspringt unerkundete Felder). */
+function fogTileUnder(sx: number, sy: number, cam: { x: number; y: number }, g: Game): { x: number; y: number } | null {
+  const c = fromIso(sx, sy, cam);
+  if (c.x < 0 || c.y < 0 || c.x >= g.w || c.y >= g.h) return null;
+  return explored(g, c.x, c.y) ? null : { x: c.x, y: c.y };
+}
+
+function applyIntentCursor(canvas: HTMLCanvasElement, tile: { x: number; y: number } | null, g: Game) {
+  const intent: TileIntent = tile ? classifyTileIntent(g, tile.x, tile.y) : "blocked";
+  const css = TILE_INTENT_CURSOR[intent];
+  if (canvas.style.cursor !== css) canvas.style.cursor = css;
+  if (canvas.dataset.intent !== intent) canvas.dataset.intent = intent;
+}
+
+function tileCenter(x: number, y: number, cam: { x: number; y: number }, g: Game) {
+  const zoom = getViewZoom();
+  const t = terrainAt(g, x, y);
+  const lift = t === "water" ? 0 : t === "mountain" ? 36 * zoom : 10 * zoom;
+  const p = iso(x, y, cam);
+  return { x: p.x, y: p.y - lift + 28 * zoom, rx: 56 * zoom, ry: 28 * zoom };
+}
+
+/** GB-70: farbiger Zielring je Absicht + expandierender Klick-Ripple (deterministisch über den Render-Tick). */
+function drawMouseFeedback(
+  ctx: CanvasRenderingContext2D,
+  g: Game,
+  cam: { x: number; y: number },
+  hover: { x: number; y: number } | null,
+  ripple: { x: number; y: number; intent: TileIntent; startedAt: number } | null,
+  now: number,
+) {
+  ctx.save();
+  if (hover && hover.x >= 0 && hover.y >= 0 && hover.x < g.w && hover.y < g.h) {
+    const intent = classifyTileIntent(g, hover.x, hover.y);
+    const col = TILE_INTENT_RING[intent];
+    const c = tileCenter(hover.x, hover.y, cam, g);
+    const zoom = getViewZoom();
+    // Dunkler Unterring für Kontrast auf hellem Gelände
+    ctx.lineWidth = 5 * zoom;
+    ctx.strokeStyle = `rgba(${8},${6},${8},${0.72})`;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, c.rx * 0.8, c.ry * 0.8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = col.fill;
+    ctx.fill();
+    ctx.shadowColor = col.glow;
+    ctx.shadowBlur = 14 * zoom;
+    ctx.lineWidth = (intent === "blocked" ? 2.2 : 3) * zoom;
+    ctx.strokeStyle = col.stroke;
+    if (intent === "blocked") ctx.setLineDash([7 * zoom, 5 * zoom]);
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, c.rx * 0.8, c.ry * 0.8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (intent === "blocked") {
+      // Schrägstrich wie beim Verbotsschild
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 2.6 * zoom;
+      ctx.beginPath();
+      ctx.moveTo(c.x - c.rx * 0.5, c.y + c.ry * 0.5);
+      ctx.lineTo(c.x + c.rx * 0.5, c.y - c.ry * 0.5);
+      ctx.stroke();
+    } else if (intent === "attack") {
+      // Vier Zielmarken außen
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 2.6 * zoom;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        ctx.beginPath();
+        ctx.moveTo(c.x + dx * c.rx * 0.78, c.y + dy * c.ry * 0.78);
+        ctx.lineTo(c.x + dx * c.rx * 1.02, c.y + dy * c.ry * 1.02);
+        ctx.stroke();
+      }
+    }
+  }
+  if (ripple) {
+    const t = clickRippleProgress(ripple.startedAt, now);
+    if (t !== null) {
+      const e = clickRippleEase(t);
+      const col = TILE_INTENT_RING[ripple.intent];
+      const c = tileCenter(ripple.x, ripple.y, cam, g);
+      const zoom = getViewZoom();
+      const k = 0.35 + 0.95 * e;
+      ctx.shadowColor = col.glow;
+      ctx.shadowBlur = 12 * zoom * (1 - t);
+      ctx.lineWidth = (4.5 - 3 * t) * zoom;
+      ctx.globalAlpha = 1 - t;
+      ctx.strokeStyle = col.stroke;
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, c.rx * k, c.ry * k, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 1.6 * zoom;
+      ctx.globalAlpha = 0.7 * (1 - t);
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, c.rx * k * 0.7, c.ry * k * 0.7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 
 export interface Overworld3DProps {
   state: Game;
@@ -56,6 +165,10 @@ const Overworld3D = memo(function Overworld3D({
   const pathRef = useRef<PathNode[]>([]);
   const reachSetRef = useRef<Set<string>>(new Set());
   const keysRef = useRef<Set<string>>(new Set());
+  // GB-70: Maus-Feedback — Zielfeld unter dem Zeiger (auch Nebel, den pickTile auslässt) + Klick-Ripple
+  const feedbackTileRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerInsideRef = useRef(false);
+  const rippleRef = useRef<{ x: number; y: number; intent: TileIntent; startedAt: number } | null>(null);
 
   const centerOnTile = (gx: number, gy: number, instant = false) => {
     const { w, h } = viewRef.current;
@@ -156,13 +269,19 @@ const Overworld3D = memo(function Overworld3D({
         }
         if (dragged) {
           targetCamRef.current = null;
-          camRef.current.x -= dx;
-          camRef.current.y -= dy;
+          applyCameraDrag(camRef.current, dx, dy);
+          const vw = viewRef.current;
+          const g = stateRef.current;
+          clampCameraToMap(camRef.current, vw.w, vw.h, g.w, g.h);
           return;
         }
       }
 
+      pointerInsideRef.current = true;
       const tile = pickTile(sx, sy, camRef.current, stateRef.current);
+      feedbackTileRef.current = tile ?? fogTileUnder(sx, sy, camRef.current, stateRef.current);
+      if (!dragged) applyIntentCursor(canvas, feedbackTileRef.current, stateRef.current);
+      else canvas.style.cursor = "grabbing";
       const prev = hoverTileRef.current;
       if ((tile?.x ?? -1) !== (prev?.x ?? -1) || (tile?.y ?? -1) !== (prev?.y ?? -1)) {
         hoverTileRef.current = tile;
@@ -179,10 +298,16 @@ const Overworld3D = memo(function Overworld3D({
       } catch {
         // ignore
       }
+      if (dragged) applyIntentCursor(canvas, feedbackTileRef.current, stateRef.current);
       if (!dragged && e.button === 0) {
         const rect = canvas.getBoundingClientRect();
         const tile = pickTile(e.clientX - rect.left, e.clientY - rect.top, camRef.current, stateRef.current);
         if (tile) {
+          // GB-70: kurzer Ripple nur auf einem gültigen (nicht blockierten) Zielfeld
+          const intent = classifyTileIntent(stateRef.current, tile.x, tile.y);
+          if (intent !== "blocked") {
+            rippleRef.current = { x: tile.x, y: tile.y, intent, startedAt: -1 };
+          }
           clickRef.current(tile.x, tile.y);
         }
       }
@@ -211,6 +336,9 @@ const Overworld3D = memo(function Overworld3D({
         hoverTileRef.current = null;
         pathRef.current = [];
         hoverRef.current?.(null);
+        pointerInsideRef.current = false;
+        feedbackTileRef.current = null;
+        canvas.style.cursor = "";
       }
     };
 
@@ -255,6 +383,7 @@ const Overworld3D = memo(function Overworld3D({
     let lastCamY = Number.NaN;
     let lastStateSeen: Game | null = null;
     let lastHoverSeen: { x: number; y: number } | null = null;
+    let lastFeedbackSeen: { x: number; y: number } | null = null;
     let busyUntil = 0;
     let frames = 0;
     let fps = 60;
@@ -291,39 +420,25 @@ const Overworld3D = memo(function Overworld3D({
       // Keyboard smooth pan
       const keys = keysRef.current;
       const panSpeed = 520 * dt;
-      if (keys.has("arrowleft") || keys.has("a")) {
-        camRef.current.x -= panSpeed;
+      // GB-69: Blickrichtung — links/oben schauen erhöht cam.x/cam.y (Welt wandert nach rechts/unten).
+      const lookX = (keys.has("arrowright") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0);
+      const lookY = (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - (keys.has("arrowup") ? 1 : 0);
+      if (lookX !== 0 || lookY !== 0) {
+        applyCameraPan(camRef.current, lookX, lookY, panSpeed);
         targetCamRef.current = null;
-      }
-      if (keys.has("arrowright")) {
-        camRef.current.x += panSpeed;
-        targetCamRef.current = null;
-      }
-      if (keys.has("arrowup")) {
-        camRef.current.y -= panSpeed;
-        targetCamRef.current = null;
-      }
-      if (keys.has("arrowdown") || keys.has("s")) {
-        camRef.current.y += panSpeed;
-        targetCamRef.current = null;
+        const vw = viewRef.current;
+        const g = stateRef.current;
+        clampCameraToMap(camRef.current, vw.w, vw.h, g.w, g.h);
       }
 
       if (edgeRef.current && (edgeDX !== 0 || edgeDY !== 0) && !pointerDown) {
         const sp = 620 * dt;
-        camRef.current.x += edgeDX * sp;
-        camRef.current.y += edgeDY * sp;
+        // GB-69: edgeDX/edgeDY sind Blickrichtungen (-1 = linker/oberer Rand).
+        applyCameraPan(camRef.current, edgeDX, edgeDY, sp);
         targetCamRef.current = null;
         const vw = viewRef.current;
         const g = stateRef.current;
-        const c = fromIso(vw.w / 2, vw.h / 2, camRef.current);
-        const tx = Math.max(0, Math.min(g.w - 1, c.x));
-        const ty = Math.max(0, Math.min(g.h - 1, c.y));
-        if (tx !== c.x || ty !== c.y) {
-          const a = iso(c.x, c.y, camRef.current);
-          const b = iso(tx, ty, camRef.current);
-          camRef.current.x += a.x - b.x;
-          camRef.current.y += a.y - b.y;
-        }
+        clampCameraToMap(camRef.current, vw.w, vw.h, g.w, g.h);
       }
 
       // Smooth camera target lerp
@@ -344,11 +459,18 @@ const Overworld3D = memo(function Overworld3D({
       const camMoved = camRef.current.x !== lastCamX || camRef.current.y !== lastCamY;
       const stateChanged = stateRef.current !== lastStateSeen;
       const hoverChanged = hoverTileRef.current !== lastHoverSeen;
-      if (camMoved || stateChanged || hoverChanged || targetCamRef.current || keys.size > 0 || pointerDown) busyUntil = now + 900;
+      const feedbackChanged = feedbackTileRef.current !== lastFeedbackSeen;
+      // GB-70: ein laufender Klick-Ripple hält die Schleife wach; danach greift die Idle-Drossel wieder.
+      const rippleNow = rippleRef.current;
+      if (rippleNow !== null && rippleNow.startedAt < 0) rippleNow.startedAt = now;
+      const rippleActive = rippleNow !== null && clickRippleProgress(rippleNow.startedAt, now) !== null;
+      if (rippleNow !== null && !rippleActive) rippleRef.current = null;
+      if (camMoved || stateChanged || hoverChanged || feedbackChanged || rippleActive || targetCamRef.current || keys.size > 0 || pointerDown) busyUntil = now + 900;
       lastCamX = camRef.current.x;
       lastCamY = camRef.current.y;
       lastStateSeen = stateRef.current;
       lastHoverSeen = hoverTileRef.current;
+      lastFeedbackSeen = feedbackTileRef.current;
       const idle = now > busyUntil;
       if (idle && now - lastDrawAt < 41) return;
       lastDrawAt = now;
@@ -364,6 +486,18 @@ const Overworld3D = memo(function Overworld3D({
           pathRef.current,
           now,
           { showCanvasMinimap: false }
+        );
+        // GB-70: Zustandswechsel (z. B. Held bewegt sich) kann die Absicht unter dem stehenden Zeiger ändern.
+        if (stateChanged && pointerInsideRef.current && !pointerDown) {
+          applyIntentCursor(canvas, feedbackTileRef.current, stateRef.current);
+        }
+        drawMouseFeedback(
+          ctx,
+          stateRef.current,
+          camRef.current,
+          pointerInsideRef.current ? feedbackTileRef.current : null,
+          rippleRef.current,
+          now,
         );
       }
     };

@@ -38,3 +38,48 @@ export function refillBlurbs(state: unknown): void {
   if (!loaded) return;
   fill(state, loaded, new Set<object>(), true);
 }
+
+// GB-67: Ausgelagerte UI-/Lore-Texte (scripts/text-extract-plugin.mjs), gzip-Datei km-texts.bin.
+// GB-73: km-texts.bin enthaelt den gzip-Inhalt als Base64-ASCII (wie voice-pack.json).
+// Top-Level-Await: Module, die __kmT beim Initialisieren aufrufen, warten auf die Tabelle.
+let __kmTexts: string[] = [];
+
+export function __kmT(index: number): string {
+  const t = __kmTexts[index];
+  return typeof t === "string" ? t : "";
+}
+
+async function loadKmTexts(): Promise<void> {
+  if (typeof window === "undefined" || typeof fetch !== "function") return;
+  try {
+    const r = await fetch(BASE + "game/km-texts.bin");
+    if (!r.ok) return;
+    let buf = await r.arrayBuffer();
+    let bytes = new Uint8Array(buf);
+    // GB-73: Die Datei liegt als Base64-Text (rein ASCII, uebersteht Text-Uploads unveraendert).
+    // Beginnt sie nicht mit der gzip-Kennung 1f 8b, zuerst Base64 -> Bytes dekodieren.
+    const rawGz = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+    if (!rawGz && typeof atob === "function") {
+      const b64 = new TextDecoder().decode(bytes).replace(/\s+/g, "");
+      const bin = atob(b64);
+      const decoded = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) decoded[i] = bin.charCodeAt(i) & 0xff;
+      bytes = decoded;
+      buf = decoded.buffer;
+    }
+    const gz = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+    let text: string;
+    if (gz && typeof DecompressionStream === "function") {
+      const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+      text = await new Response(stream).text();
+    } else {
+      text = new TextDecoder().decode(bytes);
+    }
+    const parsed = JSON.parse(text) as unknown;
+    if (Array.isArray(parsed)) __kmTexts = parsed as string[];
+  } catch {
+    /* Texte bleiben leer, Spiel bleibt startbar */
+  }
+}
+
+await loadKmTexts();

@@ -13298,5 +13298,389 @@ function makeCombatFixture(
   );
 }
 
+
+{
+  const extractSrc = readFileSync(join(process.cwd(), "scripts/text-extract-plugin.mjs"), "utf8");
+  const dietSrc = readFileSync(join(process.cwd(), "scripts/class-diet-plugin.mjs"), "utf8");
+  const loaderSrc = readFileSync(join(process.cwd(), "src/game/blurbLoader.ts"), "utf8");
+  const viteSrc = readFileSync(join(process.cwd(), "vite.config.ts"), "utf8");
+  const pagesSrc = readFileSync(join(process.cwd(), "vite.pages.config.ts"), "utf8");
+  const budgets = JSON.parse(readFileSync(join(process.cwd(), "budgets.json"), "utf8"));
+  const binPath = join(process.cwd(), "public/game/km-texts.bin");
+  let textsOk = false;
+  let textCount = 0;
+  try {
+    const { gunzipSync } = await import("node:zlib");
+    const list = JSON.parse(gunzipSync(decodeKmTexts(readFileSync(binPath))).toString("utf8"));
+    textCount = Array.isArray(list) ? list.length : 0;
+    textsOk = textCount > 1000 && list.every((t: unknown) => typeof t === "string");
+  } catch {
+    textsOk = false;
+  }
+  const wired =
+    viteSrc.includes("textExtractPlugin") &&
+    pagesSrc.includes("textExtractPlugin") &&
+    viteSrc.includes("dropConsole: true") &&
+    extractSrc.includes("km-texts.bin") &&
+    dietSrc.includes("km-texts.bin") &&
+    loaderSrc.includes("km-texts.bin") &&
+    loaderSrc.includes("__kmT") &&
+    loaderSrc.includes("DecompressionStream");
+  const limitUntouched = budgets.metrics.clientBundleTotalGzipBytes.limit === 495000;
+  check(
+    "GB67 gzip: UI-Texte liegen gzip-komprimiert in public/game/km-texts.bin, Loader und beide Builds sind verdrahtet, Gzip-Limit bleibt 495000",
+    wired && textsOk && limitUntouched,
+    JSON.stringify({ wired, textsOk, textCount, limitUntouched }),
+  );
+}
+
+{
+  // GB-69 Kamerarichtung: Bildschirm = Welt + Kamera (iso). Links/oben schauen => Welt nach rechts/unten.
+  const camPan = await import("../src/game/cameraPan.ts");
+  const drawCam = await import("../src/game/draw.ts");
+  drawCam.setViewZoom(1.42);
+  const owCam = readFileSync(join(process.cwd(), "src/components/Overworld3D.tsx"), "utf8");
+  const VW = 1920;
+  const VH = 1080;
+  const MW = 64;
+  const MH = 64;
+  // Weltpunkt, der vor dem Schwenk in der Bildmitte liegt
+  const startCam = () => ({ ...drawCam.cameraOn(32, 32, VW, VH) });
+  const anchor = drawCam.fromIso(VW / 2, VH / 2, startCam());
+  const STEP = 40;
+  const shift = (mutate: (c: { x: number; y: number }) => void) => {
+    const c = startCam();
+    const before = drawCam.iso(anchor.x, anchor.y, c);
+    mutate(c);
+    const after = drawCam.iso(anchor.x, anchor.y, c);
+    return { dx: after.x - before.x, dy: after.y - before.y };
+  };
+  // Blick nach links: der Weltpunkt wandert auf dem Bildschirm nach rechts (dx > 0)
+  const lookLeft = shift((c) => camPan.applyCameraPan(c, -1, 0, STEP));
+  const lookRight = shift((c) => camPan.applyCameraPan(c, 1, 0, STEP));
+  const lookUp = shift((c) => camPan.applyCameraPan(c, 0, -1, STEP));
+  const lookDown = shift((c) => camPan.applyCameraPan(c, 0, 1, STEP));
+  const panDirsOk =
+    lookLeft.dx > 0 && lookLeft.dy === 0 &&
+    lookRight.dx < 0 && lookRight.dy === 0 &&
+    lookUp.dy > 0 && lookUp.dx === 0 &&
+    lookDown.dy < 0 && lookDown.dx === 0;
+  // Maus-Ziehen: Karte folgt dem Cursor
+  const dragRight = shift((c) => camPan.applyCameraDrag(c, 30, 0));
+  const dragLeft = shift((c) => camPan.applyCameraDrag(c, -30, 0));
+  const dragDown = shift((c) => camPan.applyCameraDrag(c, 0, 25));
+  const dragUp = shift((c) => camPan.applyCameraDrag(c, 0, -25));
+  const dragOk = dragRight.dx === 30 && dragLeft.dx === -30 && dragDown.dy === 25 && dragUp.dy === -25;
+  // Rand-Begrenzung in allen 4 Richtungen: nach weitem Schwenk liegt der Blickmittelpunkt wieder auf der Karte
+  const boundsDetail: Record<string, unknown> = {};
+  let boundsOk = true;
+  const dirs: Array<[string, number, number]> = [["links", -1, 0], ["rechts", 1, 0], ["oben", 0, -1], ["unten", 0, 1]];
+  for (const [name, lx, ly] of dirs) {
+    const c = startCam();
+    for (let i = 0; i < 400; i++) {
+      camPan.applyCameraPan(c, lx, ly, STEP);
+      camPan.clampCameraToMap(c, VW, VH, MW, MH);
+    }
+    const mid = drawCam.fromIso(VW / 2, VH / 2, c);
+    const inside = mid.x >= 0 && mid.x <= MW - 1 && mid.y >= 0 && mid.y <= MH - 1;
+    const d = startCam();
+    for (let i = 0; i < 400; i++) {
+      camPan.applyCameraDrag(d, -lx * STEP, -ly * STEP);
+      camPan.clampCameraToMap(d, VW, VH, MW, MH);
+    }
+    const midD = drawCam.fromIso(VW / 2, VH / 2, d);
+    const insideD = midD.x >= 0 && midD.x <= MW - 1 && midD.y >= 0 && midD.y <= MH - 1;
+    boundsDetail[name] = { mid, inside, midD, insideD };
+    if (!inside || !insideD) boundsOk = false;
+  }
+  // Innerhalb der Karte verändert die Begrenzung die Kamera nicht
+  const free = startCam();
+  const freeBefore = { ...free };
+  camPan.clampCameraToMap(free, VW, VH, MW, MH);
+  const freeOk = free.x === freeBefore.x && free.y === freeBefore.y;
+  // Verdrahtung: Overworld3D nutzt die Helfer für Rand-Scroll, Tasten und Ziehen, alte invertierte Zuweisungen sind weg
+  const wired =
+    owCam.includes('from "@/game/cameraPan"') &&
+    owCam.includes("applyCameraPan(camRef.current, edgeDX, edgeDY, sp);") &&
+    owCam.includes("applyCameraPan(camRef.current, lookX, lookY, panSpeed);") &&
+    owCam.includes("applyCameraDrag(camRef.current, dx, dy);") &&
+    (owCam.match(/clampCameraToMap\(camRef\.current/g) ?? []).length === 3 &&
+    owCam.includes('const lookX = (keys.has("arrowright") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0);') &&
+    owCam.includes('const lookY = (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - (keys.has("arrowup") ? 1 : 0);') &&
+    owCam.includes("edgeDX = e.clientX <= EDGE ? -1 : e.clientX >= w - EDGE ? 1 : 0;") &&
+    owCam.includes("edgeDY = e.clientY <= EDGE ? -1 : e.clientY >= h - EDGE ? 1 : 0;") &&
+    !owCam.includes("camRef.current.x -= dx") &&
+    !owCam.includes("camRef.current.y -= dy") &&
+    !owCam.includes("camRef.current.x += edgeDX * sp") &&
+    !owCam.includes("camRef.current.y += edgeDY * sp") &&
+    !/camRef\.current\.[xy] [-+]= panSpeed/.test(owCam);
+  check(
+    "GB69 Kamera: linker/oberer Rand, A/S + Pfeiltasten zeigen nach links/oben (Welt wandert nach rechts/unten), Maus-Ziehen folgt dem Cursor, Rand-Begrenzung greift in allen 4 Richtungen",
+    panDirsOk && dragOk && boundsOk && freeOk && wired,
+    JSON.stringify({ lookLeft, lookRight, lookUp, lookDown, dragRight, dragLeft, dragDown, dragUp, boundsDetail, freeOk, wired }),
+  );
+}
+
+{
+  // GB-70 Maus-Feedback: Kontext-Zeiger (gehen/angreifen/betreten/blockiert), Zielring je Absicht, Klick-Ripple, Idle-Drossel bleibt.
+  let ti: typeof import("../src/game/tileIntent.ts") | null = null;
+  try {
+    ti = await import("../src/game/tileIntent.ts");
+  } catch {
+    ti = null;
+  }
+  const owFb = readFileSync(join(process.cwd(), "src/components/Overworld3D.tsx"), "utf8");
+  const detail: Record<string, unknown> = { helperLoaded: !!ti };
+  let intentsOk = false;
+  let rippleOk = false;
+  let cursorOk = false;
+  if (ti && typeof ti.classifyTileIntent === "function") {
+    const g = startGame(newGame(7, "foe", 36, "kronmark", { gameMode: "solo" }));
+    const hero = g.players[g.turn].hero;
+    const reach = reachable(g);
+    const seen: Record<string, string> = {};
+    const found: Record<string, [number, number] | null> = { walk: null, attack: null, enter: null, blocked: null };
+    for (let y = 0; y < g.h; y++) {
+      for (let x = 0; x < g.w; x++) {
+        const intent = ti.classifyTileIntent(g, x, y);
+        seen[intent] = (seen[intent] ?? "") + "";
+        if (intent in found && !found[intent]) found[intent] = [x, y];
+      }
+    }
+    const ownTown = g.towns.find((t) => t.owner === g.turn && t.x === hero.x && t.y === hero.y);
+    const heroTile = ti.classifyTileIntent(g, hero.x, hero.y);
+    const monster = g.monsters.find((m) => reach.has(m.x + "," + m.y));
+    const chest = g.chests.find((c) => reach.has(c.x + "," + c.y));
+    let fog: [number, number] | null = null;
+    outer: for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      if (!g.seen[g.turn][y * g.w + x]) { fog = [x, y]; break outer; }
+    }
+    const walkTile = found.walk;
+    const checks = {
+      allFour: !!found.walk && !!found.attack && !!found.enter && !!found.blocked,
+      heroOnOwnTownEnters: !!ownTown && heroTile === "enter",
+      monsterAttacks: !!monster && ti.classifyTileIntent(g, monster.x, monster.y) === "attack",
+      chestEnters: !!chest && ti.classifyTileIntent(g, chest.x, chest.y) === "enter",
+      fogBlocked: !!fog && ti.classifyTileIntent(g, fog[0], fog[1]) === "blocked",
+      oobBlocked:
+        ti.classifyTileIntent(g, -1, 0) === "blocked" &&
+        ti.classifyTileIntent(g, g.w, 0) === "blocked" &&
+        ti.classifyTileIntent(g, 0, g.h) === "blocked",
+      walkReachable: !!walkTile && reach.has(walkTile[0] + "," + walkTile[1]),
+      deterministic: !!walkTile && ti.classifyTileIntent(g, walkTile[0], walkTile[1]) === ti.classifyTileIntent(g, walkTile[0], walkTile[1]),
+    };
+    intentsOk = Object.values(checks).every(Boolean);
+    Object.assign(detail, { found, heroTile, monster: monster && [monster.x, monster.y], chest: chest && [chest.x, chest.y], fog, checks });
+
+    // Ripple: 400 ms, Fortschritt 0..1 aus der Render-Tick-Zeit, danach null, deterministisch
+    const p0 = ti.clickRippleProgress(1000, 1000);
+    const pHalf = ti.clickRippleProgress(1000, 1000 + ti.CLICK_RIPPLE_MS / 2);
+    const pEnd = ti.clickRippleProgress(1000, 1000 + ti.CLICK_RIPPLE_MS);
+    const pBefore = ti.clickRippleProgress(-1, 1000);
+    rippleOk =
+      ti.CLICK_RIPPLE_MS >= 350 && ti.CLICK_RIPPLE_MS <= 450 &&
+      p0 === 0 && pHalf !== null && Math.abs(pHalf - 0.5) < 1e-9 && pEnd === null && pBefore === null &&
+      ti.clickRippleProgress(1000, 1200) === ti.clickRippleProgress(1000, 1200);
+    detail.ripple = { ms: ti.CLICK_RIPPLE_MS, p0, pHalf, pEnd, pBefore };
+
+    // Vier verschiedene CSS-Cursor, jeder mit eigenem Symbol
+    const cursors = (["walk", "attack", "enter", "blocked"] as const).map((k) => ti!.TILE_INTENT_CURSOR[k]);
+    const rings = (["walk", "attack", "enter", "blocked"] as const).map((k) => ti!.TILE_INTENT_RING[k].stroke);
+    cursorOk = new Set(cursors).size === 4 && cursors.every((c) => c.startsWith("url(")) && new Set(rings).size === 4 &&
+      ti.TILE_INTENT_CURSOR.blocked.includes("not-allowed");
+    detail.cursors = cursors.map((c) => c.slice(-12));
+    detail.rings = rings;
+  }
+  const tiSrc = (() => {
+    try { return readFileSync(join(process.cwd(), "src/game/tileIntent.ts"), "utf8"); } catch { return ""; }
+  })();
+  const wired =
+    owFb.includes('from "@/game/tileIntent"') &&
+    owFb.includes("classifyTileIntent(stateRef.current, tile.x, tile.y)") &&
+    owFb.includes("canvas.style.cursor = css;") &&
+    owFb.includes("drawMouseFeedback(") &&
+    owFb.includes("rippleRef.current = { x: tile.x, y: tile.y, intent, startedAt: -1 };") &&
+    owFb.includes("if (rippleNow !== null && rippleNow.startedAt < 0) rippleNow.startedAt = now;") &&
+    owFb.includes("fogTileUnder(");
+  // Idle-Drossel unverändert: ohne Bewegung/Wechsel nur ~24 Ambient-Frames/s; Ripple weckt nur solange er läuft
+  const idleIntact =
+    owFb.includes("if (idle && now - lastDrawAt < 41) return;") &&
+    owFb.includes("const idle = now > busyUntil;") &&
+    owFb.includes("feedbackChanged || rippleActive || targetCamRef.current") &&
+    !owFb.includes("busyUntil = Infinity");
+  const noRandom = !tiSrc.includes("Math.random") && !owFb.includes("Math.random");
+  detail.wired = wired;
+  detail.idleIntact = idleIntact;
+  detail.noRandom = noRandom;
+  check(
+    "GB70 Maus-Feedback: Kontext-Zeiger unterscheidet gehen/angreifen/betreten/blockiert (Cursor + Zielring), Klick-Ripple 400 ms deterministisch, Idle-Drossel bleibt erhalten",
+    intentsOk && rippleOk && cursorOk && wired && idleIntact && noRandom,
+    JSON.stringify(detail),
+  );
+}
+
+
+{
+  // GB-71 Punkt 3: 1-Klick-Stimmen-Schalter im HUD + ueberspringbarer Tag-1-Akt-I-Prolog (genau einmal).
+  const detail: Record<string, unknown> = {};
+  let helperOk = false;
+  try {
+    const pro = await import("../src/game/act1Prologue.ts");
+    const mem = () => {
+      const m = new Map<string, string>();
+      return {
+        getItem: (k: string) => (m.has(k) ? m.get(k)! : null),
+        setItem: (k: string, v: string) => void m.set(k, String(v)),
+      };
+    };
+    const st = mem();
+    const freshDay1 = pro.shouldShowAct1Prologue({ mode: "map", day: 1, seen: pro.isAct1PrologueSeen(st) });
+    pro.markAct1PrologueSeen(st);
+    const reloadDay1 = pro.shouldShowAct1Prologue({ mode: "map", day: 1, seen: pro.isAct1PrologueSeen(st) });
+    const laterDay = pro.shouldShowAct1Prologue({ mode: "map", day: 2, seen: false });
+    const onTitle = pro.shouldShowAct1Prologue({ mode: "title", day: 1, seen: false });
+    const blocked = pro.shouldShowAct1Prologue({ mode: "map", day: 1, seen: false, blocked: true });
+    const off = pro.nextVoiceToggle(true);
+    const on = pro.nextVoiceToggle(false);
+    const vs = mem();
+    vs.setItem(pro.UI_SETTINGS_KEY, JSON.stringify({ voiceOn: false }));
+    const storedOff = pro.readStoredVoiceEnabled(vs) === false;
+    const storedDefault = pro.readStoredVoiceEnabled(mem()) === true;
+    const labels = pro.voiceToggleLabel(true) === "Stimme: An" && pro.voiceToggleLabel(false) === "Stimme: Aus";
+    const textOk =
+      pro.ACT1_PROLOGUE.title.length > 0 &&
+      pro.ACT1_PROLOGUE.paragraphs.length >= 2 &&
+      pro.ACT1_PROLOGUE.paragraphs.every((t: string) => t.length >= 40) &&
+      pro.ACT1_PROLOGUE.skipLabel === "Überspringen";
+    detail.logic = { freshDay1, reloadDay1, laterDay, onTitle, blocked, off, on, storedOff, storedDefault, labels, textOk };
+    helperOk =
+      freshDay1 && !reloadDay1 && !laterDay && !onTitle && !blocked &&
+      off.enabled === false && off.stopPlaying === true &&
+      on.enabled === true && on.stopPlaying === false &&
+      storedOff && storedDefault && labels && textOk &&
+      pro.UI_SETTINGS_KEY === "kronmark-ui";
+  } catch (err) {
+    detail.helperError = String(err);
+  }
+  const hudSrc = readFileSync(join(process.cwd(), "src/components/OverworldHud.tsx"), "utf8");
+  const kmSrc = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const hudToggle =
+    hudSrc.includes('data-testid="hud-voice-toggle"') &&
+    hudSrc.includes("onClick={onToggleVoice}") &&
+    hudSrc.includes("voiceToggleLabel(voiceOn)") &&
+    hudSrc.includes("aria-pressed={voiceOn}");
+  const toggleWired =
+    kmSrc.includes("voiceOn={voiceOn}") &&
+    kmSrc.includes("onToggleVoice={() => {") &&
+    /onToggleVoice=\{\(\) => \{[\s\S]{0,320}nextVoiceToggle\(voiceOn\)[\s\S]{0,320}setVoiceOn\(next\.enabled\)[\s\S]{0,160}if \(next\.stopPlaying\) stopNarration\(\);/.test(kmSrc) &&
+    /localStorage\.setItem\(\s*"kronmark-ui",[\s\S]{0,400}voiceOn/.test(kmSrc);
+  const prologueWired =
+    kmSrc.includes('data-testid="act1-prologue"') &&
+    kmSrc.includes('data-testid="act1-prologue-skip"') &&
+    kmSrc.includes("onClick={dismissPrologue}") &&
+    kmSrc.includes("shouldShowAct1Prologue({") &&
+    kmSrc.includes("markAct1PrologueSeen(storage);") &&
+    /setPrologueOpen\(true\);\s*narrate\("act1"\);/.test(kmSrc) &&
+    /const dismissPrologue = \(\) => \{[\s\S]{0,260}stopNarration\(\);/.test(kmSrc) &&
+    /if \(m\.prologueOpen\) \{[\s\S]{0,320}stopNarration\(\);[\s\S]{0,120}return;/.test(kmSrc) &&
+    kmSrc.includes("mEnter.prologueOpen ||");
+  detail.hudToggle = hudToggle;
+  detail.toggleWired = toggleWired;
+  detail.prologueWired = prologueWired;
+  check(
+    "GB71 Punkt 3: 1-Klick-Stimmen-Schalter im HUD (sofort stoppen, kronmark-ui bleibt) + Tag-1-Akt-I-Prolog genau einmal, mit Akt-I-Stimme, per Überspringen/Esc sofort beendbar",
+    helperOk && hudToggle && toggleWired && prologueWired,
+    JSON.stringify(detail),
+  );
+}
+
+// ── GB-72 Menue-Qualitaetspass: natuerliche deutsche Beschriftungen + lesbare Startmaske ──
+{
+  const creatorSrc = readFileSync(join(process.cwd(), "src/components/CharacterCreatorOverlay.tsx"), "utf8");
+  const kmSrc72 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const cssSrc72 = readFileSync(join(process.cwd(), "src/styles.css"), "utf8");
+  const extractSrc72 = readFileSync(join(process.cwd(), "scripts/text-extract-plugin.mjs"), "utf8");
+  const ui72 = creatorSrc + "\n" + kmSrc72;
+  const awkward = ["Saat ", "Saat-", "Live-Heldenbogen", "Aktive Breakpoints", "1v1 Hotseat", ">Grad<", "2P Koop", "Lo-Fi", "Autosave laden", "Speicher-Slots", "Partie & Slots", "Civilization-Ertrags", "Live-Parität", "Breakpoint ab", "Grimdark-Strategie"];
+  const awkwardHits = awkward.filter((a) => ui72.toLowerCase().includes(a.toLowerCase()));
+  const clean = [
+    [kmSrc72, "Düstere Strategie · Karten-Code {state.seed}"],
+    [creatorSrc, "<span>Heldenübersicht</span>"],
+    [creatorSrc, "Aktive Meisterschaften ({activeBreakpoints.length})"],
+    [creatorSrc, '["hotseat", "1v1 am selben PC"]'],
+    [creatorSrc, 'tracking-wider text-muted">Schwierigkeit<'],
+    [creatorSrc, 'String(derived.march) + " Felder"]'],
+    [creatorSrc, '+ " Marsch "'],
+    [kmSrc72, '["chronicle", "Karten-Code & Chronik"]'],
+    [kmSrc72, "Rand-Scrollen<small"],
+  ] as const;
+  const missingClean = clean.filter(([src, label]) => !src.includes(label)).map(([, label]) => label);
+  const readable =
+    creatorSrc.includes("km-creator") &&
+    cssSrc72.includes(".km-creator .text-" + String.fromCharCode(92) + "[10px" + String.fromCharCode(92) + "]" + " { font-size: 0.8125rem; }") &&
+    cssSrc72.includes('.km-creator [data-testid="kronmark-start-btn"]') &&
+    cssSrc72.includes("@media (max-height: 860px)");
+  const entitiesDecoded = /isJsxText\(node\)\) \{[\s\S]{0,900}replace\(\/&\(amp\|/.test(extractSrc72);
+  let ampLeft = -1;
+  try {
+    const { gunzipSync } = await import("node:zlib");
+    const txt = gunzipSync(decodeKmTexts(readFileSync(join(process.cwd(), "public/game/km-texts.bin")))).toString("utf8");
+    ampLeft = (txt.match(/&amp;/g) ?? []).length;
+  } catch (err) {
+    ampLeft = -1;
+  }
+  check(
+    "GB72 Menue-Pass: keine holprigen Beschriftungen (Saat, Live-Heldenbogen, Aktive Breakpoints, Hotseat, Grad) mehr, klare deutsche Labels vorhanden, Startmaske groesser gesetzt mit Hauptknopf-Stil, JSX-&amp; wird als & angezeigt",
+    awkwardHits.length === 0 && missingClean.length === 0 && readable && entitiesDecoded && ampLeft === 0,
+    JSON.stringify({ awkwardHits, missingClean, readable, entitiesDecoded, ampLeft }),
+  );
+}
+
+// GB-73: km-texts.bin ist Base64-ASCII (gzip-Inhalt); rohe gzip-Bytes werden weiterhin akzeptiert.
+function decodeKmTexts(buf: Buffer): Buffer {
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) return buf;
+  return Buffer.from(buf.toString("ascii").replace(/\s+/g, ""), "base64");
+}
+
+// ── GB-73 Titelbildschirm: "Optionen" oeffnet das Hauptmenue VOR dem Titel-Overlay ──
+{
+  const kmSrc73 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const titleIdx = kmSrc73.indexOf('data-testid="kronmark-title-screen"');
+  const titleZ = titleIdx >= 0 ? Number(/z-\[(\d+)\]/.exec(kmSrc73.slice(titleIdx, titleIdx + 300))?.[1] ?? NaN) : NaN;
+  const menuIdx = kmSrc73.indexOf("{showMainMenu && (");
+  const menuZ = menuIdx >= 0 ? Number(/z-\[(\d+)\]/.exec(kmSrc73.slice(menuIdx, menuIdx + 300))?.[1] ?? NaN) : NaN;
+  const introIdx = kmSrc73.indexOf("{introOpen && (() => {");
+  const introZ = introIdx >= 0 ? Number(/z-\[(\d+)\]/.exec(kmSrc73.slice(introIdx, introIdx + 400))?.[1] ?? NaN) : NaN;
+  const menuTagged = menuIdx >= 0 && kmSrc73.slice(menuIdx, menuIdx + 300).includes('data-testid="kronmark-main-menu"');
+  check(
+    "GB73 Titel-Optionen: Hauptmenue/Optionen liegt ueber dem Titel-Overlay (z-index Hauptmenue > Titelbildschirm) und nicht ueber der Intro-Ebene",
+    Number.isFinite(titleZ) && Number.isFinite(menuZ) && menuZ > titleZ && (!Number.isFinite(introZ) || menuZ <= introZ) && menuTagged,
+    JSON.stringify({ titleZ, menuZ, introZ, menuTagged }),
+  );
+}
+
+// ── GB-73 ASCII-Texttabelle: km-texts.bin muss reine ASCII-Base64 sein (Text-Upload-sicher) ──
+{
+  const raw73 = readFileSync(join(process.cwd(), "public/game/km-texts.bin"));
+  const ascii73 = raw73.every((b) => b === 0x0a || (b >= 0x20 && b <= 0x7e));
+  const b64ok73 = /^[A-Za-z0-9+/]+={0,2}\n?$/.test(raw73.toString("ascii"));
+  let list73: unknown = null;
+  try {
+    const { gunzipSync } = await import("node:zlib");
+    list73 = JSON.parse(gunzipSync(Buffer.from(raw73.toString("ascii").trim(), "base64")).toString("utf8"));
+  } catch {
+    list73 = null;
+  }
+  const decoded73 = Array.isArray(list73) && list73.length > 1000 && list73.every((t) => typeof t === "string");
+  const loaderSrc73 = readFileSync(join(process.cwd(), "src/game/blurbLoader.ts"), "utf8");
+  const loaderDecodes73 = loaderSrc73.includes("atob(") && loaderSrc73.includes("DecompressionStream");
+  check(
+    "GB73 ASCII-Texttabelle: public/game/km-texts.bin ist reine ASCII-Base64 des gzip-Inhalts, dekodiert zur vollstaendigen Textliste, Loader dekodiert per atob + DecompressionStream",
+    ascii73 && b64ok73 && decoded73 && loaderDecodes73,
+    JSON.stringify({ ascii73, b64ok73, decoded73, loaderDecodes73, bytes: raw73.length }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
+
 process.exit(failed > 0 ? 1 : 0);

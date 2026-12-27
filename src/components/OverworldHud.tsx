@@ -22,12 +22,15 @@ import {
   Tent,
   Trees,
   User,
+  Volume2,
+  VolumeX,
   Wind,
 } from "lucide-react";
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
 import { calendar, current, incomeOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, type ZoneId } from "@/game/world/zones";
+import { voiceToggleLabel } from "@/game/act1Prologue";
 
 const RES_ICONS: Record<ResKey, typeof Coins> = {
   gold: Coins,
@@ -59,6 +62,8 @@ export interface OverworldHudProps {
   onOpenQuest: () => void;
   onOpenHeroSheet: (tab?: "tree" | "gear") => void;
   onEndTurn: () => void;
+  voiceOn: boolean;
+  onToggleVoice: () => void;
 }
 
 export const OverworldHud = memo(function OverworldHud({
@@ -83,6 +88,8 @@ export const OverworldHud = memo(function OverworldHud({
   onOpenQuest,
   onOpenHeroSheet,
   onEndTurn,
+  voiceOn,
+  onToggleVoice,
 }: OverworldHudProps) {
   const player = current(state);
   const hero = player.hero;
@@ -202,6 +209,23 @@ export const OverworldHud = memo(function OverworldHud({
             })}
           </div>
         <div className="flex items-center gap-1.5">
+          {/* GB-71: 1-Klick-Stimmen-Schalter direkt im oberen HUD */}
+          <button
+            type="button"
+            data-testid="hud-voice-toggle"
+            aria-pressed={voiceOn}
+            aria-label={voiceOn ? "Erzählerstimme ausschalten" : "Erzählerstimme einschalten"}
+            title={voiceOn ? "Erzählerstimme ausschalten" : "Erzählerstimme einschalten"}
+            onClick={onToggleVoice}
+            className={
+              voiceOn
+                ? "km-medieval-btn flex h-7 items-center gap-1.5 rounded px-2 text-[12px] font-semibold text-amber-200 transition"
+                : "km-medieval-btn flex h-7 items-center gap-1.5 rounded px-2 text-[12px] font-semibold text-parchment/60 transition hover:text-parchment"
+            }
+          >
+            {voiceOn ? <Volume2 className="size-3.5" aria-hidden /> : <VolumeX className="size-3.5" aria-hidden />}
+            <span className="whitespace-nowrap">{voiceToggleLabel(voiceOn)}</span>
+          </button>
           <button
             type="button"
             onClick={onCenterHero}

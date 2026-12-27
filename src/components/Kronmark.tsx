@@ -9,6 +9,13 @@ const LazyTitleStage3D = lazy(() => import("./TitleStage3D"));
 const OVERWORLD_3D_READY = true;
 const LazyOverworld3D = lazy(() => import("./Overworld3D"));
 import { OverworldHud } from "@/components/OverworldHud";
+import {
+  ACT1_PROLOGUE,
+  isAct1PrologueSeen,
+  markAct1PrologueSeen,
+  nextVoiceToggle,
+  shouldShowAct1Prologue,
+} from "@/game/act1Prologue";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
 import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
@@ -692,6 +699,10 @@ export function Kronmark() {
   const shownBattleIdsRef = useRef<Set<string>>(new Set());
   const [coopFlash, setCoopFlash] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
+  // GB-71: ueberspringbarer Tag-1-Akt-I-Prolog (genau einmal, in localStorage vermerkt)
+  const [prologueOpen, setPrologueOpen] = useState(false);
+  const prologueOpenRef = useRef(false);
+  prologueOpenRef.current = prologueOpen;
   const [introIdx, setIntroIdx] = useState(0);
   const [fastAnim, setFastAnim] = useState(false);
   const [mapLens, setMapLensState] = useState<MapLens>("normal");
@@ -1075,14 +1086,17 @@ export function Kronmark() {
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
     if (state.mode !== "map" || state.winner != null) return;
-    if (introOpen || showMainMenu || state.event || state.activeMapEvent || state.activeCrisisEvent || state.offer || state.lastCombatSummary) return;
+    // GB-71: Solange der Tag-1-Prolog noch aussteht oder offen ist, bleibt die Kampagnen-Chronik zu.
+    let prologuePending = false;
+    try { prologuePending = state.day === 1 && !isAct1PrologueSeen(window.localStorage); } catch {}
+    if (introOpen || showMainMenu || prologueOpen || prologuePending || state.event || state.activeMapEvent || state.activeCrisisEvent || state.offer || state.lastCombatSummary) return;
     const pendingAct = getCampaignState(state).pendingAct;
     if (pendingAct == null) return;
     const key = `${state.seed}:${pendingAct}`;
     if (lastPromptedCampaignKeyRef.current === key) return;
     lastPromptedCampaignKeyRef.current = key;
     setShowCampaign(true);
-  }, [state.mode, state.winner, state.seed, state.day, state.campaign?.pendingAct, state.event, state.activeMapEvent, state.activeCrisisEvent, state.offer, state.lastCombatSummary, introOpen, showMainMenu]);
+  }, [state.mode, state.winner, state.seed, state.day, state.campaign?.pendingAct, state.event, state.activeMapEvent, state.activeCrisisEvent, state.offer, state.lastCombatSummary, introOpen, showMainMenu, prologueOpen]);
 
   // Seltenes Easter-Egg („Die Stimme aus dem Äther“ — langer Cooldown: >= 20 Tage & >= 15 Min)
   const [aetherWhisper, setAetherWhisper] = useState<string | null>(null);
@@ -1112,6 +1126,32 @@ export function Kronmark() {
 
   // M4B: Deutsche Sprachausgabe bei Kampagnen-Akten, Krisen, Siegen/Belagerungen & Äther-Osterei
   const spokenActsRef = useRef<Set<string>>(new Set());
+
+  // GB-71: Tag-1-Akt-I-Prolog genau einmal zeigen und dabei die Akt-I-Erzaehlerzeile ausloesen.
+  useEffect(() => {
+    if (prologueOpen) return;
+    let storage: Storage | null = null;
+    try { storage = window.localStorage; } catch { storage = null; }
+    const show = shouldShowAct1Prologue({
+      mode: state.mode,
+      day: state.day,
+      seen: isAct1PrologueSeen(storage),
+      blocked: introOpen || showMainMenu,
+    });
+    if (!show) return;
+    markAct1PrologueSeen(storage);
+    spokenActsRef.current.add(`${state.seed}:1`);
+    setPrologueOpen(true);
+    narrate("act1");
+  }, [state.mode, state.day, state.seed, introOpen, showMainMenu, prologueOpen]);
+
+  const dismissPrologue = () => {
+    if (!prologueOpenRef.current) return;
+    prologueOpenRef.current = false;
+    setPrologueOpen(false);
+    stopNarration();
+    try { markAct1PrologueSeen(window.localStorage); } catch {}
+  };
   useEffect(() => {
     const cp = state.campaign;
     if (!cp) return;
@@ -1190,6 +1230,7 @@ export function Kronmark() {
   showMainMenuRef.current = showMainMenu;
   const modalStackRef = useRef({
     introOpen: false,
+    prologueOpen: false,
     showSet: false,
     showTechTree: false,
     showCouncil: false,
@@ -1205,6 +1246,7 @@ export function Kronmark() {
   });
   modalStackRef.current = {
     introOpen,
+    prologueOpen,
     showSet,
     showTechTree,
     showCouncil,
@@ -1247,6 +1289,14 @@ export function Kronmark() {
         if (m.introOpen) {
           try { localStorage.setItem("kronmark-intro-seen", "1"); } catch {}
           setIntroOpen(false);
+          return;
+        }
+        if (m.prologueOpen) {
+          // GB-71: Esc ueberspringt den Prolog und stoppt die Akt-I-Zeile sofort.
+          prologueOpenRef.current = false;
+          setPrologueOpen(false);
+          stopNarration();
+          try { markAct1PrologueSeen(window.localStorage); } catch {}
           return;
         }
         if (m.showSet) { setShowSet(false); return; }
@@ -1380,6 +1430,7 @@ export function Kronmark() {
         const modalOpen =
           showMainMenuRef.current ||
           mEnter.introOpen ||
+          mEnter.prologueOpen ||
           mEnter.showSet ||
           mEnter.showTechTree ||
           mEnter.showCouncil ||
@@ -1541,6 +1592,13 @@ export function Kronmark() {
                 setShowCampaign(false);
                 setShowReliquary(false);
               }}
+              voiceOn={voiceOn}
+              onToggleVoice={() => {
+                const next = nextVoiceToggle(voiceOn);
+                voiceRef.current = { ...voiceRef.current, enabled: next.enabled };
+                setVoiceOn(next.enabled);
+                if (next.stopPlaying) stopNarration();
+              }}
               onEndTurn={() => {
                 dispatch({ type: "end" });
               }}
@@ -1621,6 +1679,40 @@ export function Kronmark() {
                 );
               })()}
             </div>
+          </div>
+        )}
+        {prologueOpen && (
+          <div
+            data-testid="act1-prologue"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="act1-prologue-title"
+            className="fixed inset-0 z-[115] flex items-center justify-center bg-black/75 px-4"
+          >
+            <section className="km-medieval-panel w-full max-w-[680px] rounded-lg px-8 py-7 text-parchment shadow-[0_18px_60px_rgba(0,0,0,0.75)]">
+              <p className="font-serif text-[13px] font-semibold tracking-[0.24em] text-gold/90 uppercase">{ACT1_PROLOGUE.kicker}</p>
+              <h2 id="act1-prologue-title" className="mt-2 font-serif text-3xl font-bold tracking-wide text-amber-100">
+                {ACT1_PROLOGUE.title}
+              </h2>
+              <div className="mt-4 h-px w-full bg-gradient-to-r from-transparent via-gold/60 to-transparent" aria-hidden />
+              <div className="mt-4 space-y-3 text-[17px] leading-relaxed text-parchment/95">
+                {ACT1_PROLOGUE.paragraphs.map((para) => (
+                  <p key={para}>{para}</p>
+                ))}
+              </div>
+              <div className="mt-6 flex items-center justify-between gap-4">
+                <span className="text-[13px] text-parchment/65">{ACT1_PROLOGUE.hint}</span>
+                <button
+                  type="button"
+                  data-testid="act1-prologue-skip"
+                  autoFocus
+                  onClick={dismissPrologue}
+                  className="km-endturn-btn flex h-11 items-center rounded-md px-6 font-serif text-sm font-bold tracking-wider text-amber-100 uppercase transition active:scale-[0.98]"
+                >
+                  {ACT1_PROLOGUE.skipLabel}
+                </button>
+              </div>
+            </section>
           </div>
         )}
         {introOpen && (() => {
@@ -1760,13 +1852,13 @@ export function Kronmark() {
               </>
             )}
 
-            <header className="relative z-10 mx-auto flex w-full max-w-[1160px] flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
+            <header className="relative z-10 mx-auto flex w-full max-w-[1300px] flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
               <div className="flex items-baseline gap-3">
                 <h1 className="font-display text-2xl sm:text-3xl leading-none tracking-[0.16em] uppercase text-parchment drop-shadow-[0_4px_20px_rgba(0,0,0,0.95)]">
                   Kronmark
                 </h1>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/80">
-                  Grimdark-Strategie · Saat {state.seed}
+                <p className="km-title-kicker text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/80">
+                  Düstere Strategie · Karten-Code {state.seed}
                 </p>
               </div>
 
@@ -1822,7 +1914,7 @@ export function Kronmark() {
               </div>
             </header>
 
-            <main className="relative z-10 mx-auto my-auto flex w-full max-w-[1160px] flex-1 items-center justify-center px-4 py-1.5">
+            <main className="relative z-10 mx-auto my-auto flex w-full max-w-[1300px] flex-1 items-center justify-center px-4 py-1.5">
               <CharacterCreatorOverlay
                 gameMode={gameMode}
                 onChangeGameMode={(m) => {
@@ -1859,7 +1951,7 @@ export function Kronmark() {
             <div className="absolute inset-0 flex items-center justify-center bg-ink/85 p-4">
               <div className={`frame w-full max-w-md p-6 text-center ${coopInfo ? "border-sky-400/70" : ""}`}>
                 <p className={`text-xs uppercase tracking-[0.18em] ${coopInfo ? "text-sky-300" : "text-muted"}`}>
-                  {coopInfo ? `Koop-Übergabe · Tag ${state.day}` : "Heißer Stuhl"}
+                  {coopInfo ? `Koop-Übergabe · Tag ${state.day}` : "Spielerwechsel"}
                 </p>
                 <h2 className={`mt-2 font-display text-3xl ${tone}`}>{player.name}</h2>
                 <p className="mt-2 text-parchment">{player.hero.name} übernimmt den Marsch.</p>
@@ -2133,7 +2225,8 @@ export function Kronmark() {
         )}
         {showMainMenu && (
           <div
-            className="fixed inset-0 z-[65] flex items-center justify-center bg-ink/85 p-4"
+            data-testid="kronmark-main-menu"
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/85 p-4"
             onClick={() => setShowMainMenu(false)}
           >
             <div
@@ -2149,9 +2242,9 @@ export function Kronmark() {
               <div className="mt-3 flex flex-wrap gap-1.5 border-b border-gold-dim/40 pb-2">
                 {(
                   [
-                    ["game", "Partie & Slots"],
+                    ["game", "Partie & Spielstände"],
                     ["audio", "Optionen"],
-                    ["chronicle", "Saat & Chronik"],
+                    ["chronicle", "Karten-Code & Chronik"],
                     ["help", "Steuerung"],
                   ] as const
                 ).map(([tab, label]) => (
@@ -2194,18 +2287,18 @@ export function Kronmark() {
                     <button
                       className="btn btn-tiny col-span-2"
                       disabled={!autoMeta}
-                      title={autoMeta ? `${autoMeta.label} (${autoMeta.size})` : "Noch kein Autosave vorhanden"}
+                      title={autoMeta ? `${autoMeta.label} (${autoMeta.size})` : "Noch keine automatische Sicherung vorhanden"}
                       onClick={() => {
                         const loaded = loadAutosave();
                         if (!loaded) {
-                          setSlotNotice("Autosave-Slot 0 konnte nicht geladen werden.");
+                          setSlotNotice("Die automatische Sicherung konnte nicht geladen werden.");
                           return;
                         }
                         dispatch({ type: "replace", game: loaded });
                         setShowMainMenu(false);
                       }}
                     >
-                      {autoMeta ? `⟳ Autosave laden (${autoMeta.label})` : "⟳ Autosave (noch leer)"}
+                      {autoMeta ? `Automatische Sicherung laden (${autoMeta.label})` : "Automatische Sicherung (noch leer)"}
                     </button>
                     <button
                       className="btn btn-tiny"
@@ -2229,13 +2322,13 @@ export function Kronmark() {
                     </button>
                   </div>
                   <div className="mt-2 grid gap-1.5 border-t border-gold-dim/40 pt-2">
-                    <p className="text-xs uppercase tracking-wider text-muted">Speicher-Slots (1–3)</p>
+                    <p className="text-xs uppercase tracking-wider text-muted">Speicherplätze (1–3)</p>
                     {SAVE_SLOTS.map((slot, idx) => {
                       const meta = slots[idx];
                       return (
                         <div key={slot} className="flex flex-wrap items-center justify-between gap-1.5 border border-gold-dim/30 px-2 py-1 text-xs">
                           <div className="min-w-0 flex-1">
-                            <span className="font-semibold text-parchment">Slot {slot}</span>
+                            <span className="font-semibold text-parchment">Speicherplatz {slot}</span>
                             <span className="ml-1.5 text-muted">
                               {meta ? `Tag ${meta.day} · ${meta.turnName} · ${meta.size}` : "Leer"}
                             </span>
@@ -2247,7 +2340,7 @@ export function Kronmark() {
                                 saveToSlot(state, slot);
                                 refreshSlots();
                                 sfx("gold");
-                                setSlotNotice(`In Slot ${slot} gespeichert.`);
+                                setSlotNotice(`In Speicherplatz ${slot} gespeichert.`);
                               }}
                             >
                               Speichern
@@ -2271,7 +2364,7 @@ export function Kronmark() {
                                 onClick={() => {
                                   deleteSaveSlot(slot);
                                   refreshSlots();
-                                  setSlotNotice(`Slot ${slot} geleert.`);
+                                  setSlotNotice(`Speicherplatz ${slot} geleert.`);
                                 }}
                               >
                                 ×
@@ -2298,7 +2391,7 @@ export function Kronmark() {
                           setSlotNotice("Spielstand mit Prüfsumme exportiert (.json & Zwischenablage).");
                         }}
                       >
-                        Datei / JSON exportieren
+                        Als Datei exportieren
                       </button>
                       <button
                         className="btn btn-tiny"
@@ -2319,10 +2412,10 @@ export function Kronmark() {
                           }
                         }}
                       >
-                        JSON importieren
+                        Eingefügten Spielstand laden
                       </button>
                       <label className="btn btn-tiny cursor-pointer">
-                        .json laden
+                        Spielstand-Datei laden
                         <input
                           type="file"
                           accept=".json,application/json"
@@ -2353,7 +2446,7 @@ export function Kronmark() {
                       type="text"
                       value={importText}
                       onChange={(e) => setImportText(e.target.value)}
-                      placeholder="Spielstand-JSON hier einfügen…"
+                      placeholder="Spielstand-Text hier einfügen…"
                       className="w-full border border-gold-dim/50 bg-ink/80 px-2 py-1 text-xs text-parchment"
                     />
                     {slotNotice && <p className="text-xs text-gold">{slotNotice}</p>}
@@ -2365,7 +2458,7 @@ export function Kronmark() {
                 <section className="km-opt-section grid gap-3 border border-gold-dim/50 p-4">
                   <h3 className="km-opt-head font-display text-xl text-gold">1 · Steuerung &amp; Kamera</h3>
                   <div className="flex items-center justify-between gap-3">
-                    <span>Rand-Scrollen (Edge-Scroll)<small className="block text-sm text-muted">Maus an den Bildschirmrand bewegt die Weltkarte</small></span>
+                    <span>Rand-Scrollen<small className="block text-sm text-muted">Maus an den Bildschirmrand bewegt die Weltkarte</small></span>
                     <button data-testid="opt-edge-scroll" className={`btn ${edgeScroll ? "btn-primary" : ""}`} onClick={() => setEdgeScroll((v) => !v)}>
                       {edgeScroll ? "An" : "Aus"}
                     </button>
@@ -2427,7 +2520,7 @@ export function Kronmark() {
                     </button>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span>Lo-Fi-Ambient (Welt / Blutmond / Kampf)</span>
+                    <span>Hintergrundmusik (Welt, Blutmond, Kampf)</span>
                     <button className={`btn ${ambientOn ? "btn-primary" : ""}`} onClick={() => setAmbientOn((v) => !v)}>
                       {ambientOn ? "An" : "Aus"}
                     </button>
@@ -2509,7 +2602,7 @@ export function Kronmark() {
                   );
                 })()}
                 <section className="grid gap-2 border border-gold-dim/50 p-3">
-                  <p className="font-display text-base text-gold">Saat-Code &amp; Partie</p>
+                  <p className="font-display text-base text-gold">Karten-Code &amp; Partie</p>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <code className="border border-gold-dim/40 bg-ink/60 px-2 py-1 text-parchment">{exportSeedCode(state)}</code>
                     <button
@@ -2517,7 +2610,7 @@ export function Kronmark() {
                       onClick={() => {
                         const code = exportSeedCode(state);
                         void navigator.clipboard?.writeText(code).catch(() => {});
-                        setSeedMsg("Saat-Code kopiert.");
+                        setSeedMsg("Karten-Code kopiert.");
                       }}
                     >
                       Kopieren
@@ -2536,7 +2629,7 @@ export function Kronmark() {
                       onClick={() => {
                         const parsed = parseSeedCode(seedInput);
                         if (!parsed) {
-                          setSeedMsg("Ungültiger Code (Format: KM-Saat-Größe-Haltung).");
+                          setSeedMsg("Ungültiger Code (Format: KM-Karten-Code-Größe-Haltung).");
                           return;
                         }
                         setStance(parsed.stance);
@@ -2568,7 +2661,7 @@ export function Kronmark() {
                   <p className="font-display text-base text-gold">Steuerung &amp; Tastenkürzel</p>
                   <ul className="grid gap-1.5 text-muted">
                     <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / schließen</span></li>
-                    <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Civilization-Ertrags-Linse umschalten</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Ertragsanzeige ein- oder ausschalten</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">C</span><span>3×3-Kronrat öffnen / schließen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pos1 / T</span><span>Kamera auf Held bzw. eigene Stadt zentrieren</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">M / Enter</span><span>Seitenleiste umschalten / Tag beenden</span></li>

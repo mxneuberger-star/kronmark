@@ -225,15 +225,15 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
   return (
     <div
       data-testid="kronmark-title-panel"
-      className="km-stone-panel flex w-full max-w-[1160px] flex-col overflow-hidden p-4 text-parchment"
+      className="km-stone-panel km-creator flex w-full max-w-[1300px] flex-col overflow-hidden p-4 text-parchment"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/25 pb-2.5">
+      <div className="km-creator-top flex flex-wrap items-center justify-between gap-2 border-b border-gold/25 pb-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               ["solo", "Solo"],
-              ["coop", "2P Koop"],
-              ["hotseat", "1v1 Hotseat"],
+              ["coop", "2 Spieler gemeinsam"],
+              ["hotseat", "1v1 am selben PC"],
             ] as const
           ).map(([id, lbl]) => {
             const active = gameMode === id;
@@ -308,7 +308,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
             ))}
           </div>
           <div className="flex items-center gap-1 rounded-sm border border-white/10 bg-black/45 p-0.5">
-            <span className="px-1.5 uppercase tracking-wider text-muted">Grad</span>
+            <span className="px-1.5 uppercase tracking-wider text-muted">Schwierigkeit</span>
             {DIFF_CHOICES.map(({ id, label }) => (
               <button
                 key={id}
@@ -341,8 +341,8 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
             {(
               [
                 [1, "1 · Identität & Aussehen"],
-                [2, "2 · Archetyp & Doktrin"],
-                [3, "3 · Attribut-Punkte (" + String(spent) + "/" + String(HERO_POINT_BUY_BUDGET) + ")"],
+                [2, "2 · Klasse & Spielweise"],
+                [3, "3 · Attribute (" + String(spent) + "/" + String(HERO_POINT_BUY_BUDGET) + ")"],
               ] as const
             ).map(([s, lbl]) => (
               <button
@@ -382,7 +382,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                     <button
                       type="button"
                       data-testid="creator-dice-btn"
-                      title="Nächster Name (deterministisch)"
+                      title="Anderen Namen vorschlagen"
                       onClick={rollDeterministicName}
                       className="flex items-center justify-center rounded-sm border border-white/15 bg-black/60 px-2.5 text-gold transition hover:border-gold hover:bg-gold/15"
                     >
@@ -439,9 +439,9 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                         />
                         <div className="pl-1 text-xs font-bold">{f.name}</div>
                         <div className="pl-1 text-[10px] text-muted">
-                          {f.attackBonus > 0 ? "+" + String(f.attackBonus) + " Ang " : ""}
-                          {f.defenseBonus > 0 ? "+" + String(f.defenseBonus) + " Vert " : ""}
-                          {f.mpBonus > 0 ? "+" + String(f.mpBonus) + " MP " : ""}
+                          {f.attackBonus > 0 ? "+" + String(f.attackBonus) + " Angriff " : ""}
+                          {f.defenseBonus > 0 ? "+" + String(f.defenseBonus) + " Verteidigung " : ""}
+                          {f.mpBonus > 0 ? "+" + String(f.mpBonus) + " Marsch " : ""}
                           {f.manaBonus > 0 ? "+" + String(f.manaBonus) + " Mana" : ""}
                         </div>
                       </button>
@@ -489,8 +489,8 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                     {HERO_POINT_BUY_BUDGET} Attribut-Punkte verteilen
                   </button>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
-                  <HeroLookFigure look={draft.look} size={44} />
+                <div className="km-creator-look mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                  <HeroLookFigure look={draft.look} size={60} />
                   {([["armor", "Rüstung"], ["cloak", "Umhang"]] as const).map(([key, lbl]) => (
                     <div key={key} className="flex items-center gap-1">
                       <span className="w-12 text-muted">{lbl}</span>
@@ -528,7 +528,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
             <div data-testid="creator-panel-step-2" className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-gold/85">
-                  Archetyp &amp; Doktrin (Start-Talent &amp; Beiname)
+                  Klasse &amp; Spielweise (Start-Talent &amp; Beiname)
                 </p>
                 <button
                   type="button"
@@ -582,7 +582,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
             <div data-testid="creator-panel-step-3" className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-gold/85">
-                  Attribute (0–{HERO_ATTR_START_MAX} · Breakpoint ab {HERO_ATTR_BREAKPOINT})
+                  Attribute (0–{HERO_ATTR_START_MAX} · Meisterschaft ab {HERO_ATTR_BREAKPOINT})
                 </p>
                 <div className="flex items-center gap-2">
                   <span
@@ -601,7 +601,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                     onClick={() => setDraft({ ...draft, attrs: { ...CLASS_DEFAULT_ATTRS[draft.classId] } })}
                     className="rounded-sm border border-white/15 bg-black/50 px-2 py-0.5 text-[10px] text-parchment/80 hover:border-gold/60 hover:text-gold"
                   >
-                    Archetyp-Preset
+                    Empfohlene Werte
                   </button>
                 </div>
               </div>
@@ -733,11 +733,11 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
           <div className="space-y-2.5">
             <div className="border-b border-gold/20 pb-2">
               <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.16em] text-gold/80">
-                <span>Live-Heldenbogen</span>
+                <span>Heldenübersicht</span>
                 <span>{crestLabel}</span>
               </div>
               <div className="flex items-start gap-2">
-                <HeroLookFigure look={draft.look} size={52} />
+                <HeroLookFigure look={draft.look} size={76} />
                 <h2 className="mt-0.5 truncate font-serif text-base font-bold text-parchment">
                   {draft.name.trim() || "Held"}
                 </h2>
@@ -755,9 +755,9 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                 [
                   ["Angriff", String(derived.attack)],
                   ["Verteidigung", String(derived.defense)],
-                  ["Max-Mana", String(derived.maxMana) + " (+" + String(derived.manaRegen) + "/T)"],
+                  ["Mana", String(derived.maxMana) + " (+" + String(derived.manaRegen) + "/Tag)"],
                   ["Zaubermacht", "+" + String(derived.spellPowerPct) + "%"],
-                  ["Marsch", String(derived.march) + " MP"],
+                  ["Marsch", String(derived.march) + " Felder"],
                   ["Moral", derived.morale >= 0 ? "+" + String(derived.morale) : String(derived.morale)],
                   ["Initiative", "+" + String(derived.initiative)],
                   ["Sichtbonus", "+" + String(derived.sightBonus)],
@@ -784,11 +784,11 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
             <div className="rounded-xs border border-white/10 bg-black/40 p-2">
               <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
                 <Sparkles className="h-3 w-3" />
-                <span>Aktive Breakpoints ({activeBreakpoints.length})</span>
+                <span>Aktive Meisterschaften ({activeBreakpoints.length})</span>
               </div>
               {activeBreakpoints.length === 0 ? (
                 <p className="mt-0.5 text-[10px] text-muted">
-                  Kein Attribut bei 4+. Erreiche 4 in einem Attribut für einen Meister-Breakpoint.
+                  Noch kein Attribut auf 4. Ab 4 Punkten in einem Attribut wird eine Meisterschaft freigeschaltet.
                 </p>
               ) : (
                 <ul className="mt-1 space-y-1">
@@ -804,7 +804,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
           </div>
 
           <div className="mt-2 border-t border-white/10 pt-2 text-[10px] text-muted">
-            Punkte: <span className="font-bold text-parchment">{spent}/{HERO_POINT_BUY_BUDGET}</span> · Live-Parität aus Engine
+            Punkte: <span className="font-bold text-parchment">{spent}/{HERO_POINT_BUY_BUDGET}</span> · Werte wie im Spiel
           </div>
         </aside>
       </div>
