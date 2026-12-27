@@ -9376,6 +9376,13 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
     const armyPow = power(hero.army);
     if (armyPow > 120) out.gold -= Math.round((armyPow - 120) * 2.5);
   }
+  // M5: Laufender Reichs- & Heeresunterhalt ab Tag 16, steigt mit der Kriegsdauer.
+  // Bremst den passiven Goldstau im späten Spiel, ohne die frühe Wirtschaft (Tag 1–15) zu verändern.
+  if (g.day > 15) {
+    const lateDays = g.day - 15;
+    const realmLevy = 300 + lateDays * 16;
+    out.gold -= realmLevy;
+  }
   if (techB.dailyMineBonus > 0) {
     const hasMine = g.mines.some((m) => m.owner === player && !m.lordHold) ||
       g.towns.some((t) => t.owner === player && (t.buildings.includes("sawmill") || t.buildings.includes("foundry")));
@@ -12140,7 +12147,7 @@ export type AutosaveLoadResult =
   | {
       ok: true;
       game: Game;
-      slot: AutosaveSlotKey | typeof LEGACY_AUTOSAVE_KEY;
+      slot: AutosaveSlotKey | typeof LEGACY_AUTOSAVE_KEY | typeof SAVE_KEY;
       slotIndex: 0 | 1 | 2 | null;
       meta: AutosaveMeta | null;
       recoveredFromCorruption: boolean;
@@ -12299,6 +12306,30 @@ export function loadBestAutosave(storage: SaveStorageLike): AutosaveLoadResult {
     }
 
     corruptedSlots.push(cand.key);
+  }
+
+  // M5: Kein gültiger Autosave — auf den normalen Spielstand (kronmark-v2) zurückfallen,
+  // damit "Fortsetzen" nicht scheitert, obwohl ein Save existiert.
+  let manualRaw: string | null = null;
+  try {
+    manualRaw = storage.getItem(SAVE_KEY);
+  } catch {
+    manualRaw = null;
+  }
+  if (manualRaw) {
+    const manual = verifyAndParseSave(manualRaw);
+    if (manual.ok) {
+      return {
+        ok: true,
+        game: manual.game,
+        slot: SAVE_KEY,
+        slotIndex: null,
+        meta: null,
+        recoveredFromCorruption: corruptedSlots.length > 0,
+        corruptedSlots,
+        noticeDe: `Kein Autosave vorhanden — letzter gespeicherter Spielstand (Tag ${manual.game.day}) geladen.`,
+      };
+    }
   }
 
   if (corruptedSlots.length === 0) {
