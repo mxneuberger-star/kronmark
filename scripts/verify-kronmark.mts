@@ -371,7 +371,7 @@ import {
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { UNITS, SPELLS, SPELL_IDS, PSY_SPELL_IDS, PSY_SPEC, unitLabel, LORE_CODEX, LORE_CATEGORIES } from "../src/game/content.ts";
-import { SOUND_KINDS, VOICE_LINES, speakNarration, pickGermanVoice } from "../src/game/sound.ts";
+import { SOUND_KINDS, VOICE_LINES, VOICE_FILES, speakNarration, stopNarration, preloadVoicePack, voicePackUrl, voicePackKey } from "../src/game/sound.ts";
 
 let passed = 0;
 let failed = 0;
@@ -13148,23 +13148,133 @@ function makeCombatFixture(
   const ids = Object.keys(VOICE_LINES);
   const silentOff = speakNarration("act1", { enabled: false, volume: 1, rate: 1 }) === false;
   const silentMissing = speakNarration("crisis", { enabled: true, volume: 0.8, rate: 1 }) === false;
-  const de = pickGermanVoice([
-    { lang: "en-US" } as SpeechSynthesisVoice,
-    { lang: "de-AT" } as SpeechSynthesisVoice,
-    { lang: "de-DE" } as SpeechSynthesisVoice,
-  ]);
   check(
-    "M4B.2 Sprachausgabe: deutsche Zeilen, Options-Schalter, Persistenz und stiller Fallback ohne Speech API",
+    "M4B.2 Sprachausgabe: deutsche Zeilen, Options-Schalter, Persistenz und stiller Fallback ohne Audio",
     ["act1", "act2", "act3", "crisis", "victory", "siege", "aether"].every((id) => ids.includes(id)) &&
       silentOff &&
       silentMissing &&
-      de?.lang === "de-DE" &&
       ui.includes('data-testid="opt-voice"') &&
       ui.includes('data-testid="opt-voice-volume"') &&
       ui.includes('data-testid="opt-voice-rate"') &&
       ui.includes("voiceOn") &&
       ui.includes("Sprachausgabe (Stimmen)"),
-    JSON.stringify({ ids, silentOff, silentMissing, de: de?.lang }),
+    JSON.stringify({ ids, silentOff, silentMissing }),
+  );
+  // GB-65: vorgenerierte neuronale MP3-Erzähleraufnahmen statt Browser-TTS
+  const soundSrc = readFileSync("src/game/sound.ts", "utf8");
+  const noBrowserTts = !/speechSynthesis|SpeechSynthesisUtterance/.test(soundSrc) && !/speechSynthesis|SpeechSynthesisUtterance/.test(ui);
+  const expectFiles: Record<string, string> = { act1: "act1.mp3", act2: "act2.mp3", act3: "act3.mp3", crisis: "crisis.mp3", victory: "victory.mp3", siege: "siege.mp3", aether: "max_aether.mp3" };
+  const fileInfo = Object.entries(expectFiles).map(([id, f]) => {
+    const path = join("public/game/voice", f);
+    let size = 0;
+    let mp3 = false;
+    try {
+      const buf = readFileSync(path);
+      size = buf.length;
+      mp3 = (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0);
+    } catch {}
+    return { id, f, size, mp3, mapped: VOICE_FILES[id as keyof typeof VOICE_FILES] === f };
+  });
+  const filesOk = fileInfo.every((x) => x.mp3 && x.size > 8000 && x.mapped);
+  const urlsOk =
+    voicePackUrl().endsWith("game/voice/voice-pack.json") &&
+    voicePackKey("aether") === "max_aether" &&
+    voicePackKey("act1") === "act1";
+  // GB-66 Option B: ASCII-Stimmenpaket public/game/voice/voice-pack.json (Base64-MP3s), byte-identisch zu den Aufnahmen
+  let packAscii = false;
+  let packKeysOk = false;
+  let packIdentical = false;
+  let packText = "";
+  const packDecoded: Record<string, Buffer> = {};
+  try {
+    const raw = readFileSync(join("public/game/voice", "voice-pack.json"));
+    packAscii = raw.every((b) => b < 0x80);
+    packText = raw.toString("ascii");
+    const pack = JSON.parse(packText) as Record<string, unknown>;
+    const wantKeys = Object.values(expectFiles).map((f) => f.replace(/\.mp3$/, "")).sort();
+    packKeysOk = JSON.stringify(Object.keys(pack).sort()) === JSON.stringify(wantKeys);
+    packIdentical = Object.values(expectFiles).every((f) => {
+      const k = f.replace(/\.mp3$/, "");
+      const v = pack[k];
+      if (typeof v !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(v)) return false;
+      const dec = Buffer.from(v, "base64");
+      packDecoded[k] = dec;
+      return dec.equals(readFileSync(join("public/game/voice", f)));
+    });
+  } catch {}
+  const loaderUsesPack =
+    /voice-pack\.json/.test(soundSrc) &&
+    /URL\.createObjectURL/.test(soundSrc) &&
+    /new Blob\(/.test(soundSrc) &&
+    /atob\(/.test(soundSrc) &&
+    !/\.src\s*=\s*voiceClipUrl/.test(soundSrc);
+  // Mock-HTMLAudioElement + Mock-fetch/createObjectURL: Paket laden, Base64 -> Blob-URL, ein Element, Abbruch, Lautstärke/Tempo, Schalter
+  type MockAudio = { src: string; volume: number; playbackRate: number; currentTime: number; preload: string; paused: boolean; plays: number; pauses: number; play: () => Promise<void>; pause: () => void };
+  const created: MockAudio[] = [];
+  const g = globalThis as unknown as { Audio?: unknown; fetch?: unknown };
+  const hadAudio = "Audio" in g;
+  const prevAudio = g.Audio;
+  const prevFetch = g.fetch;
+  const prevCreate = URL.createObjectURL;
+  const blobByUrl = new Map<string, Blob>();
+  const fetched: string[] = [];
+  g.Audio = class {
+    src = ""; volume = 1; playbackRate = 1; currentTime = 0; preload = ""; paused = true; plays = 0; pauses = 0;
+    constructor() { created.push(this as unknown as MockAudio); }
+    play() { this.plays++; this.paused = false; return Promise.resolve(); }
+    pause() { this.pauses++; this.paused = true; }
+  };
+  g.fetch = async (url: string) => {
+    fetched.push(String(url));
+    return { ok: String(url).endsWith("game/voice/voice-pack.json"), json: async () => JSON.parse(packText) };
+  };
+  let blobSeq = 0;
+  URL.createObjectURL = (b: Blob | MediaSource) => {
+    const u = "blob:kronmark-voice/" + (++blobSeq);
+    blobByUrl.set(u, b as Blob);
+    return u;
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const blobMatches = async (src: string, key: string) => {
+    const b = blobByUrl.get(src);
+    if (!b || b.type !== "audio/mpeg" || !packDecoded[key]) return false;
+    return Buffer.from(await b.arrayBuffer()).equals(packDecoded[key]);
+  };
+  let mockOk = false;
+  let mockDetail: unknown = null;
+  try {
+    const loaded = await preloadVoicePack();
+    const r1 = speakNarration("act1", { enabled: true, volume: 0.5, rate: 1.2 });
+    await tick();
+    const a = created[0];
+    const firstBlob = !!a && (await blobMatches(a.src, "act1"));
+    const firstOk = loaded === true && r1 === true && !!a && firstBlob && a.volume === 0.5 && a.playbackRate === 1.2 && a.plays === 1;
+    const pausesBefore = a?.pauses ?? 0;
+    const r2 = speakNarration("aether", { enabled: true, volume: 0.9, rate: 0.8 });
+    await tick();
+    const secondBlob = !!a && (await blobMatches(a.src, "max_aether"));
+    const secondOk = r2 === true && created.length === 1 && a.pauses > pausesBefore && secondBlob && a.volume === 0.9 && a.playbackRate === 0.8;
+    const playsBefore = a.plays;
+    const rOff = speakNarration("crisis", { enabled: false, volume: 1, rate: 1 });
+    const rZero = speakNarration("crisis", { enabled: true, volume: 0, rate: 1 });
+    await tick();
+    const offOk = rOff === false && rZero === false && a.plays === playsBefore;
+    stopNarration();
+    const stopOk = a.paused === true;
+    const fetchedOnce = fetched.length === 1 && fetched[0].endsWith("game/voice/voice-pack.json");
+    const allBlobs = blobByUrl.size === 7;
+    mockOk = firstOk && secondOk && offOk && stopOk && fetchedOnce && allBlobs;
+    mockDetail = { loaded, firstOk, secondOk, offOk, stopOk, fetchedOnce, allBlobs, created: created.length };
+  } finally {
+    stopNarration();
+    if (hadAudio) g.Audio = prevAudio; else delete g.Audio;
+    g.fetch = prevFetch;
+    URL.createObjectURL = prevCreate;
+  }
+  check(
+    "GB65 neuronale MP3-Sprachausgabe: 7 Aufnahmen vorhanden, ASCII-Stimmenpaket byte-identisch, Blob-URLs aus Base64, kein speechSynthesis, ein Audio-Element mit Abbruch, Lautstärke/Tempo, Schalter",
+    noBrowserTts && filesOk && urlsOk && packAscii && packKeysOk && packIdentical && loaderUsesPack && mockOk,
+    JSON.stringify({ noBrowserTts, filesOk, urlsOk, packAscii, packKeysOk, packIdentical, loaderUsesPack, mockOk, mockDetail, fileInfo }),
   );
 }
 
