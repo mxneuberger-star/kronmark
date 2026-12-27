@@ -280,9 +280,9 @@ function groundSrc(t: Terrain, x: number, y: number) {
 }
 
 const BIOME_WASH: Partial<Record<MapBiome, string>> = {
-  frostmark: "rgba(198,226,246,0.36)",
-  aschewueste: "rgba(184,116,40,0.30)",
-  blutmoor: "rgba(64,8,22,0.36)",
+  frostmark: "rgba(206,232,252,0.50)",
+  aschewueste: "rgba(196,118,34,0.36)",
+  blutmoor: "rgba(78,6,26,0.50)",
 };
 
 function groundTint(t: Terrain, biome?: MapBiome) {
@@ -335,9 +335,9 @@ function getCachedTileCanvas(
   const sy = (variant * 4391) % sh;
   g.drawImage(img, sx, sy, win, win, px - cw / 2 - 2, py - 2, cw + 4, ch + 4);
   const shade = g.createLinearGradient(px, py, px, py + ch);
-  shade.addColorStop(0, "rgba(255,244,210,0.13)");
-  shade.addColorStop(0.4, "rgba(0,0,0,0)");
-  shade.addColorStop(1, "rgba(8,6,3,0.28)");
+  shade.addColorStop(0, "rgba(255,244,210,0.20)");
+  shade.addColorStop(0.38, "rgba(0,0,0,0)");
+  shade.addColorStop(1, "rgba(6,4,3,0.38)");
   g.fillStyle = shade;
   g.fillRect(px - cw / 2 - 2, py - 2, cw + 4, ch + 4);
   if (tint) {
@@ -377,9 +377,9 @@ function paintGround(
   const sy = Math.abs((h >> 8) + scroll) % sh;
   ctx.drawImage(img, sx, sy, win, win, px - tw() / 2 - 3, py - 3, tw() + 6, th() + 6);
   const shade = ctx.createLinearGradient(px, py, px, py + th());
-  shade.addColorStop(0, "rgba(255,244,210,0.13)");
-  shade.addColorStop(0.4, "rgba(0,0,0,0)");
-  shade.addColorStop(1, "rgba(8,6,3,0.28)");
+  shade.addColorStop(0, "rgba(255,244,210,0.20)");
+  shade.addColorStop(0.38, "rgba(0,0,0,0)");
+  shade.addColorStop(1, "rgba(6,4,3,0.38)");
   ctx.fillStyle = shade;
   ctx.fillRect(px - tw() / 2 - 2, py - 2, tw() + 4, th() + 4);
   if (tint) {
@@ -685,90 +685,6 @@ function getEntityIndex(game: Game): EntityIndex {
   const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap };
   indexCache.set(game, idx);
   return idx;
-}
-
-const MINI_BOX = 168;
-let miniCanvas: HTMLCanvasElement | null = null;
-let miniGameRef: Game | null = null;
-
-// Pass 19 (@richter): 16x16 Terrain Chunk Cache for 256x256 Minimap (zero full redraw on non-fog ticks)
-let miniSeed = -1;
-let miniTurn = -1;
-const MINI_CHUNK = 16;
-const miniChunkHashes = new Int32Array(Math.ceil(MINI_BOX / MINI_CHUNK) * Math.ceil(MINI_BOX / MINI_CHUNK));
-let miniImgCache: ImageData | null = null;
-
-function getMinimapCanvas(game: Game): HTMLCanvasElement | null {
-  if (typeof document === "undefined") return null;
-  if (!miniCanvas) {
-    miniCanvas = document.createElement("canvas");
-    miniCanvas.width = MINI_BOX;
-    miniCanvas.height = MINI_BOX;
-  }
-  if (miniGameRef === game) return miniCanvas;
-  miniGameRef = game;
-  const mctx = miniCanvas.getContext("2d");
-  if (!mctx) return miniCanvas;
-  const W = game.w;
-  const H = game.h;
-  if (!miniImgCache || miniSeed !== game.seed || miniTurn !== game.turn) {
-    miniSeed = game.seed;
-    miniTurn = game.turn;
-    miniChunkHashes.fill(-1);
-    miniImgCache = mctx.createImageData(MINI_BOX, MINI_BOX);
-  }
-  const data = miniImgCache.data;
-  const chunksX = Math.ceil(MINI_BOX / MINI_CHUNK);
-  const chunksY = Math.ceil(MINI_BOX / MINI_CHUNK);
-  let dirty = false;
-  for (let cy = 0; cy < chunksY; cy++) {
-    const py0 = cy * MINI_CHUNK;
-    const py1 = Math.min(MINI_BOX, py0 + MINI_CHUNK);
-    for (let cx = 0; cx < chunksX; cx++) {
-      const px0 = cx * MINI_CHUNK;
-      const px1 = Math.min(MINI_BOX, px0 + MINI_CHUNK);
-      // Fast 4-corner + center fog signature per 16x16 chunk
-      let h = 0;
-      for (let py = py0; py < py1; py += 4) {
-        const gy = Math.min(H - 1, Math.floor((py / MINI_BOX) * H));
-        for (let px = px0; px < px1; px += 4) {
-          const gx = Math.min(W - 1, Math.floor((px / MINI_BOX) * W));
-          h = ((h << 1) | (explored(game, gx, gy) ? 1 : 0)) | 0;
-        }
-      }
-      const cIdx = cy * chunksX + cx;
-      if (miniChunkHashes[cIdx] === h) continue;
-      miniChunkHashes[cIdx] = h;
-      dirty = true;
-      for (let py = py0; py < py1; py++) {
-        const gy = Math.min(H - 1, Math.floor((py / MINI_BOX) * H));
-        for (let px = px0; px < px1; px++) {
-          const gx = Math.min(W - 1, Math.floor((px / MINI_BOX) * W));
-          const off = (py * MINI_BOX + px) * 4;
-          if (!explored(game, gx, gy)) {
-            data[off] = 16;
-            data[off + 1] = 12;
-            data[off + 2] = 9;
-            data[off + 3] = 255;
-            continue;
-          }
-          const t = terrainAt(game, gx, gy);
-          let r = 61, g = 106, b = 52;
-          if (t === "water") { r = 27; g = 78; b = 104; }
-          else if (t === "mountain") { r = 106; g = 103; b = 95; }
-          else if (t === "forest") { r = 36; g = 88; b = 40; }
-          else if (t === "road") { r = 196; g = 154; b = 98; }
-          else if (t === "sand") { r = 210; g = 188; b = 120; }
-          data[off] = r;
-          data[off + 1] = g;
-          data[off + 2] = b;
-          data[off + 3] = 255;
-        }
-      }
-    }
-  }
-  if (dirty) mctx.putImageData(miniImgCache, 0, 0);
-  return miniCanvas;
 }
 
 type LerpPos = { x: number; y: number };
@@ -1731,10 +1647,17 @@ function getWorldGlowSprite(tone: WorldGlowTone): HTMLCanvasElement | null {
 }
 let cachedVigW = 0;
 let cachedVigH = 0;
+let cachedVigBiome = "";
 let cachedVigCanvas: HTMLCanvasElement | null = null;
-function getColdIndustrialVignette(w: number, h: number): HTMLCanvasElement | null {
+const BIOME_ATMO: Record<MapBiome, [string, string]> = {
+  kronmark: ["rgba(10, 8, 6, 0)", "rgba(12, 8, 6, 0.30)"],
+  frostmark: ["rgba(170, 210, 240, 0.05)", "rgba(8, 20, 38, 0.46)"],
+  aschewueste: ["rgba(230, 150, 60, 0.04)", "rgba(46, 20, 6, 0.42)"],
+  blutmoor: ["rgba(90, 10, 24, 0.04)", "rgba(28, 2, 10, 0.52)"],
+};
+function getColdIndustrialVignette(w: number, h: number, biome: MapBiome = "kronmark"): HTMLCanvasElement | null {
   if (typeof document === "undefined" || w <= 0 || h <= 0) return null;
-  if (cachedVigCanvas && cachedVigW === w && cachedVigH === h) return cachedVigCanvas;
+  if (cachedVigCanvas && cachedVigW === w && cachedVigH === h && cachedVigBiome === biome) return cachedVigCanvas;
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -1743,11 +1666,18 @@ function getColdIndustrialVignette(w: number, h: number): HTMLCanvasElement | nu
   const vig = vctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.30, w * 0.5, h * 0.5, Math.max(w, h) * 0.74);
   vig.addColorStop(0, "rgba(0, 0, 0, 0)");
   vig.addColorStop(0.72, "rgba(8, 15, 24, 0.18)");
-  vig.addColorStop(1, "rgba(4, 9, 16, 0.44)");
+  vig.addColorStop(1, "rgba(4, 9, 16, 0.50)");
   vctx.fillStyle = vig;
+  vctx.fillRect(0, 0, w, h);
+  const atmo = BIOME_ATMO[biome] ?? BIOME_ATMO.kronmark;
+  const ag = vctx.createRadialGradient(w * 0.5, h * 0.46, Math.min(w, h) * 0.22, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+  ag.addColorStop(0, atmo[0]);
+  ag.addColorStop(1, atmo[1]);
+  vctx.fillStyle = ag;
   vctx.fillRect(0, 0, w, h);
   cachedVigW = w;
   cachedVigH = h;
+  cachedVigBiome = biome;
   cachedVigCanvas = c;
   return c;
 }
@@ -1858,128 +1788,12 @@ function getColdIndustrialVignette(w: number, h: number): HTMLCanvasElement | nu
     }
     ctx.restore();
     // Cached cold industrial vignette (0 per-frame gradient allocations)
-    const vigCanvas = getColdIndustrialVignette(viewW, viewH);
+    const vigCanvas = getColdIndustrialVignette(viewW, viewH, game.biome ?? "kronmark");
     if (vigCanvas) ctx.drawImage(vigCanvas, 0, 0);
     ctx.restore();
   }
   flushDeferredLabels(ctx, viewW, viewH);
 
-  if (options?.showCanvasMinimap === false) {
-    return;
-  }
-  const box = MINI_BOX;
-  const ox = 12;
-  const oy = viewH - box - 12;
-  const cw = box / W;
-  const ch = box / H;
-  ctx.fillStyle = "rgba(10, 7, 11, 0.92)";
-  ctx.fillRect(ox - 6, oy - 6, box + 12, box + 12);
-  ctx.strokeStyle = "rgba(125, 37, 40, 0.9)";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(ox - 6, oy - 6, box + 12, box + 12);
-  ctx.strokeStyle = "rgba(212, 162, 76, 0.72)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(ox - 3, oy - 3, box + 6, box + 6);
-  ctx.fillStyle = "#d4a24c";
-  for (const [cx0, cy0] of [[ox - 6, oy - 6], [ox + box + 2, oy - 6], [ox - 6, oy + box + 2], [ox + box + 2, oy + box + 2]]) {
-    ctx.fillRect(cx0, cy0, 4, 4);
-  }
-  const mc = getMinimapCanvas(game);
-  if (mc) ctx.drawImage(mc, ox, oy);
-  for (const mine of game.mines) {
-    if (!explored(game, mine.x, mine.y)) continue;
-    ctx.fillStyle = mine.owner == null ? "#d4bc74" : mine.owner === 0 ? "#c85848" : "#5690c8";
-    ctx.fillRect(ox + mine.x * cw, oy + mine.y * ch, Math.max(2, cw), Math.max(2, ch));
-  }
-  for (const sc of game.scars ?? []) {
-    if (!explored(game, sc.x, sc.y)) continue;
-    ctx.fillStyle = sc.heavy ? "#dc2626" : "rgba(185, 28, 28, 0.78)";
-    ctx.fillRect(ox + sc.x * cw - 0.5, oy + sc.y * ch - 0.5, Math.max(sc.heavy ? 3 : 2, cw), Math.max(sc.heavy ? 3 : 2, ch));
-  }
-  if (game.sites) {
-    for (const s of game.sites) {
-      if (s.used || !explored(game, s.x, s.y)) continue;
-      if (s.kind === "wonder") {
-        const wx = ox + s.x * cw + cw * 0.5;
-        const wy = oy + s.y * ch + ch * 0.5;
-        ctx.fillStyle = "#f5c25b";
-        ctx.beginPath();
-        ctx.moveTo(wx, wy - 3.5);
-        ctx.lineTo(wx + 3.5, wy);
-        ctx.lineTo(wx, wy + 3.5);
-        ctx.lineTo(wx - 3.5, wy);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.fillStyle = "#9ad8ff";
-        ctx.fillRect(ox + s.x * cw, oy + s.y * ch, Math.max(2.5, cw), Math.max(2.5, ch));
-      }
-    }
-  }
-  for (const ev of game.eventSites ?? []) {
-    if (ev.visited || !explored(game, ev.x, ev.y)) continue;
-    const ex = ox + ev.x * cw + cw * 0.5;
-    const ey = oy + ev.y * ch + ch * 0.5;
-    ctx.fillStyle = "#c084fc";
-    ctx.beginPath();
-    ctx.moveTo(ex, ey - 2.6);
-    ctx.lineTo(ex + 2.6, ey);
-    ctx.lineTo(ex, ey + 2.6);
-    ctx.lineTo(ex - 2.6, ey);
-    ctx.closePath();
-    ctx.fill();
-  }
-  for (const m of game.merchants ?? []) {
-    if (!explored(game, m.x, m.y)) continue;
-    ctx.fillStyle = "#fbbf24";
-    ctx.fillRect(ox + m.x * cw - 1, oy + m.y * ch - 1, Math.max(3, cw + 1), Math.max(3, ch + 1));
-  }
-  if (game.lord?.alive && (inSight(game, game.lord.x, game.lord.y) || game.lord.stance !== "foe")) {
-    ctx.fillStyle = "#e89844";
-    ctx.fillRect(ox + game.lord.x * cw, oy + game.lord.y * ch, Math.max(3, cw + 0.5), Math.max(3, ch + 0.5));
-  }
-  for (const r of game.tradeRoutes ?? []) {
-    const a = game.towns.find((t) => t.id === r.fromTownId);
-    const b = game.towns.find((t) => t.id === r.toTownId);
-    if (!a || !b) continue;
-    ctx.strokeStyle = r.raidedDaysLeft > 0 ? "rgba(239,68,68,0.75)" : r.partnerSide === "coop" ? "rgba(56,189,248,0.75)" : "rgba(212,162,76,0.75)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(ox + a.x * cw, oy + a.y * ch);
-    ctx.lineTo(ox + b.x * cw, oy + b.y * ch);
-    ctx.stroke();
-  }
-    for (const town of game.towns) {
-    ctx.fillStyle = town.owner === 0 ? "#e07068" : "#7eb0e0";
-    ctx.fillRect(ox + town.x * cw, oy + town.y * ch, Math.max(3, cw + 1), Math.max(3, ch + 1));
-  }
-  ctx.strokeStyle = "rgba(243,230,196,0.85)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(
-    ox + minX * cw,
-    oy + minY * ch,
-    Math.max(4, (maxX - minX + 1) * cw),
-    Math.max(4, (maxY - minY + 1) * ch),
-  );
-  const h = game.players[game.turn].hero;
-  ctx.fillStyle = "#f0ddb0";
-  ctx.fillRect(ox + h.x * cw - 0.5, oy + h.y * ch - 0.5, Math.max(3, cw + 1), Math.max(3, ch + 1));
-  ctx.fillStyle = "rgba(10, 7, 11, 0.92)";
-  ctx.fillRect(ox + box / 2 - 8, oy - 12, 16, 12);
-  ctx.strokeStyle = "rgba(212, 162, 76, 0.7)";
-  ctx.strokeRect(ox + box / 2 - 8, oy - 12, 16, 12);
-  ctx.fillStyle = "#e6bc68";
-  ctx.font = "700 9px Source Sans 3, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("N", ox + box / 2, oy - 3);
-
-  if (game.mode === "map") {
-    const hero = game.players[game.turn].hero;
-    ctx.fillStyle = "#f0ddb0";
-    ctx.font = "600 13px Source Sans 3, sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText(`${hero.mp} Marsch`, 12, 22);
-  }
 }
 
 export function stackLabel(unitId: keyof typeof UNITS, count: number) {

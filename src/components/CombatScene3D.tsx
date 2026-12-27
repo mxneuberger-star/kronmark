@@ -262,7 +262,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                 <span className="rounded-[1px] bg-black/50 px-1 tabular-nums font-bold text-amber-300">{u.count}</span>
                 <span className="font-medium">{u.upgraded ? def.upgradedName : def.name}</span>
               </div>
-              <div className="h-[4px] w-16 overflow-hidden rounded-full bg-black/85 ring-1 ring-white/15">
+              <div className="h-[5px] w-[68px] overflow-hidden rounded-full bg-black/90 ring-1 ring-white/30">
                 <div className={isPlayer ? "h-full bg-sky-400" : "h-full bg-red-500"} style={{ width: `${hpPct}%` }} />
               </div>
               {(u.guard || (u.bleeding ?? 0) > 0 || (u.burning ?? 0) > 0) && (

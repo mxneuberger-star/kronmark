@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+// @ts-expect-error JS plugin alongside the TS vite config
+import { classDietPlugin } from "./scripts/class-diet-plugin.mjs";
 
 const BASE = "/kronmark/";
 
@@ -26,7 +28,7 @@ export default defineConfig({
       "@": resolve(import.meta.dirname, "src"),
     },
   },
-  plugins: [rewriteGameAssetPaths(), tailwindcss(), viteReact()],
+  plugins: [rewriteGameAssetPaths(), tailwindcss(), viteReact(), classDietPlugin()],
   build: {
     outDir: "dist-pages",
     emptyOutDir: true,

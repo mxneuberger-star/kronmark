@@ -12972,5 +12972,81 @@ function makeCombatFixture(
   );
 }
 
+// ── Phase 2 M3B: Höhenvorteil (taktische Kampftiefe) ──
+{
+  const mk = (units: Array<{ unitId: UnitId; side: 0 | 1; count: number; x: number; y: number }>): Game => {
+    let g = newGame(9901, "foe", 60, "kronmark", { gameMode: "solo" });
+    g = startGame(g);
+    g.mode = "combat";
+    g.combat = {
+      units: units.map((u) => ({
+        unitId: u.unitId, side: u.side, count: u.count, topHp: UNITS[u.unitId].health,
+        acted: false, retaliated: false, waited: false, guard: false, blessed: false, warded: false,
+        haste: 0, moraleDone: false, x: u.x, y: u.y,
+      })),
+      order: units.map((_, i) => i),
+      cursor: 0, round: 1, log: [], kind: "monster", monsterIndex: null,
+      destX: g.players[0].hero.x, destY: g.players[0].hero.y, standX: g.players[0].hero.x, standY: g.players[0].hero.y,
+      waitPhase: false, prize: 0, relicUsed: false, guardUsed: false, volley: false, bannerStrike: false,
+      sureLuck: false, exposed: null, terrain: "grass",
+      grid: Array.from({ length: 45 }, (_, i) => ({ x: i % 9, y: Math.floor(i / 9), surface: "none" as const, ttl: 0 })),
+    };
+    return g;
+  };
+  const hpOf = (u: Combatant) => (u.count <= 0 ? 0 : (u.count - 1) * UNITS[u.unitId].health + u.topHp);
+  const gHigh = mk([
+    { unitId: "bow", side: 0, count: 12, x: 1, y: 0 },
+    { unitId: "ogre", side: 1, count: 30, x: 6, y: 3 },
+  ]);
+  const gLow = mk([
+    { unitId: "bow", side: 0, count: 12, x: 1, y: 3 },
+    { unitId: "ogre", side: 1, count: 30, x: 6, y: 3 },
+  ]);
+  const synHigh = evaluateTacticalSynergies(gHigh.combat, gHigh.combat!.units[0], gHigh.combat!.units[1]);
+  const synLow = evaluateTacticalSynergies(gLow.combat, gLow.combat!.units[0], gLow.combat!.units[1]);
+  const pHigh = preview(gHigh, 1)!;
+  const pLow = preview(gLow, 1)!;
+  const beforeHigh = hpOf(gHigh.combat!.units[1]);
+  const dealtHigh = beforeHigh - hpOf(attackTarget(gHigh, 1).combat!.units[1]);
+  const beforeLow = hpOf(gLow.combat!.units[1]);
+  const dealtLow = beforeLow - hpOf(attackTarget(gLow, 1).combat!.units[1]);
+  const gMeleeHigh = mk([
+    { unitId: "pike", side: 0, count: 60, x: 4, y: 1 },
+    { unitId: "ogre", side: 1, count: 30, x: 4, y: 2 },
+  ]);
+  const gMeleeLow = mk([
+    { unitId: "pike", side: 0, count: 60, x: 4, y: 3 },
+    { unitId: "ogre", side: 1, count: 30, x: 4, y: 2 },
+  ]);
+  const pMH = preview(gMeleeHigh, 1)!;
+  const pML = preview(gMeleeLow, 1)!;
+  const dMH = hpOf(gMeleeHigh.combat!.units[1]) - hpOf(attackTarget(gMeleeHigh, 1).combat!.units[1]);
+  const dML = hpOf(gMeleeLow.combat!.units[1]) - hpOf(attackTarget(gMeleeLow, 1).combat!.units[1]);
+  const afterHigh = attackTarget(gHigh, 1);
+  const ratioR = pHigh.hit / Math.max(1, pLow.hit);
+  const ratioM = pMH.hit / Math.max(1, pML.hit);
+  const ok =
+    synHigh.ids.includes("high_ground") &&
+    !synLow.ids.includes("high_ground") &&
+    Boolean(pHigh.note?.includes("Höhenvorteil (+10 %)")) &&
+    !pLow.note?.includes("Höhenvorteil") &&
+    dealtHigh === pHigh.hit &&
+    dealtLow === pLow.hit &&
+    pHigh.hit > pLow.hit &&
+    ratioR >= 1.07 && ratioR <= 1.13 &&
+    Boolean(pMH.note?.includes("Höhenvorteil (+10 %)")) &&
+    !pML.note?.includes("Höhenvorteil") &&
+    dMH === pMH.hit &&
+    dML === pML.hit &&
+    ratioM >= 1.07 && ratioM <= 1.13 &&
+    Boolean(afterHigh.combat!.lastAction?.synergyIds?.includes("high_ground")) &&
+    TACTICAL_SYNERGY_SPEC.highGroundBonusPct === 0.1;
+  check(
+    "M3B.1 Höhenvorteil (+10 % von Reihe 0/1 auf tieferes Ziel): Fern- & Nahkampf, Vorschau-Badge & preview() === strike()",
+    ok,
+    JSON.stringify({ ratioR: Number(ratioR.toFixed(3)), ratioM: Number(ratioM.toFixed(3)), pHigh: pHigh.hit, dealtHigh, pLow: pLow.hit, dealtLow, pMH: pMH.hit, dMH, pML: pML.hit, dML, noteHigh: pHigh.note, noteMH: pMH.note, syn: afterHigh.combat!.lastAction?.synergyIds ?? null }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

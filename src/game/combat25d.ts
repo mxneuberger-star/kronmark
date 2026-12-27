@@ -863,7 +863,8 @@ export class CombatArena25D {
 
     const vig = ctx.createRadialGradient(W * 0.5, H * 0.52, H * 0.22, W * 0.5, H * 0.52, Math.max(W, H) * 0.72);
     vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-    vig.addColorStop(1, "rgba(6, 5, 8, 0.52)");
+    vig.addColorStop(0.7, "rgba(8, 6, 8, 0.16)");
+    vig.addColorStop(1, "rgba(5, 3, 6, 0.66)");
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
 
@@ -965,10 +966,14 @@ export class CombatArena25D {
           ctx.lineWidth = 1.25;
           ctx.stroke();
         } else {
-          ctx.fillStyle = (col + row) % 2 === 0 ? "rgba(8, 8, 10, 0.04)" : "rgba(8, 8, 10, 0.09)";
+          // Höhenstaffelung: hintere Reihen (Anhöhe) liegen heller im Licht, vordere im Bodenschatten
+          const depth = row / (ARENA_ROWS - 1);
+          ctx.fillStyle = row <= 1
+            ? `rgba(255, 226, 170, ${(0.07 - depth * 0.02).toFixed(3)})`
+            : (col + row) % 2 === 0 ? "rgba(8, 8, 10, 0.05)" : `rgba(8, 8, 10, ${(0.08 + depth * 0.08).toFixed(3)})`;
           ctx.fill();
-          ctx.strokeStyle = "rgba(210, 188, 140, 0.085)";
-          ctx.lineWidth = 0.85;
+          ctx.strokeStyle = row <= 1 ? "rgba(236, 210, 150, 0.16)" : "rgba(210, 188, 140, 0.10)";
+          ctx.lineWidth = 0.9;
           ctx.stroke();
         }
       }
@@ -977,7 +982,7 @@ export class CombatArena25D {
 
   private renderGoreDecals(ctx: CanvasRenderingContext2D): void {
     for (const d of this.goreDecals) {
-      ctx.fillStyle = d.scorch ? "rgba(18, 10, 8, 0.55)" : "rgba(110, 8, 14, 0.68)";
+      ctx.fillStyle = d.scorch ? "rgba(18, 10, 8, 0.62)" : "rgba(104, 6, 12, 0.80)";
       ctx.beginPath();
       ctx.ellipse(d.x, d.y, d.rx, d.ry, 0, 0, Math.PI * 2);
       ctx.fill();

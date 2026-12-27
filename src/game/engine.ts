@@ -2122,7 +2122,7 @@ export function evaluateCombatCombo(
   return null;
 }
 
-export type TacticalSynergyId = "crossfire" | "shield_anchor" | "arcane_break";
+export type TacticalSynergyId = "crossfire" | "shield_anchor" | "arcane_break" | "high_ground";
 
 export interface TacticalSynergyResult {
   ids: TacticalSynergyId[];
@@ -2135,6 +2135,7 @@ export const TACTICAL_SYNERGY_SPEC = {
   crossfireBonusPct: 0.15,
   shieldAnchorMitigationPct: 0.15,
   arcaneBreakBonusPct: 0.15,
+  highGroundBonusPct: 0.1,
   maxOffBonusPct: 0.3,
 } as const;
 
@@ -2188,6 +2189,20 @@ export function evaluateTacticalSynergies(
     ids.push("arcane_break");
     labels.push("Arkan-Bruch (+15 %)");
     offBonusPct += TACTICAL_SYNERGY_SPEC.arcaneBreakBonusPct;
+  }
+
+  // M3B Höhenvorteil: die hinteren Reihen (row 0/1) liegen erhöht. Wer von dort auf ein Ziel
+  // in einer vorderen Reihe schlägt oder schießt, erhält +10 % Schaden (deterministisch, positionsbasiert).
+  if (
+    !opts?.isRetaliation &&
+    att.y != null &&
+    def.y != null &&
+    att.y <= 1 &&
+    def.y > att.y
+  ) {
+    ids.push("high_ground");
+    labels.push("Höhenvorteil (+10 %)");
+    offBonusPct += TACTICAL_SYNERGY_SPEC.highGroundBonusPct;
   }
 
   if (

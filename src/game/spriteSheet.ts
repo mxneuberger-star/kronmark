@@ -361,8 +361,8 @@ export function drawAnimatedSheet(ctx: CanvasRenderingContext2D, p: SheetDrawPar
 
     ctx.save();
     const penumbra = ctx.createRadialGradient(p.x, p.y, rx * 0.15, p.x, p.y, rx * 1.15);
-    penumbra.addColorStop(0, `rgba(4, 3, 6, ${(0.46 * alpha).toFixed(3)})`);
-    penumbra.addColorStop(0.6, `rgba(4, 3, 6, ${(0.22 * alpha).toFixed(3)})`);
+    penumbra.addColorStop(0, `rgba(4, 3, 6, ${(0.58 * alpha).toFixed(3)})`);
+    penumbra.addColorStop(0.6, `rgba(4, 3, 6, ${(0.30 * alpha).toFixed(3)})`);
     penumbra.addColorStop(1, "rgba(4, 3, 6, 0)");
     ctx.fillStyle = penumbra;
     ctx.beginPath();
@@ -370,7 +370,7 @@ export function drawAnimatedSheet(ctx: CanvasRenderingContext2D, p: SheetDrawPar
     ctx.fill();
 
     // Tight dark contact core directly under boots/paws (eliminates any floating look)
-    ctx.fillStyle = `rgba(3, 2, 5, ${(0.56 * alpha).toFixed(3)})`;
+    ctx.fillStyle = `rgba(3, 2, 5, ${(0.68 * alpha).toFixed(3)})`;
     ctx.beginPath();
     ctx.ellipse(p.x, p.y, rx * 0.68, ry * 0.62, 0, 0, Math.PI * 2);
     ctx.fill();

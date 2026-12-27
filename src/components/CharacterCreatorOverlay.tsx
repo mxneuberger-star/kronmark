@@ -340,9 +340,9 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
           <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Charaktereditor Schritte">
             {(
               [
-                [1, "1 · Identität & Herkunft"],
+                [1, "1 · Identität & Aussehen"],
                 [2, "2 · Archetyp & Doktrin"],
-                [3, "3 · Attribute (" + String(spent) + "/" + String(HERO_POINT_BUY_BUDGET) + ")"],
+                [3, "3 · Attribut-Punkte (" + String(spent) + "/" + String(HERO_POINT_BUY_BUDGET) + ")"],
               ] as const
             ).map(([s, lbl]) => (
               <button
@@ -477,9 +477,20 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                   })}
                 </div>
               </div>
-              <div className="rounded-sm border border-white/10 bg-black/35 p-2">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-gold/85">Aussehen</p>
-                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px]">
+              <div data-testid="creator-appearance" className="rounded-sm border border-gold/40 bg-black/45 p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-gold">Aussehen · Rüstung, Umhang &amp; Helm</p>
+                  <button
+                    type="button"
+                    data-testid="creator-jump-attributes"
+                    onClick={() => setStep(3)}
+                    className="rounded-sm border border-gold/65 bg-gold/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gold hover:bg-gold/25"
+                  >
+                    {HERO_POINT_BUY_BUDGET} Attribut-Punkte verteilen
+                  </button>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                  <HeroLookFigure look={draft.look} size={44} />
                   {([["armor", "Rüstung"], ["cloak", "Umhang"]] as const).map(([key, lbl]) => (
                     <div key={key} className="flex items-center gap-1">
                       <span className="w-12 text-muted">{lbl}</span>
@@ -488,7 +499,8 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                           key={c}
                           type="button"
                           onClick={() => setDraft({ ...draft, look: { ...(draft.look ?? DEFAULT_LOOK), [key]: c } })}
-                          className={"h-4 w-4 rounded-full border " + ((draft.look ?? DEFAULT_LOOK)[key] === c && draft.look ? "border-gold ring-1 ring-gold" : "border-white/25")}
+                          aria-label={lbl + " " + c}
+                          className={"h-6 w-6 rounded-full border-2 " + ((draft.look ?? DEFAULT_LOOK)[key] === c ? "border-gold ring-2 ring-gold/60" : "border-white/30 hover:border-gold/60")}
                           style={{ backgroundColor: c }}
                         />
                       ))}
@@ -501,7 +513,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                         key={id}
                         type="button"
                         onClick={() => setDraft({ ...draft, look: { ...(draft.look ?? DEFAULT_LOOK), helm: id } })}
-                        className={"rounded-xs border px-1.5 py-0.5 font-semibold " + (draft.look?.helm === id ? "border-gold bg-gold/18 text-gold" : "border-white/12 text-parchment/75")}
+                        className={"rounded-xs border px-2 py-1 font-semibold " + ((draft.look ?? DEFAULT_LOOK).helm === id ? "border-gold bg-gold/18 text-gold" : "border-white/12 text-parchment/75")}
                       >
                         {label}
                       </button>
