@@ -116,7 +116,7 @@ export const OverworldHud = memo(function OverworldHud({
       {/* ANCHOR 1: Slim 44px Top Bar */}
       <header
         data-hud-anchor="top"
-        className="km-medieval-bar pointer-events-auto fixed inset-x-0 top-0 flex h-12 items-center justify-between px-4 text-xs text-parchment"
+        className="km-medieval-bar pointer-events-auto fixed inset-x-0 top-0 flex h-12 items-center justify-between px-4 text-sm text-parchment"
       >
         {/* Left: Realm & Date + Weather SVG */}
         <div className="flex items-center gap-3">
@@ -125,9 +125,9 @@ export const OverworldHud = memo(function OverworldHud({
             <span>{factionName}</span>
           </div>
           <span className="h-3.5 w-px bg-gold/25" aria-hidden />
-          <div className="flex items-center gap-2 text-[11px] font-medium text-parchment/85">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-parchment/90">
             <span>Monat {cal.month} · Woche {cal.week} · Tag {cal.day}</span>
-            <span className="km-medieval-inset inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] text-amber-100/90" title={season.name}>
+            <span className="km-medieval-inset inline-flex items-center gap-1 rounded px-2 py-0.5 text-[12px] text-amber-100/95" title={season.name}>
               <SeasonIcon className="size-3 text-gold" aria-hidden />
               <span>{season.name}</span>
             </span>
@@ -143,7 +143,7 @@ export const OverworldHud = memo(function OverworldHud({
               <li
                 key={key}
                 title={RES_LABEL[key]}
-                className="km-medieval-inset flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-[11px] font-semibold tabular-nums"
+                className="km-medieval-inset flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-[13px] font-semibold tabular-nums"
               >
                 <span className="km-medallion flex h-6 w-6 items-center justify-center rounded-full">
                   <Icon
@@ -163,7 +163,7 @@ export const OverworldHud = memo(function OverworldHud({
                 </span>
                 <span className="text-parchment">{player.resources[key]}</span>
                 {inc !== 0 && (
-                  <span className={inc > 0 ? "text-[10px] text-amber-300/90" : "text-[10px] text-rose-400"}>
+                  <span className={inc > 0 ? "text-[12px] text-amber-300/90" : "text-[12px] text-rose-400"}>
                     {inc > 0 ? "+" + String(inc) : String(inc)}
                   </span>
                 )}
@@ -192,8 +192,8 @@ export const OverworldHud = memo(function OverworldHud({
                   title={z.name}
                   className={
                     active
-                      ? "rounded bg-amber-600/30 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200 ring-1 ring-amber-400/60 transition"
-                      : "rounded px-2 py-0.5 text-[10px] font-medium text-parchment/70 transition hover:bg-white/6 hover:text-parchment"
+                      ? "rounded bg-amber-600/30 px-2 py-0.5 text-[12px] font-semibold tracking-wide text-amber-200 ring-1 ring-amber-400/60 transition"
+                      : "rounded px-2 py-0.5 text-[12px] font-medium text-parchment/80 transition hover:bg-white/6 hover:text-parchment"
                   }
                 >
                   {z.shortLabel}
@@ -222,7 +222,7 @@ export const OverworldHud = memo(function OverworldHud({
             type="button"
             onClick={onOpenMainMenu}
             title="Hauptmenü (Esc)"
-            className="km-medieval-btn flex h-7 items-center gap-1.5 rounded px-2.5 text-[11px] font-semibold text-amber-200 transition"
+            className="km-medieval-btn flex h-7 items-center gap-1.5 rounded px-2.5 text-[13px] font-semibold text-amber-200 transition"
           >
             <Menu className="size-3.5" aria-hidden />
             <span>Menü</span>
@@ -258,7 +258,7 @@ export const OverworldHud = memo(function OverworldHud({
               </span>
               <div className="min-w-0">
                 <p className="truncate font-serif text-sm font-semibold text-parchment group-hover:text-gold">{hero.name}</p>
-                <p className="text-[10px] tracking-wider text-gold/85 uppercase">Stufe {hero.level} · Heldenbogen [H]</p>
+                <p className="whitespace-nowrap text-[12px] tracking-wider text-gold/90 uppercase">Stufe {hero.level} · Heldenbogen</p>
               </div>
             </button>
             <div className="km-medieval-inset shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-200">
@@ -312,7 +312,7 @@ export const OverworldHud = memo(function OverworldHud({
               key={id}
               type="button"
               onClick={onClick}
-              className="relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[10px] font-medium text-parchment/85 transition hover:bg-white/8 hover:text-gold"
+              className="relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[12px] font-medium text-parchment/90 transition hover:bg-white/8 hover:text-gold"
             >
               {pendingAct != null ? (
                 <span

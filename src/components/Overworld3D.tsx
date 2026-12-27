@@ -232,7 +232,8 @@ const Overworld3D = memo(function Overworld3D({
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
       const k = e.key.toLowerCase();
-      if (k === "w" || k === "a" || k === "s" || k === "d" || k.startsWith("arrow")) {
+      // M5: W öffnet die Reichsverwaltung, D die Weltlage — beide schwenken die Kamera nicht mehr.
+      if (k === "a" || k === "s" || k.startsWith("arrow")) {
         keysRef.current.add(k);
       }
     };
@@ -294,11 +295,11 @@ const Overworld3D = memo(function Overworld3D({
         camRef.current.x -= panSpeed;
         targetCamRef.current = null;
       }
-      if (keys.has("arrowright") || keys.has("d")) {
+      if (keys.has("arrowright")) {
         camRef.current.x += panSpeed;
         targetCamRef.current = null;
       }
-      if (keys.has("arrowup") || keys.has("w")) {
+      if (keys.has("arrowup")) {
         camRef.current.y -= panSpeed;
         targetCamRef.current = null;
       }

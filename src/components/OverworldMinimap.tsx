@@ -34,23 +34,24 @@ export const OverworldMinimap = memo(function OverworldMinimap({
         const off = (py * SIZE + px) * 4;
         const isSeen = seen && seen[idx];
         const t = state.terrain[idx];
-        let r = 14;
-        let g = 18;
-        let b = 26;
+        let r = 36;
+        let g = 42;
+        let b = 38;
         if (t === "water") {
-          r = 22; g = 52; b = 78;
+          r = 48; g = 104; b = 150;
         } else if (t === "forest") {
-          r = 28; g = 54; b = 36;
+          r = 52; g = 96; b = 58;
         } else if (t === "mountain") {
-          r = 82; g = 88; b = 98;
+          r = 150; g = 146; b = 132;
         } else if (t === "road") {
-          r = 142; g = 118; b = 82;
+          r = 214; g = 184; b = 124;
         } else if (t === "sand") {
-          r = 128; g = 108; b = 78;
+          r = 188; g = 162; b = 112;
         } else {
-          r = 46; g = 74; b = 48;
+          r = 96; g = 138; b = 78;
         }
-        const mul = isSeen ? 1.0 : 0.28;
+        // M5: unerkundetes Terrain bleibt gedämpft, aber lesbar (vorher 0.28 = fast schwarz).
+        const mul = isSeen ? 1.0 : 0.62;
         data[off] = Math.round(r * mul);
         data[off + 1] = Math.round(g * mul);
         data[off + 2] = Math.round(b * mul);
@@ -64,10 +65,10 @@ export const OverworldMinimap = memo(function OverworldMinimap({
       const x = (town.x / w) * SIZE;
       const y = (town.y / h) * SIZE;
       ctx.fillStyle = town.lordHold ? "#c084fc" : town.owner === 0 ? "#60a5fa" : "#f87171";
-      ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
-      ctx.strokeStyle = "#090b10";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x - 2.5, y - 2.5, 5, 5);
+      ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+      ctx.strokeStyle = "#f8efd2";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
     }
 
     // Active Hero
@@ -75,11 +76,11 @@ export const OverworldMinimap = memo(function OverworldMinimap({
     const hx = (hero.x / w) * SIZE;
     const hy = (hero.y / h) * SIZE;
     ctx.beginPath();
-    ctx.arc(hx, hy, 3.2, 0, Math.PI * 2);
-    ctx.fillStyle = "#fde68a";
+    ctx.arc(hx, hy, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#fff3b0";
     ctx.fill();
-    ctx.strokeStyle = "#0b0e16";
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = "#1a1208";
+    ctx.lineWidth = 1.6;
     ctx.stroke();
   }, [state]);
 

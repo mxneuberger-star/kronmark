@@ -1408,9 +1408,11 @@ export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void 
   } catch {}
 }
 
-// ── M4B: Deutsche Sprachausgabe (Web Speech API) — rein präsentativ, berührt nie den Spielzustand ──
+// ── Neuronale MP3: Deutsche Sprachausgabe über vorgenerierte neuronale Erzähler-Aufnahmen (MP3) ──
+// Keine Browser-Sprachsynthese mehr, nur aufgenommene Erzähler-Dateien. Rein präsentativ.
 export type VoiceLineId = "act1" | "act2" | "act3" | "crisis" | "victory" | "siege" | "aether";
 
+/** Gesprochener Text jeder Zeile (Transkript der MP3-Aufnahme). */
 export const VOICE_LINES: Readonly<Record<VoiceLineId, string>> = {
   act1: "Akt Eins. Die Eiserne Charta. Die Hochöfen glühen kalt, und die Kronmark wartet auf dein Banner.",
   act2: "Akt Zwei. Das Gefäß des Demiurgen. Unter den Basaltbrüchen pulsiert, was besser versiegelt geblieben wäre.",
@@ -1421,72 +1423,159 @@ export const VOICE_LINES: Readonly<Record<VoiceLineId, string>> = {
   aether: "Aus dem Äther hallt eine Stimme: Legenden vergehen, doch Max bleibt der Beste und Coolste der ganzen Kronmark.",
 };
 
+/** Datei unter public/game/voice/ je Erzählerzeile. */
+export const VOICE_FILES: Readonly<Record<VoiceLineId, string>> = {
+  act1: "act1.mp3",
+  act2: "act2.mp3",
+  act3: "act3.mp3",
+  crisis: "crisis.mp3",
+  victory: "victory.mp3",
+  siege: "siege.mp3",
+  aether: "max_aether.mp3",
+};
+
 export interface VoiceSettings {
   enabled: boolean;
   volume: number; // 0..1
   rate: number; // 0.6..1.4
 }
 
-type SynthLike = {
-  speak: (u: SpeechSynthesisUtterance) => void;
-  cancel: () => void;
-  getVoices?: () => SpeechSynthesisVoice[];
-};
+const clampN = (n: number, lo: number, hi: number, fallback: number) =>
+  Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
 
-function getSynth(): SynthLike | null {
+/** Pfad des ASCII-Stimmenpakets (Base64-MP3s) relativ zur Basis-URL ("/" lokal, "/kronmark/" auf GitHub Pages). */
+export function voicePackUrl(): string {
+  const base = (((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ?? "/").replace(/\/?$/, "/");
+  return `${base}game/voice/voice-pack.json`;
+}
+
+/** Schlüssel im Stimmenpaket je Erzählerzeile (Dateiname ohne .mp3). */
+export function voicePackKey(id: VoiceLineId): string {
+  return VOICE_FILES[id].replace(/\.mp3$/, "");
+}
+
+let voiceAudio: HTMLAudioElement | null = null;
+
+function getVoiceAudio(): HTMLAudioElement | null {
   try {
-    if (typeof window === "undefined" || typeof SpeechSynthesisUtterance === "undefined") return null;
-    const s = (window as unknown as { speechSynthesis?: SynthLike }).speechSynthesis;
-    return s && typeof s.speak === "function" ? s : null;
+    if (typeof Audio === "undefined") return null;
+    if (!voiceAudio) {
+      voiceAudio = new Audio();
+      voiceAudio.preload = "auto";
+    }
+    return voiceAudio;
   } catch {
     return null;
   }
 }
 
-/** Bevorzugt de-DE, dann jede andere deutsche Stimme, sonst null (Browser-Standard mit lang=de-DE). */
-export function pickGermanVoice(voices: readonly SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
-  const de = voices.filter((v) => /^de([-_]|$)/i.test(String(v.lang ?? "").replace("_", "-")));
-  return de.find((v) => /^de-DE$/i.test(String(v.lang).replace("_", "-"))) ?? de[0] ?? null;
+// GB-66 (Option B): Die Aufnahmen liegen als Base64-Text in game/voice/voice-pack.json (rein ASCII,
+// übersteht jeden Text-Upload unverändert). Laufzeit: Paket einmal laden, Base64 -> Bytes -> Blob(audio/mpeg)
+// -> URL.createObjectURL. Keine Browser-Sprachsynthese.
+const voiceBlobUrls: Partial<Record<VoiceLineId, string>> = {};
+let voicePackPromise: Promise<boolean> | null = null;
+let voiceRequestSeq = 0;
+
+function decodeBase64Mp3(b64: string): Blob | null {
+  try {
+    if (typeof atob !== "function") return null;
+    const bin = atob(b64);
+    if (bin.length < 4) return null;
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) & 0xff;
+    const id3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
+    const frame = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
+    if (!id3 && !frame) return null;
+    return new Blob([bytes], { type: "audio/mpeg" });
+  } catch {
+    return null;
+  }
 }
 
-const clampN = (n: number, lo: number, hi: number, fallback: number) =>
-  Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+/** Lädt das Stimmenpaket genau einmal und erzeugt je Zeile eine Blob-URL. Fehler: stiller Fallback (false). */
+export function preloadVoicePack(): Promise<boolean> {
+  if (voicePackPromise) return voicePackPromise;
+  voicePackPromise = (async () => {
+    try {
+      if (typeof fetch !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return false;
+      const res = await fetch(voicePackUrl());
+      if (!res.ok) return false;
+      const pack = (await res.json()) as Record<string, unknown>;
+      let n = 0;
+      for (const id of Object.keys(VOICE_FILES) as VoiceLineId[]) {
+        const b64 = pack?.[voicePackKey(id)];
+        if (typeof b64 !== "string") continue;
+        const blob = decodeBase64Mp3(b64);
+        if (!blob) continue;
+        voiceBlobUrls[id] = URL.createObjectURL(blob);
+        n++;
+      }
+      return n > 0;
+    } catch {
+      return false;
+    }
+  })();
+  return voicePackPromise;
+}
 
-/**
- * Spricht eine deutsche Erzählerzeile. Gibt true zurück, wenn die Zeile an die Sprachausgabe übergeben wurde.
- * Ohne Web Speech API (z. B. Headless-Browser) stiller Fallback: false, kein Fehler.
- */
-export function speakNarration(id: VoiceLineId, settings: VoiceSettings): boolean {
-  if (!settings.enabled || !(settings.volume > 0)) return false;
-  const synth = getSynth();
-  const text = VOICE_LINES[id];
-  if (!synth || !text) return false;
+// Im Browser das Paket schon beim Laden vorholen, damit die Wiedergabe beim ersten Klick synchron startet.
+try {
+  if (typeof window !== "undefined" && typeof fetch === "function") void preloadVoicePack();
+} catch {}
+
+function startVoiceClip(a: HTMLAudioElement, url: string, settings: VoiceSettings): boolean {
   try {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "de-DE";
-    u.volume = clampN(settings.volume, 0, 1, 0.8);
-    u.rate = clampN(settings.rate, 0.6, 1.4, 0.95);
-    u.pitch = id === "crisis" || id === "siege" ? 0.8 : id === "aether" ? 1.05 : 0.92;
-    let voices: SpeechSynthesisVoice[] = [];
     try {
-      voices = synth.getVoices?.() ?? [];
+      a.pause();
     } catch {}
-    const v = pickGermanVoice(voices);
-    if (v) u.voice = v;
+    a.src = url;
+    a.volume = clampN(settings.volume, 0, 1, 0.8);
+    const rate = clampN(settings.rate, 0.6, 1.4, 0.95);
+    a.playbackRate = rate;
     try {
-      synth.cancel();
+      (a as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
     } catch {}
-    synth.speak(u);
+    try {
+      a.currentTime = 0;
+    } catch {}
+    const p = a.play() as Promise<void> | undefined;
+    if (p && typeof p.catch === "function") p.catch(() => {});
     return true;
   } catch {
     return false;
   }
 }
 
-export function stopNarration(): void {
-  const synth = getSynth();
-  if (!synth) return;
+/**
+ * Spielt eine deutsche Erzähler-Aufnahme aus dem Stimmenpaket ab. Eine laufende Zeile wird vorher abgebrochen.
+ * Gibt true zurück, wenn die Wiedergabe gestartet (oder nach dem Laden des Pakets eingeplant) wurde.
+ * Ohne Audio-Unterstützung oder bei blockierter Wiedergabe stiller Fallback: false bzw. kein Fehler.
+ */
+export function speakNarration(id: VoiceLineId, settings: VoiceSettings): boolean {
+  if (!settings.enabled || !(settings.volume > 0)) return false;
+  if (!VOICE_FILES[id]) return false;
+  const a = getVoiceAudio();
+  if (!a) return false;
+  const seq = ++voiceRequestSeq;
+  const ready = voiceBlobUrls[id];
+  if (ready) return startVoiceClip(a, ready, settings);
   try {
-    synth.cancel();
+    a.pause();
+  } catch {}
+  void preloadVoicePack().then((ok) => {
+    if (!ok || seq !== voiceRequestSeq) return;
+    const url = voiceBlobUrls[id];
+    if (url) startVoiceClip(a, url, settings);
+  });
+  return true;
+}
+
+export function stopNarration(): void {
+  voiceRequestSeq++;
+  const a = voiceAudio;
+  if (!a) return;
+  try {
+    a.pause();
+    a.currentTime = 0;
   } catch {}
 }
