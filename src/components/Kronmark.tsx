@@ -1186,6 +1186,8 @@ export function Kronmark() {
     return () => window.clearTimeout(timer);
   }, [state.mode, state.combat]);
 
+  const showMainMenuRef = useRef(false);
+  showMainMenuRef.current = showMainMenu;
   const modalStackRef = useRef({
     introOpen: false,
     showSet: false,
@@ -1279,6 +1281,8 @@ export function Kronmark() {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") setShowCouncil((v) => !v);
       }
       if ((e.key === "w" || e.key === "W") && document.activeElement?.tagName !== "INPUT") {
+        // M5: W ist Reichsverwaltung — Kamera nicht gleichzeitig schwenken.
+        e.preventDefault();
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
           setShowEco((v) => !v);
           setShowTechTree(false);
@@ -1371,7 +1375,25 @@ export function Kronmark() {
         if (e.key === "1") setFastAnim(false);
         if (e.key === "2") setFastAnim(true);
       }
-      if (e.key === "Enter" && stateRef.current.mode === "map") dispatch({ type: "end" });
+      if (e.key === "Enter" && stateRef.current.mode === "map") {
+        const mEnter = modalStackRef.current;
+        const modalOpen =
+          showMainMenuRef.current ||
+          mEnter.introOpen ||
+          mEnter.showSet ||
+          mEnter.showTechTree ||
+          mEnter.showCouncil ||
+          mEnter.showEco ||
+          mEnter.showReliquary ||
+          mEnter.showHeroSheet ||
+          mEnter.showWorldIntel ||
+          mEnter.showCampaign ||
+          !!stateRef.current.activeCrisisEvent ||
+          !!stateRef.current.activeMapEvent ||
+          !!stateRef.current.event ||
+          !!stateRef.current.offer;
+        if (!modalOpen) dispatch({ type: "end" });
+      }
       const dir =
         e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : e.key === "ArrowDown" ? [0, 1] : null;
       if (!dir || stateRef.current.mode !== "map") return;
@@ -2426,9 +2448,22 @@ export function Kronmark() {
                       {combatSfx ? "An" : "Aus"}
                     </button>
                   </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Sprachausgabe (Stimmen)</span>
-                    <button data-testid="opt-voice" className={`btn ${voiceOn ? "btn-primary" : ""}`} onClick={() => { setVoiceOn((v) => !v); if (voiceOn) stopNarration(); }}>
+                  <div className="flex items-center justify-between gap-3 rounded border border-gold/35 bg-black/20 px-2.5 py-2">
+                    <span className="flex flex-col">
+                      <span className="font-semibold text-parchment">Sprachausgabe (Stimmen)</span>
+                      <span className="text-[11px] text-parchment/70">Deutsche Erzählerstimme · Einstellung wird dauerhaft gespeichert</span>
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="opt-voice"
+                      aria-pressed={voiceOn}
+                      aria-label={voiceOn ? "Sprachausgabe (Stimmen) ausschalten" : "Sprachausgabe (Stimmen) einschalten"}
+                      className={`btn min-w-[72px] ${voiceOn ? "btn-primary" : ""}`}
+                      onClick={() => {
+                        setVoiceOn((v) => !v);
+                        if (voiceOn) stopNarration();
+                      }}
+                    >
                       {voiceOn ? "An" : "Aus"}
                     </button>
                   </div>

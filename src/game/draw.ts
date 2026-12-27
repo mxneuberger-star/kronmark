@@ -249,6 +249,7 @@ const patCache = new WeakMap<CanvasRenderingContext2D, WeakMap<HTMLImageElement,
 let gcamX = 0;
 let gcamY = 0;
 let scratch: HTMLCanvasElement | null = null;
+const washSpriteCache = new Map<string, HTMLCanvasElement>();
 
 function patternFor(ctx: CanvasRenderingContext2D, img: HTMLImageElement) {
   let perCtx = patCache.get(ctx);
@@ -320,6 +321,35 @@ function paintTerrainWash(ctx: CanvasRenderingContext2D, game: Game, x: number, 
   const H = th();
   const cw = Math.ceil(W * 1.5) + 4;
   const ch = Math.ceil(H * 1.9) + 4;
+  const ox0 = px - cw / 2;
+  const oy0 = py + H / 2 - ch / 2;
+  let mask = 0;
+  const neigh: Array<[number, number, number]> = [[x, y - 1, 1], [x + 1, y, 2], [x, y + 1, 4], [x - 1, y, 8]];
+  for (const [nx, ny, bit] of neigh) {
+    const inside = nx >= 0 && ny >= 0 && nx < game.w && ny < game.h;
+    if (inside && terrainAt(game, nx, ny) === t) mask |= bit;
+  }
+  // Muster sind weltfest: Phase haengt nur von der Kachel ab, nicht von der Kamera.
+  let phase = "";
+  if (t === "water" || t === "road") {
+    const img = sheet(t === "water" ? "/game/water.png" : "/game/pbr/ruined_cobble.webp");
+    if (img && img.naturalWidth) {
+      const sc = (tw() / 150) * (img.naturalWidth > 1200 ? 0.5 : 1);
+      const periodX = img.naturalWidth * sc * (img.dataset?.seamless === "1" || img.src.includes("meadow-painterly") ? 1 : 2);
+      const periodY = img.naturalHeight * sc * (img.dataset?.seamless === "1" || img.src.includes("meadow-painterly") ? 1 : 2);
+      const wx = (x - y) * (tw() / 2);
+      const wy = (x + y) * (th() / 2);
+      const phx = ((wx - ox0 + gcamX) % periodX + periodX) % periodX;
+      const phy = ((wy - oy0 + gcamY) % periodY + periodY) % periodY;
+      phase = `|${phx.toFixed(1)},${phy.toFixed(1)}`;
+    }
+  }
+  const washKey = `${t}|${mask}|${zoom.toFixed(3)}|${cw}x${ch}${phase}`;
+  const hit = washSpriteCache.get(washKey);
+  if (hit) {
+    ctx.drawImage(hit, ox0, oy0);
+    return;
+  }
   if (!scratch) scratch = document.createElement("canvas");
   if (scratch.width < cw || scratch.height < ch) {
     scratch.width = Math.max(scratch.width, cw);
@@ -380,7 +410,15 @@ function paintTerrainWash(ctx: CanvasRenderingContext2D, game: Game, x: number, 
     g.fill();
   }
   g.globalCompositeOperation = "source-over";
-  ctx.drawImage(scratch, 0, 0, cw, ch, ox, oy, cw, ch);
+  const cached = document.createElement("canvas");
+  cached.width = cw;
+  cached.height = ch;
+  const cc = cached.getContext("2d");
+  if (cc) {
+    cc.drawImage(scratch, 0, 0, cw, ch, 0, 0, cw, ch);
+    washSpriteCache.set(washKey, cached);
+  }
+  ctx.drawImage(cached, ox, oy);
 }
 
 interface BlitOpts {
@@ -928,6 +966,209 @@ function drawContinuousRoadPass(
   ctx.restore();
 }
 
+
+// ── M5: Nahtloser, malerischer Nebel ueber unerkundeten (und verschleierten) Feldern ──
+// Statt jede unerkundete Kachel als Raute zu fuellen, wird eine kleine Maske gebaut,
+// weichgezeichnet und als ein einziger Nebelschleier ueber die Welt gelegt.
+const FOG_SCALE = 0.25;
+let fogMask: HTMLCanvasElement | null = null;
+let fogMaskCtx: CanvasRenderingContext2D | null = null;
+let fogTint: HTMLCanvasElement | null = null;
+let fogTintCtx: CanvasRenderingContext2D | null = null;
+let fogBoost: HTMLCanvasElement | null = null;
+let fogBoostCtx: CanvasRenderingContext2D | null = null;
+
+function ensureFogCanvas(
+  canvas: HTMLCanvasElement | null,
+  ctx: CanvasRenderingContext2D | null,
+  w: number,
+  h: number,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } {
+  if (!canvas) canvas = document.createElement("canvas");
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    ctx = canvas.getContext("2d");
+  }
+  if (!ctx) ctx = canvas.getContext("2d");
+  return { canvas, ctx };
+}
+
+let fogBuildOnly = false;
+let fogOverlayReady = false;
+
+function drawSeamlessFogPass(
+  ctx: CanvasRenderingContext2D,
+  game: Game,
+  cam: { x: number; y: number },
+  viewW: number,
+  viewH: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+) {
+  if (typeof document === "undefined") return;
+  const pad = worldLayer === "static" ? STATIC_PAD : 0;
+  const mw = Math.max(2, Math.ceil((viewW + pad * 2) * FOG_SCALE));
+  const mh = Math.max(2, Math.ceil((viewH + pad * 2) * FOG_SCALE));
+  const m = ensureFogCanvas(fogMask, fogMaskCtx, mw, mh);
+  fogMask = m.canvas;
+  fogMaskCtx = m.ctx;
+  const t = ensureFogCanvas(fogTint, fogTintCtx, mw, mh);
+  fogTint = t.canvas;
+  fogTintCtx = t.ctx;
+  if (!fogMaskCtx || !fogTintCtx) return;
+
+  const mc = fogMaskCtx;
+  mc.setTransform(1, 0, 0, 1, 0, 0);
+  mc.globalCompositeOperation = "source-over";
+  mc.clearRect(0, 0, mw, mh);
+  // Alles ausserhalb der Karte gilt als unerkannter Nebel.
+  mc.fillStyle = "#ffffff";
+  mc.fillRect(0, 0, mw, mh);
+  mc.setTransform(FOG_SCALE, 0, 0, FOG_SCALE, pad * FOG_SCALE, pad * FOG_SCALE);
+
+  const W = game.w;
+  const H = game.h;
+  const hw = tw() * 0.5 + 1.5;
+  const hh = th() * 0.5 + 1.0;
+  // Kartenflaeche freilegen, danach nur Nebel-Felder wieder einzeichnen.
+  const corners: Array<[number, number]> = [
+    [0, 0],
+    [W - 1, 0],
+    [W - 1, H - 1],
+    [0, H - 1],
+  ];
+  mc.save();
+  mc.globalCompositeOperation = "destination-out";
+  mc.beginPath();
+  for (let i = 0; i < corners.length; i++) {
+    const [cx0, cy0] = corners[i];
+    const p = iso(cx0, cy0, cam);
+    const px = p.x;
+    const py = p.y + th() * 0.5;
+    const ox = i === 1 ? hw : i === 3 ? -hw : 0;
+    const oy = i === 0 ? -hh : i === 2 ? hh : 0;
+    if (i === 0) mc.moveTo(px + ox, py + oy);
+    else mc.lineTo(px + ox, py + oy);
+  }
+  mc.closePath();
+  mc.fill();
+  mc.restore();
+
+  mc.fillStyle = "#ffffff";
+  const x0 = Math.max(0, minX - 4);
+  const x1 = Math.min(W - 1, maxX + 4);
+  const y0 = Math.max(0, minY - 4);
+  const y1 = Math.min(H - 1, maxY + 4);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const seen = explored(game, x, y);
+      const live = seen && inSight(game, x, y);
+      if (live) continue;
+      const p = iso(x, y, cam);
+      const cy = p.y + th() * 0.5;
+      mc.globalAlpha = seen ? 0.42 : 1;
+      // Weiche Ellipsen statt Rauten: ueberlappen lueckenlos und hinterlassen kein Rauten-Gitter.
+      mc.beginPath();
+      mc.ellipse(p.x, cy, hw * 1.55, hh * 1.7, 0, 0, Math.PI * 2);
+      mc.fill();
+    }
+  }
+  mc.globalAlpha = 1;
+
+  // Weichzeichnen in Maskenaufloesung, dann einfaerben.
+  const tc = fogTintCtx;
+  tc.setTransform(1, 0, 0, 1, 0, 0);
+  tc.globalCompositeOperation = "source-over";
+  tc.clearRect(0, 0, mw, mh);
+  tc.filter = "blur(7px)";
+  tc.drawImage(fogMask, 0, 0);
+  tc.filter = "none";
+  tc.globalCompositeOperation = "source-in";
+  const fogRgb = game.biome === "aschewueste" ? "46, 34, 24" : game.biome === "frostmark" ? "34, 44, 58" : "14, 18, 13";
+  tc.fillStyle = `rgb(${fogRgb})`;
+  tc.fillRect(0, 0, mw, mh);
+  tc.globalCompositeOperation = "source-over";
+  // M5: Innenflaeche des Nebels voll deckend machen, damit das Terrain-Rautenmuster nicht durchscheint.
+  // Ohne getImageData/putImageData: mehrfaches Uebereinanderlegen hebt hohe Alpha-Werte auf 255,
+  // waehrend der weiche Rand erhalten bleibt. Der Pixel-Readback kostete beim Schwenken 90-270 ms.
+  {
+    const boost = ensureFogCanvas(fogBoost, fogBoostCtx, mw, mh);
+    fogBoost = boost.canvas;
+    fogBoostCtx = boost.ctx;
+    if (fogBoostCtx) {
+      const bc = fogBoostCtx;
+      bc.setTransform(1, 0, 0, 1, 0, 0);
+      bc.globalCompositeOperation = "source-over";
+      bc.globalAlpha = 1;
+      bc.clearRect(0, 0, mw, mh);
+      bc.drawImage(fogTint, 0, 0);
+      for (let pass = 0; pass < 3; pass++) bc.drawImage(fogTint, 0, 0);
+      tc.clearRect(0, 0, mw, mh);
+      tc.drawImage(fogBoost, 0, 0);
+    }
+  }
+
+  if (fogBuildOnly) {
+    fogOverlayReady = true;
+    return;
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  if (staticBand) {
+    ctx.beginPath();
+    ctx.rect(-pad, staticBand.y0, viewW + pad * 2, staticBand.y1 - staticBand.y0);
+    ctx.clip();
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.drawImage(fogTint, -pad, -pad, viewW + pad * 2, viewH + pad * 2);
+  ctx.restore();
+}
+
+function prepareFogOverlay(
+  game: Game,
+  cam: { x: number; y: number },
+  viewW: number,
+  viewH: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+) {
+  if (!fogTintCtx && typeof document === "undefined") return;
+  const prev = fogBuildOnly;
+  fogBuildOnly = true;
+  const sink = fogTintCtx ?? (document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D);
+  try {
+    drawSeamlessFogPass(sink, game, cam, viewW, viewH, minX, maxX, minY, maxY);
+  } finally {
+    fogBuildOnly = prev;
+  }
+}
+
+function drawFogOverlay(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  ox: number,
+  oy: number,
+  dpr: number,
+) {
+  if (!fogOverlayReady || !fogTint) return;
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.drawImage(fogTint, -STATIC_PAD - ox, -STATIC_PAD - oy, viewW + STATIC_PAD * 2, viewH + STATIC_PAD * 2);
+  ctx.restore();
+}
+
 // Soft painterly rolling mist along the unexplored frontier (eliminates any straight diamond edge)
 function drawFrontierMistPass(
   ctx: CanvasRenderingContext2D,
@@ -1040,17 +1281,8 @@ function renderWorldLayers(
         const base = iso(x, y, cam);
         if (!explored(game, x, y)) {
           if (staticBand && (base.y < staticBand.y0 - 180 || base.y > staticBand.y1 + 80)) continue;
-          if (pass === 0 && base.x > -140 - bgPad && base.y > -100 - bgPad && base.x < viewW + 140 + bgPad && base.y < viewH + 100 + bgPad) {
-            const ulift = 10 * zoom;
-            const uy = base.y - ulift;
-            paintBase(ctx, base.x, uy, game.biome);
-            ctx.save();
-            groundClip(ctx, base.x, uy, tw(), th());
-            ctx.clip();
-            ctx.fillStyle = "rgba(16, 22, 15, 0.42)";
-            ctx.fillRect(base.x - tw() / 2 - 3, uy - 3, tw() + 6, th() + 6);
-            ctx.restore();
-          }
+          // M5: Unerkundete Felder nicht mehr als einzelne Rauten malen (erzeugte das Rauten-Muster).
+          // Die Abdunklung uebernimmt der nahtlose Nebel-Masken-Pass (drawSeamlessFogPass).
           continue;
         }
         const lift = liftOf(t);
@@ -1320,18 +1552,29 @@ function renderWorldLayers(
           ctx.beginPath();
           ctx.ellipse(cx, foot + 1, tw() * 0.2, th() * 0.15, 0, 0, Math.PI * 2);
           ctx.fill();
-          preloadAllSpriteSheets();
           const mSheetId = beastSheetId(monster.name);
-          drawAnimatedSheet(ctx, {
-            sheetId: mSheetId,
-            x: cx,
-            y: foot,
-            targetBodyH: th() * (mSheetId === "wolf" ? 0.72 : 1.05),
-            flipX: (x + y) % 2 === 0 ? 1 : -1,
-            state: "idle",
-            timeSec: time / 1000,
-            phase: hash(x, y) % 10,
-          });
+          // M5: malerische 2.5D-Kreaturen statt pixeliger Animations-Sheets (Stilbruch hinter der Burg).
+          const beastImg = sheet(`/game/${mSheetId}.png`);
+          const beastH = th() * (mSheetId === "wolf" ? 1.05 : 1.35);
+          const beastBreath = Math.sin(time / 520 + hash(x, y) % 7) * 0.014;
+          if (beastImg) {
+            blit(ctx, beastImg, cx, foot, beastH, {
+              flipX: (x + y) % 2 === 0 ? 1 : -1,
+              breath: beastBreath,
+            });
+          } else {
+            preloadAllSpriteSheets();
+            drawAnimatedSheet(ctx, {
+              sheetId: mSheetId,
+              x: cx,
+              y: foot,
+              targetBodyH: th() * (mSheetId === "wolf" ? 0.72 : 1.05),
+              flipX: (x + y) % 2 === 0 ? 1 : -1,
+              state: "idle",
+              timeSec: time / 1000,
+              phase: hash(x, y) % 10,
+            });
+          }
         }
         const found = live ? chestMap.get(tileKey) : undefined;
         if (found) {
@@ -1605,21 +1848,18 @@ function renderWorldLayers(
             blit(ctx, mark, cx, foot, th() * 1.7, { breath });
           }
         }
-        if (!live) {
-          ctx.save();
-          groundClip(ctx, p.x, p.y, tw(), th());
-          ctx.clip();
-          ctx.fillStyle = "rgba(18, 22, 16, 0.28)";
-          ctx.fillRect(p.x - tw() / 2 - 2, p.y - 2, tw() + 4, th() + 4);
-          ctx.restore();
-        }
+        // M5: Schleier fuer erkundete, aber nicht sichtbare Felder liegt jetzt im nahtlosen Nebel-Pass (keine Rauten-Kanten).
       }
     }
     if (pass === 0) {
       drawContinuousRoadPass(ctx, game, cam, minX, maxX, minY, maxY, townMap, mineMap);
     }
   }
-  if (worldLayer !== "dynamic") drawFrontierMistPass(ctx, game, cam, viewW, viewH, minX, maxX, minY, maxY, worldLayer === "static" ? 0 : time);
+  // Nebel nur einmal auf den fertigen Cache legen (nicht pro Streifen), sonst entstehen Band-Nähte.
+  if (worldLayer === "all") {
+    drawSeamlessFogPass(ctx, game, cam, viewW, viewH, minX, maxX, minY, maxY);
+    // M5: Frontier-Mist deaktiviert (Rauten-Gitter).
+  }
   if (worldLayer === "static") return;
 
   const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
@@ -2119,7 +2359,8 @@ function paintStaticBand(
   target.setTransform(dpr, 0, 0, dpr, STATIC_PAD * dpr, STATIC_PAD * dpr);
   target.save();
   target.beginPath();
-  target.rect(-STATIC_PAD, y0, viewW + STATIC_PAD * 2, y1 - y0);
+  const seam = 1.25 / Math.max(0.5, dpr);
+  target.rect(-STATIC_PAD, y0 - seam, viewW + STATIC_PAD * 2, y1 - y0 + seam * 2);
   target.clip();
   worldLayer = "static";
   staticBand = bands > 1 ? { y0, y1 } : null;
@@ -2129,6 +2370,44 @@ function paintStaticBand(
     staticBand = null;
     worldLayer = "all";
     target.restore();
+  }
+}
+
+
+function applyFogToStaticCache(
+  viewW: number,
+  viewH: number,
+  game: Game,
+  cam: { x: number; y: number },
+  dpr: number,
+) {
+  if (!staticCacheCtx) return;
+  const target = staticCacheCtx;
+  target.setTransform(dpr, 0, 0, dpr, STATIC_PAD * dpr, STATIC_PAD * dpr);
+  const prevLayer = worldLayer;
+  const prevBand = staticBand;
+  worldLayer = "all";
+  staticBand = null;
+  const W = game.w;
+  const H = game.h;
+  const cTL = fromIso(-180 - STATIC_PAD, -260 - STATIC_PAD, cam);
+  const cTR = fromIso(viewW + 180 + STATIC_PAD, -260 - STATIC_PAD, cam);
+  const cBL = fromIso(-180 - STATIC_PAD, viewH + 140 + STATIC_PAD, cam);
+  const cBR = fromIso(viewW + 180 + STATIC_PAD, viewH + 140 + STATIC_PAD, cam);
+  const minX = Math.max(0, Math.min(cTL.x, cTR.x, cBL.x, cBR.x) - 3);
+  const maxX = Math.min(W - 1, Math.max(cTL.x, cTR.x, cBL.x, cBR.x) + 3);
+  const minY = Math.max(0, Math.min(cTL.y, cTR.y, cBL.y, cBR.y) - 3);
+  const maxY = Math.min(H - 1, Math.max(cTL.y, cTR.y, cBL.y, cBR.y) + 3);
+  try {
+    // drawSeamlessFogPass nutzt STATIC_PAD nur wenn worldLayer === "static".
+    worldLayer = "static";
+    // M5: Nebel nicht in den Cache einbacken. Das Einbacken machte den folgenden
+    // Cache-Blit auf SwiftShader/integrierter GPU um ~200 ms teurer.
+    prepareFogOverlay(game, cam, viewW, viewH, minX, maxX, minY, maxY);
+    // M5: kein kachelweiser Frontier-Mist auf dem Cache — ueberlappende Ellipsen erzeugten das Rauten-Gitter.
+  } finally {
+    worldLayer = prevLayer;
+    staticBand = prevBand;
   }
 }
 
@@ -2155,6 +2434,7 @@ function rebuildStaticFull(
   staticGame = game;
   staticJob = null;
   staticCacheStats.rebuilds++;
+  applyFogToStaticCache(viewW, viewH, game, cam, dpr);
 }
 
 function stepStaticJob(
@@ -2182,7 +2462,8 @@ function stepStaticJob(
   staticBack = made.canvas;
   staticBackCtx = made.ctx;
   if (!staticBackCtx) return;
-  const limit = finish ? STATIC_BANDS : job.band + 1;
+  // M5: Auch am Cache-Rand hoechstens zwei Streifen pro Frame, damit kein 4-Streifen-Spike entsteht.
+  const limit = job.band + 1;
   while (job.band < limit && job.band < STATIC_BANDS) {
     paintStaticBand(staticBackCtx, viewW, viewH, game, { x: job.camX, y: job.camY }, dpr, job.band, STATIC_BANDS, options);
     job.band++;
@@ -2202,6 +2483,7 @@ function stepStaticJob(
     staticGame = job.game;
     staticJob = null;
     staticCacheStats.rebuilds++;
+    applyFogToStaticCache(viewW, viewH, game, { x: staticCamX, y: staticCamY }, dpr);
   }
 }
 
@@ -2241,7 +2523,7 @@ export function renderWorld(
     const inside = edge <= STATIC_PAD - 2;
     if (!inside) {
       stepStaticJob(viewW, viewH, game, cam, dpr, key, options, true);
-    } else if (edge > STATIC_PAD * 0.22 || staticJob) {
+    } else if (edge > STATIC_PAD * 0.08 || staticJob) {
       stepStaticJob(viewW, viewH, game, cam, dpr, key, options, false);
     } else {
       staticCacheStats.hits++;
@@ -2269,6 +2551,7 @@ export function renderWorld(
     Math.round(viewH * dpr),
   );
   ctx.restore();
+  drawFogOverlay(ctx, viewW, viewH, ox, oy, dpr);
   worldLayer = "dynamic";
   try {
     renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);
