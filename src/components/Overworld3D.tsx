@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef } from "react";
 import {
   cameraOn,
+  fromIso,
   getViewZoom,
+  iso,
   pickTile,
   renderWorld,
   setGfxQuality,
@@ -16,6 +18,7 @@ export interface Overworld3DProps {
   zoneId?: ZoneId;
   quality: GfxQuality;
   focusTarget?: { x: number; y: number; seq: number } | null;
+  edgeScroll?: boolean;
   onTileClick: (gx: number, gy: number) => void;
   onTileHover?: (tile: { x: number; y: number } | null) => void;
   onQualityAutoDrop?: (next: GfxQuality) => void;
@@ -26,6 +29,7 @@ const Overworld3D = memo(function Overworld3D({
   zoneId = DEFAULT_ZONE_ID,
   quality,
   focusTarget,
+  edgeScroll = true,
   onTileClick,
   onTileHover,
 }: Overworld3DProps) {
@@ -42,6 +46,8 @@ const Overworld3D = memo(function Overworld3D({
   clickRef.current = onTileClick;
   const hoverRef = useRef(onTileHover);
   hoverRef.current = onTileHover;
+  const edgeRef = useRef(edgeScroll);
+  edgeRef.current = edgeScroll;
 
   const camRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const targetCamRef = useRef<{ x: number; y: number } | null>(null);
@@ -90,7 +96,7 @@ const Overworld3D = memo(function Overworld3D({
     if (!ctx) return;
 
     setGfxQuality(qualityRef.current);
-    setViewZoom(1.05);
+    setViewZoom(1.42);
 
     const syncSize = () => {
       const rect = host.getBoundingClientRect();
@@ -181,6 +187,24 @@ const Overworld3D = memo(function Overworld3D({
         }
       }
     };
+
+    // M4A: Rand-Scrollen — Maus nahe am Fensterrand verschiebt die Kamera (rAF, Delta-Zeit)
+    let edgeDX = 0;
+    let edgeDY = 0;
+    const EDGE = 28;
+    const onEdgeMove = (e: PointerEvent) => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      edgeDX = e.clientX <= EDGE ? -1 : e.clientX >= w - EDGE ? 1 : 0;
+      edgeDY = e.clientY <= EDGE ? -1 : e.clientY >= h - EDGE ? 1 : 0;
+    };
+    const onEdgeLeave = () => {
+      edgeDX = 0;
+      edgeDY = 0;
+    };
+    window.addEventListener("pointermove", onEdgeMove, { passive: true });
+    document.documentElement.addEventListener("pointerleave", onEdgeLeave);
+    window.addEventListener("blur", onEdgeLeave);
 
     const onPointerLeave = () => {
       if (!pointerDown) {
@@ -277,6 +301,24 @@ const Overworld3D = memo(function Overworld3D({
         targetCamRef.current = null;
       }
 
+      if (edgeRef.current && (edgeDX !== 0 || edgeDY !== 0) && !pointerDown) {
+        const sp = 620 * dt;
+        camRef.current.x += edgeDX * sp;
+        camRef.current.y += edgeDY * sp;
+        targetCamRef.current = null;
+        const vw = viewRef.current;
+        const g = stateRef.current;
+        const c = fromIso(vw.w / 2, vw.h / 2, camRef.current);
+        const tx = Math.max(0, Math.min(g.w - 1, c.x));
+        const ty = Math.max(0, Math.min(g.h - 1, c.y));
+        if (tx !== c.x || ty !== c.y) {
+          const a = iso(c.x, c.y, camRef.current);
+          const b = iso(tx, ty, camRef.current);
+          camRef.current.x += a.x - b.x;
+          camRef.current.y += a.y - b.y;
+        }
+      }
+
       // Smooth camera target lerp
       const tgt = targetCamRef.current;
       if (tgt) {
@@ -320,6 +362,9 @@ const Overworld3D = memo(function Overworld3D({
       canvas.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("pointermove", onEdgeMove);
+      document.documentElement.removeEventListener("pointerleave", onEdgeLeave);
+      window.removeEventListener("blur", onEdgeLeave);
       delete (window as unknown as Record<string, unknown>).__kronmarkOverworld3d;
     };
   }, []);

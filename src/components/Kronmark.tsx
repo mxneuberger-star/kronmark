@@ -32,6 +32,7 @@ import {
   enactCouncilTech,
   type CouncilTechId,
   explorationStats,
+  explored,
   provinceControl,
   FORGE_COST,
   BRANCH_COST,
@@ -477,6 +478,12 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
     const gold = chest.gold ? `${chest.gold} Gold` : "";
     return `${terrain} ${hover.x},${hover.y} · ${[gold, loot].filter(Boolean).join(" · ") || "Truhe"} · ${march}`;
   }
+  const town = state.towns.find((t) => t.x === hover.x && t.y === hover.y);
+  if (town) return `${terrain} ${hover.x},${hover.y} · ${town.name} · ${march}`;
+  const merch = state.merchants?.find((m) => m.x === hover.x && m.y === hover.y);
+  if (merch) return `${terrain} ${hover.x},${hover.y} · ${merch.name} (-${merch.discountPct}%) · ${march}`;
+  const evSite = state.eventSites?.find((ev) => !ev.visited && ev.x === hover.x && ev.y === hover.y);
+  if (evSite) return `${terrain} ${hover.x},${hover.y} · ${MAP_EVENTS[evSite.eventId]?.title ?? "Weg-Ereignis"} · ${march}`;
   const site = state.sites.find((s) => s.x === hover.x && s.y === hover.y && !s.used);
   if (site) return `${terrain} ${hover.x},${hover.y} · ${site.title} · ${march}`;
   if (state.lord?.alive && state.lord.x === hover.x && state.lord.y === hover.y) {
@@ -609,6 +616,11 @@ export function Kronmark() {
   const [ambientOn, setAmbientOn] = useState(false);
   const [smoothAnim, setSmoothAnim] = useState(true);
   const [showGrid, setShowGridState] = useState(false);
+  const [edgeScroll, setEdgeScroll] = useState(true);
+  const [largeText, setLargeText] = useState(false);
+  useEffect(() => {
+    document.documentElement.classList.toggle("ui-large-text", largeText);
+  }, [largeText]);
   useEffect(() => {
     setShowGrid(showGrid);
   }, [showGrid]);
@@ -1008,6 +1020,8 @@ export function Kronmark() {
       if (saved.combatSfx != null) setCombatSfx(saved.combatSfx);
       if (saved.smoothAnim != null) setSmoothAnim(saved.smoothAnim);
       if ((saved as { showGrid?: boolean }).showGrid != null) setShowGridState(Boolean((saved as { showGrid?: boolean }).showGrid));
+      if ((saved as { edgeScroll?: boolean }).edgeScroll != null) setEdgeScroll(Boolean((saved as { edgeScroll?: boolean }).edgeScroll));
+      if ((saved as { largeText?: boolean }).largeText != null) setLargeText(Boolean((saved as { largeText?: boolean }).largeText));
       if ((saved as { yieldLens?: boolean }).yieldLens != null) {
         const yl = Boolean((saved as { yieldLens?: boolean }).yieldLens);
         setYieldLens(yl);
@@ -1025,14 +1039,14 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid }),
+          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid, edgeScroll, largeText }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [menu, zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid]);
+  }, [menu, zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid, edgeScroll, largeText]);
 
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
@@ -1331,6 +1345,23 @@ export function Kronmark() {
                 zoneId={activeZoneId}
                 quality={gfxQuality}
                 focusTarget={focus3dTarget}
+                edgeScroll={
+                  edgeScroll &&
+                  !introOpen &&
+                  !showMainMenu &&
+                  !showCampaign &&
+                  !showWorldIntel &&
+                  !showHeroSheet &&
+                  !showReliquary &&
+                  !showEco &&
+                  !showTechTree &&
+                  !state.event &&
+                  !state.activeMapEvent &&
+                  !state.activeCrisisEvent &&
+                  !state.offer &&
+                  !state.activeMerchantId &&
+                  !state.lastCombatSummary
+                }
                 onTileHover={(t) => setHover(t)}
                 onQualityAutoDrop={(nextQ) => {
                   setGfxQualityState(nextQ);
@@ -1763,6 +1794,11 @@ export function Kronmark() {
             </div>
           );
         })()}
+        {hover && !reachToast && state.mode === "map" && explored(state, hover.x, hover.y) && (
+          <div data-testid="kronmark-hover-info" className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-gold-dim/70 bg-[#120c0e]/95 px-4 py-1.5 text-sm font-semibold text-parchment shadow-xl">
+            {describeTile(state, hover, path, state.turn)}
+          </div>
+        )}
         {reachToast && state.mode === "map" && (
           <div className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
             {reachToast}
@@ -2018,7 +2054,7 @@ export function Kronmark() {
             onClick={() => setShowMainMenu(false)}
           >
             <div
-              className="frame max-h-[90vh] w-full max-w-md overflow-auto p-5"
+              className="frame max-h-[90vh] w-full max-w-xl overflow-auto p-5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-2">
@@ -2031,7 +2067,7 @@ export function Kronmark() {
                 {(
                   [
                     ["game", "Partie & Slots"],
-                    ["audio", "Ton & UI"],
+                    ["audio", "Optionen"],
                     ["chronicle", "Saat & Chronik"],
                     ["help", "Steuerung"],
                   ] as const
@@ -2242,81 +2278,48 @@ export function Kronmark() {
                 </section>
                 )}
                 {menuTab === "audio" && (
-                <>
-                <section className="grid gap-2 border border-gold-dim/50 p-3">
-                  <p className="font-display text-base text-gold">Ton &amp; Klang</p>
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Soundeffekte</span>
-                    <button
-                      className={`btn btn-tiny ${soundOn ? "btn-primary" : ""}`}
-                      onClick={() => {
-                        setSoundOn((v) => !v);
-                      }}
-                    >
-                      {soundOn ? "An" : "Aus"}
+                <div className="km-options grid gap-4">
+                <section className="km-opt-section grid gap-3 border border-gold-dim/50 p-4">
+                  <h3 className="km-opt-head font-display text-xl text-gold">1 · Steuerung &amp; Kamera</h3>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Rand-Scrollen (Edge-Scroll)<small className="block text-sm text-muted">Maus an den Bildschirmrand bewegt die Weltkarte</small></span>
+                    <button data-testid="opt-edge-scroll" className={`btn ${edgeScroll ? "btn-primary" : ""}`} onClick={() => setEdgeScroll((v) => !v)}>
+                      {edgeScroll ? "An" : "Aus"}
                     </button>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Dark-Ambient (Welt / Blutmond / Kampf)</span>
-                    <button
-                      className={`btn btn-tiny ${ambientOn ? "btn-primary" : ""}`}
-                      onClick={() => setAmbientOn((v) => !v)}
-                    >
-                      {ambientOn ? "An" : "Aus"}
-                    </button>
-                  </div>
-                  <label className="flex items-center justify-between gap-3">
-                    <span>Lautstärke ({Math.round(volume * 100)}%)</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={volume}
-                      onChange={(e) => setVolume(Number(e.target.value))}
-                    />
-                  </label>
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Oberflächen- &amp; Weltklänge</span>
-                    <button
-                      className={`btn btn-tiny ${uiSfx ? "btn-primary" : ""}`}
-                      onClick={() => {
-                        setUiSfx((v) => !v);
-                      }}
-                    >
-                      {uiSfx ? "An" : "Aus"}
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Kampf- &amp; Zauberklänge</span>
-                    <button
-                      className={`btn btn-tiny ${combatSfx ? "btn-primary" : ""}`}
-                      onClick={() => {
-                        setCombatSfx((v) => !v);
-                      }}
-                    >
-                      {combatSfx ? "An" : "Aus"}
-                    </button>
-                  </div>
-                </section>
-                <section className="grid gap-2 border border-gold-dim/50 p-3">
-                  <p className="font-display text-base text-gold">Benutzeroberfläche</p>
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Vollbildmodus</span>
-                    <button className={`btn btn-tiny ${isFullscreen ? "btn-primary" : ""}`} onClick={toggleFullscreen}>
-                      {isFullscreen ? "Vollbild aus" : "Vollbild an"}
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-3">
                     <span>Fließende Kamera</span>
-                    <button className={`btn btn-tiny ${smoothAnim ? "btn-primary" : ""}`} onClick={() => setSmoothAnim((v) => !v)}>
+                    <button className={`btn ${smoothAnim ? "btn-primary" : ""}`} onClick={() => setSmoothAnim((v) => !v)}>
                       {smoothAnim ? "An" : "Aus"}
                     </button>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+                </section>
+                <section className="km-opt-section grid gap-3 border border-gold-dim/50 p-4">
+                  <h3 className="km-opt-head font-display text-xl text-gold">2 · Grafik &amp; Lesbarkeit</h3>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Große Schrift</span>
+                    <button data-testid="opt-large-text" className={`btn ${largeText ? "btn-primary" : ""}`} onClick={() => setLargeText((v) => !v)}>
+                      {largeText ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
                     <span>Raster anzeigen</span>
-                    <button data-testid="opt-show-grid" className={`btn btn-tiny ${showGrid ? "btn-primary" : ""}`} onClick={() => setShowGridState((v) => !v)}>
+                    <button data-testid="opt-show-grid" className={`btn ${showGrid ? "btn-primary" : ""}`} onClick={() => setShowGridState((v) => !v)}>
                       {showGrid ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Grafik-Qualität</span>
+                    <div className="flex gap-1.5" data-testid="opt-gfx-quality">
+                      {([["low", "Leicht"], ["medium", "Mittel"], ["high", "Hoch"]] as const).map(([p, lbl]) => (
+                        <button key={p} className={`btn ${gfxPreset === p ? "btn-primary" : ""}`} onClick={() => setGfxPreset(p)}>{lbl}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Vollbildmodus</span>
+                    <button className={`btn ${isFullscreen ? "btn-primary" : ""}`} onClick={toggleFullscreen}>
+                      {isFullscreen ? "Vollbild aus" : "Vollbild an"}
                     </button>
                   </div>
                   <label className="flex items-center justify-between gap-3">
@@ -2332,7 +2335,38 @@ export function Kronmark() {
                     <input type="range" min={220} max={460} step={10} value={sidebarWidth} onChange={(e) => setSidebarWidth(Number(e.target.value))} />
                   </label>
                 </section>
-                </>
+                <section className="km-opt-section grid gap-3 border border-gold-dim/50 p-4">
+                  <h3 className="km-opt-head font-display text-xl text-gold">3 · Ton &amp; Musik</h3>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Soundeffekte</span>
+                    <button className={`btn ${soundOn ? "btn-primary" : ""}`} onClick={() => setSoundOn((v) => !v)}>
+                      {soundOn ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Lo-Fi-Ambient (Welt / Blutmond / Kampf)</span>
+                    <button className={`btn ${ambientOn ? "btn-primary" : ""}`} onClick={() => setAmbientOn((v) => !v)}>
+                      {ambientOn ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Lautstärke ({Math.round(volume * 100)}%)</span>
+                    <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
+                  </label>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Oberflächen- &amp; Weltklänge</span>
+                    <button className={`btn ${uiSfx ? "btn-primary" : ""}`} onClick={() => setUiSfx((v) => !v)}>
+                      {uiSfx ? "An" : "Aus"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Kampf- &amp; Zauberklänge</span>
+                    <button className={`btn ${combatSfx ? "btn-primary" : ""}`} onClick={() => setCombatSfx((v) => !v)}>
+                      {combatSfx ? "An" : "Aus"}
+                    </button>
+                  </div>
+                </section>
+                </div>
                 )}
                 {menuTab === "chronicle" && (
                 <>
@@ -2449,6 +2483,8 @@ export function Kronmark() {
                       setCombatSfx(true);
                       setSmoothAnim(true);
                       setShowGridState(false);
+                      setEdgeScroll(true);
+                      setLargeText(false);
                     }}
                   >
                     Standard wiederherstellen

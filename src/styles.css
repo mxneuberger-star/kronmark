@@ -54,7 +54,6 @@
   color: var(--color-parchment);
   border: 1px solid #7d2528;
   border-radius: 4px;
-  backdrop-filter: blur(8px);
   box-shadow:
     0 22px 60px rgba(0, 0, 0, 0.82),
     inset 0 1px 0 rgba(56, 189, 248, 0.16),
@@ -467,4 +466,67 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .km-crisis-embers, .km-crisis-seal { animation: none !important; }
+}
+
+/* M4A: Optionsmenue — groessere, klar getrennte Bereiche */
+.km-options { font-size: 1.05rem; }
+.km-opt-section { background: rgba(10, 7, 9, 0.55); border-radius: 4px; }
+.km-opt-head { border-bottom: 1px solid rgba(212, 162, 76, 0.35); padding-bottom: 0.35rem; letter-spacing: 0.02em; }
+.ui-large-text { font-size: 118%; }
+.ui-large-text .km-options { font-size: 1.2rem; }
+
+/* Warm Medieval Carved Stone / Antique Gold / Parchment Overworld HUD (no backdrop-filter) */
+.km-medieval-bar {
+  background: linear-gradient(180deg, #2b231b 0%, #1d1712 52%, #14100c 100%);
+  border-bottom: 2px solid #9f7c3c;
+  box-shadow:
+    inset 0 1px 0 rgba(245, 217, 146, 0.32),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85),
+    0 6px 22px rgba(0, 0, 0, 0.72);
+}
+
+.km-medieval-panel {
+  background: linear-gradient(180deg, #282018 0%, #1a140f 65%, #120e0a 100%);
+  border: 1.5px solid #a88340;
+  box-shadow:
+    inset 0 1px 0 rgba(246, 220, 152, 0.34),
+    inset 0 0 0 2px rgba(18, 13, 9, 0.82),
+    inset 0 0 0 3px rgba(145, 110, 52, 0.28),
+    0 10px 28px rgba(0, 0, 0, 0.78);
+}
+
+.km-medieval-inset {
+  background: linear-gradient(180deg, #16110d 0%, #0f0b08 100%);
+  border: 1px solid rgba(168, 131, 64, 0.45);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.72);
+}
+
+.km-medallion {
+  background: radial-gradient(circle at 35% 28%, #3c2f21 0%, #1d1610 72%, #100c08 100%);
+  border: 1.5px solid #b88f46;
+  box-shadow:
+    inset 0 1px 1px rgba(250, 226, 160, 0.4),
+    0 2px 6px rgba(0, 0, 0, 0.65);
+}
+
+.km-medieval-btn {
+  background: linear-gradient(180deg, #32271d 0%, #1f1812 100%);
+  border: 1px solid rgba(176, 138, 68, 0.5);
+  box-shadow: inset 0 1px 0 rgba(245, 217, 146, 0.22);
+}
+.km-medieval-btn:hover {
+  background: linear-gradient(180deg, #433425 0%, #2a2017 100%);
+  border-color: #d6ae5e;
+}
+
+.km-endturn-btn {
+  background: linear-gradient(180deg, #9a2a24 0%, #731815 55%, #4f0e0d 100%);
+  border: 1.5px solid #d4a852;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 222, 164, 0.45),
+    inset 0 0 0 2px rgba(48, 8, 8, 0.6),
+    0 8px 24px rgba(0, 0, 0, 0.72);
+}
+.km-endturn-btn:hover {
+  filter: brightness(1.1);
 }

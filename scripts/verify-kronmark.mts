@@ -13060,18 +13060,71 @@ function makeCombatFixture(
   draw.setShowGrid(false);
   const overworldGated =
     (drawSrc.match(/if \(showGrid\) \{/g) ?? []).length >= 3 &&
-    drawSrc.includes("groundClip(g, px, py, cw, ch)") &&
+    drawSrc.includes("groundClip(ctx, px, py, tw(), th())") &&
     drawSrc.includes("ctx.ellipse(hcx, hcy, tw() * 0.3, th() * 0.3");
   const battleGated = battleSrc.includes("const gridOn = getShowGrid();") && battleSrc.includes("ctx.ellipse(mx, my, erx * 1.25, ery * 1.25");
   const optionWired =
     uiSrc.includes('data-testid="opt-show-grid"') &&
     uiSrc.includes("Raster anzeigen") &&
     uiSrc.includes("const [showGrid, setShowGridState] = useState(false)") &&
-    uiSrc.includes("sidebarWidth, showGrid })");
+    uiSrc.includes("sidebarWidth, showGrid, edgeScroll, largeText })");
   check(
     "M3C.1 Raster standardmaessig aus (Overworld + Kampf), Option 'Raster anzeigen' vorhanden & in kronmark-ui gespeichert",
     defaultOff && togglesOn && draw.getShowGrid() === false && overworldGated && battleGated && optionWired,
     JSON.stringify({ defaultOff, togglesOn, overworldGated, battleGated, optionWired }),
+  );
+}
+
+
+// ── Phase 2 M4A: Overworld-Redesign, Rand-Scrollen, Optionsmenue ──
+{
+  const { readdirSync, statSync } = await import("node:fs");
+  const srcFiles: string[] = [];
+  const walk = (d: string) => {
+    for (const f of readdirSync(d)) {
+      const p = join(d, f);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(css|tsx?|scss)$/.test(f)) srcFiles.push(p);
+    }
+  };
+  walk(join(process.cwd(), "src"));
+  const blurHits = srcFiles.filter((p) => /backdrop-filter\s*:\s*blur|backdrop-blur/.test(readFileSync(p, "utf8")));
+  const uiSrc = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const owSrc = readFileSync(join(process.cwd(), "src/components/Overworld3D.tsx"), "utf8");
+  const drawSrc = readFileSync(join(process.cwd(), "src/game/draw.ts"), "utf8");
+  const cssSrc = readFileSync(join(process.cwd(), "src/styles.css"), "utf8");
+  const persisted =
+    uiSrc.includes("const [edgeScroll, setEdgeScroll] = useState(true)") &&
+    uiSrc.includes("const [largeText, setLargeText] = useState(false)") &&
+    uiSrc.includes("showGrid, edgeScroll, largeText })") &&
+    uiSrc.includes("setEdgeScroll(Boolean((saved as { edgeScroll?: boolean }).edgeScroll))") &&
+    uiSrc.includes("setLargeText(Boolean((saved as { largeText?: boolean }).largeText))") &&
+    uiSrc.includes("setEdgeScroll(true);") &&
+    uiSrc.includes("setLargeText(false);");
+  const sections =
+    uiSrc.includes('data-testid="opt-edge-scroll"') &&
+    uiSrc.includes('data-testid="opt-large-text"') &&
+    uiSrc.includes("Steuerung &amp; Kamera") &&
+    uiSrc.includes("Grafik &amp; Lesbarkeit") &&
+    uiSrc.includes("Ton &amp; Musik") &&
+    cssSrc.includes(".ui-large-text") &&
+    uiSrc.includes('classList.toggle("ui-large-text", largeText)');
+  const edgeCam =
+    owSrc.includes("edgeScroll?: boolean") &&
+    owSrc.includes("const EDGE = 28;") &&
+    owSrc.includes('window.addEventListener("pointermove", onEdgeMove') &&
+    owSrc.includes('document.documentElement.addEventListener("pointerleave", onEdgeLeave)');
+  const noLabels = !drawSrc.includes("yieldBadge(") && !drawSrc.includes("nameplate(") && !drawSrc.includes("deferredLabels");
+  const continuousGround = drawSrc.includes("createPattern(g ? c : img, \"repeat\")") && !drawSrc.includes("grass2.png") && !drawSrc.includes("if (reach.has(key)) {\n          ctx.fillStyle");
+  check(
+    "M4A.1 edgeScroll & largeText Optionen vorhanden, in kronmark-ui gespeichert & per Standard zurueckgesetzt; 0 backdrop-filter: blur in src/",
+    blurHits.length === 0 && persisted && sections,
+    JSON.stringify({ blurHits, persisted, sections }),
+  );
+  check(
+    "M4A.2 Rand-Scroll-Kamera (28 px Randzone) verdrahtet; keine Dauer-Textlabels; durchgehender Boden ohne Kachel-Schachbrett",
+    edgeCam && noLabels && continuousGround,
+    JSON.stringify({ edgeCam, noLabels, continuousGround }),
   );
 }
 

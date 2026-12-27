@@ -116,7 +116,7 @@ export const OverworldHud = memo(function OverworldHud({
       {/* ANCHOR 1: Slim 44px Top Bar */}
       <header
         data-hud-anchor="top"
-        className="pointer-events-auto fixed inset-x-0 top-0 flex h-11 items-center justify-between border-b border-gold/25 bg-[#090d16]/95 px-3.5 text-xs text-parchment shadow-[0_6px_24px_rgba(0,0,0,0.55)]"
+        className="km-medieval-bar pointer-events-auto fixed inset-x-0 top-0 flex h-12 items-center justify-between px-4 text-xs text-parchment"
       >
         {/* Left: Realm & Date + Weather SVG */}
         <div className="flex items-center gap-3">
@@ -127,7 +127,7 @@ export const OverworldHud = memo(function OverworldHud({
           <span className="h-3.5 w-px bg-gold/25" aria-hidden />
           <div className="flex items-center gap-2 text-[11px] font-medium text-parchment/85">
             <span>Monat {cal.month} · Woche {cal.week} · Tag {cal.day}</span>
-            <span className="inline-flex items-center gap-1 rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-parchment/80" title={season.name}>
+            <span className="km-medieval-inset inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] text-amber-100/90" title={season.name}>
               <SeasonIcon className="size-3 text-gold" aria-hidden />
               <span>{season.name}</span>
             </span>
@@ -143,9 +143,24 @@ export const OverworldHud = memo(function OverworldHud({
               <li
                 key={key}
                 title={RES_LABEL[key]}
-                className="flex items-center gap-1.5 rounded border border-white/8 bg-white/[0.03] px-2 py-1 text-[11px] font-medium tabular-nums"
+                className="km-medieval-inset flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-[11px] font-semibold tabular-nums"
               >
-                <Icon className="size-3.5 text-gold" aria-hidden />
+                <span className="km-medallion flex h-6 w-6 items-center justify-center rounded-full">
+                  <Icon
+                    className={
+                      key === "gold"
+                        ? "size-3.5 text-amber-300"
+                        : key === "wood"
+                          ? "size-3.5 text-amber-500"
+                          : key === "ore"
+                            ? "size-3.5 text-stone-300"
+                            : key === "crystal"
+                              ? "size-3.5 text-purple-300"
+                              : "size-3.5 text-emerald-300"
+                    }
+                    aria-hidden
+                  />
+                </span>
                 <span className="text-parchment">{player.resources[key]}</span>
                 {inc !== 0 && (
                   <span className={inc > 0 ? "text-[10px] text-amber-300/90" : "text-[10px] text-rose-400"}>
@@ -163,7 +178,7 @@ export const OverworldHud = memo(function OverworldHud({
             data-zone-switcher="overworld"
             role="group"
             aria-label="Sektor-Auswahl"
-            className="flex items-center gap-0.5 rounded border border-gold/30 bg-[#0d1422]/90 p-0.5"
+            className="km-medieval-inset flex items-center gap-0.5 rounded p-0.5"
           >
             {ZONES.map((z) => {
               const active = z.id === zoneId;
@@ -177,7 +192,7 @@ export const OverworldHud = memo(function OverworldHud({
                   title={z.name}
                   className={
                     active
-                      ? "rounded bg-gold/20 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-gold ring-1 ring-gold/55 transition"
+                      ? "rounded bg-amber-600/30 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200 ring-1 ring-amber-400/60 transition"
                       : "rounded px-2 py-0.5 text-[10px] font-medium text-parchment/70 transition hover:bg-white/6 hover:text-parchment"
                   }
                 >
@@ -191,7 +206,7 @@ export const OverworldHud = memo(function OverworldHud({
             type="button"
             onClick={onCenterHero}
             title="Kamera auf Held zentrieren"
-            className="flex h-7 w-7 items-center justify-center rounded border border-white/12 bg-white/[0.04] text-parchment/85 transition hover:border-gold/60 hover:text-gold"
+            className="km-medieval-btn flex h-7 w-7 items-center justify-center rounded text-parchment/90 transition hover:text-amber-200"
           >
             <Crosshair className="size-3.5" aria-hidden />
           </button>
@@ -199,7 +214,7 @@ export const OverworldHud = memo(function OverworldHud({
             type="button"
             onClick={onToggleFullscreen}
             title={isFullscreen ? "Fenstermodus" : "Vollbild"}
-            className="flex h-7 w-7 items-center justify-center rounded border border-white/12 bg-white/[0.04] text-parchment/85 transition hover:border-gold/60 hover:text-gold"
+            className="km-medieval-btn flex h-7 w-7 items-center justify-center rounded text-parchment/90 transition hover:text-amber-200"
           >
             {isFullscreen ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
           </button>
@@ -207,7 +222,7 @@ export const OverworldHud = memo(function OverworldHud({
             type="button"
             onClick={onOpenMainMenu}
             title="Hauptmenü (Esc)"
-            className="flex h-7 items-center gap-1.5 rounded border border-gold/45 bg-gold/10 px-2.5 text-[11px] font-semibold text-gold transition hover:bg-gold/20"
+            className="km-medieval-btn flex h-7 items-center gap-1.5 rounded px-2.5 text-[11px] font-semibold text-amber-200 transition"
           >
             <Menu className="size-3.5" aria-hidden />
             <span>Menü</span>
@@ -221,7 +236,7 @@ export const OverworldHud = memo(function OverworldHud({
         data-hud-anchor="bottom-left"
         className="pointer-events-auto fixed bottom-3 left-3 flex items-end gap-2.5"
       >
-        <div className="w-[258px] rounded-md border border-gold/35 bg-[#090d16]/95 p-2.5 text-parchment shadow-[0_10px_30px_rgba(0,0,0,0.7)]">
+        <div className="km-medieval-panel w-[268px] rounded-md p-2.5 text-parchment">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -230,7 +245,7 @@ export const OverworldHud = memo(function OverworldHud({
               title="Heldenbogen, Talente & Ausrüstung (H)"
               className="group flex min-w-0 flex-1 items-center gap-2 rounded border border-transparent p-0.5 text-left transition hover:border-gold/45 hover:bg-gold/10"
             >
-              <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded border border-gold/45 bg-black/65 text-gold group-hover:border-gold">
+              <span className="km-medallion relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-amber-200 group-hover:border-amber-300">
                 <User className="size-4" aria-hidden />
                 {unspentHeroPoints > 0 && (
                   <span
@@ -246,15 +261,15 @@ export const OverworldHud = memo(function OverworldHud({
                 <p className="text-[10px] tracking-wider text-gold/85 uppercase">Stufe {hero.level} · Heldenbogen [H]</p>
               </div>
             </button>
-            <div className="shrink-0 rounded border border-sky-400/35 bg-sky-950/50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-sky-200">
+            <div className="km-medieval-inset shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-200">
               {hero.mp}/{hero.maxMp} MP
             </div>
           </div>
 
           {/* MP Bar */}
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="km-medieval-inset mt-2 h-2 w-full overflow-hidden rounded-full">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-sky-500 to-amber-300 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-amber-700 via-amber-400 to-yellow-200 transition-all duration-300"
               style={{ width: String(mpPct) + "%" }}
             />
           </div>
@@ -272,7 +287,7 @@ export const OverworldHud = memo(function OverworldHud({
                     "flex items-center justify-center gap-1 rounded border px-1.5 py-1 text-[10px] font-medium transition " +
                     (active
                       ? "border-gold/75 bg-gold/20 text-gold"
-                      : "border-white/10 bg-white/[0.03] text-parchment/70 hover:border-white/25 hover:text-parchment")
+                      : "border-amber-900/50 bg-[#15100c] text-parchment/75 hover:border-amber-500/55 hover:text-amber-100")
                   }
                 >
                   <Icon className="size-3 shrink-0" aria-hidden />
@@ -291,7 +306,7 @@ export const OverworldHud = memo(function OverworldHud({
         data-hud-anchor="bottom-right"
         className="pointer-events-auto fixed right-3 bottom-3 flex items-center gap-2"
       >
-        <div className="flex items-center gap-1 rounded-md border border-gold/30 bg-[#090d16]/95 p-1 shadow-[0_10px_30px_rgba(0,0,0,0.7)]">
+        <div className="km-medieval-panel flex items-center gap-1 rounded-md p-1.5">
           {navButtons.map(({ id, label, Icon, badge, pendingAct, onClick }) => (
             <button
               key={id}
@@ -322,7 +337,7 @@ export const OverworldHud = memo(function OverworldHud({
         <button
           type="button"
           onClick={onEndTurn}
-          className="flex h-12 items-center gap-2 rounded-md border border-amber-300/60 bg-gradient-to-b from-[#9e222f] to-[#68121d] px-4 text-xs font-bold tracking-wider text-parchment uppercase shadow-[0_10px_28px_rgba(120,16,28,0.55)] transition hover:brightness-110 active:scale-[0.98]"
+          className="km-endturn-btn flex h-12 items-center gap-2 rounded-md px-4 font-serif text-xs font-bold tracking-wider text-amber-100 uppercase transition active:scale-[0.98]"
         >
           <span>Zug beenden</span>
           <ArrowRight className="size-4 text-amber-200" aria-hidden />
