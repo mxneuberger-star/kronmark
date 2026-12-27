@@ -958,6 +958,11 @@ export function Kronmark() {
 
   const reach = useMemo(() => reachable(state), [state]);
   const reachSet = useMemo(() => new Set(reach.keys()), [reach]);
+  // Krisen-Vorschau einmal pro State statt 3x pro Render (jede Vorschau simuliert resolveCrisisEvent auf einer Kopie)
+  const crisisPreviews = useMemo(
+    () => (state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] ? [0, 1, 2].map((ci) => crisisEventPreview(state, ci)) : null),
+    [state],
+  );
   const path: PathNode[] = useMemo(() => {
     if (!hover || state.mode !== "map") return NO_PATH;
     return findPath(state, hover.x, hover.y) ?? NO_PATH;
@@ -1135,6 +1140,27 @@ export function Kronmark() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Entscheidungs-Overlays (Krise / Karten-Event) sind modal: Karten-Hotkeys (Enter = Tagesende, Pfeile, Tab) blockieren, 1–3 wählt die Krisen-Option
+      const stK = stateRef.current;
+      if (stK.mode === "map" && stK.winner == null && (stK.activeCrisisEvent || stK.activeMapEvent)) {
+        const tagK = document.activeElement?.tagName;
+        if (tagK !== "INPUT" && tagK !== "TEXTAREA") {
+          const pick = e.key === "1" ? 0 : e.key === "2" ? 1 : e.key === "3" ? 2 : -1;
+          if (pick >= 0 && stK.activeCrisisEvent && !e.repeat) {
+            e.preventDefault();
+            const pvK = crisisEventPreview(stK, pick);
+            if (pvK && pvK.allowed) {
+              sfx(pick === 0 ? "warhorn" : "altar");
+              dispatch({ type: "resolveCrisisEvent", choice: pick });
+            }
+            return;
+          }
+          if (e.key === "Enter" || e.key === " " || e.key === "Tab" || e.key.startsWith("Arrow")) {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
       if (e.key === "Escape") {
         const m = modalStackRef.current;
         if (m.introOpen) {
@@ -2510,51 +2536,112 @@ export function Kronmark() {
             <p className="mt-1.5 text-xs leading-relaxed text-parchment">{aetherWhisper}</p>
           </div>
         )}
-        {state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/85 p-4">
-            <div className="frame w-full max-w-xl border border-amber-500/70 bg-[#100a0c] p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-400">
-                {CRISIS_EVENTS[state.activeCrisisEvent].tagline} · TAG {state.day}
-              </p>
-              <h2 className="mt-1 font-display text-2xl text-parchment">
-                {CRISIS_EVENTS[state.activeCrisisEvent].title}
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
-                {CRISIS_EVENTS[state.activeCrisisEvent].text}
-              </p>
-              <div className="mt-4 grid gap-2.5">
-                {CRISIS_EVENTS[state.activeCrisisEvent].choices.map((ch, idx) => {
-                  const pv = crisisEventPreview(state, idx);
-                  const blocked = pv != null && !pv.allowed;
-                  return (
-                    <button
-                      key={idx}
-                      disabled={blocked}
-                      className="btn flex flex-col items-start gap-1 text-left"
-                      onClick={() => {
-                        sfx(idx === 0 ? "warhorn" : "altar");
-                        dispatch({ type: "resolveCrisisEvent", choice: idx });
-                      }}
-                    >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <span className="font-display text-sm text-parchment">{ch.label}</span>
-                        {pv && pv.goldCost > 0 && (
-                          <span className="text-xs font-semibold text-gold">−{pv.goldCost}G</span>
-                        )}
-                      </div>
-                      <span className="text-xs text-amber-300/90">{ch.hint}</span>
-                      {pv && (
-                        <span className="text-[11px] text-muted">
-                          Vorschau: {pv.summaryDe}
+        {state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] && (() => {
+          const ce = CRISIS_EVENTS[state.activeCrisisEvent];
+          const purse = state.players[state.turn].resources.gold;
+          const calderCount = state.lord?.alive ? state.lord.army.reduce((acc, st) => acc + st.count, 0) : 0;
+          const sign = (n: number) => (n > 0 ? "+" + n : String(n));
+          return (
+            <div
+              className="km-crisis-backdrop absolute inset-0 z-40 flex items-center justify-center p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="km-crisis-title"
+            >
+              <div className="km-crisis-frame relative w-full max-w-2xl overflow-hidden p-5 sm:p-6">
+                <div className="km-crisis-embers" aria-hidden="true" />
+                <div className="km-crisis-rule" aria-hidden="true" />
+                <div className="relative flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="km-crisis-tag">
+                      Krise · {ce.tagline} · Tag {state.day}
+                    </p>
+                    <h2 id="km-crisis-title" className="km-crisis-title mt-1 font-display text-2xl text-parchment sm:text-3xl">
+                      {ce.title}
+                    </h2>
+                  </div>
+                  <div className="km-crisis-seal shrink-0" aria-hidden="true">
+                    <Skull size={22} strokeWidth={1.6} />
+                  </div>
+                </div>
+                <p className="relative mt-3 text-sm leading-relaxed text-[#cbbda7]">{ce.text}</p>
+                <div className="relative mt-3 flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em]">
+                  <span className="km-crisis-stat">
+                    <Coins size={12} /> Kriegskasse {purse} G
+                  </span>
+                  {calderCount > 0 && (
+                    <span className="km-crisis-stat km-crisis-stat-foe">
+                      <Swords size={12} /> {state.lord?.name ?? "Calder"}: {calderCount} Mann
+                    </span>
+                  )}
+                  <span className="ml-auto text-muted">Tasten 1–3 · Kein Zurück</span>
+                </div>
+                <div className="relative mt-4 grid gap-2.5">
+                  {ce.choices.map((ch, idx) => {
+                    const pv = crisisPreviews?.[idx] ?? null;
+                    const blocked = pv != null && !pv.allowed;
+                    const shortfall = pv != null && pv.goldCost > purse ? pv.goldCost - purse : 0;
+                    const chips: { label: string; tone: "good" | "bad" | "gold" }[] = [];
+                    if (pv && pv.allowed) {
+                      if (pv.goldDelta !== 0) chips.push({ label: sign(pv.goldDelta) + " G", tone: pv.goldDelta > 0 ? "gold" : "bad" });
+                      if (pv.armyCountDelta !== 0) chips.push({ label: sign(pv.armyCountDelta) + " Truppen", tone: pv.armyCountDelta > 0 ? "good" : "bad" });
+                      if (pv.calderArmyDelta !== 0) chips.push({ label: "Calder " + sign(pv.calderArmyDelta), tone: pv.calderArmyDelta < 0 ? "good" : "bad" });
+                      if (pv.attackDelta !== 0) chips.push({ label: sign(pv.attackDelta) + " Ang", tone: pv.attackDelta > 0 ? "good" : "bad" });
+                      if (pv.defenseDelta !== 0) chips.push({ label: sign(pv.defenseDelta) + " Vert", tone: pv.defenseDelta > 0 ? "good" : "bad" });
+                      if (pv.mpDelta !== 0) chips.push({ label: sign(pv.mpDelta) + " MP", tone: pv.mpDelta > 0 ? "good" : "bad" });
+                      if (pv.manaDelta !== 0) chips.push({ label: sign(pv.manaDelta) + " Mana", tone: pv.manaDelta > 0 ? "good" : "bad" });
+                      if (pv.xpDelta !== 0) chips.push({ label: sign(pv.xpDelta) + " EP", tone: pv.xpDelta > 0 ? "good" : "bad" });
+                    }
+                    return (
+                      <button
+                        key={idx}
+                        disabled={blocked}
+                        aria-keyshortcuts={String(idx + 1)}
+                        className={"km-crisis-choice group flex items-stretch gap-3 text-left" + (blocked ? " km-crisis-choice-locked" : "")}
+                        style={{ animationDelay: 80 + idx * 70 + "ms" }}
+                        onClick={() => {
+                          sfx(idx === 0 ? "warhorn" : "altar");
+                          dispatch({ type: "resolveCrisisEvent", choice: idx });
+                        }}
+                      >
+                        <span className="km-crisis-key" aria-hidden="true">{idx + 1}</span>
+                        <span className="flex min-w-0 flex-1 flex-col gap-1">
+                          <span className="flex w-full items-center justify-between gap-2">
+                            <span className="font-display text-sm text-parchment sm:text-base">{ch.label}</span>
+                            {pv && pv.goldCost > 0 && (
+                              <span className={"shrink-0 text-xs font-semibold " + (shortfall > 0 ? "text-[#ff5a4e]" : "text-gold")}>
+                                −{pv.goldCost} G
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-xs text-amber-300/90">{ch.hint}</span>
+                          {chips.length > 0 && (
+                            <span className="mt-0.5 flex flex-wrap gap-1.5">
+                              {chips.map((c, ci) => (
+                                <span key={ci} className={"km-crisis-chip km-crisis-chip-" + c.tone}>{c.label}</span>
+                              ))}
+                            </span>
+                          )}
+                          {pv && pv.allowed && pv.goldDelta !== 0 && (
+                            <span className="text-[10px] uppercase tracking-[0.16em] text-muted">
+                              Kasse danach: {purse + pv.goldDelta} G
+                            </span>
+                          )}
+                          {blocked && (
+                            <span className="km-crisis-lock text-[11px]">
+                              Gesperrt: {pv?.reasonDe ?? "Nicht möglich"}
+                              {shortfall > 0 ? " · es fehlen " + shortfall + " G" : ""}
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
         {state.activeMapEvent && MAP_EVENTS[state.activeMapEvent] && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
             <div className="frame w-full max-w-lg p-5">
