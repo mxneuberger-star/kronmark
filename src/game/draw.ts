@@ -1825,16 +1825,17 @@ function renderWorldLayers(
 
             const knightImg = sheet(i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp");
             const look = pl.hero.look;
+            const clampedLift = Math.min(1.8, Math.max(0, pose.lift * zoom));
             if (knightImg) {
-              if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot - pose.lift * zoom, th() * 1.72, desiredFacing, isMoving);
+              if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot - clampedLift, th() * 1.72, desiredFacing, isMoving);
               blit(ctx, knightImg, hcx, hfoot, th() * 2.25, {
                 flipX: desiredFacing,
                 noShadow: true,
-                stepLift: pose.lift * zoom,
+                stepLift: clampedLift,
                 lean: desiredFacing * pose.lean,
                 breath: pose.breath,
               });
-              if (look) drawHeroLookFront(ctx, look, hcx, hfoot - pose.lift * zoom, th() * 1.72);
+              if (look) drawHeroLookFront(ctx, look, hcx, hfoot - clampedLift, th() * 1.72);
             } else {
               preloadAllSpriteSheets();
               if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot, th() * 1.48, desiredFacing, isMoving);

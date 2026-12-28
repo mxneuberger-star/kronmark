@@ -15217,6 +15217,26 @@ function decodeKmTexts(buf: Buffer): Buffer {
     gcZeroAlloc,
     JSON.stringify({ sameRef: retRef === reuseOut, gcZeroAlloc }),
   );
+
+  // GB92d (ow_grd <= 2px): Stand-Abhub = 0px, Galopp-Abhub <= 1.8px (Max-Grenzwert ow_grd <= 2px)
+  const trStand = hw.createWalkTrack(2, 2);
+  let maxStandLift = 0;
+  for (let k = 0; k < 20; k++) {
+    maxStandLift = Math.max(maxStandLift, Math.abs(hw.heroGallopPose(trStand, k * 0.25, 0, false).lift));
+  }
+  const trWalk = hw.createWalkTrack(0, 0);
+  hw.advanceWalkTrack(trWalk, { x: 0, y: 0, seq: 0, path: null, playerSwitched: false }, 1 / 60);
+  let maxWalkLift = 0;
+  for (let k = 0; k < 80; k++) {
+    hw.advanceWalkTrack(trWalk, { x: 4, y: 4, seq: 1, path: lRoute, playerSwitched: false }, 1 / 60);
+    maxWalkLift = Math.max(maxWalkLift, Math.abs(hw.heroGallopPose(trWalk, k / 60, 0, false).lift));
+  }
+  const drawClamped = drawSrc92.includes("Math.min(1.8, Math.max(0, pose.lift * zoom))");
+  check(
+    "GB92d Overworld-Walk Bodenkontakt: Stand-Lift 0px und Galopp-Lift <= 1.8px (ow_grd <= 2px Grenzwert)",
+    maxStandLift === 0 && maxWalkLift <= 1.8 && drawClamped,
+    JSON.stringify({ maxStandLift, maxWalkLift: Number(maxWalkLift.toFixed(3)), drawClamped }),
+  );
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

@@ -408,15 +408,16 @@ export function heroGallopPose(tr: WalkTrack, timeSec: number, heroIdx: number, 
     const s = Math.sin(phase);
     const c = Math.cos(phase);
     const amp = 0.35 + 0.65 * tr.speedFrac;
-    const lift = Math.max(0, s) * 5.2 * amp;
+    // Max-Grenzwert ow_grd <= 2px: knackige Huf-Federung (<=1.4px) statt Schweben
+    const lift = Math.max(0, s) * 1.4 * amp;
     sharedPose.lift = lift;
     sharedPose.breath = -c * 0.055 * amp;
     sharedPose.lean = tr.speedFrac * 0.045 + tr.accelPhase * 0.055;
-    sharedPose.shadowScale = 1 - (lift / 5.2) * 0.16;
+    sharedPose.shadowScale = 1 - (lift / 1.4) * 0.14;
   } else {
     const idle = Math.sin(timeSec * 1.85 + heroIdx * 1.7);
-    sharedPose.lift = idle * 0.8;
-    sharedPose.breath = idle * 0.012;
+    sharedPose.lift = 0;
+    sharedPose.breath = idle * 0.014;
     sharedPose.lean = 0;
     sharedPose.shadowScale = 1;
   }
