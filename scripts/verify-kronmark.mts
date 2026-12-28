@@ -157,6 +157,7 @@ import {
   spendWarChest,
   MAP_EVENTS,
   PLAYABLE_FACTIONS,
+  PLAYABLE_FACTION_IDS,
   HERO_ORIGINS,
   HERO_CLASSES,
   SLOT_IDS,
@@ -14664,6 +14665,53 @@ function decodeKmTexts(buf: Buffer): Buffer {
     "GB91 Fog-Overlay: erkundeter, nicht sichtbarer Boden bleibt Schleier (0.42) statt deckendem schwarzem Diagonalstreifen nach dem Heldenzug",
     shroudNotAccumulated && shroudSeparate,
     JSON.stringify({ shroudNotAccumulated, shroudSeparate }),
+  );
+}
+
+// Kepler-Praxistest 0c199f2: Heldenpanel zeigt an Tag 1 "20/18 MP" (mp=20 > maxMp=18).
+// Ursache: applyHeroConfig setzt h.mp = moveOf(h); moveOf = Marsch inkl. Fuehrung (ceil(command/2)) und Logistik,
+// die Basis maxMp enthaelt diese Boni nicht. Das Panel muss den wirksamen Tagesmarsch (moveOf) als Nenner zeigen.
+{
+  const CLASS_ATTRS_MP: Record<string, Record<string, number>> = {
+    commander: { might: 4, fortitude: 2, arcana: 0, knowledge: 1, command: 3 },
+    arcanist: { might: 0, fortitude: 1, arcana: 4, knowledge: 4, command: 1 },
+    ranger: { might: 2, fortitude: 1, arcana: 1, knowledge: 2, command: 4 },
+    marshal: { might: 2, fortitude: 4, arcana: 0, knowledge: 1, command: 3 },
+  };
+  const originsMp = Object.keys(HERO_ORIGINS);
+  const bad: string[] = [];
+  let setups = 0;
+  let overBase = 0;
+  const record = (label: string, h: any) => {
+    setups++;
+    const eff = moveOf(h);
+    if (h.mp > h.maxMp) overBase++;
+    if (h.mp > eff) bad.push(label + " mp=" + h.mp + " moveOf=" + eff);
+  };
+  for (const diff of ["relaxed", "kronmark", "iron"] as const) {
+    for (const f of PLAYABLE_FACTION_IDS) {
+      for (const o of originsMp) {
+        record("noclass/" + f + "/" + o + "/" + diff, startGame(newGame(3, "foe", 84, diff, { gameMode: "solo", faction: f, origin: o } as any)).players[0].hero);
+        for (const c of Object.keys(CLASS_ATTRS_MP)) {
+          record(f + "/" + o + "/" + c + "/" + diff, startGame(newGame(3, "foe", 84, diff, { gameMode: "solo", faction: f, origin: o, classId: c, attrs: CLASS_ATTRS_MP[c] } as any)).players[0].hero);
+        }
+      }
+    }
+  }
+  const hudSrcMp = readFileSync(join(process.cwd(), "src/components/OverworldHud.tsx"), "utf8");
+  const o3dSrcMp = readFileSync(join(process.cwd(), "src/game/three/overworld3d.ts"), "utf8");
+  const hudShowsEff = hudSrcMp.includes("{hero.mp}/{mpCap} MP") && hudSrcMp.includes("const mpCap = Math.max(hero.maxMp, moveOf(hero));");
+  const o3dShowsEff = o3dSrcMp.includes('String(Math.max(p.hero.maxMp, moveOf(p.hero))) + " MP"');
+  // Alter Spielstand mit mp > maxMp (Praxistest-Held: commander, Fuehrung 3) muss unveraendert laden.
+  const oldSave: any = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "solo", faction: "crown", origin: "warlord", classId: "commander", attrs: CLASS_ATTRS_MP.commander } as any));
+  const rawOld = serializeSave(oldSave);
+  const loadedOldMp = deserializeSave(rawOld);
+  const lh: any = loadedOldMp?.players[0].hero;
+  const oldSaveOk = !!lh && lh.mp === oldSave.players[0].hero.mp && lh.maxMp === oldSave.players[0].hero.maxMp && moveOf(lh) === moveOf(oldSave.players[0].hero);
+  check(
+    "NAS-1 Heldenpanel MP: Start-MP ueberschreitet nie den angezeigten Tagesmarsch (moveOf), Panel + 3D-Label zeigen max(maxMp, moveOf), Alt-Save mit mp>maxMp laedt unveraendert",
+    setups > 0 && bad.length === 0 && hudShowsEff && o3dShowsEff && oldSaveOk,
+    "setups=" + setups + ", mp>maxMp=" + overBase + ", mp>moveOf=" + bad.length + " [" + bad.slice(0, 4).join("; ") + "], hud=" + hudShowsEff + ", o3d=" + o3dShowsEff + ", oldSave=" + oldSaveOk + (lh ? " loaded mp/maxMp=" + lh.mp + "/" + lh.maxMp : ""),
   );
 }
 
