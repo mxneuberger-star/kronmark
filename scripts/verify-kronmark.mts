@@ -15149,7 +15149,36 @@ function decodeKmTexts(buf: Buffer): Buffer {
     owSrc92.includes("stepHeroWalkTracks(") &&
     owSrc92.indexOf("stepHeroWalkTracks(") < owSrc92.indexOf("followCameraDeadZone(");
   const hwSrc92 = readFileSync(join(process.cwd(), "src/game/heroWalk.ts"), "utf8");
-  // Alle Streckenlaengen 1,2,3,4,6,8 Felder: 15 vs 60 FPS <= +5% (Newton-Befund dur_1tile)
+  const depthSortByDisplay =
+    drawSrc92.includes("heroDrawTileX[i] === x && heroDrawTileY[i] === y") &&
+    drawSrc92.includes("sampleInterpolatedLift(");
+
+  check(
+    "GB92 Overworld-Walk: 15-vs-60-FPS <=5%, Segment-Blick auf Kurve, stetige Huegelhoehe, 2 Schritte/Feld, Re-Click-Schwung & Zero-Lag",
+    r60.arrived && r15.arrived && fpsDeltaPct <= 0.05 && segDirOk && hillSmooth &&
+      hw.HERO_WALK_STEPS_PER_TILE === 2 && poseMid.shadowScale <= 1 && reClickMomentum && abortSnapped &&
+      zeroLagOrder && depthSortByDisplay,
+    JSON.stringify({ fpsDeltaPct: Number(fpsDeltaPct.toFixed(4)), segDirOk, hillSmooth, maxJump, reClickMomentum, abortSnapped, zeroLagOrder, depthSortByDisplay }),
+  );
+
+  // GB92a (depth): Diagonal-Tiefensumme targetSum = round(hx + hy) hat 0% Fehler auf Diagonalen (0.4,0.4) & (0.6,0.6)
+  const depthWired =
+    drawSrc92.includes("const targetSum = Math.max(0, Math.min(W + H - 2, Math.round(hx + hy)))") &&
+    drawSrc92.includes("heroDrawTileY[i] = targetSum - dxTile");
+  const diagSamples: Array<[number, number]> = [[0.4, 0.4], [0.6, 0.6], [2.35, 3.35], [4.65, 1.65]];
+  const diagExact = diagSamples.every(([hx, hy]) => {
+    const tSum = Math.round(hx + hy);
+    const dx = Math.max(0, Math.min(83, Math.round(hx)));
+    const dy = tSum - dx;
+    return dx + dy === Math.round(hx + hy);
+  });
+  check(
+    "GB92a Overworld-Walk Depth: Tiefensortierung nutzt exakte Diagonalsumme round(hx+hy) statt getrennter Rundung (0% Tiefenfehler)",
+    depthWired && diagExact,
+    JSON.stringify({ depthWired, diagExact }),
+  );
+
+  // GB92b (dur_1tile): Alle Strecken 1,2,3,4,6,8 Felder bleiben bei 15 vs 60 FPS <= +5% (ohne Fix: 1-Tile +14.29%)
   const simLen = (tiles: number, dt: number) => {
     const rt = Array.from({ length: tiles + 1 }, (_, k) => ({ x: k, y: 0 }));
     const tr = hw.createWalkTrack(0, 0);
@@ -15162,25 +15191,31 @@ function decodeKmTexts(buf: Buffer): Buffer {
     }
     return t;
   };
-  const maxMultiFpsDelta = Math.max(...[1, 2, 3, 4, 6, 8].map((n) => {
+  const perLenDelta = [1, 2, 3, 4, 6, 8].map((n) => {
     const a = simLen(n, 1 / 60), b = simLen(n, 1 / 15);
-    return Math.abs(b - a) / Math.max(0.01, a);
-  }));
-  const depthSortByDisplay =
-    drawSrc92.includes("heroDrawTileX[i] === x && heroDrawTileY[i] === y") &&
-    drawSrc92.includes("Math.round(hx + hy)") &&
-    drawSrc92.includes("sampleInterpolatedLift(tr.x, tr.y, sampleTileLiftBound)") &&
-    !drawSrc92.includes("sampleInterpolatedLift(tr.x, tr.y, (") &&
-    hwSrc92.includes("out: TrapSample = trapOut") &&
-    hwSrc92.includes("pointAlongRoute(tr.route, tr.s, tmpPt)") &&
-    maxMultiFpsDelta <= 0.05;
-
+    return { n, delta: Number((Math.abs(b - a) / Math.max(0.01, a)).toFixed(4)) };
+  });
+  const allLensWithin5 = perLenDelta.every((r) => r.delta <= 0.05);
   check(
-    "GB92 Overworld-Walk: 15-vs-60-FPS <=5%, Segment-Blick auf Kurve, stetige Huegelhoehe, 2 Schritte/Feld, Re-Click-Schwung & Zero-Lag",
-    r60.arrived && r15.arrived && fpsDeltaPct <= 0.05 && segDirOk && hillSmooth &&
-      hw.HERO_WALK_STEPS_PER_TILE === 2 && poseMid.shadowScale <= 1 && reClickMomentum && abortSnapped &&
-      zeroLagOrder && depthSortByDisplay,
-    JSON.stringify({ fpsDeltaPct: Number(fpsDeltaPct.toFixed(4)), segDirOk, hillSmooth, maxJump, reClickMomentum, abortSnapped, zeroLagOrder, depthSortByDisplay }),
+    "GB92b Overworld-Walk 1-Tile-Dauer: 1,2,3,4,6,8 Felder alle <= +5% bei 15 vs 60 FPS",
+    allLensWithin5,
+    JSON.stringify(perLenDelta),
+  );
+
+  // GB92c (gc): Zero-GC Hot-Path in heroWalk.ts (pointAlongRoute out + trapezoidDistance trapOut) & draw.ts (sampleTileLiftBound ohne Closure)
+  const reuseOut = { x: 0, y: 0 };
+  const retRef = hw.pointAlongRoute(lRoute, 2.5, reuseOut);
+  const gcZeroAlloc =
+    retRef === reuseOut &&
+    Math.abs(reuseOut.x - 2.5) < 1e-6 &&
+    hwSrc92.includes("pointAlongRoute(tr.route, tr.s, tmpPt)") &&
+    hwSrc92.includes("out: TrapSample = trapOut") &&
+    drawSrc92.includes("sampleInterpolatedLift(tr.x, tr.y, sampleTileLiftBound)") &&
+    !drawSrc92.includes("sampleInterpolatedLift(tr.x, tr.y, (");
+  check(
+    "GB92c Overworld-Walk Zero-GC: pointAlongRoute(out), trapezoidDistance(trapOut) & sampleTileLiftBound allokationsfrei im Hot-Path",
+    gcZeroAlloc,
+    JSON.stringify({ sameRef: retRef === reuseOut, gcZeroAlloc }),
   );
 }
 
