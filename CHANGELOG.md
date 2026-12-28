@@ -1,4 +1,23 @@
 # Changelog — Projekt Kronmark
+## 2026-12-28 — GB-79 Fehlende Artefakt-Bilder (Wanderhaendler, Schatztruhen)
+- **Ursache:** Fuer 4 der 15 Artefakte (`warhammer`, `runeplate`, `ash_cloak`, `storm_banner`) gab es nie eine Datei `public/game/art-<id>.png`. Der Wanderhaendler-Dialog (`Kronmark.tsx`, `<img src="/game/art-${artId}.png">`) und die Schatztruhe auf der Weltkarte (`draw.ts`, `sheet(`/game/art-${found.art}.png`)`) luden diese Pfade trotzdem, daher 404.
+- **Fix:** 4 neue kompakte Dark-Fantasy-Icons (96x96, gleicher Goldmedaillon-Rahmen wie die bestehenden Artefakt-Icons) liegen im Repo: `art-warhammer.png` (4.574 B), `art-runeplate.png` (3.647 B), `art-ash_cloak.png` (3.803 B), `art-storm_banner.png` (2.476 B), zusammen 14.500 B.
+- **Live-Einschraenkung:** Der GitHub-Connector kann nur Text hochladen; ein Probe-Upload von `art-storm_banner.png` kam als UTF-8 beschaedigt an (3.624 statt 2.476 B) und wurde wieder entfernt. Deshalb liefern Wanderhaendler-Dialog und Schatztruhe die 4 Icons live als Inline-SVG (data:-URI, `src/game/artifactIcons.ts`, `artifactIconSrc`) im gleichen Medaillon-Stil aus. Das erzeugt keinen Bild-Request und damit kein 404. Die 11 bisherigen PNG-Icons werden unveraendert geladen.
+- **Audit:** Alle statischen und dynamischen Bildpfade in `src/` gegen `public/` geprueft (Artefakte, Minen, Einheiten, Gebaeude, Arena-/PBR-/3D-Texturen, Weltkarten-Sprites aus `overworld-sprites.json`). Ausser den 4 Artefakt-Icons fehlt kein Bild.
+- **Regressionstest:** Neuer Test "GB79 Bild-Audit" in `scripts/verify-kronmark.mts`. Der Test prueft, dass jedes Artefakt entweder ein live vorhandenes PNG oder ein gueltiges Inline-SVG ist und beide Aufrufstellen `artifactIconSrc` nutzen. Ohne Inline-Icon bzw. mit direktem PNG-Pfad: 502 bestanden, 1 fehlgeschlagen. Mit dem Fix: 503/503.
+
+## 2026-12-28 — GB-78 P0 Nebel des Krieges flackert beim Schwenken
+- **Ursache:** In `src/game/draw.ts` (`drawFogOverlay`) wurde der Nebel-Overlay beim Kamera-Schwenken mit `-ox, -oy` statt `+ox, +oy` verschoben, also gegenlaeufig zum statischen Welt-Cache. Dadurch lief der unerkundete Nebel beim Bewegen ueber bereits erkundeten Boden und sprang beim Cache-Neuaufbau zurueck.
+- **Fix:** Der Fog-Overlay wird jetzt um `+ox, +oy` verschoben und folgt damit derselben Richtung wie der Welt-Cache.
+- **Regressionstest:** Neuer Test "GB78 P0 Nebel des Krieges" in `scripts/verify-kronmark.mts`. Ohne den Fix: 501 bestanden, 1 fehlgeschlagen. Mit dem Fix zusammen mit dem GB77-Test: 502/502.
+
+## 2026-12-28 — GB-77 Kampf-HUD & Treffer-Feedback
+- **Zugfolge:** Die Zugfolge oben in der Kampfarena zeigt Positionsnummern (1, 2, 3 …), den Initiative-Wert, die Stapelgroesse und markiert den aktiven Haufen mit "Am Zug"; wartende Haufen zeigen "Wartet".
+- **Einheiten-Badges:** Jeder Haufen zeigt neben dem Lebensbalken die LP des obersten Wesens (z. B. 10/10); der aktive Haufen traegt den Marker "Am Zug".
+- **Treffer-Feedback:** Die bisher berechneten, aber nie angezeigten Schadens-Popups erscheinen jetzt als schwebende Schadenszahl ueber dem getroffenen Haufen (z. B. "−37 LP · 6 gefallen"), auch wenn der Haufen faellt; dazu Treffer-Blitz auf dem Badge und Einschlagring. Die Zielvorschau (gleicher Wert wie oben) steht direkt ueber dem angepeilten Gegner.
+- **Deutsch:** "Details · Initiative · Log" -> "Details · Zugfolge · Kampflog", "Init" -> "Initiative", "TP" -> "LP", "BLUTEN" -> "BLUTUNG".
+- **Geprueft:** `npx tsc --noEmit` 0 Fehler · `npx tsx scripts/verify-kronmark.mts` 501/501 PASS (neuer GB77-Test; ohne die Aenderung 500 bestanden, 1 fehlgeschlagen) · `npm run build` PASS · `node scripts/check-budgets.mjs` 5/5 PASS (Gzip 479.638 / 495.000 B, Assets 12.551.336 / 12.582.912 B, 167 Dateien). Kein Budget angehoben.
+
 ## 2026-12-28 — GB-75 Abschluss: Schub 5 bis Punkt 4 (0a, 0b, 1, 2, 3, Menue-Pass, Titel-Optionen, Punkt 4)
 - **0a Schub 5 (`5f98893`, `793405e`, `fd4b6f0`):** 7 neuronale deutsche Erzaehler-Aufnahmen (edge-tts de-DE-ConradNeural) statt Browser-Sprachsynthese; Auslieferung als ASCII-Stimmenpaket `public/game/voice/voice-pack.json` (Base64-MP3s, 279.416 B), Loader spielt Blob-URLs. Dazu Feinschliff Nebel, HUD, Steuerung, Spielstaende, Gold-Balance.
 - **0b Gzip-Reserve (`14123f7`, ASCII-Fassung `fc93fe0`):** Anzeige-, Lore- und Klassentexte liegen gzip-komprimiert und als Base64-ASCII in `public/game/km-texts.bin` und werden vor der Modulinitialisierung geladen. Vorher (M5) 492.762 B Gzip, nach 0a laut Abschlussbericht 494.373 B, nach 0b laut Bericht 469.244 B (25.129 B frei gemacht). Gzip-Limit unveraendert 495.000 B.

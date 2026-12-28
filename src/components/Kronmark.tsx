@@ -244,6 +244,7 @@ import {
   type Stance,
 } from "@/game/engine";
 import { setShowGrid, type GfxQuality, type MapLens } from "@/game/draw";
+import { artifactIconSrc } from "@/game/artifactIcons";
 import { gfxQualityToPreset, loadSavedQuality, presetToGfxQuality, saveQuality, type QualityPreset } from "@/game/three/quality";
 import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
@@ -689,7 +690,7 @@ export function Kronmark() {
     setCombatPopups((prev) => [...prev.slice(-6), { id, idx, text, tone }]);
     window.setTimeout(() => {
       setCombatPopups((prev) => prev.filter((p) => p.id !== id));
-    }, 1050);
+    }, 1700);
   };
   const [stance, setStance] = useState<Stance>("foe");
   const [gameMode, setGameMode] = useState<GameMode>("solo");
@@ -888,23 +889,23 @@ export function Kronmark() {
     if (la.targetIdx != null) {
       const tone: "hit" | "spell" = la.kind === "spell" || la.kind === "ability" ? "spell" : "hit";
       setFlashUnit({ idx: la.targetIdx, kind: tone });
-      const killSuffix = la.killedAll ? " · VERNICHTET!" : la.killed > 0 ? ` · ${la.killed} TOT` : "";
+      const killSuffix = la.killedAll ? " · VERNICHTET!" : la.killed > 0 ? ` · ${la.killed} gefallen` : "";
       const tag =
         la.kind === "ability"
-          ? `-${la.dmg}${killSuffix}`
+          ? `−${la.dmg} LP${killSuffix}`
           : la.kind === "spell"
             ? (la.statusTag === "psy_mind_rend"
-                ? `Gedankenriss -${la.dmg}${killSuffix}`
+                ? `Gedankenriss −${la.dmg} LP${killSuffix}`
                 : la.statusTag === "psy_telekinesis"
-                  ? (la.dmg > 0 ? `Telekinese -${la.dmg}${killSuffix}` : "Telekinese")
+                  ? (la.dmg > 0 ? `Telekinese −${la.dmg} LP${killSuffix}` : "Telekinese")
                   : la.statusTag === "psy_aegis"
                     ? "Geistbarriere"
                     : la.statusTag === "psy_shatter_will"
                       ? "Willensbruch"
                       : la.statusTag === "psy_precognition"
                         ? "Präkognition"
-                        : la.dmg > 0 ? `-${la.dmg}${killSuffix}` : "Zauber")
-            : `${la.flanking ? "Flanke -" : "-"}${la.dmg}${killSuffix}`;
+                        : la.dmg > 0 ? `−${la.dmg} LP${killSuffix}` : "Zauber")
+            : `${la.flanking ? "Flanke " : ""}−${la.dmg} LP${killSuffix}`;
       pushPopup(la.targetIdx, tag, tone);
     }
     const actorSide = activeCombat?.units[la.actorIdx]?.side ?? 0;
@@ -2958,7 +2959,7 @@ export function Kronmark() {
                       return (
                         <div key={`cm-${artId}`} className="flex items-center justify-between gap-2 border border-gold-dim/45 bg-ink/55 p-2.5">
                           <div className="flex items-center gap-2.5">
-                            <img src={`/game/art-${artId}.png`} alt="" className="size-10 shrink-0 object-contain" />
+                            <img src={artifactIconSrc(artId)} alt="" className="size-10 shrink-0 object-contain" />
                             <div>
                               <p className="font-display text-sm text-parchment">{art.name}</p>
                               <p className="text-xs text-muted">{SLOT_LABEL[art.slot]} · {art.blurb}</p>
@@ -3086,7 +3087,7 @@ export function Kronmark() {
                     className={`btn btn-tiny ${combatDrawerOpen ? "btn-primary" : ""}`}
                     onClick={() => setCombatDrawerOpen((v) => !v)}
                   >
-                    {combatDrawerOpen ? (<><X className="mr-1 inline h-3.5 w-3.5 -mt-0.5" />Details schließen</>) : (<><SlidersHorizontal className="mr-1 inline h-3.5 w-3.5 -mt-0.5" />Details · Initiative · Log</>)}
+                    {combatDrawerOpen ? (<><X className="mr-1 inline h-3.5 w-3.5 -mt-0.5" />Details schließen</>) : (<><SlidersHorizontal className="mr-1 inline h-3.5 w-3.5 -mt-0.5" />Details · Zugfolge · Kampflog</>)}
                   </button>
                 </div>
               </div>
@@ -3117,14 +3118,23 @@ export function Kronmark() {
                         <li
                           key={`init-${slot.index}-${slot.state}-${idx}`}
                           data-testid={isNow ? "init-slot-active" : undefined}
+                          data-side={slot.side}
                           onMouseEnter={() => setHoverUnitIdx(slot.index)}
                           onMouseLeave={() => setHoverUnitIdx((cur) => (cur === slot.index ? null : cur))}
-                          className={`km-init-pill flex shrink-0 cursor-default items-center gap-1 rounded border px-1.5 py-0.5 leading-none ${tone} ${hoverUnitIdx === slot.index ? "ring-1 ring-amber-300" : ""}`}
-                          title={`${slot.name} · Initiative ${slot.init}${isWait ? " (Wartet)" : ""}`}
+                          className={`km-init-pill flex shrink-0 cursor-default items-center gap-1 rounded border px-1.5 py-0.5 text-[12px] leading-none ${tone} ${hoverUnitIdx === slot.index ? "ring-1 ring-amber-300" : ""}`}
+                          title={`${idx + 1}. ${slot.name} · Initiative ${slot.init}${isWait ? " (wartet)" : ""} · ${slot.side === 0 ? "eigene Truppe" : "Gegner"}`}
                         >
-                          <span className={`h-1.5 w-1.5 rounded-full ${slot.side === 0 ? "bg-sky-300" : "bg-red-400"}`} />
-                          <span className="max-w-[78px] truncate">{slot.name}</span>
-                          {u && <span className="font-mono text-[10px] opacity-85">×{u.count}</span>}
+                          <span className={`km-init-order inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-[2px] px-0.5 font-mono text-[10px] font-extrabold tabular-nums ${isNow ? "bg-ink/85 text-gold" : "bg-black/55 text-parchment/90"}`}>
+                            {idx + 1}
+                          </span>
+                          <span className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-black/60 ${slot.side === 0 ? "bg-sky-300" : "bg-red-400"}`} />
+                          <span className="max-w-[110px] truncate">{u ? unitLabel(u.unitId, u.upgraded) : slot.name}</span>
+                          {u && <span className="font-mono text-[11px] font-bold tabular-nums opacity-90">×{u.count}</span>}
+                          <span className={`font-mono text-[10px] tabular-nums ${isNow ? "text-ink/80" : "opacity-70"}`} title="Initiative">{slot.init}</span>
+                          {isNow && (
+                            <span className="km-init-now rounded-[2px] bg-ink px-1 py-[1px] text-[9px] font-extrabold uppercase tracking-wider text-gold">Am Zug</span>
+                          )}
+                          {isWait && <span className="text-[9px] font-bold uppercase tracking-wider">Wartet</span>}
                         </li>
                       );
                     })}
@@ -3225,6 +3235,19 @@ export function Kronmark() {
                     armedAbility={armedAbility}
                     activeAnim={activeAnim}
                     fastAnim={fastAnim}
+                    hitFlash={flashUnit}
+                    damagePopups={combatPopups}
+                    hoverPreview={
+                      hovUnit && hoverUnitIdx != null
+                        ? hovSpLook
+                          ? hovSpLook.dmg != null ? { idx: hoverUnitIdx, text: `−${hovSpLook.dmg} LP`, tone: "spell" as const } : { idx: hoverUnitIdx, text: hovSpLook.note ?? "Zauber", tone: "spell" as const }
+                          : hovAbLook
+                            ? { idx: hoverUnitIdx, text: `−${hovAbLook.hit} LP${(hovAbLook.kills ?? 0) > 0 ? ` · ${hovAbLook.kills} gefallen` : ""}`, tone: "hit" as const }
+                            : hovLook
+                              ? { idx: hoverUnitIdx, text: `−${hovLook.hit} LP${(hovLook.kills ?? 0) > 0 ? ` · ${hovLook.kills} gefallen` : ""}`, tone: "hit" as const }
+                              : null
+                        : null
+                    }
                     onCellClick={(x, y) => {
                       if (!isPlayerTurn || !au || armedSpell || armedAbility) return;
                       sfx("step");
@@ -3266,7 +3289,7 @@ export function Kronmark() {
               {combatDrawerOpen && (
                 <aside className="km-stone-panel flex max-h-[42vh] w-full shrink-0 flex-col gap-2 overflow-y-auto p-2.5 text-xs lg:max-h-none lg:w-80">
                   <div>
-                    <p className="mb-1 font-display text-[11px] uppercase tracking-wider text-gold">Zugleiste · Initiative</p>
+                    <p className="mb-1 font-display text-[11px] uppercase tracking-wider text-gold">Zugfolge</p>
                     <ol className="flex flex-wrap gap-1">
                       {turnQueue(combat).map((slot, idx) => {
                         const tone =
@@ -3282,7 +3305,7 @@ export function Kronmark() {
                             key={`${slot.index}-${slot.state}-${idx}`}
                             className={`rounded border px-1.5 py-0.5 text-[11px] ${tone} ${hoverUnitIdx === slot.index ? "ring-1 ring-gold" : ""}`}
                           >
-                            {slot.name} ({slot.init})
+                            <span className="mr-1 font-mono text-[10px] opacity-75">{idx + 1}.</span>{slot.name} · Initiative {slot.init}{slot.state === "wait" ? " · wartet" : ""}
                           </li>
                         );
                       })}
@@ -3353,7 +3376,7 @@ export function Kronmark() {
                                       {u.count > 0 ? `${u.count} ${unitLabel(u.unitId, u.upgraded)}` : `${unitLabel(u.unitId, u.upgraded)} gefallen`}
                                     </span>
                                     <span className="block truncate text-[10px] text-muted">
-                                      Init {initiative(u)}{u.count > 0 ? ` · ${u.topHp}/${def.health} TP` : ""}
+                                      Initiative {initiative(u)}{u.count > 0 ? ` · ${u.topHp}/${def.health} LP` : ""}
                                       {(u.psyAegis ?? 0) > 0 ? ` · ◈${u.psyAegis}` : ""}
                                       {(u.psyPrecog ?? 0) > 0 ? ` · Voraussicht ${u.psyPrecog}` : ""}
                                       {(u.psyWillBroken ?? 0) > 0 ? ` · Gebrochen ${u.psyWillBroken}` : ""}
@@ -3424,7 +3447,7 @@ export function Kronmark() {
                         ) : armedAbility && au ? (
                           <span className="font-semibold text-amber-200">Ziel wählen: {UNIT_ABILITIES[au.unitId].name}</span>
                         ) : au ? (
-                          <span>{au.count}× {unitLabel(au.unitId, au.upgraded)} · Init {initiative(au)} · {au.topHp}/{UNITS[au.unitId].health} TP</span>
+                          <span>{au.count}× {unitLabel(au.unitId, au.upgraded)} · Initiative {initiative(au)} · {au.topHp}/{UNITS[au.unitId].health} LP</span>
                         ) : (
                           <span>{combat.log[0]}</span>
                         )}

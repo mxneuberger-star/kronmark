@@ -1,4 +1,5 @@
 import { AI_INTENT_LABELS_DE, UNITS } from "./content";
+import { artifactIconSrc } from "./artifactIcons";
 import { drawContactShadow, drawRiggedSprite, getSpriteFootAnchorY, getSpriteMetrics, type RigProfile } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets } from "./spriteSheet";
 export { getSpriteFootAnchorY };
@@ -1165,7 +1166,12 @@ function drawFogOverlay(
   ctx.imageSmoothingQuality = "high";
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
-  ctx.drawImage(fogTint, -STATIC_PAD - ox, -STATIC_PAD - oy, viewW + STATIC_PAD * 2, viewH + STATIC_PAD * 2);
+  // GB-78: Der Nebel-Overlay wurde fuer die Cache-Kamera (staticCam) gebaut. Bewegt sich die Kamera um
+  // (ox, oy) = cam - staticCam, wandert die Welt auf dem Schirm um +(ox, oy) (siehe Cache-Blit oben:
+  // Quelle STATIC_PAD - ox). Der Nebel muss deshalb um +(ox, oy) verschoben werden, nicht um -(ox, oy).
+  // Mit dem falschen Vorzeichen lief der unerkundete Nebel beim Schwenken doppelt so schnell gegen die
+  // Welt und legte sich ueber bereits erkundeten Boden (schwarzer Boden unter Burg/Held/Baeumen).
+  ctx.drawImage(fogTint, -STATIC_PAD + ox, -STATIC_PAD + oy, viewW + STATIC_PAD * 2, viewH + STATIC_PAD * 2);
   ctx.restore();
 }
 
@@ -1586,7 +1592,7 @@ function renderWorldLayers(
           const chest = sheet("/game/chest.png");
           if (chest) blit(ctx, chest, cx, foot, th() * 0.85);
           if (found?.art) {
-            const relic = sheet(`/game/art-${found.art}.png`);
+            const relic = sheet(artifactIconSrc(found.art));
             const hoverY = Math.sin(time / 380 + x) * 1.6;
             if (relic) blit(ctx, relic, cx, foot - th() * 0.38 + hoverY, th() * 0.68, { noShadow: true });
           }

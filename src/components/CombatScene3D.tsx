@@ -17,6 +17,12 @@ export interface CombatScene3DProps {
   armedAbility: boolean;
   activeAnim: CombatAction | null;
   fastAnim: boolean;
+  /** GB-77: Treffer-Blitz auf dem getroffenen Haufen (Badge + Bodenring). */
+  hitFlash?: { idx: number; kind: "hit" | "spell" } | null;
+  /** GB-77: schwebende Schadens-/Statuszahlen ueber dem getroffenen Haufen. */
+  damagePopups?: readonly { id: number; idx: number; text: string; tone: "hit" | "spell" }[];
+  /** GB-77: Zielvorschau direkt am angepeilten Haufen (gleicher Wert wie die Vorschau oben). */
+  hoverPreview?: { idx: number; text: string; tone: "hit" | "spell" } | null;
   onCellClick: (x: number, y: number) => void;
   onCellHover: (cell: { x: number; y: number } | null) => void;
   onUnitClick: (unitIdx: number) => void;
@@ -51,6 +57,11 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
 
   const lookupRef = useRef(gridLookup);
   lookupRef.current = gridLookup;
+  // GB-77: letzte bekannte Bildschirmposition je Haufen, damit die Schadenszahl auch bei gefallenen Haufen sichtbar bleibt.
+  const lastPosRef = useRef(new Map<string, { x: number; y: number }>());
+  badgePos.forEach((p, k) => {
+    if (p.visible) lastPosRef.current.set(k, { x: p.x, y: p.y });
+  });
 
   useEffect(() => {
     const host = hostRef.current;
@@ -241,40 +252,122 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
           const isActive = idx === props.activeUnitIdx;
           const isHovered = idx === props.hoverUnitIdx;
           const isPlayer = u.side === 0;
+          const flash = props.hitFlash && props.hitFlash.idx === idx ? props.hitFlash.kind : null;
+          const pops = (props.damagePopups ?? []).filter((p) => p.idx === idx);
+          const previewTag = props.hoverPreview && props.hoverPreview.idx === idx && isHovered ? props.hoverPreview : null;
+          const hpNow = Math.max(0, u.topHp);
 
           return (
             <div
               key={`badge-${idx}`}
+              data-testid="combat-unit-badge"
+              data-active={isActive ? "1" : "0"}
+              data-hit={flash ?? undefined}
               style={{ transform: `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0) translate(-50%, -100%)` }}
               className="absolute left-0 top-0 flex flex-col items-center gap-0.5"
             >
+              {pops.length > 0 && (
+                <div className="mb-0.5 flex flex-col items-center gap-0.5" data-testid="combat-damage-popup">
+                  {pops.map((p) => (
+                    <span
+                      key={p.id}
+                      className={`km-dmg-pop whitespace-nowrap rounded-[3px] border px-2 py-[2px] font-display text-[17px] font-extrabold leading-none tabular-nums ${
+                        p.tone === "spell"
+                          ? "border-sky-300/90 bg-[#06162b]/95 text-sky-100"
+                          : "border-amber-300/90 bg-[#2a0707]/95 text-[#ffe08a]"
+                      }`}
+                    >
+                      {p.text}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {previewTag && pops.length === 0 && (
+                <div
+                  data-testid="combat-target-preview"
+                  className={`mb-0.5 whitespace-nowrap rounded-[3px] border px-1.5 py-[2px] text-[12px] font-extrabold leading-none tabular-nums shadow-[0_2px_8px_rgba(0,0,0,0.85)] ${
+                    previewTag.tone === "spell" ? "border-sky-300 bg-[#06162b]/95 text-sky-100" : "border-amber-300 bg-[#2a1206]/95 text-amber-100"
+                  }`}
+                >
+                  Vorschau {previewTag.text}
+                </div>
+              )}
+              {isActive && (
+                <div data-testid="combat-active-marker" className="km-active-marker mb-0.5 whitespace-nowrap rounded-[2px] border border-amber-200 bg-amber-300 px-1.5 py-[1px] text-[9px] font-extrabold uppercase tracking-wider text-[#1a1206] shadow-[0_0_10px_rgba(252,211,77,0.7)]">
+                  Am Zug
+                </div>
+              )}
               <div
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold tracking-wide shadow-[0_2px_8px_rgba(0,0,0,0.85)] ${
-                  isActive
-                    ? "border-amber-300 bg-[#14100a]/95 text-amber-200 shadow-[0_0_12px_rgba(245,190,90,0.55)]"
-                    : isHovered
-                      ? "border-sky-300 bg-[#0d1522]/95 text-sky-100"
-                      : isPlayer
-                        ? "border-sky-400/70 bg-[#0b1322]/90 text-slate-100"
-                        : "border-red-400/70 bg-[#1d0b0e]/90 text-red-100"
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2 py-0.5 text-[12px] font-semibold tracking-wide shadow-[0_2px_8px_rgba(0,0,0,0.85)] ${
+                  flash
+                    ? flash === "spell"
+                      ? "km-hit-flash border-sky-200 bg-[#0b2a4a]/95 text-sky-50"
+                      : "km-hit-flash border-red-200 bg-[#5a0d0d]/95 text-white"
+                    : isActive
+                      ? "border-amber-300 bg-[#14100a]/95 text-amber-200 shadow-[0_0_12px_rgba(245,190,90,0.55)]"
+                      : isHovered
+                        ? "border-sky-300 bg-[#0d1522]/95 text-sky-100"
+                        : isPlayer
+                          ? "border-sky-400/70 bg-[#0b1322]/90 text-slate-100"
+                          : "border-red-400/70 bg-[#1d0b0e]/90 text-red-100"
                 }`}
               >
-                <span className="rounded-[1px] bg-black/50 px-1 tabular-nums font-bold text-amber-300">{u.count}</span>
-                <span className="font-medium">{u.upgraded ? def.upgradedName : def.name}</span>
+                <span className="rounded-[1px] bg-black/55 px-1 text-[12px] tabular-nums font-extrabold text-amber-300">{u.count}</span>
+                <span className="font-semibold">{u.upgraded ? def.upgradedName : def.name}</span>
               </div>
-              <div className="h-[5px] w-[68px] overflow-hidden rounded-full bg-black/90 ring-1 ring-white/30">
-                <div className={isPlayer ? "h-full bg-sky-400" : "h-full bg-red-500"} style={{ width: `${hpPct}%` }} />
+              <div className="flex items-center gap-1">
+                <div className="h-[6px] w-[60px] overflow-hidden rounded-full bg-black/90 ring-1 ring-white/35">
+                  <div className={isPlayer ? "h-full bg-sky-400" : "h-full bg-red-500"} style={{ width: `${hpPct}%` }} />
+                </div>
+                <span data-testid="combat-unit-hp" className="rounded-[2px] bg-black/80 px-1 font-mono text-[10px] font-bold leading-[13px] tabular-nums text-parchment shadow-[0_1px_4px_rgba(0,0,0,0.9)]" title="Lebenspunkte des obersten Wesens">
+                  {hpNow}/{def.health}
+                </span>
               </div>
+              {flash && (
+                <div
+                  aria-hidden
+                  className={`km-impact-ring pointer-events-none absolute left-1/2 h-[18px] w-[64px] -translate-x-1/2 rounded-[50%] border-2 ${flash === "spell" ? "border-sky-300" : "border-red-400"}`}
+                  style={{ top: "calc(100% + 34px)" }}
+                />
+              )}
               {(u.guard || (u.bleeding ?? 0) > 0 || (u.burning ?? 0) > 0) && (
                 <div className="flex gap-1 text-[9px] font-bold uppercase tracking-widest">
                   {u.guard && <span className="rounded-[1px] bg-sky-950/95 px-1 text-sky-300">SCHILD</span>}
-                  {(u.bleeding ?? 0) > 0 && <span className="rounded-[1px] bg-red-950/95 px-1 text-red-300">BLUTEN</span>}
+                  {(u.bleeding ?? 0) > 0 && <span className="rounded-[1px] bg-red-950/95 px-1 text-red-300">BLUTUNG</span>}
                   {(u.burning ?? 0) > 0 && <span className="rounded-[1px] bg-amber-950/95 px-1 text-amber-300">BRAND</span>}
                 </div>
               )}
             </div>
           );
         })}
+        {(props.damagePopups ?? [])
+          .filter((p) => {
+            const u = props.combat.units[p.idx];
+            return !u || u.count <= 0;
+          })
+          .map((p) => {
+            const pos = lastPosRef.current.get(`u-${p.idx}`);
+            if (!pos) return null;
+            return (
+              <div
+                key={`fallen-pop-${p.id}`}
+                data-testid="combat-damage-popup"
+                data-fallen="1"
+                style={{ transform: `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0) translate(-50%, -100%)` }}
+                className="absolute left-0 top-0 flex flex-col items-center"
+              >
+                <span
+                  className={`km-dmg-pop whitespace-nowrap rounded-[3px] border px-2 py-[2px] font-display text-[17px] font-extrabold leading-none tabular-nums ${
+                    p.tone === "spell"
+                      ? "border-sky-300/90 bg-[#06162b]/95 text-sky-100"
+                      : "border-amber-300/90 bg-[#2a0707]/95 text-[#ffe08a]"
+                  }`}
+                >
+                  {p.text}
+                </span>
+              </div>
+            );
+          })}
       </div>
     </div>
   );

@@ -1,14 +1,18 @@
 # STATE — Projekt Kronmark
-> **Stand 2026-12-28 (GB-75, Abschluss Punkt 5):** Schub 5 (0a), Gzip-Reserve (0b), Kamera (1), Maus-Feedback (2), Stimmen-Schalter + Tag-1-Prolog (3), Menue-/Deutsch-Pass, Titel-Optionen-Fix und Punkt 4 (P0-Blutungs-Fix, Calder-KI) sind umgesetzt. Details in `CHANGELOG.md`.
+> **Stand 2026-12-28 (GB-79):** Die 4 fehlenden Artefakt-Icons (`art-warhammer`, `art-runeplate`, `art-ash_cloak`, `art-storm_banner`) sind als PNG im Repo ergaenzt und werden live als Inline-SVG ausgeliefert (Binaer-Upload ueber den GitHub-Connector beschaedigt PNGs); Bild-Audit ueber alle `src/`-Bildpfade ohne weitere Luecken, neuer Regressionstest GB79. Zuvor umgesetzt: GB-77 Kampf-HUD und GB-78 P0-Fix Nebel des Krieges (Fog-Overlay folgt beim Schwenken der Kamera, kein schwarzer Nebel mehr ueber erkundetem Boden). Details in `CHANGELOG.md`.
 
 Verantwortlich: Chef Grok Bot · Stand: 2026-12-28 · wird nach jedem Auftrag aktualisiert
 
 ## Aktueller Stand
-- Arbeitsbranch: `gb65-neural-voice`, Basis `13b3b3f` (Punkt 4) + dieser Doku-Commit
+- Arbeitsbranch: `gb65-neural-voice`, Basis `24383a2` (GB-78 Nebel des Krieges) + GB-79 Artefakt-Icons
 - Live: https://mxneuberger-star.github.io/kronmark/
 - Gate-Befehl: `npx tsx scripts/verify-kronmark.mts`
-- Teststand: `npx tsc --noEmit` 0 Fehler · verify-kronmark.mts 499/499 PASS · `npm run build` PASS · `node scripts/check-budgets.mjs` 5/5 PASS
-- Budgets: Gzip 474.015 / 495.000 B (20.985 B frei) · Assets 12.551.000 / 12.582.912 B (167 Dateien) · kein Budget angehoben
+- Teststand GB-79: `npx tsc --noEmit` 0 Fehler · verify-kronmark.mts 503/503 PASS (ohne die 4 Icons 502 bestanden, 1 fehlgeschlagen) · `npm run build` PASS · `node scripts/check-budgets.mjs` 5/5 PASS
+- Budgets GB-79: Gzip 480.622 / 495.000 B · Assets 12.565.836 / 12.582.912 B (171 Dateien, 17.076 B frei) · kein Budget angehoben
+- Teststand GB-78: `npx tsc --noEmit` 0 Fehler · verify-kronmark.mts 502/502 PASS (ohne den Fog-Fix 501 bestanden, 1 fehlgeschlagen) · `npm run build` PASS · `node scripts/check-budgets.mjs` 5/5 PASS
+- Budgets: Gzip 479.661 / 495.000 B (15.339 B frei) · Assets 12.551.336 / 12.582.912 B (167 Dateien) · kein Budget angehoben
+- GB-77: Kampf-Zugfolge mit Positionsnummern, Initiative-Wert und "Am Zug"; Haufen-Badges mit LP-Zahl; schwebende Schadenszahl in LP am getroffenen Haufen (auch bei gefallenen Haufen), Treffer-Blitz, Einschlagring, Zielvorschau direkt am Ziel; deutsche Beschriftungen im Kampf
+- GB-78: `drawFogOverlay` verschiebt den Nebel um `+ox/+oy` statt `-ox/-oy`, damit er beim Schwenken mit dem statischen Welt-Cache mitlaeuft
 - `km-texts.bin` und `voice-pack.json` sind reines ASCII (Base64), damit Text-Uploads ueber den GitHub-Connector sie nicht beschaedigen
 
 ## Punkt 4 — Messstand Calder (ehrlich)
@@ -26,4 +30,4 @@ Verantwortlich: Chef Grok Bot · Stand: 2026-12-28 · wird nach jedem Auftrag ak
 
 ## Naechste Schritte
 1. Calder-Zielwerte, die noch nicht erreicht sind (Bewegungstage im Leerlauf, Kontaktfenster in einzelnen Laeufen, Gold bei economy/beginner), nur nach Entscheidung von Max weiter bearbeiten
-2. Helden-Icon im Charaktereditor ist noch die einfache Blockfigur
+2. GB-76 hat die Blockfigur im Charaktereditor durch das gemalte Heldenportraet ersetzt

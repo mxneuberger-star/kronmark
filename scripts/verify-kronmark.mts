@@ -368,7 +368,7 @@ import {
   decodeExpeditionSeedCode,
   type SaveStorageLike,
 } from "../src/game/engine.ts";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { UNITS, SPELLS, SPELL_IDS, PSY_SPELL_IDS, PSY_SPEC, unitLabel, LORE_CODEX, LORE_CATEGORIES } from "../src/game/content.ts";
@@ -13815,6 +13815,161 @@ function decodeKmTexts(buf: Buffer): Buffer {
     "GB76 Heldenportraet: Blockfigur im Charaktereditor ersetzt durch gemaltes SVG-Buestenportraet im Goldmedaillon (Vignette, Fraktions-Ton), eigene Silhouetten fuer Krone/Kapuze/Vollhelm/Ohne, reagiert auf Ruestung, Umhang und Helm; HUD unten links nutzt dasselbe Portraet; keine neuen Asset-Dateien",
     blockGone76 && figureUsesPortrait76 && helms76 && reacts76 && medallion76 && hudPortrait76 && noNewAssets76,
     JSON.stringify({ blockGone76, figureUsesPortrait76, helms76, reacts76, medallion76, hudPortrait76, noNewAssets76 }),
+  );
+}
+
+// ── GB-77 Kampf-HUD & Treffer-Feedback: Zugfolge lesbar, LP-Badges, Schadenszahl/Treffer-Blitz sichtbar, deutsche Beschriftung ──
+{
+  const readOpt77 = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return ""; } };
+  const km77 = readOpt77("src/components/Kronmark.tsx");
+  const scene77 = readOpt77("src/components/CombatScene3D.tsx");
+  const css77 = readOpt77("src/styles.css");
+  const orderNumbers77 = km77.includes("km-init-order") && km77.includes("km-init-now") && km77.includes(">Am Zug</span>");
+  const germanLabels77 = km77.includes("Details · Zugfolge · Kampflog") && !km77.includes("Details · Initiative · Log") && !km77.includes("Zugleiste · Initiative") && !/Init \{initiative/.test(km77) && !/health\} TP/.test(km77);
+  const wired77 = km77.includes("hitFlash={flashUnit}") && km77.includes("damagePopups={combatPopups}") && km77.includes("hoverPreview={");
+  const popupText77 = km77.includes("−" + String.fromCharCode(36) + "{la.dmg} LP") && !km77.includes(String.fromCharCode(36) + "{la.killed} TOT");
+  const badges77 = scene77.includes('data-testid="combat-unit-badge"') && scene77.includes('data-testid="combat-unit-hp"') && scene77.includes("{hpNow}/{def.health}") && scene77.includes('data-testid="combat-active-marker"');
+  const feedback77 = scene77.includes('data-testid="combat-damage-popup"') && scene77.includes("km-hit-flash") && scene77.includes("km-impact-ring") && scene77.includes('data-testid="combat-target-preview"');
+  const statusDe77 = scene77.includes("BLUTUNG<") && !scene77.includes("BLUTEN<");
+  const cssOk77 = [".km-hit-flash", "@keyframes kmHitFlash", ".km-impact-ring", "@keyframes kmImpactRing", ".km-dmg-pop", "@keyframes kmDmgPop", "prefers-reduced-motion"].every((k) => css77.includes(k));
+  check(
+    "GB77 Kampf-HUD: Zugfolge mit Positionsnummern, Initiative-Wert und Markierung 'Am Zug'; Einheiten-Badges mit LP-Zahl (oberstes Wesen) und Aktiv-Marker; schwebende Schadenszahl in LP, Treffer-Blitz und Einschlagring am getroffenen Haufen; Zielvorschau direkt am Ziel; deutsche Beschriftung (Zugfolge/Kampflog/Initiative/LP/Blutung)",
+    orderNumbers77 && germanLabels77 && wired77 && popupText77 && badges77 && feedback77 && statusDe77 && cssOk77,
+    JSON.stringify({ orderNumbers77, germanLabels77, wired77, popupText77, badges77, feedback77, statusDe77, cssOk77 }),
+  );
+}
+
+// ── GB-78 P0: Nebel des Krieges darf beim Schwenken nicht ueber erkundeten Boden laufen ──
+{
+  const drawSrc78 = readFileSync(join(process.cwd(), "src/game/draw.ts"), "utf8");
+  const overlay78 = drawSrc78.slice(drawSrc78.indexOf("function drawFogOverlay("));
+  const overlayBody78 = overlay78.slice(0, overlay78.indexOf("\n}\n"));
+  const blit78 = drawSrc78.slice(drawSrc78.indexOf("const ox = cam.x - staticCamX;"));
+  const blitBody78 = blit78.slice(0, blit78.indexOf("drawFogOverlay("));
+  // Cache-Blit liest bei STATIC_PAD - ox: die Welt wandert auf dem Schirm um +(ox, oy).
+  const cacheShiftsWithCamera =
+    blitBody78.includes("Math.round((STATIC_PAD - ox) * dpr)") && blitBody78.includes("Math.round((STATIC_PAD - oy) * dpr)");
+  const fogFollowsWorld =
+    /ctx\.drawImage\(fogTint, -STATIC_PAD \+ ox, -STATIC_PAD \+ oy,/.test(overlayBody78) &&
+    !/ctx\.drawImage\(fogTint, -STATIC_PAD - ox/.test(overlayBody78);
+  check(
+    "GB78 P0 Nebel des Krieges: Fog-Overlay folgt der Kamera in derselben Richtung wie der statische Welt-Cache (+ox/+oy), kein schwarzer Nebel ueber erkundetem Boden beim Schwenken",
+    cacheShiftsWithCamera && fogFollowsWorld,
+    JSON.stringify({ cacheShiftsWithCamera, fogFollowsWorld }),
+  );
+}
+
+// ── GB-79: Jedes von src/ referenzierte Bild (Artefakt-/Haendler-Icons, Einheiten, Gebaeude, Texturen) muss in public/ existieren ──
+{
+  const root79 = process.cwd();
+  const pub79 = join(root79, "public");
+  const srcFiles79: string[] = [];
+  const walk79 = (d: string) => {
+    for (const f of readdirSync(d)) {
+      const p = join(d, f);
+      if (statSync(p).isDirectory()) walk79(p);
+      else if (/\.(tsx?|css|html)$/.test(f)) srcFiles79.push(p);
+    }
+  };
+  walk79(join(root79, "src"));
+  const packed79 = new Set<string>(
+    Object.keys(JSON.parse(readFileSync(join(pub79, "game/overworld-sprites.json"), "utf8")) as Record<string, string>).map(
+      (k) => k.replace(/^\//, ""),
+    ),
+  );
+  const isImage79 = (p: string) => {
+    if (!existsSync(p) || statSync(p).size < 16) return false;
+    const b = readFileSync(p);
+    const png = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+    const webp = b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP";
+    const jpg = b[0] === 0xff && b[1] === 0xd8;
+    return png || webp || jpg;
+  };
+  const resolves79 = (ref: string) => {
+    const rel = ref.replace(/^\.\//, "").replace(/^\//, "");
+    if (packed79.has(rel)) return true; // Weltkarten-Webps liegen als Data-URI in overworld-sprites.json (kein Einzel-Request)
+    return isImage79(join(pub79, rel));
+  };
+
+  // 1) Artefakt-Icons: jede ArtId braucht public/game/art-<id>.png (Wanderhaendler-Dialog + Schatztruhe auf der Weltkarte)
+  const content79 = readFileSync(join(root79, "src/game/content.ts"), "utf8");
+  const artStart79 = content79.indexOf("export type ArtId =");
+  const artBlock79 = content79.slice(artStart79, content79.indexOf(";", artStart79));
+  const artIds79 = [...artBlock79.matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]);
+  // Live-Auslieferung: Das Repo enthaelt die 4 neuen PNGs, der Live-Host (gh-pages) aber nicht, weil der
+  // GitHub-Connector nur Text uebertraegt und Binaer-PNGs beschaedigt. Deshalb zaehlen nur Icons, die schon
+  // vor GB-79 auf gh-pages lagen, als live vorhanden; die uebrigen muessen ohne Netz-Request aufgeloest werden.
+  const LIVE_PNG_ART_IDS_79 = new Set(["sword", "mace", "shield", "helm", "boots", "glass", "ledger", "string", "banner", "clover", "ring"]);
+  const iconsSrc79 = existsSync(join(root79, "src/game/artifactIcons.ts")) ? readFileSync(join(root79, "src/game/artifactIcons.ts"), "utf8") : "";
+  const inlineIds79 = new Set<string>();
+  for (const m of iconsSrc79.matchAll(/^  ([a-z0-9_]+):\s*\n\s*"(data:image\/svg\+xml,[^"]+)",$/gm)) {
+    const svg = decodeURIComponent(m[2].slice("data:image/svg+xml,".length));
+    if (svg.startsWith("<svg") && svg.includes("</svg>") && !/<script|href=/i.test(svg)) inlineIds79.add(m[1]);
+  }
+  const missingArt79 = artIds79.filter(
+    (id) => !(LIVE_PNG_ART_IDS_79.has(id) && isImage79(join(pub79, "game", `art-${id}.png`))) && !inlineIds79.has(id),
+  );
+  const artCallSites79 = ["src/components/Kronmark.tsx", "src/game/draw.ts"].map((f) => readFileSync(join(root79, f), "utf8"));
+  const artRefs79 = artCallSites79.filter((t) => t.includes("artifactIconSrc(") && !/art-\$\{/.test(t)).length;
+  const inlineHelperOk79 =
+    /INLINE_ARTIFACT_ICONS\[id as ArtId\] \?\? `\/game\/art-\$\{id\}\.png`/.test(iconsSrc79) &&
+    [...inlineIds79].every((id) => artIds79.includes(id));
+
+  // 2) Alle statischen Bildpfade in src/ ("game/...png|webp|jpg", "/assets/...", "/__grok/...")
+  const staticRefs79 = new Set<string>();
+  const dynamicRefs79: string[] = [];
+  for (const f of srcFiles79) {
+    const txt = readFileSync(f, "utf8");
+    for (const m of txt.matchAll(/["'`](\/?(?:game|assets|__grok)\/[A-Za-z0-9_./-]+\.(?:png|webp|jpg))["'`]/g)) staticRefs79.add(m[1]);
+    for (const m of txt.matchAll(/["'`](\/?(?:game|assets)\/[^"'`\n]*\$\{[^"'`\n]*\.(?:png|webp|jpg))["'`]/g)) dynamicRefs79.push(m[1]);
+  }
+  const missingStatic79 = [...staticRefs79].filter((r) => !resolves79(r)).sort();
+
+  // 3) Dynamische Bildpfade: bekannte Familien werden ueber ihre IDs aufgezaehlt, unbekannte Familien gelten als fehlend
+  const listOf79 = (name: string) => {
+    const i = content79.indexOf(`export const ${name} = [`);
+    if (i < 0) return [] as string[];
+    return [...content79.slice(i, content79.indexOf("]", i)).matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]);
+  };
+  const unionOf79 = (name: string) => {
+    const m = content79.match(new RegExp(`export type ${name} =([^;]+);`));
+    return m ? [...m[1].matchAll(/"([a-z0-9_]+)"/g)].map((x) => x[1]) : [];
+  };
+  const unitIds79 = unionOf79("UnitId");
+  const buildingIds79 = unionOf79("BuildingId");
+  const draw79 = readFileSync(join(root79, "src/game/draw.ts"), "utf8");
+  const beastFn79 = draw79.slice(draw79.indexOf("function beastSheetId("));
+  const beastIds79 = [...beastFn79.slice(0, beastFn79.indexOf("\n}\n")).matchAll(/return "([a-z0-9_]+)"/g)].map((m) => m[1]);
+  const expanded79: string[] = [];
+  const unknownDyn79: string[] = [];
+  for (const d of new Set(dynamicRefs79)) {
+    if (/\/game\/art-\$\{[^}]+\}\.png$/.test(d)) expanded79.push(...artIds79.map((id) => `game/art-${id}.png`));
+    else if (/\/game\/mine-\$\{[^}]+\}\.png$/.test(d)) expanded79.push(...listOf79("RES_KEYS").map((id) => `game/mine-${id}.png`));
+    else if (/^\/?game\/\$\{(?:[^}]*unitId|id)\}\.webp$/.test(d)) expanded79.push(...unitIds79.map((id) => `game/${id}.webp`));
+    else if (/\/game\/\$\{[^}]+\}\.png$/.test(d) && beastIds79.length > 0) expanded79.push(...beastIds79.map((id) => `game/${id}.png`));
+    else if (/game\/buildings\/\$\{[^}]+\}\.webp$/.test(d)) expanded79.push(...buildingIds79.map((id) => `game/buildings/${id}.webp`));
+    else unknownDyn79.push(d);
+  }
+  // Einheiten-Sprites im UI (unitSpriteSrc): .webp fuer alchemist/automaton/inquisitor, sonst .png
+  const kron79 = readFileSync(join(root79, "src/components/Kronmark.tsx"), "utf8");
+  const webpUnits79 = new Set([...(kron79.match(/WEBP_UNITS = new Set\(\[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]));
+  if (kron79.includes("function unitSpriteSrc(")) {
+    expanded79.push(...unitIds79.map((id) => (webpUnits79.has(id) ? `game/${id}.webp` : `game/${id}.png`)));
+  }
+  const missingDyn79 = [...new Set(expanded79)].filter((r) => !resolves79(r)).sort();
+
+  check(
+    "GB79 Bild-Audit: jedes Artefakt-Icon (Wanderhaendler + Schatztruhe ueber artifactIconSrc) ist entweder ein live vorhandenes art-<ArtId>.png oder ein gueltiges Inline-SVG ohne Netz-Request; und jedes von src/ referenzierte Bild (statisch oder dynamisch: Minen, Einheiten, Gebaeude, Weltkarten-Sprites) existiert in public/ bzw. overworld-sprites.json — 0 fehlende Bilder, 0 Bild-404",
+    artIds79.length >= 15 &&
+      artRefs79 === 2 &&
+      inlineHelperOk79 &&
+      missingArt79.length === 0 &&
+      staticRefs79.size >= 30 &&
+      missingStatic79.length === 0 &&
+      expanded79.length >= 20 &&
+      unknownDyn79.length === 0 &&
+      missingDyn79.length === 0,
+    JSON.stringify({ artIds79: artIds79.length, artRefs79, inlineIds79: [...inlineIds79], inlineHelperOk79, missingArt79, staticRefs79: staticRefs79.size, missingStatic79, expanded79: new Set(expanded79).size, unknownDyn79, missingDyn79 }),
   );
 }
 
