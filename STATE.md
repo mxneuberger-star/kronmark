@@ -1,10 +1,12 @@
 # STATE — Projekt Kronmark
-> **Stand 2026-12-28 (GB-80):** Alle 16 Farbkreise im Charaktereditor (Ruestung & Umhang) bleiben jetzt exakt 1:1 rund (`19x19 px`) statt durch `.km-creator button { min-height }` zu Ovalen gestreckt zu werden; neuer Regressionstest GB80 (504/504 PASS). Zudem ist `main` wieder mit Live (`gh-pages`) synchron (GB-77, GB-78, GB-79 und GB-80 auf `main`). Details in `CHANGELOG.md`.
+> **Stand 2026-12-28 (GB-81):** Der Heldenbogen zeigt nur noch natuerliches Deutsch (Meisterfähigkeiten statt Keystones, Meisterschaft statt BP, Meisterfähigkeit statt Meister-Keystone, erster besiegter Gegner statt erster Kill, Verteidigung statt Def. u. a.); neuer Regressionstest GB81 (505/505 PASS). Neue Rolle Game-Dev-Berater / Blinde-Flecken-Wächter in ARCHITECTURE.md verankert, erster Blinde-Flecken-Check dort dokumentiert. Die 4 GB-79-Artefakt-PNGs sind auf main wiederhergestellt. Details in CHANGELOG.md.
 
 Verantwortlich: Chef Grok Bot · Stand: 2026-12-28 · wird nach jedem Auftrag aktualisiert
 
 ## Aktueller Stand
-- Arbeitsbranch: `main` (synchron mit `gh-pages` inkl. GB-77, GB-78, GB-79, GB-80)
+- Arbeitsbranch: `main` (synchron mit `gh-pages` inkl. GB-77, GB-78, GB-79, GB-80, GB-81)
+- Teststand GB-81: npx tsc --noEmit 0 Fehler · verify-kronmark.mts 505/505 PASS (ohne Fix 504 bestanden, 1 fehlgeschlagen) · npm run build PASS · node scripts/check-budgets.mjs 5/5 PASS
+- Budgets GB-81: Raw 1.696.397 / 1.825.000 B (93,0 %) · Gzip 480.628 / 495.000 B (97,1 %) · Initial-Entry 436.124 / 666.230 B (65,5 %) · Lazy-3D 683.684 / 720.000 B (95,0 %) · Assets 12.356.160 / 12.582.912 B (164 Dateien, 98,2 %) · kein Budget angehoben
 - Live: https://mxneuberger-star.github.io/kronmark/
 - Gate-Befehl: `npx tsx scripts/verify-kronmark.mts`
 - Teststand GB-80: `npx tsc --noEmit` 0 Fehler · verify-kronmark.mts 504/504 PASS (ohne Fix 503 bestanden, 1 fehlgeschlagen) · `npm run build` PASS · `node scripts/check-budgets.mjs` 5/5 PASS

@@ -37,3 +37,14 @@ Engine (reine Funktionen `state → neuer state`, z. B. `endTurn`, `castSpell`) 
 - `deserializeSave` → `normalizeLoadedGame`: akzeptiert gepackt und ungepackt (Terrain-Array), validiert Größe/Spieler, ergänzt fehlende Felder mit Standardwerten (z. B. Festungs-Slots). Das ist der Migrationspfad; keine explizite Versionsnummer außer `_packed`.
 - Weitere Keys: `kronmark-chronicle-v1`, UI: `kronmark-gfx`, `kronmark-ui`, `kronmark-intro-seen`.
 - Prüfsumme/Rotation/Korruptions-Fallback: noch nicht vorhanden (Befehl D Punkt 5).
+
+## Rolle: Game-Dev-Berater / Blinde-Flecken-Wächter (seit 2026-12-28, Auftrag von Max)
+- Angebunden an den Orchestrator, geleitet von Grok Bot. Aufgabe: vor jeder Lieferung gezielt nach Details suchen, die ein Laie in der Spieleentwicklung leicht übersieht — Engine/Spielstand/Zustand, Grafik/Rendering/Viewport, Spielstruktur/UX/Onboarding, Build/Budgets/Release.
+- Arbeitsweise: nur echte Befunde aus Code, Build oder Live-Seite, jeweils mit Datei und Zahl als Beleg; jeder Hinweis in 1–2 einfachen deutschen Sätzen; keine neuen Features ohne Auftrag von Max, Hinweise werden als Vorschlag gemeldet.
+- Zeitpunkt: vor jedem Arbeitsbeginn (Planung) und vor der Auslieferung an Max (zusammen mit dem Qualitäts-/Sicht-Gate des Orchestrators).
+
+### Erster Blinde-Flecken-Check (2026-12-28, Stand `972b286`)
+1. **Engine/Spielstand:** `saveGame` (`src/game/engine.ts:12096-12101`) verschluckt Schreibfehler mit `/* ignore quota */`, und `Kronmark.tsx:1204-1206` ruft es bei jeder Zustandsänderung auf — ist der Browser-Speicher voll, merkt der Spieler nicht, dass nicht gespeichert wurde. Außerdem bewegen die Pfeiltasten in `Kronmark.tsx:1448-1452` den Helden, ohne offene Fenster (z. B. Heldenbogen) oder ein fokussiertes Eingabefeld zu prüfen.
+2. **Grafik/Speicher:** Der Welt-Cache in `src/game/draw.ts:2305` hat `STATIC_PAD = 480`, also bei 1920×1080 und DPR 1 rund 2880×2040 Pixel ≈ 23,5 MB nur für diesen einen Zwischenspeicher; dazu kommt `soldier.glb` mit 2.160.468 B (`public/game/3d/models/`), das jede Kampfeinheit außer Automat und Wolf lädt.
+3. **Spielstruktur/UX:** Im Heldenbogen stehen 11 Beschriftungen in `text-[9px]` und 19 in `text-[10px]`; Erklärungen zu Attributen und Talenten gibt es nur als `title`-Tooltip beim Überfahren mit der Maus.
+4. **Build/Release:** `origin/main` enthielt die 4 GB-79-Artefakt-PNGs nicht (nur auf `cf22467`), deshalb schlug der GB79-Bild-Audit auf einem sauberen `main` fehl; `gh-pages` sammelt alte Bundles (133 JS-Dateien unter `assets/`, zusammen ca. 27,9 MB, Stand `20d63f3`). Gzip lag bei GB-80 bei 97,1 %, Assets bei 98,2 % des Limits.

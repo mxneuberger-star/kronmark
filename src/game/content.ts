@@ -361,7 +361,7 @@ export const HERO_ATTR_DEFS: Record<HeroAttrId, HeroAttrDef> = {
     short: "Standh.",
     perPoint: "+1 Armee-Verteidigung (spürbar weniger erlittener Schaden).",
     breakpointName: "Eisernes Geleit",
-    breakpointDesc: "Ab 4: +1 Def beim Halten & Rückstoß-Immunität.",
+    breakpointDesc: "Ab 4: +1 Verteidigung beim Halten & Rückstoß-Immunität.",
   },
   arcana: {
     id: "arcana",
@@ -369,7 +369,7 @@ export const HERO_ATTR_DEFS: Record<HeroAttrId, HeroAttrDef> = {
     short: "Arkan",
     perPoint: "+12 % Zauberschaden & Wirkungsstärke in der Vorschau.",
     breakpointName: "Arkaner Fokus",
-    breakpointDesc: "Ab 4: Erster Zauber je Kampf kostet −1 Mana (min. 1).",
+    breakpointDesc: "Ab 4: Erster Zauber je Kampf kostet −1 Mana (mindestens 1).",
   },
   knowledge: {
     id: "knowledge",
@@ -377,7 +377,7 @@ export const HERO_ATTR_DEFS: Record<HeroAttrId, HeroAttrDef> = {
     short: "Wissen",
     perPoint: "+4 Max-Mana & +1 Mana-Regeneration pro Tag.",
     breakpointName: "Runengedächtnis",
-    breakpointDesc: "Ab 4: +1 Kampfzauber-Slot & +1 Start-Mana im Gefecht.",
+    breakpointDesc: "Ab 4: +1 Kampfzauber-Platz & +1 Start-Mana im Gefecht.",
   },
   command: {
     id: "command",
@@ -473,14 +473,14 @@ export const HERO_KEYSTONES: Record<HeroKeystoneId, HeroKeystoneDef> = {
     id: "breaker_doctrine",
     branch: "warfare",
     name: "Brecher-Doktrin",
-    blurb: "+15 % Kombo-Schaden & erster Kill je Kampf gewährt +1 Moral.",
+    blurb: "+15 % Kombo-Schaden & erster besiegter Gegner je Kampf gewährt +1 Moral.",
     synergy: "Kriegsmacht 4+",
   },
   iron_phalanx: {
     id: "iron_phalanx",
     branch: "warfare",
     name: "Eiserne Phalanx",
-    blurb: "Schild-Anker senkt Schaden auf −20 % & Garnisonen erhalten +1 Def.",
+    blurb: "Schild-Anker senkt Schaden auf −20 % & Garnisonen erhalten +1 Verteidigung.",
     synergy: "Runenplatte",
   },
   kill_zone: {
@@ -579,7 +579,7 @@ export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string; se
   mace: { name: "Streitkolben", slot: "weapon", blurb: "+1 Angriff und +10% Nahkampf, addiert zum Angriffsrang.", sourceTag: "Beute" },
   warhammer: { name: "Kriegshammer der Mark", slot: "weapon", blurb: "+2 Kriegsmacht (Angriff). Nahkampf-Haufen ignorieren 20% gegnerische Verteidigung.", sourceTag: "Ruine" },
   shield: { name: "Schild", slot: "shield", blurb: "+3 Rüstung. Mit Harnisch: einmal Halten je Schlacht.", setId: "iron_crown", sourceTag: "Schmiede" },
-  runeplate: { name: "Runenplatte", slot: "armor", blurb: "+3 Standhaftigkeit (Def) & Rückstoß-Immunität. Trade-off: −1 Marschpunkt.", sourceTag: "Beute" },
+  runeplate: { name: "Runenplatte", slot: "armor", blurb: "+3 Standhaftigkeit (Verteidigung) & Rückstoß-Immunität. Nachteil: −1 Marschpunkt.", sourceTag: "Beute" },
   ash_cloak: { name: "Aschemantel", slot: "armor", blurb: "+24% Zaubermacht & +6 Max-Mana. Erster Zauber je Kampf setzt Ziel in Brand.", setId: "ash_circle", sourceTag: "Ruine" },
   helm: { name: "Helm", slot: "helm", blurb: "+1 Angriff und +1 Rüstung. Passiv.", setId: "iron_crown", sourceTag: "Beute" },
   boots: { name: "Marschstiefel", slot: "boots", blurb: "+4 Marsch. Mit Logistik einmal Eilmarsch.", setId: "scout_rig", sourceTag: "Ruine" },

@@ -117,7 +117,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
             </h2>
             <p className="text-[11px] text-muted">
               Stufe {hero.level} · {facName}
-              {clsDef ? " · " + clsDef.name : ""} · Keystones {ownedKeystones.length}/{MAX_HERO_KEYSTONES}
+              {clsDef ? " · " + clsDef.name : ""} · Meisterfähigkeiten {ownedKeystones.length}/{MAX_HERO_KEYSTONES}
             </p>
           </div>
           </div>
@@ -194,7 +194,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                         <div className="truncate text-[10px] font-semibold text-muted">{def.name}</div>
                         <div className="flex items-center gap-1">
                           <span className="text-xs font-bold tabular-nums text-parchment">{val}</span>
-                          {bp && <span className="text-[9px] font-bold text-amber-300">BP</span>}
+                          {bp && <span className="text-[9px] font-bold text-amber-300" title="Meisterschaft ab 4 Punkten">Meisterschaft</span>}
                         </div>
                       </div>
                       <button
@@ -264,9 +264,9 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                       </div>
                       <p className="mt-1 line-clamp-2 text-[10px] leading-tight text-parchment/75">{def.blurb}</p>
                       <div className="mt-1 flex items-center justify-between text-[9px]">
-                        <span className="text-sky-300/90">{def.synergy ? "Syn: " + def.synergy : ""}</span>
+                        <span className="text-sky-300/90">{def.synergy ? "Passt zu: " + def.synergy : ""}</span>
                         <span className={maxed ? "font-bold text-amber-300" : locked ? "text-muted" : "text-gold"}>
-                          {maxed ? "GEMAXT" : check.ok ? "FREISCHALTBAR" : cur > 0 ? "AKTIV" : "GESPERRT"}
+                          {maxed ? "VOLL AUSGEBAUT" : check.ok ? "FREISCHALTBAR" : cur > 0 ? "AKTIV" : "GESPERRT"}
                         </span>
                       </div>
                     </button>
@@ -315,7 +315,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
 
                     <div>
                       <div className="mb-1 flex items-center justify-between text-[9px] font-semibold uppercase tracking-widest">
-                        <span className="text-amber-300">Stufe 3 · Meister-Keystone (1 aus 2)</span>
+                        <span className="text-amber-300">Stufe 3 · Meisterfähigkeit (1 aus 2)</span>
                         <span className={branchPts >= TALENT_KEYSTONE_REQ_POINTS ? "text-emerald-300" : "text-amber-300/80"}>
                           {Math.min(branchPts, TALENT_KEYSTONE_REQ_POINTS)}/{TALENT_KEYSTONE_REQ_POINTS} Pkt.
                         </span>
@@ -378,7 +378,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
             <section className="flex flex-col justify-between rounded-sm border border-gold/25 bg-[#090c14] p-3">
               <div>
                 <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
-                  <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">6-Slot-Rüstung</h3>
+                  <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">Ausrüstung · 6 Plätze</h3>
                   <span className="text-[10px] text-muted">Klick = Ablegen</span>
                 </div>
 
@@ -568,7 +568,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                       <span>Aktuelle Heldenwerte</span>
                     </div>
                     <p className="mt-0.5 text-[10px] text-muted">
-                      Fahre über einen Gegenstand im Beutel oder Slot für die exakte Vorher→Nachher-Vorschau.
+                      Fahre über einen Gegenstand im Beutel oder auf einem Ausrüstungsplatz für die exakte Vorher→Nachher-Vorschau.
                     </p>
                   </div>
 
@@ -595,7 +595,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               )}
 
               <div className="border-t border-white/10 pt-2 text-[10px] text-muted">
-                100 % Engine-Parität über <span className="text-parchment">equipPreview()</span>
+                Die Vorschau zeigt genau die Werte, die nach dem Anlegen oder Ablegen gelten.
               </div>
             </aside>
           </div>
