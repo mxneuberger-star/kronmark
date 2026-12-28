@@ -27,7 +27,7 @@ import {
   Wind,
 } from "lucide-react";
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
-import { calendar, current, incomeOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
+import { calendar, current, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, type ZoneId } from "@/game/world/zones";
 import { voiceToggleLabel } from "@/game/act1Prologue";
@@ -97,7 +97,9 @@ export const OverworldHud = memo(function OverworldHud({
   const cal = calendar(state.day);
   const season = seasonOfWeek(state.day);
   const factionName = hero.faction ? PLAYABLE_FACTIONS[hero.faction]?.name ?? "Kronmark" : "Kronmark";
-  const mpPct = hero.maxMp > 0 ? Math.max(0, Math.min(100, (hero.mp / hero.maxMp) * 100)) : 0;
+  // NAS-1: Nenner = wirksamer Tagesmarsch (moveOf inkl. Fuehrung/Logistik/Stiefel), nie unter der Basis maxMp.
+  const mpCap = Math.max(hero.maxMp, moveOf(hero));
+  const mpPct = mpCap > 0 ? Math.max(0, Math.min(100, (hero.mp / mpCap) * 100)) : 0;
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
   const curStance: HeroStance = hero.marchStance ?? "normal";
 
@@ -286,7 +288,7 @@ export const OverworldHud = memo(function OverworldHud({
               </div>
             </button>
             <div className="km-medieval-inset shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-200">
-              {hero.mp}/{hero.maxMp} MP
+              {hero.mp}/{mpCap} MP
             </div>
           </div>
 
