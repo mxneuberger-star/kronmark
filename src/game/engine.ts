@@ -2476,11 +2476,11 @@ export function canUnlockKeystone(
     return { ok: false, reason: "Keine freien Talentpunkte.", requiredBranchPts: req, currentBranchPts };
   }
   if (owned.length >= MAX_HERO_KEYSTONES) {
-    return { ok: false, reason: `Maximal ${MAX_HERO_KEYSTONES} Meister-Keystones pro Held.`, requiredBranchPts: req, currentBranchPts };
+    return { ok: false, reason: `Maximal ${MAX_HERO_KEYSTONES} Meisterfähigkeiten pro Held.`, requiredBranchPts: req, currentBranchPts };
   }
   const branchKeys = TALENT_TREE[def.branch].keystones;
   if (branchKeys.some((k) => owned.includes(k))) {
-    return { ok: false, reason: "In diesem Zweig wurde bereits ein Meister-Keystone gewählt.", requiredBranchPts: req, currentBranchPts };
+    return { ok: false, reason: "In diesem Zweig wurde bereits eine Meisterfähigkeit gewählt.", requiredBranchPts: req, currentBranchPts };
   }
   if (currentBranchPts < req) {
     return { ok: false, reason: `Benötigt ${req} Punkte in ${TALENT_TREE[def.branch].label}.`, requiredBranchPts: req, currentBranchPts };

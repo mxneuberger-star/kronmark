@@ -14006,6 +14006,67 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+// --- GB-81: Heldenbogen ohne englische/fachliche Begriffe (Keystones, BP, Kill, Def., Syn:, GEMAXT, Slot, Engine-Paritaet) ---
+{
+  const sheet81 = readFileSync(join(process.cwd(), "src/components/HeroSheetModal.tsx"), "utf8");
+  const content81 = readFileSync(join(process.cwd(), "src/game/content.ts"), "utf8");
+  const engine81 = readFileSync(join(process.cwd(), "src/game/engine.ts"), "utf8");
+  // Nur sichtbare Texte pruefen: JSX-Text und String-/Template-Literale (keine Bezeichner wie ownedKeystones).
+  const visible81 = (src: string): string[] => {
+    const out: string[] = [];
+    for (const m of src.matchAll(/[>}]([^<>{}]+)</g)) out.push(m[1]);
+    for (const m of src.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) out.push(m[1]);
+    for (const m of src.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) out.push(m[1]);
+    for (const m of src.matchAll(/\x60((?:[^\x60\\]|\\.)*)\x60/g)) out.push(m[1]);
+    return out;
+  };
+  const sheetTexts81 = visible81(sheet81);
+  const bannedSheet81 = [/Keystone/i, /\bBP\b/, /Syn:/, /GEMAXT/, /\bSlots?\b/i, /Engine-Parit/, /equipPreview\(\)/, /\bKill\b/i, /\bDef\./, /\(Def\)/];
+  // data-testid-Werte (z. B. "keystone-", "paperdoll-slot-") sind keine sichtbaren Texte.
+  const testIds81 = new Set([...sheet81.matchAll(/data-testid=\{?"([^"]*)"/g)].map((m) => m[1]));
+  const sheetHits81 = sheetTexts81.filter((t) => !testIds81.has(t) && bannedSheet81.some((re) => re.test(t)));
+  const dataBlock81 = (start: string, end: string) => {
+    const a = content81.indexOf(start);
+    const b = content81.indexOf(end, a + 1);
+    return a >= 0 && b > a ? content81.slice(a, b) : "";
+  };
+  const shownData81 = [
+    dataBlock81("export const HERO_ATTR_DEFS", "export const HERO_CLASS_IDS"),
+    dataBlock81("export const HERO_KEYSTONES", "export interface TalentBranchDef"),
+    dataBlock81("export const ARTS:", "export interface GearSetDef"),
+    dataBlock81("export const GEAR_SETS", "export const BAG_MAX"),
+  ];
+  const dataBlurbs81 = shownData81.flatMap((b) => [...b.matchAll(/(?:blurb|breakpointDesc|perPoint|synergy):\s*"([^"]*)"/g)].map((m) => m[1]));
+  const bannedData81 = [/\bKill\b/i, /\bDef\b\.?/, /Trade-off/i, /Keystone/i, /\bSlots?\b/i, /\bmin\.\s*\d/];
+  const dataHits81 = dataBlurbs81.filter((t) => bannedData81.some((re) => re.test(t)));
+  const ksStart81 = engine81.indexOf("export function canUnlockKeystone");
+  const reasonBlock81 = ksStart81 >= 0 ? engine81.slice(ksStart81, ksStart81 + 2500) : "";
+  const reasonHits81 = [...reasonBlock81.matchAll(/reason: (\x60[^\x60]*\x60|"[^"]*")/g)].map((m) => m[1]).map((t) => t.replace(/\$\{[^}]*\}/g, "")).filter((t) => /Keystone/i.test(t));
+  const required81 = [
+    "Meisterfähigkeiten {ownedKeystones.length}/{MAX_HERO_KEYSTONES}",
+    ">Meisterschaft</span>",
+    '"Passt zu: " + def.synergy',
+    '"VOLL AUSGEBAUT"',
+    "Stufe 3 · Meisterfähigkeit (1 aus 2)",
+    "Ausrüstung · 6 Plätze",
+  ];
+  const missingRequired81 = required81.filter((t) => !sheet81.includes(t));
+  const killFixed81 = content81.includes("erster besiegter Gegner je Kampf gewährt +1 Moral.");
+  check(
+    "GB81 Heldenbogen Deutsch: keine sichtbaren Begriffe Keystones/BP/Syn:/GEMAXT/Slot/Engine-Paritaet/equipPreview()/Kill/Def. im Heldenbogen, keine Kill/Def/Trade-off/Slot/Keystone in den dort angezeigten Attribut-, Meisterfaehigkeits-, Artefakt- und Set-Texten, keine Meister-Keystone-Hinweise in canUnlockKeystone; deutsche Ersatztexte vorhanden",
+    sheetTexts81.length > 20 &&
+      shownData81.every((b) => b.length > 0) &&
+      dataBlurbs81.length >= 25 &&
+      sheetHits81.length === 0 &&
+      dataHits81.length === 0 &&
+      reasonBlock81.length > 0 &&
+      reasonHits81.length === 0 &&
+      missingRequired81.length === 0 &&
+      killFixed81,
+    JSON.stringify({ sheetTexts81: sheetTexts81.length, dataBlurbs81: dataBlurbs81.length, sheetHits81, dataHits81, reasonHits81, missingRequired81, killFixed81 }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);
