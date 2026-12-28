@@ -13973,6 +13973,39 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+
+// --- GB-80: Farbkreise im Charaktereditor (Ruestung & Umhang) bleiben exakt 1:1 rund statt durch .km-creator button { min-height } gestreckt ---
+{
+  const css80 = readFileSync(join(process.cwd(), "src/styles.css"), "utf8");
+  const swatchRuleMatch80 = css80.match(/\.km-creator\s+\.km-creator-look\s+button\.rounded-full\s*\{([^}]*)\}/);
+  const swatchBody80 = swatchRuleMatch80 ? swatchRuleMatch80[1] : "";
+  const wMatch80 = swatchBody80.match(/(?:^|[;\s])width\s*:\s*([^;]+)/);
+  const hMatch80 = swatchBody80.match(/(?:^|[;\s])height\s*:\s*([^;]+)/);
+  const minWMatch80 = swatchBody80.match(/min-width\s*:\s*([^;]+)/);
+  const minHMatch80 = swatchBody80.match(/min-height\s*:\s*([^;]+)/);
+  const hasAspect80 = /aspect-ratio\s*:\s*1(?:\s*\/\s*1)?\s*;?/.test(swatchBody80);
+  const hasPaddingZero80 = /padding\s*:\s*0\s*;?/.test(swatchBody80);
+  const hasNoShrink80 = /flex-shrink\s*:\s*0\s*;?/.test(swatchBody80);
+  const wVal80 = wMatch80?.[1].trim() ?? "";
+  const hVal80 = hMatch80?.[1].trim() ?? "";
+  const minWVal80 = minWMatch80?.[1].trim() ?? "";
+  const minHVal80 = minHMatch80?.[1].trim() ?? "";
+  const minHeightResets80 = minHVal80 === "0" || minHVal80 === hVal80;
+  const minWidthResets80 = minWVal80 === "0" || minWVal80 === wVal80;
+  check(
+    "GB80 Charaktereditor-Farbkreise: .km-creator-look button.rounded-full setzt min-height/min-width/padding/flex-shrink/aspect-ratio so zurueck, dass .km-creator button { min-height } die 16 Ruestungs-/Umhang-Kreise nicht zu Ovalen streckt",
+    Boolean(swatchRuleMatch80) &&
+      wVal80.length > 0 &&
+      wVal80 === hVal80 &&
+      minHeightResets80 &&
+      minWidthResets80 &&
+      hasAspect80 &&
+      hasPaddingZero80 &&
+      hasNoShrink80,
+    JSON.stringify({ wVal80, hVal80, minWVal80, minHVal80, hasAspect80, hasPaddingZero80, hasNoShrink80 }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

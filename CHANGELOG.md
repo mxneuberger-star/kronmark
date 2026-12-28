@@ -1,4 +1,10 @@
 # Changelog — Projekt Kronmark
+## 2026-12-28 — GB-80 Charaktereditor: Ruestungs- und Umhang-Farbkreise exakt rund (1:1)
+- **Ursache:** In `src/styles.css` setzt `.km-creator button { min-height: 1.9rem; }` (bzw. `1.7rem` bei `max-height: 860px`) eine globale Mindesthoehe fuer alle Knoepfe der Startmaske. `.km-creator .km-creator-look button.rounded-full` setzte zwar `width: 1.2rem; height: 1.2rem;`, aber kein `min-height`/`min-width`/`padding: 0`. Dadurch wurden alle 16 Farbkreise (Ruestung & Umhang) auf dem Titelbildschirm vertikal zu schmalen Ovalen (`19x30 px` bei 1920x1080, `19x27 px` bei 1366x768) gestreckt.
+- **Fix:** `.km-creator .km-creator-look button.rounded-full` setzt nun explizit `min-width: 1.2rem; min-height: 1.2rem; padding: 0; flex-shrink: 0; aspect-ratio: 1 / 1;`. Alle 16 Farbkreise bleiben bei 1920x1080 und 1366x768 exakt `19x19 px` kreisrund ohne Umbruch oder Ueberlauf.
+- **Regressionstest:** Neuer Test "GB80 Charaktereditor-Farbkreise" in `scripts/verify-kronmark.mts`. Ohne Fix: 503 bestanden, 1 fehlgeschlagen. Mit Fix: 504/504 PASS.
+- **Main-Sync:** Die fehlenden Commits GB-77, GB-78 (Code + Docs) und GB-79 wurden sauber auf `origin/main` (`eae5428`) uebernommen (die 4 Artefakt-Icons laufen live wie bisher als Inline-SVG ueber `src/game/artifactIcons.ts`, da der GitHub-Connector nur Text-Uploads unterstuetzt).
+
 ## 2026-12-28 — GB-79 Fehlende Artefakt-Bilder (Wanderhaendler, Schatztruhen)
 - **Ursache:** Fuer 4 der 15 Artefakte (`warhammer`, `runeplate`, `ash_cloak`, `storm_banner`) gab es nie eine Datei `public/game/art-<id>.png`. Der Wanderhaendler-Dialog (`Kronmark.tsx`, `<img src="/game/art-${artId}.png">`) und die Schatztruhe auf der Weltkarte (`draw.ts`, `sheet(`/game/art-${found.art}.png`)`) luden diese Pfade trotzdem, daher 404.
 - **Fix:** 4 neue kompakte Dark-Fantasy-Icons (96x96, gleicher Goldmedaillon-Rahmen wie die bestehenden Artefakt-Icons) liegen im Repo: `art-warhammer.png` (4.574 B), `art-runeplate.png` (3.647 B), `art-ash_cloak.png` (3.803 B), `art-storm_banner.png` (2.476 B), zusammen 14.500 B.
