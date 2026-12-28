@@ -109,7 +109,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
       >
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/25 pb-2.5">
           <div className="flex items-center gap-2">
-            {hero.look ? <HeroLookFigure look={hero.look} size={40} /> : null}
+            {hero.look ? <HeroLookFigure look={hero.look} size={56} faction={hero.faction} crest={hero.crest} /> : null}
           <div>
             <h2 className="font-serif text-lg font-bold leading-tight text-parchment">
               {hero.name}

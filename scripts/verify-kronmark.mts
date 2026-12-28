@@ -13798,6 +13798,26 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+// ── GB-76 Heldenportraet: gemaltes Buestenbild im Goldmedaillon statt Blockfigur, reagiert auf Ruestung/Umhang/Helm ──
+{
+  const creator76 = readFileSync(join(process.cwd(), "src/components/CharacterCreatorOverlay.tsx"), "utf8");
+  const readOpt76 = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return ""; } };
+  const portrait76 = readOpt76("src/components/HeroPortrait.tsx");
+  const hud76 = readFileSync(join(process.cwd(), "src/components/OverworldHud.tsx"), "utf8");
+  const blockGone76 = !creator76.includes("rounded-t-full") && !creator76.includes("h-[46%] w-[78%]");
+  const figureUsesPortrait76 = /export function HeroLookFigure[\s\S]{0,400}<HeroPortrait /.test(creator76);
+  const helms76 = ['helm === "kapuze"', 'helm === "vollhelm"', 'helm === "krone"'].every((h) => portrait76.includes(h));
+  const reacts76 = portrait76.includes("l.armor") && portrait76.includes("l.cloak") && portrait76.includes("l.helm") && portrait76.includes("data-armor={armor}") && portrait76.includes("data-cloak={cloak}") && portrait76.includes("data-helm={helm}");
+  const medallion76 = portrait76.includes('data-testid="hero-portrait"') && portrait76.includes("<clipPath") && portrait76.includes('id("gd")') && portrait76.includes('id("vg")') && portrait76.includes("FACTION_TINT");
+  const hudPortrait76 = hud76.includes("<HeroPortrait look={hero.look}") && !hud76.includes('<User className="size-4"');
+  const noNewAssets76 = readOpt76("public/game/hero-portrait.webp") === "" && readOpt76("public/game/hero-portrait.png") === "";
+  check(
+    "GB76 Heldenportraet: Blockfigur im Charaktereditor ersetzt durch gemaltes SVG-Buestenportraet im Goldmedaillon (Vignette, Fraktions-Ton), eigene Silhouetten fuer Krone/Kapuze/Vollhelm/Ohne, reagiert auf Ruestung, Umhang und Helm; HUD unten links nutzt dasselbe Portraet; keine neuen Asset-Dateien",
+    blockGone76 && figureUsesPortrait76 && helms76 && reacts76 && medallion76 && hudPortrait76 && noNewAssets76,
+    JSON.stringify({ blockGone76, figureUsesPortrait76, helms76, reacts76, medallion76, hudPortrait76, noNewAssets76 }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

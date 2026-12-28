@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from "react";
+import { HeroPortrait } from "@/components/HeroPortrait";
 import { Check, ChevronLeft, ChevronRight, Dices, Shield, Sparkles, Swords, User, Users } from "lucide-react";
 import {
   HERO_ATTR_BREAKPOINT,
@@ -89,15 +90,8 @@ const BIOME_CHOICES: readonly { id: MapBiome; label: string }[] = [
   { id: "blutmoor", label: "Blutmoor" },
 ];
 
-export function HeroLookFigure({ look, size = 52 }: { look?: HeroLook; size?: number }) {
-  const l = look ?? DEFAULT_LOOK;
-  return (
-    <span className="inline-flex shrink-0 flex-col items-center justify-end" style={{ width: size * 0.8, height: size }}>
-      <i className="h-[14%] w-[36%] rounded-t-full" style={{ background: l.helm === "krone" ? "#e2b84a" : l.helm === "ohne" ? "#c8a27a" : l.helm === "kapuze" ? l.cloak : l.armor }} />
-      <i className="h-[12%] w-[30%] rounded-full bg-[#c8a27a]" />
-      <i className="h-[46%] w-[78%] rounded-sm border-x-[5px]" style={{ background: l.armor, borderColor: l.cloak }} />
-    </span>
-  );
+export function HeroLookFigure({ look, size = 52, faction, crest }: { look?: HeroLook; size?: number; faction?: string; crest?: string }) {
+  return <HeroPortrait look={look} size={size} faction={faction} crest={crest} />;
 }
 
 const DIFF_CHOICES: readonly { id: Difficulty; label: string }[] = [
@@ -490,7 +484,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                   </button>
                 </div>
                 <div className="km-creator-look mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
-                  <HeroLookFigure look={draft.look} size={60} />
+                  <HeroLookFigure look={draft.look} size={92} faction={draft.faction} crest={draft.crest} />
                   {([["armor", "Rüstung"], ["cloak", "Umhang"]] as const).map(([key, lbl]) => (
                     <div key={key} className="flex items-center gap-1">
                       <span className="w-12 text-muted">{lbl}</span>
@@ -737,7 +731,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                 <span>{crestLabel}</span>
               </div>
               <div className="flex items-start gap-2">
-                <HeroLookFigure look={draft.look} size={76} />
+                <HeroLookFigure look={draft.look} size={104} faction={draft.faction} crest={draft.crest} />
                 <h2 className="mt-0.5 truncate font-serif text-base font-bold text-parchment">
                   {draft.name.trim() || "Held"}
                 </h2>

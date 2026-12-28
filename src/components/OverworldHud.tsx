@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { HeroPortrait } from "@/components/HeroPortrait";
 import {
   ArrowRight,
   Castle,
@@ -21,7 +22,6 @@ import {
   Sun,
   Tent,
   Trees,
-  User,
   Volume2,
   VolumeX,
   Wind,
@@ -270,7 +270,7 @@ export const OverworldHud = memo(function OverworldHud({
               className="group flex min-w-0 flex-1 items-center gap-2 rounded border border-transparent p-0.5 text-left transition hover:border-gold/45 hover:bg-gold/10"
             >
               <span className="km-medallion relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-amber-200 group-hover:border-amber-300">
-                <User className="size-4" aria-hidden />
+                <HeroPortrait look={hero.look} size={34} faction={hero.faction} crest={hero.crest} />
                 {unspentHeroPoints > 0 && (
                   <span
                     data-testid="hud-hero-unspent-badge"
