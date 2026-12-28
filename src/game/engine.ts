@@ -10022,24 +10022,57 @@ function actLord(g: Game): number {
   let goal = aiState.targetPos;
   if (goal && lord.alive && !g.coop && reconstructLordPath(field, goal).length === 0 && !(goal.x === lord.x && goal.y === lord.y)) {
     // Ziel unerreichbar (z. B. Monster sperrt den einzigen Weg): zum naechsten erreichbaren Feld in Zielrichtung.
-    let bestMonster: { x: number; y: number; d: number; dist: number } | null = null;
-    let best: { x: number; y: number; d: number; dist: number } | null = null;
+    // Nash C0: Monster-Index einmal pro Fallback statt monsterAt() (findIndex ueber alle Monster) pro Feld.
+    // Gleiche Auswahl inkl. Tie-Break; ohne Objekt-/Closure-Allokation pro Feld.
+    const fw = g.w;
+    const monsterIdxAt = new Int32Array(fw * g.h).fill(-1);
+    for (let i = g.monsters.length - 1; i >= 0; i--) {
+      const m = g.monsters[i];
+      monsterIdxAt[m.y * fw + m.x] = i;
+    }
+    const lordPow = power(lord.army);
+    let hasBest = false;
+    let bestX = 0;
+    let bestY = 0;
+    let bestD = 0;
+    let bestFd = 0;
+    let hasBestMonster = false;
+    let bmX = 0;
+    let bmY = 0;
+    let bmD = 0;
+    let bmFd = 0;
     for (let y = 0; y < g.h; y++) {
-      for (let x = 0; x < g.w; x++) {
-        const fd = field.dist.get(y * g.w + x);
+      for (let x = 0; x < fw; x++) {
+        const k = y * fw + x;
+        const fd = field.dist.get(k);
         if (fd == null || (x === lord.x && y === lord.y)) continue;
         const d = Math.abs(x - goal.x) + Math.abs(y - goal.y);
-        const better = (cur: { x: number; y: number; d: number; dist: number } | null) =>
-          !cur || d < cur.d || (d === cur.d && fd < cur.dist) || (d === cur.d && fd === cur.dist && (y < cur.y || (y === cur.y && x < cur.x)));
-        if (better(best)) best = { x, y, d, dist: fd };
-        const mi = monsterAt(g, x, y);
-        if (mi >= 0 && power(lord.army) >= power(g.monsters[mi].army) * 0.55 && better(bestMonster)) {
-          bestMonster = { x, y, d, dist: fd };
+        if (
+          !hasBest || d < bestD || (d === bestD && fd < bestFd) ||
+          (d === bestD && fd === bestFd && (y < bestY || (y === bestY && x < bestX)))
+        ) {
+          hasBest = true;
+          bestX = x;
+          bestY = y;
+          bestD = d;
+          bestFd = fd;
+        }
+        const mi = monsterIdxAt[k];
+        if (
+          mi >= 0 && lordPow >= power(g.monsters[mi].army) * 0.55 &&
+          (!hasBestMonster || d < bmD || (d === bmD && fd < bmFd) ||
+            (d === bmD && fd === bmFd && (y < bmY || (y === bmY && x < bmX))))
+        ) {
+          hasBestMonster = true;
+          bmX = x;
+          bmY = y;
+          bmD = d;
+          bmFd = fd;
         }
       }
     }
-    const pick = bestMonster ?? best;
-    if (pick) goal = { x: pick.x, y: pick.y };
+    if (hasBestMonster) goal = { x: bmX, y: bmY };
+    else if (hasBest) goal = { x: bestX, y: bestY };
 
   }
   if (goal && lord.alive) {
