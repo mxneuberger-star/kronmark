@@ -78,10 +78,10 @@ export interface WalkTrack {
   seen: boolean;
 }
 
-export const HERO_WALK_SPEED = 4.6; // Felder pro Sekunde (knackig & klar lesbar)
+export const HERO_WALK_SPEED = 4.5; // Felder pro Sekunde (knackig & klar lesbar)
 export const HERO_WALK_DT_CAP = 0.15; // 150 ms Deckel fuer Heldenlauf (Alberti-Vertrag: 15 vs 60 FPS <= +5%)
 export const HERO_WALK_STEPS_PER_TILE = 2; // ~2 Galoppschritte pro Feld (Vergil-Vertrag)
-const HERO_WALK_MIN_DUR = 0.14;
+const HERO_WALK_MIN_DUR = 0.26;
 const HERO_WALK_RAMP_IN = 0.06;
 const HERO_WALK_RAMP_OUT = 0.09;
 /** Groesserer Sprung ohne passenden Zug = Teleport/Laden/Rueckzug -> hart setzen. */
@@ -116,10 +116,19 @@ function routeLength(route: WalkPoint[]): number {
   return len;
 }
 
-/** Punkt auf der Route bei Strecke s. */
-export function pointAlongRoute(route: WalkPoint[], s: number): WalkPoint {
-  if (route.length === 0) return { x: 0, y: 0 };
-  if (s <= 0) return { x: route[0].x, y: route[0].y };
+/** Punkt auf der Route bei Strecke s (Zero-GC bei uebergebenem out). */
+export function pointAlongRoute(route: WalkPoint[], s: number, out?: WalkPoint): WalkPoint {
+  const dst = out ?? { x: 0, y: 0 };
+  if (route.length === 0) {
+    dst.x = 0;
+    dst.y = 0;
+    return dst;
+  }
+  if (s <= 0) {
+    dst.x = route[0].x;
+    dst.y = route[0].y;
+    return dst;
+  }
   let rest = s;
   for (let i = 1; i < route.length; i++) {
     const a = route[i - 1];
@@ -127,12 +136,16 @@ export function pointAlongRoute(route: WalkPoint[], s: number): WalkPoint {
     const d = Math.hypot(b.x - a.x, b.y - a.y);
     if (rest <= d || i === route.length - 1) {
       const u = d > 1e-9 ? Math.min(1, rest / d) : 1;
-      return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+      dst.x = a.x + (b.x - a.x) * u;
+      dst.y = a.y + (b.y - a.y) * u;
+      return dst;
     }
     rest -= d;
   }
   const e = route[route.length - 1];
-  return { x: e.x, y: e.y };
+  dst.x = e.x;
+  dst.y = e.y;
+  return dst;
 }
 
 /** Normierte Richtung des aktiven Wegabschnitts bei Strecke s (Zero-GC in out). */
@@ -204,6 +217,7 @@ function trapezoidDistance(elapsed: number, dur: number, len: number, rIn: numbe
 }
 
 const tmpDir: WalkPoint = { x: 1, y: 0 };
+const tmpPt: WalkPoint = { x: 0, y: 0 };
 
 function snapTrack(tr: WalkTrack, x: number, y: number): void {
   tr.x = x;
@@ -339,7 +353,7 @@ export function advanceWalkTrack(tr: WalkTrack, tgt: WalkTarget, dt: number): Wa
       segmentDirectionAt(tr.route, tr.s, tmpDir);
       tr.dirX = tmpDir.x;
       tr.dirY = tmpDir.y;
-      const p = pointAlongRoute(tr.route, tr.s);
+      const p = pointAlongRoute(tr.route, tr.s, tmpPt);
       tr.x = p.x;
       tr.y = p.y;
     }

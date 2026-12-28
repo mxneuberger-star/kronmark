@@ -1423,8 +1423,10 @@ function renderWorldLayers(
       const tr = heroTracks.get(i === 0 ? "hero-0" : "hero-1");
       const hx = tr ? tr.x : game.players[i].hero.x;
       const hy = tr ? tr.y : game.players[i].hero.y;
-      heroDrawTileX[i] = Math.max(0, Math.min(W - 1, Math.round(hx)));
-      heroDrawTileY[i] = Math.max(0, Math.min(H - 1, Math.round(hy)));
+      const targetSum = Math.max(0, Math.min(W + H - 2, Math.round(hx + hy)));
+      const dxTile = Math.max(Math.max(0, targetSum - (H - 1)), Math.min(Math.min(W - 1, targetSum), Math.round(hx)));
+      heroDrawTileX[i] = dxTile;
+      heroDrawTileY[i] = targetSum - dxTile;
     }
   }
 

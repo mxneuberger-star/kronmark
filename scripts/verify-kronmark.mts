@@ -15149,11 +15149,31 @@ function decodeKmTexts(buf: Buffer): Buffer {
     owSrc92.includes("stepHeroWalkTracks(") &&
     owSrc92.indexOf("stepHeroWalkTracks(") < owSrc92.indexOf("followCameraDeadZone(");
   const hwSrc92 = readFileSync(join(process.cwd(), "src/game/heroWalk.ts"), "utf8");
+  // Alle Streckenlaengen 1,2,3,4,6,8 Felder: 15 vs 60 FPS <= +5% (Newton-Befund dur_1tile)
+  const simLen = (tiles: number, dt: number) => {
+    const rt = Array.from({ length: tiles + 1 }, (_, k) => ({ x: k, y: 0 }));
+    const tr = hw.createWalkTrack(0, 0);
+    hw.advanceWalkTrack(tr, { x: 0, y: 0, seq: 0, path: null, playerSwitched: false }, dt);
+    let t = 0;
+    for (let step = 0; step < 600; step++) {
+      hw.advanceWalkTrack(tr, { x: tiles, y: 0, seq: 1, path: rt, playerSwitched: false }, dt);
+      t += dt;
+      if (!hw.walkTrackMoving(tr)) break;
+    }
+    return t;
+  };
+  const maxMultiFpsDelta = Math.max(...[1, 2, 3, 4, 6, 8].map((n) => {
+    const a = simLen(n, 1 / 60), b = simLen(n, 1 / 15);
+    return Math.abs(b - a) / Math.max(0.01, a);
+  }));
   const depthSortByDisplay =
     drawSrc92.includes("heroDrawTileX[i] === x && heroDrawTileY[i] === y") &&
+    drawSrc92.includes("Math.round(hx + hy)") &&
     drawSrc92.includes("sampleInterpolatedLift(tr.x, tr.y, sampleTileLiftBound)") &&
     !drawSrc92.includes("sampleInterpolatedLift(tr.x, tr.y, (") &&
-    hwSrc92.includes("out: TrapSample = trapOut");
+    hwSrc92.includes("out: TrapSample = trapOut") &&
+    hwSrc92.includes("pointAlongRoute(tr.route, tr.s, tmpPt)") &&
+    maxMultiFpsDelta <= 0.05;
 
   check(
     "GB92 Overworld-Walk: 15-vs-60-FPS <=5%, Segment-Blick auf Kurve, stetige Huegelhoehe, 2 Schritte/Feld, Re-Click-Schwung & Zero-Lag",
