@@ -1,10 +1,10 @@
 # STATE — Projekt Kronmark
-> **Stand 2026-12-28 (GB-83 Paket A):** Animationen A1–A5 umgesetzt: Held laeuft den echten Weg, Kamera folgt mit Totzone, Kampf zeigt gemalte Einheiten, Angriff mit Ausholen/Trefferpause/Rueckstoss, Gegnerzug wartet auf Animationsende. Lokale Gates: tsc 0 Fehler · verify-kronmark 510/510 PASS · build PASS · budgets 5/5 PASS. Live-Publish steht noch aus, bis der Push erfolgt ist.
+> **Stand 2026-12-28 (GB-83 Paket A):** Animationen A1–A5 umgesetzt: Held laeuft den echten Weg, Kamera folgt mit Totzone, Kampf zeigt gemalte Einheiten, Angriff mit Ausholen/Trefferpause/Rueckstoss, Gegnerzug wartet auf Animationsende. Lokale Gates: tsc 0 Fehler · verify-kronmark 510/510 PASS · build PASS · budgets 5/5 PASS. Live auf GitHub Pages veroeffentlicht und per Live-Browser-QA (1920x1080 + 1366x768) mit 0 Konsolen- und 0 Netzwerk-/404-Fehlern geprueft.
 
 Verantwortlich: Chef Grok Bot · Stand: 2026-12-28 · wird nach jedem Auftrag aktualisiert
 
 ## Aktueller Stand
-- Arbeitsbranch: `gb83-paket-a` auf Basis `origin/main` `9e8a4d8`
+- Synced auf `origin/main` (`61d86ab` + STATE-Update) und live auf `gh-pages`
 - Commits: A1 `8229dea` · A2 `8c12c4f` · A3 `16173fa` · A4 `aca731e` · A5 `eed1084` · Asset-Restore `921c2ae` · Feinschliff `72f24ef`
 - Lokaler Teststand: npx tsc --noEmit 0 Fehler · verify-kronmark.mts 510/510 PASS · npm run build PASS · node scripts/check-budgets.mjs 5/5 PASS
 - Budgets lokal: Raw 1.703.845 / 1.825.000 B (93,4 %) · Gzip 483.363 / 495.000 B (97,6 %) · Initial-Entry 436.124 / 666.230 B (65,5 %) · Lazy-3D 686.656 / 720.000 B (95,4 %) · Assets 12.355.964 / 12.582.912 B (164 Dateien, 98,2 %) · kein Budget angehoben
