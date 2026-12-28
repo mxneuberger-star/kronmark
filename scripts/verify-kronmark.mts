@@ -15086,6 +15086,81 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+// ── GB-92: Weltkarten-Animation (Duerer/Vergil/Alberti): 15-vs-60-FPS, Segment-Blick, Huegel-Lerp, 2 Schritte/Feld, Re-Click & Zero-Lag ──
+{
+  const hw = await import("../src/game/heroWalk.ts");
+  const lRoute = [
+    { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 4, y: 0 },
+    { x: 4, y: 1 }, { x: 4, y: 2 }, { x: 4, y: 3 }, { x: 4, y: 4 },
+  ];
+  // 1) Alberti-Vertrag: 8-Feld-Lauf bei 15 FPS vs. 60 FPS <= +5% Dauer-Differenz
+  const simWalk = (dt: number) => {
+    const tr = hw.createWalkTrack(0, 0);
+    hw.advanceWalkTrack(tr, { x: 0, y: 0, seq: 0, path: null, playerSwitched: false }, dt);
+    let t = 0;
+    let dirFirst: { x: number; y: number } | null = null;
+    let dirSecond: { x: number; y: number } | null = null;
+    for (let step = 0; step < 600; step++) {
+      hw.advanceWalkTrack(tr, { x: 4, y: 4, seq: 1, path: lRoute, playerSwitched: false }, dt);
+      t += dt;
+      if (!dirFirst && tr.s > 1.2 && tr.s < 3.0) dirFirst = { x: tr.dirX, y: tr.dirY };
+      if (!dirSecond && tr.s > 5.0 && tr.s < 7.0) dirSecond = { x: tr.dirX, y: tr.dirY };
+      if (!hw.walkTrackMoving(tr)) break;
+    }
+    return { t, strideDist: tr.strideDist, dirFirst, dirSecond, arrived: tr.x === 4 && tr.y === 4 };
+  };
+  const r60 = simWalk(1 / 60);
+  const r15 = simWalk(1 / 15);
+  const fpsDeltaPct = Math.abs(r15.t - r60.t) / Math.max(0.01, r60.t);
+  const segDirOk =
+    r60.dirFirst !== null && r60.dirFirst.x > 0.9 && Math.abs(r60.dirFirst.y) < 0.1 &&
+    r60.dirSecond !== null && Math.abs(r60.dirSecond.x) < 0.1 && r60.dirSecond.y > 0.9;
+
+  // 2) Vergil-Vertrag: Bilineare Huegelhoehe ohne Spruenge
+  const hillLift = (gx: number, _gy: number) => (gx >= 2 ? 10 : 0);
+  let maxJump = 0;
+  let prevH = hw.sampleInterpolatedLift(1.0, 0, hillLift);
+  for (let k = 1; k <= 10; k++) {
+    const curH = hw.sampleInterpolatedLift(1.0 + k * 0.1, 0, hillLift);
+    maxJump = Math.max(maxJump, Math.abs(curH - prevH));
+    prevH = curH;
+  }
+  const hillSmooth = maxJump <= 1.2 && hw.sampleInterpolatedLift(1.5, 0, hillLift) === 5;
+
+  // 3) Streckengekoppelter 4-Phasen-Galopp + Re-Click ohne Stopp + Abbruchfall
+  const trR = hw.createWalkTrack(0, 0);
+  hw.advanceWalkTrack(trR, { x: 0, y: 0, seq: 0, path: null, playerSwitched: false }, 0.016);
+  for (let k = 0; k < 20; k++) {
+    hw.advanceWalkTrack(trR, { x: 4, y: 4, seq: 1, path: lRoute, playerSwitched: false }, 0.016);
+  }
+  const poseMid = { ...hw.heroGallopPose(trR, 1, 0, false) };
+  // Re-Click mitten im Lauf auf neues Ziel
+  const reRoute = [{ x: Math.round(trR.x), y: Math.round(trR.y) }, { x: 6, y: 0 }, { x: 7, y: 0 }];
+  hw.advanceWalkTrack(trR, { x: 7, y: 0, seq: 2, path: reRoute, playerSwitched: false }, 0.016);
+  const reClickMomentum = hw.walkTrackMoving(trR) && trR.speedFrac > 0.5;
+  // Abbruchfall: Spielerwechsel / reducedMotion snappt sauber
+  hw.advanceWalkTrack(trR, { x: 7, y: 0, seq: 2, path: null, playerSwitched: true }, 0.016);
+  const abortSnapped = !hw.walkTrackMoving(trR) && trR.strideDist === 0 && trR.x === 7 && trR.y === 0;
+
+  // 4) Zero-Lag & Tiefensortierung nach Anzeigeposition in Overworld3D.tsx & draw.ts
+  const owSrc92 = readFileSync(join(process.cwd(), "src/components/Overworld3D.tsx"), "utf8");
+  const drawSrc92 = readFileSync(join(process.cwd(), "src/game/draw.ts"), "utf8");
+  const zeroLagOrder =
+    owSrc92.includes("stepHeroWalkTracks(") &&
+    owSrc92.indexOf("stepHeroWalkTracks(") < owSrc92.indexOf("followCameraDeadZone(");
+  const depthSortByDisplay =
+    drawSrc92.includes("heroDrawTileX[i] === x && heroDrawTileY[i] === y") &&
+    drawSrc92.includes("sampleInterpolatedLift(");
+
+  check(
+    "GB92 Overworld-Walk: 15-vs-60-FPS <=5%, Segment-Blick auf Kurve, stetige Huegelhoehe, 2 Schritte/Feld, Re-Click-Schwung & Zero-Lag",
+    r60.arrived && r15.arrived && fpsDeltaPct <= 0.05 && segDirOk && hillSmooth &&
+      hw.HERO_WALK_STEPS_PER_TILE === 2 && poseMid.shadowScale <= 1 && reClickMomentum && abortSnapped &&
+      zeroLagOrder && depthSortByDisplay,
+    JSON.stringify({ fpsDeltaPct: Number(fpsDeltaPct.toFixed(4)), segDirOk, hillSmooth, maxJump, reClickMomentum, abortSnapped, zeroLagOrder, depthSortByDisplay }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

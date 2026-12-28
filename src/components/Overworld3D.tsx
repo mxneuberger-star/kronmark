@@ -8,13 +8,14 @@ import {
   renderWorld,
   setGfxQuality,
   setViewZoom,
+  stepHeroWalkTracks,
   type GfxQuality,
 } from "@/game/draw";
 import { applyCameraDrag, applyCameraPan, clampCameraToMap } from "@/game/cameraPan";
 // GB-83 A2: gleiche Rand-Begrenzung fuer die Kamerafolge.
 const clampFollowCamera = clampCameraToMap;
 import { explored, findPath, reachable, terrainAt, type Game, type PathNode } from "@/game/engine";
-import { followCameraDeadZone, getHeroDisplayPos } from "@/game/heroWalk";
+import { HERO_WALK_DT_CAP, followCameraDeadZone, getHeroDisplayPos } from "@/game/heroWalk";
 import {
   TILE_INTENT_CURSOR,
   TILE_INTENT_RING,
@@ -426,7 +427,9 @@ const Overworld3D = memo(function Overworld3D({
     const loop = (now: number) => {
       rafId = window.requestAnimationFrame(loop);
       if (document.hidden) return;
-      const dt = Math.min(0.05, Math.max(0.004, (now - lastFrameAt) / 1000));
+      const rawDt = Math.max(0.004, (now - lastFrameAt) / 1000);
+      const dt = Math.min(0.05, rawDt);
+      const walkDt = Math.min(HERO_WALK_DT_CAP, rawDt);
       lastFrameAt = now;
 
       frames++;
@@ -462,8 +465,9 @@ const Overworld3D = memo(function Overworld3D({
         clampCameraToMap(camRef.current, vw.w, vw.h, g.w, g.h);
       }
 
-      // GB-83 A2: Kamerafolge mit Totzone an der angezeigten Heldenposition.
-      let heroWalkActive = false;
+      // GB-92: Heldenlauf mit eigenem 150-ms-Deckel VOR der Kamerafolge fortschreiben (0-Frame-Lag).
+      stepHeroWalkTracks(stateRef.current, walkDt);
+      let heroWalkActive = getHeroDisplayPos()?.moving ?? false;
       if (followHeroRef.current) {
         const disp = getHeroDisplayPos();
         if (disp) {

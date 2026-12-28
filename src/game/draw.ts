@@ -1,9 +1,12 @@
 import { AI_INTENT_LABELS_DE, UNITS } from "./content";
 import { artifactIconSrc } from "./artifactIcons";
 import {
+  HERO_WALK_DT_CAP,
   advanceWalkTrack,
   createWalkTrack,
+  heroGallopPose,
   heroWalkFor,
+  sampleInterpolatedLift,
   setHeroDisplayPos,
   walkTrackMoving,
   type WalkPoint,
@@ -745,7 +748,15 @@ function prefersReducedMotion(): boolean {
   return reducedMotionCache;
 }
 
-function smoothHeroPos(key: string, i: number, game: Game, tx: number, ty: number, dt: number): LerpPos {
+let heroTrackPreStepped = false;
+const heroTrackPreSteppedSide = [false, false];
+const heroDrawTileX = [0, 0];
+const heroDrawTileY = [0, 0];
+
+function smoothHeroPos(key: string, i: number, game: Game, _drawX: number, _drawY: number, dt: number): WalkTrack {
+  const pl = game.players[i];
+  const tx = pl.hero.x;
+  const ty = pl.hero.y;
   let tr = heroTracks.get(key);
   const gameKey = `${game.seed}|${game.players.length}`;
   let reset = false;
@@ -753,10 +764,15 @@ function smoothHeroPos(key: string, i: number, game: Game, tx: number, ty: numbe
     tr = createWalkTrack(tx, ty);
     heroTracks.set(key, tr);
     reset = true;
+    heroTrackPreSteppedSide[i] = false;
   }
   if (heroTrackGameKey !== gameKey) {
     heroTrackGameKey = gameKey;
     heroTrackTurn = game.turn;
+  }
+  if (heroTrackPreSteppedSide[i]) {
+    heroTrackPreSteppedSide[i] = false;
+    return tr;
   }
   let playerSwitched = false;
   if (i === game.turn) {
@@ -768,18 +784,27 @@ function smoothHeroPos(key: string, i: number, game: Game, tx: number, ty: numbe
   const seq = mine ? lm!.seq : tr.seq;
   let path: WalkPoint[] | null = null;
   if (mine && lm!.to.x === tx && lm!.to.y === ty) path = heroWalkFor(lm!.seq, lm!.side);
-  // Laden eines Spielstands: die Zugnummer springt zurueck -> hart setzen.
   const loaded = tr.seen && mine && seq < tr.seq;
-  if (reset || loaded) {
-    tr.seen = false;
-  }
-  const p = advanceWalkTrack(
+  if (reset || loaded) tr.seen = false;
+  advanceWalkTrack(
     tr,
     { x: tx, y: ty, seq, path, playerSwitched, reducedMotion: prefersReducedMotion() },
-    dt,
+    Math.min(HERO_WALK_DT_CAP, Math.max(0, dt)),
   );
-  if (i === game.turn) setHeroDisplayPos(p.x, p.y, walkTrackMoving(tr));
-  return { x: p.x, y: p.y };
+  if (i === game.turn) setHeroDisplayPos(tr.x, tr.y, walkTrackMoving(tr));
+  return tr;
+}
+
+/** GB-92: Helden-Tracks einmal pro Frame VOR Kamera-Follow & renderWorld fortschreiben (0-Frame-Lag, 150ms dt-Cap). */
+export function stepHeroWalkTracks(game: Game, dt: number): void {
+  if (game.mode === "title") return;
+  const walkDt = Math.min(HERO_WALK_DT_CAP, Math.max(0, dt));
+  for (let i = 0; i < game.players.length; i++) {
+    heroTrackPreSteppedSide[i] = false;
+    smoothHeroPos(`hero-${i}`, i, game, game.players[i].hero.x, game.players[i].hero.y, walkDt);
+    heroTrackPreSteppedSide[i] = true;
+  }
+  heroTrackPreStepped = true;
 }
 
 function smoothPos(key: string, tx: number, ty: number, dt: number): LerpPos {
@@ -1385,6 +1410,18 @@ function renderWorldLayers(
   const minY = Math.max(0, Math.min(cTL.y, cTR.y, cBL.y, cBR.y) - 3);
   const maxY = Math.min(H - 1, Math.max(cTL.y, cTR.y, cBL.y, cBR.y) + 3);
 
+  if (worldLayer !== "static" && game.mode !== "title") {
+    if (!heroTrackPreStepped) stepHeroWalkTracks(game, dt);
+    heroTrackPreStepped = false;
+    for (let i = 0; i < game.players.length; i++) {
+      const tr = heroTracks.get(i === 0 ? "hero-0" : "hero-1");
+      const hx = tr ? tr.x : game.players[i].hero.x;
+      const hy = tr ? tr.y : game.players[i].hero.y;
+      heroDrawTileX[i] = Math.max(0, Math.min(W - 1, Math.round(hx)));
+      heroDrawTileY[i] = Math.max(0, Math.min(H - 1, Math.round(hy)));
+    }
+  }
+
   for (let pass = 0; pass < 2; pass++) {
     if (worldLayer === "static" && pass === 1) continue;
     if (worldLayer === "dynamic" && pass === 0) continue;
@@ -1707,18 +1744,18 @@ function renderWorldLayers(
             if (relic) blit(ctx, relic, cx, foot - th() * 0.38 + hoverY, th() * 0.68, { noShadow: true });
           }
         }
-        game.players.forEach((pl, i) => {
-          if (pl.hero.x === x && pl.hero.y === y && game.mode !== "title" && (i === game.turn || live)) {
-            const sp = smoothHeroPos(`hero-${i}`, i, game, x, y, dt);
-            const spIso = iso(sp.x, sp.y, cam);
-            const onTown = townMap.has(tileKey);
-            // Frame mounted knight right in front of the castle gatehouse on the cobblestone road when stationed at town
+        for (let i = 0; i < game.players.length; i++) {
+          const pl = game.players[i];
+          if (game.mode !== "title" && heroDrawTileX[i] === x && heroDrawTileY[i] === y && (i === game.turn || live)) {
+            const tr = smoothHeroPos(`hero-${i}`, i, game, x, y, dt);
+            const isMoving = walkTrackMoving(tr);
+            const spIso = iso(tr.x, tr.y, cam);
+            const onTown = !isMoving && townMap.has(tileKey);
+            const hLift = sampleInterpolatedLift(tr.x, tr.y, (gx, gy) =>
+              liftOf(terrainAt(game, Math.max(0, Math.min(W - 1, gx)), Math.max(0, Math.min(H - 1, gy)))),
+            );
             const hcx = spIso.x + (onTown ? tw() * 0.24 : 0);
-            const hfoot = spIso.y - liftOf(terrainAt(game, Math.round(sp.x), Math.round(sp.y))) + th() / 2 + 2 + (onTown ? th() * 0.78 : 0);
-            const moveDx = x - sp.x;
-            const moveDy = y - sp.y;
-            const moveMag = Math.hypot(moveDx, moveDy);
-            const isMoving = moveMag > 0.025;
+            const hfoot = spIso.y - hLift + th() / 2 + 2 + (onTown ? th() * 0.78 : 0);
             if (i === game.turn) {
               const ring = 0.52 + 0.26 * Math.sin(time / 280);
               ctx.strokeStyle = `rgba(242, 206, 118, ${ring.toFixed(2)})`;
@@ -1735,42 +1772,58 @@ function renderWorldLayers(
               ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
-            const isoMoveX = moveDx - moveDy;
-            if (Math.abs(isoMoveX) > 0.015) {
-              heroLastFacing[i] = isoMoveX >= 0 ? 1 : -1;
+            const isoDirX = tr.dirX - tr.dirY;
+            const isoDirY = (tr.dirX + tr.dirY) * 0.5;
+            if (isMoving && Math.abs(isoDirX) > 0.05) {
+              heroLastFacing[i] = isoDirX >= 0 ? 1 : -1;
             }
             const desiredFacing: 1 | -1 = heroLastFacing[i] ?? (i === 0 ? 1 : -1);
+            const reduced = prefersReducedMotion();
+            const pose = heroGallopPose(tr, time / 1000, i, reduced);
 
-            if (isMoving) {
-              for (let d = 0; d < 3; d++) {
-                const du = ((time / 340 + d * 0.33) % 1);
-                const dOff = (12 + du * 26) * -desiredFacing;
-                ctx.fillStyle = `rgba(214, 196, 166, ${((1 - du) * 0.34).toFixed(2)})`;
+            if (isMoving && !reduced) {
+              const dirLen = Math.hypot(isoDirX, isoDirY) || 1;
+              const txN = -isoDirX / dirLen;
+              const tyN = -isoDirY / dirLen;
+              for (let d = 0; d < 4; d++) {
+                const du = (tr.strideDist * 1.6 + d * 0.25) % 1;
+                const dist = (10 + du * 24) * zoom;
+                const side = (d % 2 === 0 ? 1 : -1) * (2.2 + du * 2.5);
+                ctx.fillStyle = `rgba(214, 196, 166, ${((1 - du) * 0.32 * tr.speedFrac).toFixed(2)})`;
                 ctx.beginPath();
-                ctx.arc(hcx + dOff, hfoot - du * 7 + (d - 1) * 2, 2.8 + du * 4, 0, Math.PI * 2);
+                ctx.ellipse(
+                  hcx + txN * dist + -tyN * side,
+                  hfoot + tyN * dist - du * 5 + txN * side * 0.4,
+                  (2.6 + du * 4.2) * zoom,
+                  (1.8 + du * 2.4) * zoom,
+                  0,
+                  0,
+                  Math.PI * 2,
+                );
                 ctx.fill();
               }
             }
 
-            // Grounded warhorse contact shadow
+            // Grounded warhorse contact shadow (pulses softly with gallop flight phase)
             ctx.fillStyle = "rgba(12, 9, 6, 0.44)";
             ctx.beginPath();
-            ctx.ellipse(hcx + 2, hfoot + 1, tw() * 0.3, th() * 0.16, 0, 0, Math.PI * 2);
+            ctx.ellipse(hcx + 2, hfoot + 1, tw() * 0.3 * pose.shadowScale, th() * 0.16 * pose.shadowScale, 0, 0, Math.PI * 2);
             ctx.fill();
 
             const knightImg = sheet(i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp");
+            const look = pl.hero.look;
             if (knightImg) {
-              const strideBob = isMoving ? Math.abs(Math.sin(time / 120 + i)) * 4.5 * zoom : Math.sin(time / 540 + i) * 1.1 * zoom;
-              const lean = isMoving ? desiredFacing * 0.04 : 0;
+              if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot - pose.lift * zoom, th() * 1.72, desiredFacing, isMoving);
               blit(ctx, knightImg, hcx, hfoot, th() * 2.25, {
                 flipX: desiredFacing,
                 noShadow: true,
-                stepLift: strideBob,
-                lean,
+                stepLift: pose.lift * zoom,
+                lean: desiredFacing * pose.lean,
+                breath: pose.breath,
               });
+              if (look) drawHeroLookFront(ctx, look, hcx, hfoot - pose.lift * zoom, th() * 1.72);
             } else {
               preloadAllSpriteSheets();
-              const look = pl.hero.look;
               if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot, th() * 1.48, desiredFacing, isMoving);
               drawAnimatedSheet(ctx, {
                 sheetId: i === 0 ? "hero-red" : "hero-blue",
@@ -1785,7 +1838,7 @@ function renderWorldLayers(
               if (look) drawHeroLookFront(ctx, look, hcx, hfoot, th() * 1.48);
             }
           }
-        });
+        }
         const site = siteMap.get(tileKey);
         if (site) {
           const aura = 0.2 + 0.14 * Math.sin(time / 360 + x);

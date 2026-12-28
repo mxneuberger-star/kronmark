@@ -1,6 +1,6 @@
-// GB-83 Paket A1/A2: Anzeige-Wegpunkte des letzten Heldenzuges und Weg-Animation.
+// GB-83 / GB-92: Anzeige-Wegpunkte des letzten Heldenzuges, streckengekoppelte Weg-Animation & 4-Phasen-Galopp.
 // Reine Darstellung: nichts davon liegt im Spielzustand, daher bleibt das Save-Format kronmark-v2 unveraendert.
-// Deterministisch, ohne Zufall oder Uhrzeit — die Bewegung ist rein zeitbasiert (dt) und bildratenunabhaengig.
+// Deterministisch, ohne Zufall oder Uhrzeit — rein zeit-/streckenbasiert und Zero-GC im Hot-Path.
 
 export interface WalkPoint {
   x: number;
@@ -52,26 +52,62 @@ export interface WalkTrack {
   ty: number;
   /** Route inkl. Startpunkt; null = keine Bewegung */
   route: WalkPoint[] | null;
-  /** zurueckgelegte Strecke entlang der Route (Felder) */
+  /** zurueckgelegte Strecke entlang der aktuellen Route (Felder) */
   s: number;
-  /** Gesamtlaenge der Route (Felder) */
+  /** Gesamtlaenge der aktuellen Route (Felder) */
   len: number;
-  /** bisherige Dauer der Bewegung (s) */
+  /** bisherige Dauer der aktuellen Route (s) */
   elapsed: number;
   /** geplante Gesamtdauer (s) */
   dur: number;
+  /** Anlaufzeit (s), 0 bei fliessendem Re-Click */
+  rampIn: number;
+  /** Bremszeit (s) am Routenende */
+  rampOut: number;
+  /** normierte Laufrichtung des aktuellen Wegabschnitts (Weltkoordinaten) */
+  dirX: number;
+  dirY: number;
+  /** kumulierte Laufstrecke in Feldern (fuer ~2 Schritte/Feld) */
+  strideDist: number;
+  /** relative Geschwindigkeit 0..1 */
+  speedFrac: number;
+  /** Anlauf/Bremsen (-1..+1) fuer Neigung */
+  accelPhase: number;
   /** zuletzt gesehene lastMove.seq */
   seq: number;
   seen: boolean;
 }
 
-export const HERO_WALK_SPEED = 3.6; // Felder pro Sekunde (wie bisher dt * 3.6)
-const HERO_WALK_MIN_DUR = 0.16;
+export const HERO_WALK_SPEED = 4.6; // Felder pro Sekunde (knackig & klar lesbar)
+export const HERO_WALK_DT_CAP = 0.15; // 150 ms Deckel fuer Heldenlauf (Alberti-Vertrag: 15 vs 60 FPS <= +5%)
+export const HERO_WALK_STEPS_PER_TILE = 2; // ~2 Galoppschritte pro Feld (Vergil-Vertrag)
+const HERO_WALK_MIN_DUR = 0.14;
+const HERO_WALK_RAMP_IN = 0.06;
+const HERO_WALK_RAMP_OUT = 0.09;
 /** Groesserer Sprung ohne passenden Zug = Teleport/Laden/Rueckzug -> hart setzen. */
 export const HERO_SNAP_DIST = 7;
 
 export function createWalkTrack(x: number, y: number): WalkTrack {
-  return { x, y, tx: x, ty: y, route: null, s: 0, len: 0, elapsed: 0, dur: 0, seq: -1, seen: false };
+  return {
+    x,
+    y,
+    tx: x,
+    ty: y,
+    route: null,
+    s: 0,
+    len: 0,
+    elapsed: 0,
+    dur: 0,
+    rampIn: 0,
+    rampOut: 0,
+    dirX: 1,
+    dirY: 0,
+    strideDist: 0,
+    speedFrac: 0,
+    accelPhase: 0,
+    seq: -1,
+    seen: false,
+  };
 }
 
 function routeLength(route: WalkPoint[]): number {
@@ -99,14 +135,81 @@ export function pointAlongRoute(route: WalkPoint[], s: number): WalkPoint {
   return { x: e.x, y: e.y };
 }
 
-/** Ease-in-out (Smoothstep): startet und endet weich. */
+/** Normierte Richtung des aktiven Wegabschnitts bei Strecke s (Zero-GC in out). */
+export function segmentDirectionAt(route: ReadonlyArray<WalkPoint>, s: number, out: WalkPoint): WalkPoint {
+  if (route.length < 2) return out;
+  let rest = Math.max(0, s);
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1];
+    const b = route[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const d = Math.hypot(dx, dy);
+    if (rest <= d || i === route.length - 1) {
+      if (d > 1e-9) {
+        out.x = dx / d;
+        out.y = dy / d;
+      }
+      return out;
+    }
+    rest -= d;
+  }
+  return out;
+}
+
+/** Ease-in-out (Smoothstep): bleibt fuer bestehende Aufrufer/Tests exportiert. */
 export function easeInOut(u: number): number {
   const t = Math.max(0, Math.min(1, u));
   return t * t * (3 - 2 * t);
 }
 
-function beginRoute(tr: WalkTrack, route: WalkPoint[]): void {
-  // Doppelte Punkte entfernen
+/** Trapez-Profil: kurzer Antritt (60ms) -> konstante Fahrt -> weiches Abbremsen (90ms). */
+function trapezoidDistance(elapsed: number, dur: number, len: number, rIn: number, rOut: number): { s: number; speedFrac: number; accelPhase: number } {
+  if (dur <= 1e-6 || len <= 1e-6) return { s: len, speedFrac: 0, accelPhase: 0 };
+  const t = Math.max(0, Math.min(dur, elapsed));
+  const area = Math.max(1e-6, dur - 0.5 * rIn - 0.5 * rOut);
+  const vCruise = len / area;
+  let s = 0;
+  let speedFrac = 1;
+  let accelPhase = 0;
+  if (rIn > 1e-6 && t < rIn) {
+    const q = t / rIn;
+    s = 0.5 * vCruise * rIn * q * q;
+    speedFrac = q;
+    accelPhase = 1 - q;
+  } else if (rOut > 1e-6 && t > dur - rOut) {
+    const tDec = t - (dur - rOut);
+    const q = Math.min(1, tDec / rOut);
+    const sBefore = 0.5 * vCruise * rIn + vCruise * Math.max(0, dur - rIn - rOut);
+    s = sBefore + vCruise * (tDec - (tDec * tDec) / (2 * rOut));
+    speedFrac = 1 - q;
+    accelPhase = -(1 - q);
+  } else {
+    s = 0.5 * vCruise * rIn + vCruise * (t - rIn);
+    speedFrac = 1;
+    accelPhase = 0;
+  }
+  return { s: Math.min(len, Math.max(0, s)), speedFrac, accelPhase };
+}
+
+const tmpDir: WalkPoint = { x: 1, y: 0 };
+
+function snapTrack(tr: WalkTrack, x: number, y: number): void {
+  tr.x = x;
+  tr.y = y;
+  tr.route = null;
+  tr.s = 0;
+  tr.len = 0;
+  tr.elapsed = 0;
+  tr.dur = 0;
+  tr.rampIn = 0;
+  tr.rampOut = 0;
+  tr.strideDist = 0;
+  tr.speedFrac = 0;
+  tr.accelPhase = 0;
+}
+
+function beginRoute(tr: WalkTrack, route: WalkPoint[], keepMomentum: boolean): void {
   const clean: WalkPoint[] = [];
   for (const p of route) {
     const last = clean[clean.length - 1];
@@ -115,13 +218,24 @@ function beginRoute(tr: WalkTrack, route: WalkPoint[]): void {
   const len = routeLength(clean);
   if (clean.length < 2 || len < 1e-4) {
     tr.route = null;
+    tr.speedFrac = 0;
+    tr.accelPhase = 0;
     return;
   }
   tr.route = clean;
   tr.len = len;
   tr.s = 0;
   tr.elapsed = 0;
-  tr.dur = Math.max(HERO_WALK_MIN_DUR, len / HERO_WALK_SPEED);
+  const dur = Math.max(HERO_WALK_MIN_DUR, len / HERO_WALK_SPEED);
+  tr.dur = dur;
+  tr.rampIn = keepMomentum ? 0 : Math.min(HERO_WALK_RAMP_IN, dur * 0.25);
+  tr.rampOut = Math.min(HERO_WALK_RAMP_OUT, dur * 0.3);
+  if (!keepMomentum) tr.strideDist = 0;
+  tmpDir.x = tr.dirX;
+  tmpDir.y = tr.dirY;
+  segmentDirectionAt(clean, 0, tmpDir);
+  tr.dirX = tmpDir.x;
+  tr.dirY = tmpDir.y;
 }
 
 export interface WalkTarget {
@@ -136,17 +250,18 @@ export interface WalkTarget {
   reducedMotion?: boolean;
 }
 
-/** Ein Animationsschritt. Liefert die angezeigte Position. */
+/** Ein Animationsschritt. Liefert die angezeigte Position (Zero-GC: tr selbst). */
 export function advanceWalkTrack(tr: WalkTrack, tgt: WalkTarget, dt: number): WalkPoint {
+  const stepDt = Math.min(HERO_WALK_DT_CAP, Math.max(0, dt));
   if (!tr.seen) {
     tr.seen = true;
-    tr.x = tgt.x;
-    tr.y = tgt.y;
     tr.tx = tgt.x;
     tr.ty = tgt.y;
     tr.seq = tgt.seq;
+    snapTrack(tr, tgt.x, tgt.y);
     return tr;
   }
+  const wasMoving = tr.route !== null && tr.speedFrac > 0.2;
   const targetChanged = tgt.x !== tr.tx || tgt.y !== tr.ty;
   if (targetChanged) {
     tr.tx = tgt.x;
@@ -160,17 +275,12 @@ export function advanceWalkTrack(tr: WalkTrack, tgt: WalkTarget, dt: number): Wa
       path[path.length - 1].y === tgt.y;
     const seqAdvanced = tgt.seq !== tr.seq;
     if (tgt.playerSwitched || tgt.reducedMotion) {
-      tr.x = tgt.x;
-      tr.y = tgt.y;
-      tr.route = null;
+      snapTrack(tr, tgt.x, tgt.y);
     } else if (pathFits && seqAdvanced) {
-      // Vom aktuell angezeigten Punkt weiter ueber die Wegfelder (auch wenn ein neuer Klick waehrend des Laufens kommt).
       const route: WalkPoint[] = [{ x: tr.x, y: tr.y }];
       const start = path![0];
-      // Wegfelder, die vor der aktuellen Anzeigeposition liegen, ueberspringen
       let idx = 1;
       if (Math.hypot(start.x - tr.x, start.y - tr.y) > 0.05) {
-        // Start des Zuges liegt nicht an der Anzeige: Weg ab dem naechstgelegenen Wegpunkt fortsetzen
         let best = 0;
         let bestD = Infinity;
         for (let i = 0; i < path!.length; i++) {
@@ -183,36 +293,42 @@ export function advanceWalkTrack(tr: WalkTrack, tgt: WalkTarget, dt: number): Wa
         idx = best + (bestD < 0.05 ? 1 : 0);
       }
       for (let i = idx; i < path!.length; i++) route.push(path![i]);
-      beginRoute(tr, route);
-      if (!tr.route) {
-        tr.x = tgt.x;
-        tr.y = tgt.y;
-      }
+      beginRoute(tr, route, wasMoving);
+      if (!tr.route) snapTrack(tr, tgt.x, tgt.y);
     } else if (jump > HERO_SNAP_DIST || !seqAdvanced) {
-      // Echter Teleport, Laden, Rueckzug in die Stadt: hart setzen.
-      tr.x = tgt.x;
-      tr.y = tgt.y;
-      tr.route = null;
+      snapTrack(tr, tgt.x, tgt.y);
     } else {
-      // Zug ohne bekannten Weg (z. B. Tastenschritt vor dem Merken): gerade, aber ohne Sprung unter 7 Feldern.
-      beginRoute(tr, [{ x: tr.x, y: tr.y }, { x: tgt.x, y: tgt.y }]);
+      beginRoute(tr, [{ x: tr.x, y: tr.y }, { x: tgt.x, y: tgt.y }], wasMoving);
     }
     tr.seq = tgt.seq;
-  } else if (tgt.playerSwitched && tr.route) {
-    tr.x = tgt.x;
-    tr.y = tgt.y;
-    tr.route = null;
+  } else if ((tgt.playerSwitched || tgt.reducedMotion) && tr.route) {
+    snapTrack(tr, tgt.x, tgt.y);
   }
 
   if (tr.route) {
-    tr.elapsed += dt;
-    const u = tr.dur > 0 ? tr.elapsed / tr.dur : 1;
-    if (u >= 1) {
+    const prevS = tr.s;
+    tr.elapsed += stepDt;
+    if (tr.elapsed >= tr.dur) {
+      tr.strideDist += Math.max(0, tr.len - prevS);
       tr.x = tr.tx;
       tr.y = tr.ty;
+      tr.s = tr.len;
       tr.route = null;
+      tr.speedFrac = 0;
+      tr.accelPhase = 0;
     } else {
-      const p = pointAlongRoute(tr.route, easeInOut(u) * tr.len);
+      const prof = trapezoidDistance(tr.elapsed, tr.dur, tr.len, tr.rampIn, tr.rampOut);
+      const ds = Math.max(0, prof.s - prevS);
+      tr.s = prof.s;
+      tr.strideDist += ds;
+      tr.speedFrac = prof.speedFrac;
+      tr.accelPhase = prof.accelPhase;
+      tmpDir.x = tr.dirX;
+      tmpDir.y = tr.dirY;
+      segmentDirectionAt(tr.route, tr.s, tmpDir);
+      tr.dirX = tmpDir.x;
+      tr.dirY = tmpDir.y;
+      const p = pointAlongRoute(tr.route, tr.s);
       tr.x = p.x;
       tr.y = p.y;
     }
@@ -224,15 +340,77 @@ export function walkTrackMoving(tr: WalkTrack): boolean {
   return tr.route !== null;
 }
 
-// ── Anzeigeposition des aktiven Helden fuer die Kamera (A2) ──
-let displayHero: { x: number; y: number; moving: boolean } | null = null;
+/** Bilineare Hoeheninterpolation ueber die 4 Nachbarfelder (keine Huegel-Spruenge an Feldgrenzen). */
+export function sampleInterpolatedLift(
+  x: number,
+  y: number,
+  liftAt: (gx: number, gy: number) => number,
+): number {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const l00 = liftAt(x0, y0);
+  if (fx === 0 && fy === 0) return l00;
+  const l10 = liftAt(x0 + 1, y0);
+  const l01 = liftAt(x0, y0 + 1);
+  const l11 = liftAt(x0 + 1, y0 + 1);
+  const top = l00 + (l10 - l00) * fx;
+  const bot = l01 + (l11 - l01) * fx;
+  return top + (bot - top) * fy;
+}
+
+export interface GallopPose {
+  lift: number;
+  breath: number;
+  lean: number;
+  shadowScale: number;
+}
+
+const sharedPose: GallopPose = { lift: 0, breath: 0, lean: 0, shadowScale: 1 };
+
+/** 4-Phasen-Galopp gekoppelt an die zurueckgelegte Strecke (~2 Schritte/Feld), Zero-GC. */
+export function heroGallopPose(tr: WalkTrack, timeSec: number, heroIdx: number, reducedMotion = false): GallopPose {
+  if (reducedMotion) {
+    sharedPose.lift = 0;
+    sharedPose.breath = 0;
+    sharedPose.lean = 0;
+    sharedPose.shadowScale = 1;
+    return sharedPose;
+  }
+  if (tr.route !== null) {
+    const phase = tr.strideDist * HERO_WALK_STEPS_PER_TILE * Math.PI * 2;
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+    const amp = 0.35 + 0.65 * tr.speedFrac;
+    const lift = Math.max(0, s) * 5.2 * amp;
+    sharedPose.lift = lift;
+    sharedPose.breath = -c * 0.055 * amp;
+    sharedPose.lean = tr.speedFrac * 0.045 + tr.accelPhase * 0.055;
+    sharedPose.shadowScale = 1 - (lift / 5.2) * 0.16;
+  } else {
+    const idle = Math.sin(timeSec * 1.85 + heroIdx * 1.7);
+    sharedPose.lift = idle * 0.8;
+    sharedPose.breath = idle * 0.012;
+    sharedPose.lean = 0;
+    sharedPose.shadowScale = 1;
+  }
+  return sharedPose;
+}
+
+// ── Anzeigeposition des aktiven Helden fuer die Kamera (A2 / GB-92 Zero-GC) ──
+const displayHeroObj = { x: 0, y: 0, moving: false };
+let hasDisplayHero = false;
 
 export function setHeroDisplayPos(x: number, y: number, moving: boolean): void {
-  displayHero = { x, y, moving };
+  displayHeroObj.x = x;
+  displayHeroObj.y = y;
+  displayHeroObj.moving = moving;
+  hasDisplayHero = true;
 }
 
 export function getHeroDisplayPos(): { x: number; y: number; moving: boolean } | null {
-  return displayHero;
+  return hasDisplayHero ? displayHeroObj : null;
 }
 
 // ── GB-83 A2: Kamera folgt der angezeigten Heldenposition mit Totzone ──
@@ -262,7 +440,6 @@ export function followCameraDeadZone(
   else if (heroScreen.y < cy - dzy) oy = heroScreen.y - (cy - dzy);
   if (ox === 0 && oy === 0) return false;
   const alpha = 1 - Math.exp(-7 * Math.max(0, dt));
-  // Bildschirmposition = cam + Weltanteil: damit der Held zurueck in die Totzone wandert, bewegt sich cam entgegen dem Ueberstand.
   cam.x -= ox * alpha;
   cam.y -= oy * alpha;
   return true;
