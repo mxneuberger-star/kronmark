@@ -4,10 +4,23 @@
 
 **Geltungsbereich:** Ergänzt die Arbeitsweise (Booster A). Bestehende Befehle, Qualitätsregeln (Determinismus, 100 % Parität `preview()===strike()`, `abilityPreview()===useUnitAbility()`, `spellPreview()===castSpell()`, 60 FPS, Tages-KI ≤ 5 ms, `kronmark-v2`-Kompatibilität, Leitbild, strikt SFW) und der Masterplan haben bei Widerspruch immer Vorrang.
 
-**Pflege:** Append-only durch Chef Grok Bot (wöchentlich auf max. 15 Kernregeln verdichtet). Vor jeder Aufgabe liest jedes Mitglied die Einträge seines Bereichs.
+## Tag-Index (Schnellabruf)
+| Tag | Bereich | Einträge |
+|---|---|---|
+| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, L-12, F-06, F-07, F-08 |
+| `[UX]` | Menüs, Eingabe, Schrift, Texte, Bedienung | L-04, L-06, F-09, F-11, F-14 |
+| `[BALANCE]` | Wirtschaft, Kampfbalance, KI-Stärke | F-12 |
+| `[ENGINE]` | Spielregeln, Spielstand, Determinismus, Schnittstellen | L-03, F-10 |
+| `[PERF]` | Bundle, Speicher, GPU, Budgets | L-01, L-04 |
+| `[DEPLOY]` | Git, `main`/`gh-pages`, Publish, Assets, Connector | L-02, L-07, L-08, F-01, F-02 |
+| `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, F-03, F-04, F-05, F-13, F-14 |
 
-**Eintragsformat:**
-`[Datum] [Bereich] Situation -> Fehler/Erkenntnis -> Regel für künftig (1 Satz) -> betroffene Dateien`
+**Eintragsformat (seit 2026-12-28):**
+`ID · [TAG] · Symptom → Ursache → Regel · Status · Datum`
+Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** = bewährt (hat funktioniert), **F** = Fehler (künftig vermeiden), **A** = Alt-Eintrag.
+
+**Wissens-Hygiene:** Jeder Eintrag trägt Datum und Status. Wird Code oder Architektur geändert, wird der betroffene Eintrag aktualisiert oder auf `überholt` gesetzt, damit das Gedächtnis nie der Realität widerspricht.
+**Fehler-zu-Test-Regel:** Jeder P0-Fehler und jeder wiederholte Fehler wird zusätzlich als automatischer Check in `scripts/verify-kronmark.mts` oder `budgets.json` abgesichert und dann hier als `durch Test abgesichert` markiert.
 
 ---
 
@@ -20,67 +33,58 @@
 - Texte länger als nötig
 - Tests, die nur den Happy-Path statt Randfälle, Parität & Alt-Saves prüfen
 - Parallele Arbeit zweier Bots im selben Worktree oder an derselben Datei
+- Memory-Loop überspringen oder einen dokumentierten Fehler wiederholen
 
 ---
 
-## Kernregeln & Einträge
+## 1. Was nachweislich funktioniert hat
 
-- `[2026-12-20] [Git/Workflow] Mehrere Bots greifen auf /workspace/kronmark zu -> Uncommittete Änderungen blockieren Merges/Pulls -> Jeder Bot arbeitet strikt in einem isolierten Worktree (/tmp/kronmark-*) mit strikter Dateigrenze und rebased vor Push auf origin/main -> alle Repo-Dateien`
-- `[2026-12-20] [Publish] Veralteter Link lake-kite-amber-vivid.grok.me -> Nutzer landet auf altem Stand -> Immer über node scripts/publish-pages.mjs deployen und ausschließlich https://mxneuberger-star.github.io/kronmark/ teilen -> scripts/publish-pages.mjs`
-- `[2026-12-20] [Engine/UI] Neue Mechaniken (Belagerung, Kampagne, SFX) -> Schnittstellen-Missverständnisse verzögern UI/Audio-Integration -> Exakte Funktionssignaturen, Konstanten und Feldnamen vorab im Auftrag festlegen und erst danach UI/Audio anschließen -> src/game/engine.ts, src/components/Kronmark.tsx, src/game/sound.ts`
-- `[2026-12-20] [UI/Performance] Große Monolith-Komponente Kronmark.tsx -> Unnötige Re-Renders und schwere Wartbarkeit -> Eigenständige Modals konsequent als React.memo-Komponenten auslagern (wie ReliquaryModal/RealmModal) -> src/components/Kronmark.tsx`
-- `[2026-12-20] [QA/Playtest] Automatisierte 218/218 Unit-Tests grün, aber Live-Browser-Playtest zeigt UX-Blocker (Start-Modal-Overlay, fehlender 1P-Solo-Toggle, Sidebar-Scroll) -> Unit-Tests ersetzen keinen echten Klick-Playtest -> Große Meilensteine nach Publish kurz live im Browser durchklicken (Erststart, Karte, Kampf, Stadt) -> src/components/Kronmark.tsx, src/styles.css`
+- **L-01 · [PERF] ·** Gzip-Budget knapp (97 %) → Anzeige-, Lore- und Klassentexte lagen unkomprimiert im Bundle → `scripts/text-extract-plugin.mjs` lagert sie gzip-komprimiert aus: rund 25 KB Gzip frei (492.762 B → 469.244 B), Limit unverändert 495.000 B · Status: aktiv · 2026-12-28
+- **L-02 · [DEPLOY] ·** Paketdateien kamen beschädigt an → der GitHub-Connector überträgt nur Text → `voice-pack.json` und `km-texts.bin` als reines ASCII-Base64 ausliefern · Status: aktiv · 2026-12-28
+- **L-03 · [ENGINE] ·** Balancing und Regeln müssen reproduzierbar bleiben → Zufall und Einzelmessungen verschleiern Ursachen → deterministische Seed-Proben (3/11/27/42/77) plus Regressionstest, der ohne Fix nachweislich fehlschlägt (GB-78: ohne Fix 501/1, mit Fix 502/502; GB-81: ohne Fix 504/1, mit Fix 505/505) · Status: durch Test abgesichert · 2026-12-28
+- **L-04 · [UX] ·** Blockfigur statt Held im Editor/Heldenbogen/HUD → Platzhalter-Grafik → gemaltes Heldenporträt im Goldmedaillon (GB-76, `9358b64`), reagiert auf Rüstungs-, Umhangfarbe und 4 Helme ohne neue Asset-Dateien · Status: aktiv · 2026-12-28
+- **L-05 · [QA] ·** Fehler wurden nur vermutet → Ursache nicht belegt → Ursache immer mit Datei + Zeile beweisen (GB-78: falsches Vorzeichen in `drawFogOverlay`), dann gezielt fixen · Status: aktiv · 2026-12-28
+- **L-06 · [QA] ·** Abweichungen fielen erst Max auf → Screenshots nicht selbst geprüft → Live-Prüfung mit Playwright bei `1920×1080` und `1366×768`, jeden Screenshot selbst ansehen (GB-80: Farbkreise 19×19 px rund) · Status: aktiv · 2026-12-28
+- **L-07 · [DEPLOY] ·** Arbeit setzte auf veraltetem Stand auf → `main` und `gh-pages` liefen auseinander → vor jeder Arbeit `origin/main` holen und nach jedem Publish `main` = live abgleichen (GB-80 Sync `a16e160`) · Status: aktiv · 2026-12-28
+- **L-08 · [DEPLOY] ·** 404 bei Händler-Artefakten → 4 PNG-Icons fehlten, Binär-Upload nicht möglich → Inline-SVG im gleichen Medaillon-Stil (GB-79), 0 Bild-404 · Status: durch Test abgesichert (GB79 Bild-Audit) · 2026-12-28
+- **L-09 · [QA] ·** Laien-Blinde-Flecken blieben unentdeckt → keine eigene Prüfrolle → Game-Dev-Berater / Blinde-Flecken-Check mit Belegen (GB-81: stille Speicherfehler, Pfeiltasten bei offenem Fenster, 23,5-MB-Welt-Cache, Kleinstschrift) · Status: aktiv · 2026-12-28
+- **L-10 · [ANIM] ·** Animationen wirkten schlecht → keine Studio-Methode als Maßstab → Playbook-Säule 1: Pfad-Folgen + Kamera mit Totzone, Anticipation + Hit-Stop + Rückstoß, Animations-Queue (`game-dev-playbook.md`) · Status: aktiv (Anwendung in Paket A steht aus) · 2026-12-28
+
+## 2. Welche Fehler wir gemacht haben
+
+- **F-01 · [DEPLOY] ·** Bild-Audit schlug auf sauberem `main` fehl, `main` zeigte alten Stand → `main` stand auf dem Heldenporträt (`eae5428`), während live Kampf-HUD, Nebel-Fix und Artefakt-Icons liefen; 4 GB-79-PNGs fehlten auf `origin/main` → vor Arbeit und nach Publish `main` = `origin/main` = live prüfen · Status: aktiv (in GB-80/GB-81 behoben, Sync-Check noch nicht automatisiert) · 2026-12-28
+- **F-02 · [DEPLOY] ·** PNG unbrauchbar → `art-storm_banner.png` über den Text-Connector hochgeladen, als UTF-8 beschädigt (3.624 statt 2.476 B) → nie Binärdateien über den Text-Connector; ASCII-Base64 oder freigegebener Binärweg, Größe danach vergleichen · Status: aktiv · 2026-12-28
+- **F-03 · [QA] ·** Screenshot sah völlig anders aus als das freigegebene Konzeptbild → Screenshot vor dem Senden nicht angesehen → jeden Screenshot selbst prüfen: zeigt er den geänderten Bildschirm und das freigegebene Zielbild? · Status: aktiv · 2026-12-28
+- **F-04 · [QA] ·** Fortschritt und Dashboard zeigten wiederholt denselben alten Stand und dieselben 89 % → alter Bericht wiederverwendet → jeder Bericht nennt den aktuell gemessenen Stand mit Commit und Zahlen · Status: aktiv · 2026-12-28
+- **F-05 · [QA] ·** Unit-Tests grün, aber Live-Playtest zeigte UX-Blocker (Start-Modal, Solo-Toggle, Sidebar-Scroll) → nur Tests statt Klick-Playtest → nach Publish live durchklicken (Erststart, Karte, Kampf, Stadt) · Status: aktiv · 2026-12-20
+- **F-06 · [ANIM] ·** Unerkundeter Nebel flackerte über erkundetem Boden (von Max gemeldet) → `drawFogOverlay` verschob mit `-ox/-oy` statt `+ox/+oy`, gegenläufig zum Welt-Cache → Overlay-Versatz immer mit derselben Richtung wie der Welt-Cache, Schwenktest · Status: durch Test abgesichert (GB78 P0 Nebel des Krieges) · 2026-12-28
+- **F-07 · [ANIM] ·** Kampf zeigt kleine Spritesheet-Figuren statt gemalter Einheiten → `pike.png`, `bow.png`, `wolf.png`, `rider.png` werden geladen, aber nie gezeichnet; gezeichnet werden `public/game/sheets/*.webp` → ein Asset gilt erst als eingebaut, wenn der Live-Screenshot es zeigt · Status: aktiv (Paket A3 offen) · 2026-12-28
+- **F-08 · [ANIM] ·** Gegnerzug startet mitten in der Angriffsanimation; Held läuft Luftlinie, Kamera springt voraus → KI-Timer `950 ms` (`Kronmark.tsx:1226`) kürzer als Nahkampf bis ca. `1,35 s`; `smoothPos` (`draw.ts:724`) läuft gerade zum Ziel und springt bei > 7 Feldern; `focus3dTile` (`Kronmark.tsx:1216`) setzt die Kamera sofort aufs Ziel → nächste Aktion erst nach Animationsende; Figur folgt dem Pfad; Kamera folgt geglättet · Status: aktiv (Paket A1, A2, A5 offen — danach durch Test absichern) · 2026-12-28
+- **F-09 · [UX] ·** Pfeiltasten bewegen den Helden bei offenem Fenster; Tab wechselt Held/Stadt statt Fokus → `modalOpen` nur für Enter geprüft (`Kronmark.tsx:1431-1447`), nicht für Pfeiltasten (ab 1448) → zentrale Eingabe-Kontextprüfung für alle Spieltasten · Status: aktiv (Paket B1/B2 offen — danach durch Test absichern) · 2026-12-28
+- **F-10 · [ENGINE] ·** Spielstand kann unbemerkt verloren gehen → `saveGame` verschluckt Schreibfehler (`/* ignore quota */`) → Speicherfehler sichtbar melden · Status: aktiv (offen) · 2026-12-28
+- **F-11 · [UX] ·** Texte schwer lesbar → über 170 Stellen mit 8–11 px (gezählt 2026-12-28 auf `2afb0da`: 238 Vorkommen `text-[8px]`–`text-[11px]` in `src/`) → Informationstexte ≥ 12 px, Menüs ≥ 14 px · Status: aktiv (Paket B4 offen) · 2026-12-28
+- **F-12 · [BALANCE] ·** Balancing wirkt unfair (Max: „absoluter Bullshit“) → Tag-1-Holz-Engpass (Wachturm statt Holzhof kostet eine Woche); Startkämpfe zu leicht (Blitz für 4 Mana löscht 4 von 5 Wölfen); Calder kippt: guter Aufbau überrollt ihn an Tag 15 in 2 Runden, Startfehler verliert auf Seed 11 an Tag 8–10 → Balancing nur mit Vorher/Nachher-Messung auf denselben Seeds; keine Tag-1-Falle, kein Ausreißer-Zauber, kein 2-Runden-Überrollen · Status: aktiv (Paket C offen) · 2026-12-28
+- **F-13 · [QA] ·** 16 Farbkreise im Charaktereditor zu Ovalen gestreckt → globale Regel `.km-creator button { min-height }` übersehen → globale CSS-Regeln vor UI-Änderungen prüfen · Status: durch Test abgesichert (GB80 Charaktereditor-Farbkreise) · 2026-12-28
+- **F-14 · [QA] ·** Max bewertete Animationen, Menüführung und Balancing deutlich als schlecht → Kernbereiche zu lange nur kosmetisch behandelt → Kritik an Kernbereichen als Ursachenanalyse nach Playbook behandeln, Pakete A → B → C · Status: aktiv · 2026-12-28
+
+## 3. Was wir künftig strikt vermeiden
+- **[DEPLOY]** Nie von einem `main` arbeiten, der nicht mit `origin/main` und dem Live-Stand abgeglichen ist (F-01, L-07).
+- **[DEPLOY]** Nie Binärdateien über den Text-Connector hochladen (F-02, L-02).
+- **[QA]** Nie einen ungeprüften Screenshot senden (F-03, L-06); nie alte Fortschrittszahlen wiederholen (F-04); nie nur Unit-Tests statt Live-Klicktest (F-05).
+- **[ANIM]** Nie Overlay-Versatz mit falschem Vorzeichen (F-06); nie ein nur geladenes Asset als eingebaut melden (F-07); keine Timer kürzer als die Animation, keine Luftlinie bei vorhandenem Pfad, keine vorauseilende Kamera (F-08).
+- **[UX]** Keine Spieltaste ohne Prüfung auf offene Fenster und Eingabefelder (F-09); keine Informationstexte unter 12 px (F-11); globale CSS-Regeln nicht übersehen (F-13).
+- **[ENGINE]** Speicherfehler nie still verschlucken (F-10).
+- **[BALANCE]** Keine Balance-Änderung ohne Seed-Messung vorher/nachher (F-12).
+- **[QA]** Kernkritik nie als Kosmetik behandeln (F-14); nie den Memory-Loop überspringen.
 
 ---
+
+## Alt-Einträge (2026-12-20, im neuen Format übernommen)
+- **A-01 · [DEPLOY] ·** Uncommittete Änderungen blockieren Merges/Pulls → mehrere Bots greifen auf `/workspace/kronmark` zu → jeder Bot arbeitet in isoliertem Worktree (`/tmp/kronmark-*`) und rebased vor Push auf `origin/main` · Status: aktiv · 2026-12-20
+- **A-02 · [DEPLOY] ·** Nutzer landet auf altem Stand → veralteter Link lake-kite-amber-vivid.grok.me → immer über `node scripts/publish-pages.mjs` deployen und nur https://mxneuberger-star.github.io/kronmark/ teilen · Status: aktiv · 2026-12-20
+- **A-03 · [ENGINE] ·** UI/Audio-Integration verzögert → Schnittstellen-Missverständnisse bei neuen Mechaniken → Funktionssignaturen, Konstanten und Feldnamen vorab im Auftrag festlegen · Status: aktiv · 2026-12-20
+- **A-04 · [PERF] ·** Unnötige Re-Renders → große Monolith-Komponente `Kronmark.tsx` → eigenständige Modals als `React.memo` auslagern · Status: aktiv · 2026-12-20
+- **A-05 · [UX] ·** In-Game-Floating-Toolbar überlagert Setup-Buttons auf dem Titelbildschirm → kein Mode-Guard → HUD-Leisten strikt an `state.mode !== "title"` koppeln · Status: aktiv · 2026-12-20
 
 ## Spickzettel des Experten-Rats (5-Zeilen-Format)
-*(Werden hier verlinkt, sobald auf Anfrage des Chefs erstellt: Prinzip · Anwendung auf Kronmark · typischer Fehler · Prüfkriterium)*
-- [2026-12-20] [UI] In-Game-Floating-Toolbar ohne Mode-Guard -> Überlagert Setup-Buttons auf dem Titelbildschirm -> In-Game-HUD-Leisten strikt an state.mode !== "title" koppeln -> src/components/Kronmark.tsx
-
----
-
-## Erfahrungsbasis (Langzeit) — Stand 2026-12-28 (GB-82)
-
-### 1. Was nachweislich funktioniert hat
-- **`scripts/text-extract-plugin.mjs`:** Anzeige-, Lore- und Klassentexte gzip-komprimiert ausgelagert → rund **25 KB Gzip** frei (vorher 492.762 B, danach laut Bericht 469.244 B), Limit unverändert 495.000 B.
-- **ASCII-Base64 für Paketdateien:** `public/game/voice/voice-pack.json` und `public/game/km-texts.bin` als reines ASCII — überstehen den Text-Upload des GitHub-Connectors unbeschädigt.
-- **Deterministische Seed-Proben + Tests, die ohne Fix fehlschlagen:** Messläufe auf festen Seeds (3/11/27/42/77) und Regressionstests in `verify-kronmark` mit dokumentiertem Rot-Nachweis (z. B. GB-78: ohne Fix 501 bestanden/1 Fehler, mit Fix 502/502; GB-81: ohne Fix 504/1, mit Fix 505/505).
-- **Gemaltes Heldenporträt im Goldmedaillon** (GB-76, `9358b64`): reagiert auf Rüstungs-, Umhangfarbe und 4 Helmvarianten ohne neue Asset-Dateien — budgetschonend und passend zum freigegebenen Look.
-- **Ursache mit Datei + Zeile belegen:** GB-78 fand das Nebel-Flackern als falsches Vorzeichen in `drawFogOverlay`; gezielter Fix statt Umbau.
-- **Live-Prüfung mit Playwright bei `1920×1080` und `1366×768`** plus Pflicht, jeden Screenshot selbst anzusehen (GB-80: Farbkreise 19×19 px rund nachgewiesen).
-- **`main` und Live-Stand abgleichen** (GB-80 Sync `a16e160`): verhinderte, dass spätere Arbeit auf veraltetem `main` aufsetzt.
-- **Inline-SVG statt fehlender PNGs** (GB-79): 0 Bild-404 beim wandernden Händler, obwohl kein Binär-Upload möglich war.
-- **Game-Dev-Berater / Blinde-Flecken-Check** (GB-81): fand stille Speicherfehler, Pfeiltasten bei offenem Fenster, 23,5-MB-Welt-Cache und Kleinstschrift mit Belegen.
-
-### 2. Welche Fehler wir gemacht haben
-- **`main` vs. `gh-pages` Drift:** `main` stand noch auf dem Heldenporträt (`eae5428`), während live schon Kampf-HUD, Nebel-Fix und Artefakt-Icons liefen; die 4 GB-79-PNGs fehlten auf `origin/main`, der Bild-Audit schlug auf sauberem `main` fehl.
-- **Binäre PNG über den reinen Text-Connector:** Probe-Upload von `art-storm_banner.png` kam als UTF-8 beschädigt an (3.624 statt 2.476 B).
-- **Ungeprüfte Screenshots an Max:** Ein Screenshot sah völlig anders aus als das freigegebene Konzeptbild; Max musste die Abweichung selbst feststellen.
-- **Alter Fortschritt gemeldet:** Fortschritts-Updates und Dashboard zeigten wiederholt denselben alten Stand und dieselben 89 %.
-- **Nebel des Krieges mit falschem Vorzeichen:** `drawFogOverlay` verschob mit `-ox/-oy` statt `+ox/+oy`; der unerkundete Nebel lief beim Schwenken über erkundeten Boden und sprang zurück (Flackern, von Max gemeldet).
-- **Gemalte Kampfsprites geladen, aber nie gezeichnet:** `pike.png`, `bow.png`, `wolf.png`, `rider.png` liegen bereit, der Kampf zeichnet weiter die kleinen Spritesheet-Frames (`public/game/sheets/*.webp`).
-- **Gegnerzug mitten in der Animation:** KI-Zug nach `950 ms` (`Kronmark.tsx:1226`), während die Nahkampfanimation bis ca. `1,35 s` läuft.
-- **Heldenbewegung in Luftlinie + Kamera springt voraus:** `smoothPos` (`draw.ts:724`) läuft gerade zum Ziel und springt bei > 7 Feldern; `focus3dTile` (`Kronmark.tsx:1216`) setzt die Kamera sofort aufs Ziel.
-- **Pfeiltasten bewegen den Helden bei offenem Fenster:** `modalOpen` wird nur für Enter geprüft (`Kronmark.tsx:1431-1447`), nicht für die Pfeiltasten (ab Zeile 1448).
-- **Stille Speicherfehler:** `saveGame` verschluckt Schreibfehler (`/* ignore quota */`); der Spieler merkt nicht, dass nichts gespeichert wurde.
-- **Kleinstschrift:** über 170 Stellen mit 8–11 px; gezählt am 2026-12-28 auf `2afb0da`: 238 Vorkommen von `text-[8px]` bis `text-[11px]` in `src/`.
-- **Balancing-Schieflage:** Tag-1-Holz-Engpass (Wachturm statt Holzhof kostet eine Woche), Startkämpfe zu leicht (ein Blitz für 4 Mana löscht 4 von 5 Wölfen), Calder-Abstand kippt: sauberer Aufbau überrollt Calder an Tag 15 in 2 Runden, ein Startfehler verliert auf Seed 11 an Tag 8–10.
-- **Globale CSS-Regel übersehen:** `.km-creator button { min-height }` streckte Farbkreise zu Ovalen (GB-80).
-- **Animationen, Menüführung und Balancing zu lange nur kosmetisch behandelt**, bis Max sie deutlich als schlecht bewertete.
-
-### 3. Was wir künftig strikt vermeiden
-- Nie von einem `main` arbeiten, der nicht mit `origin/main` und dem Live-Stand abgeglichen ist; nach jedem Publish prüfen, dass `main` = live.
-- Nie Binärdateien über den Text-Connector hochladen; Binärdaten nur als ASCII-Base64 verpacken oder über den freigegebenen Binärweg; Größe danach vergleichen.
-- Nie einen Screenshot senden, der nicht selbst angesehen wurde und den geänderten Bildschirm sowie das freigegebene Zielbild zeigt.
-- Nie alte Fortschrittszahlen wiederholen; jeder Bericht nennt den aktuell gemessenen Stand.
-- Bei jedem Overlay-/Cache-Versatz Vorzeichen und Richtung gegen den Welt-Cache prüfen und mit Schwenktest absichern.
-- Kein Asset als „eingebaut“ melden, das nur geladen, aber nicht gezeichnet wird; Live-Screenshot des Kampfs prüfen.
-- Keine festen Timer, die kürzer sind als die laufende Animation; nächste Aktion erst nach Animationsende.
-- Figuren nie in Luftlinie bewegen, wenn ein Pfad existiert; Kamera nie vor die Figur springen lassen.
-- Keine Spieltaste ohne zentrale Prüfung auf offene Fenster und Eingabefelder.
-- Speicherfehler nie still verschlucken.
-- Keine Informationstexte unter 12 px (Menüs ≥ 14 px).
-- Balancing nur mit Vorher/Nachher-Messung auf denselben Seeds ändern; keine Tag-1-Falle, kein Ausreißer-Zauber, kein 2-Runden-Überrollen.
-- Globale CSS-Regeln vor UI-Änderungen prüfen (min-height, padding).
-- Max' Kritik an Kernbereichen (Animation, Menü, Balancing) als Ursachenanalyse nach Playbook behandeln, nicht als Kosmetik.
-- Nie den Memory-Loop überspringen (siehe Kopfhinweis).
+*(Prinzip · Anwendung auf Kronmark · typischer Fehler · Prüfkriterium — Studio-Methoden stehen jetzt in `game-dev-playbook.md`.)*

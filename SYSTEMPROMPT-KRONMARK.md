@@ -83,3 +83,28 @@ Ein Schritt darf nicht übersprungen werden. Fehlt ein Nachweis, ist der Punkt n
 ### Koordination
 - Grok Bot setzt diese Regel in allen Kronmark-Gruppenchats durch.
 - Grok Bot weist jede Lieferung zurück, die den Memory-Loop übersprungen oder einen dokumentierten Fehler wiederholt hat.
+
+---
+
+## 8. Wissens-Methodik (Upgrade von Max, 2026-12-28)
+
+### 8.1 Strukturierter Schnellabruf (Tags + Schema)
+- Jeder Eintrag in `lessons-kronmark.md` trägt einen Bereichs-Tag: `[ANIM]`, `[UX]`, `[BALANCE]`, `[ENGINE]`, `[PERF]`, `[DEPLOY]`, `[QA]`.
+- Format: `ID · [TAG] · Symptom → Ursache → Regel · Status · Datum`.
+- Oben in der Datei steht ein **Tag-Index**, damit jeder Agent die passenden Lehren in Sekunden findet.
+
+### 8.2 Fehler-zu-Test-Regel (Wissen wird Code)
+- Jeder **P0-Fehler** und jeder **wiederholte Fehler** bleibt nicht nur Text: Er wird als automatischer Check in `scripts/verify-kronmark.mts` oder als Grenze in `budgets.json` abgesichert (Budgets dabei nie anheben).
+- Danach wird der Eintrag in `lessons-kronmark.md` als `durch Test abgesichert` markiert.
+
+### 8.3 Wissens-Hygiene (kein veraltetes Wissen)
+- Jede Lehre trägt `Datum` und `Status`: `aktiv` | `durch Test abgesichert` | `überholt`.
+- Ändert sich Code oder Architektur, aktualisiert oder überholt der zuständige Agent die betroffenen Einträge, damit das Gedächtnis nie der Realität widerspricht.
+
+### 8.4 3-Zeilen-Kurzcheck vor dem ersten Code (Pre-Code Gate)
+Bevor ein Agent Code ändert, hält er ausdrücklich fest:
+- **(a)** Welche 1–2 Einträge aus `lessons-kronmark.md` / `game-dev-playbook.md` gelten hier?
+- **(b)** Welcher Blinde Fleck droht?
+- **(c)** Welcher Test, der ohne Fix fehlschlägt, beweist den Fix?
+
+Ohne diesen Kurzcheck wird kein Code geändert. Grok Bot weist Lieferungen ohne Kurzcheck zurück.
