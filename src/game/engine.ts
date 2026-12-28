@@ -7174,14 +7174,18 @@ export function dropItem(state: Game, bagIndex: number | null, slot: SlotId | nu
   return g;
 }
 
-export function openTown(state: Game): Game {
+export function openTown(state: Game, townId?: number): Game {
   if (state.mode !== "map" || state.offer != null) return state;
   const g = cloneGame(state);
   const hero = g.players[g.turn].hero;
+  // GB-91: Eigene Stadt auch oeffnen, wenn der Held weit weg ist (Fern-Stadtbau).
   const town =
-    g.towns.find((t) => t.owner === g.turn && manhattan(t, hero) <= 1) ?? null;
+    (townId != null ? g.towns.find((t) => t.id === townId && t.owner === g.turn) : undefined) ??
+    g.towns.find((t) => t.owner === g.turn && manhattan(t, hero) <= 1) ??
+    g.towns.find((t) => t.owner === g.turn) ??
+    null;
   if (!town) {
-    g.note = "Keine eigene Stadt in Reichweite.";
+    g.note = "Keine eigene Stadt.";
     return g;
   }
   g.mode = "town";
@@ -7273,7 +7277,8 @@ export function effectiveBuildingCost(
 export function buildPreview(state: Game, id: BuildingId): BuildPreviewResult | null {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
   const town = state.towns.find((t) => t.id === state.focusTown);
-  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+  // GB-91: Bauvorschau haengt nicht mehr an der Heldennaehe.
+  if (!town || town.owner !== state.turn) return null;
   const def = BUILDINGS.find((b) => b.id === id);
   if (!def) return null;
 
@@ -7489,7 +7494,7 @@ export function build(state: Game, id: BuildingId): Game {
   const g = cloneGame(state);
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn) return state;
-  if (!nearTown(g, town)) return state;
+  // GB-91: Bauen in jeder eigenen Stadt, unabhaengig von der Heldenposition.
   if (town.buildings.includes(id)) return state;
   if (town.builtToday) {
     g.note = "Heute steht schon ein Bau.";

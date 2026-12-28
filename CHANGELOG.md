@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2026-12-28 — GB-91: Fern-Stadtbau, Nebelstreifen, deterministische km-texts.bin
+- **Fern-Stadtbau (`ebcf8b9`):** Eigene Stadt laesst sich oeffnen und bebauen, auch wenn der Held nicht daneben steht. Fremde Staedte bleiben gesperrt, Rekrutierung bleibt an Heldennaehe gebunden.
+- **Nebelstreifen (`9d5b743`):** Nach dem Heldenzug lag deckender schwarzer Nebel diagonal ueber erkundetem Boden. Ursache: Schleier-Ellipsen (Alpha 0.42) in `drawSeamlessFogPass` ueberlappten und summierten die Deckkraft; der Boost machte sie deckend. Der Schleier wird jetzt getrennt gezeichnet und erst danach mit 0.42 aufgelegt.
+- **Texttabelle (`353165b`):** String-IDs werden vor dem parallelen Transform in sortierter Dateireihenfolge vergeben. Zwei aufeinanderfolgende Pages-Builds erzeugen denselben `sha256` von `public/game/km-texts.bin`.
+
 ## 2026-12-28 — GB-88 Schritt 2: Talente C1–C4 & Kill-Shot-Animationsende
 - **C1 (0d18744):** Meisterfähigkeit `war_commissar` (Kriegskommissar) in `getTownEconomySummary` verdrahtet: senkt Festungs-Unterhalt um 15 % (`Math.round(upkeepGoldPerDay * 0.85)`) und erhöht Handelsrouten-Ertrag um +25 % (`tradeYieldPct += 25`), deterministisch mit 100 % Parität zwischen Stadtübersicht, `computeRouteDailyYield`, `incomeOf` und `RealmModal`.
 - **C2 (ebce61d):** `breaker_doctrine` (Brecher-Doktrin) ehrlich auf `+15 % Kombo-Schaden.` gekürzt (unverdrahteter Moral-Teil entfernt) + Wahrheitstest.

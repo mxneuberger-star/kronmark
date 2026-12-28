@@ -10590,12 +10590,13 @@ function totalHp(u: Combatant) {
   gWon.winner = 0;
   const gFar = makeTownState(4208);
   gFar.players[0].hero.x = (gFar.players[0].hero.x + 10) % gFar.w;
+  // GB-91: Fern-Stadtbau — Heldenentfernung sperrt die Bauvorschau nicht mehr.
   check(
-    "Bau-Vorschau: außerhalb Stadtmodus, ohne Fokus, nach Sieg & außer Reichweite null",
+    "Bau-Vorschau: außerhalb Stadtmodus, ohne Fokus & nach Sieg null; GB-91 Fern-Stadtbau liefert Vorschau auch außer Heldenreichweite",
     buildPreview(gMap, "watch") === null &&
       buildPreview(gNoFocus, "watch") === null &&
       buildPreview(gWon, "watch") === null &&
-      buildPreview(gFar, "watch") === null,
+      buildPreview(gFar, "watch") !== null,
   );
 
   // 9. Save/Load-Kompatibilität (kronmark-v2): identische Vorschau nach Export/Import
@@ -14610,6 +14611,60 @@ function decodeKmTexts(buf: Buffer): Buffer {
     "GB88 Kill-Shot: 1-Hit-Sieg liefert finalAction (killedAll:true) und closingCombat wartet auf COMBAT_ANIM_SETTLED_EVENT statt vorzeitig per festem Kurz-Timer abzubrechen (inkl. reduced-motion, fastAnim & Fallback)",
     engineKillActionOk && listensSettled && guardsBusy && hasMinAndFallback && arenaTracksDying,
     JSON.stringify({ engineKillActionOk, listensSettled, guardsBusy, hasMinAndFallback, arenaTracksDying }),
+  );
+}
+
+
+// ── GB-91: Fern-Stadtbau in eigener Stadt ohne Helden in Reichweite ──
+{
+  const g = startMapGame(3, "off");
+  const own = g.towns.find((t) => t.owner === 0)!;
+  const foe = g.towns.find((t) => t.owner !== 0);
+  g.players[0].hero.x = Math.min(g.w - 1, own.x + 6);
+  g.players[0].hero.y = Math.min(g.h - 1, own.y + 6);
+  const far = Math.abs(g.players[0].hero.x - own.x) + Math.abs(g.players[0].hero.y - own.y) > 1;
+  g.players[0].resources.gold = 5000;
+  g.players[0].resources.wood = 40;
+  g.players[0].resources.ore = 40;
+  const opened = openTown(g);
+  const preview = opened.mode === "town" ? buildPreview(opened, "market") : null;
+  const built = opened.mode === "town" ? build(opened, "market") : opened;
+  const builtOk = built.towns.find((t) => t.id === own.id)?.buildings.includes("market") === true;
+  let enemyBlocked = true;
+  if (foe) {
+    const enemyView = structuredClone(opened);
+    enemyView.mode = "town";
+    enemyView.focusTown = foe.id;
+    const before = foe.buildings.slice();
+    const after = build(enemyView, "market");
+    const afterTown = after.towns.find((t) => t.id === foe.id);
+    enemyBlocked = JSON.stringify(afterTown?.buildings ?? []) === JSON.stringify(before);
+  }
+  const recruitStillNear =
+    opened.mode === "town" &&
+    recruit(opened, "pike", 1) === opened;
+  check(
+    "GB91 Remote-Town-Build: Held weit weg kann in eigener Stadt bauen; fremde Stadt bleibt gesperrt; Rekrutierung bleibt an Heldennaehe gebunden",
+    far && opened.mode === "town" && opened.focusTown === own.id && preview?.allowed === true && builtOk && enemyBlocked && recruitStillNear,
+    JSON.stringify({ far, mode: opened.mode, focus: opened.focusTown, allowed: preview?.allowed ?? null, builtOk, enemyBlocked, recruitStillNear }),
+  );
+}
+
+// ── GB-91: Schwarzer diagonaler Nebelstreifen nach Heldenzug ──
+{
+  const drawSrc91 = readFileSync(join(process.cwd(), "src/game/draw.ts"), "utf8");
+  const fog91 = drawSrc91.slice(drawSrc91.indexOf("function drawSeamlessFogPass("));
+  const fogBody91 = fog91.slice(0, fog91.indexOf("function prepareFogOverlay("));
+  // Schleier darf nicht mit Alpha 0.42 in die Nebelmaske, weil ueberlappende Ellipsen die Deckkraft aufaddieren.
+  const shroudNotAccumulated = fogBody91.includes("if (seen) continue;") && !fogBody91.includes("mc.globalAlpha = seen ? 0.42 : 1");
+  const shroudSeparate =
+    fogBody91.includes("if (!explored(game, x, y) || inSight(game, x, y)) continue;") &&
+    fogBody91.includes("tc.globalAlpha = 0.42;") &&
+    fogBody91.indexOf("tc.drawImage(fogBoost, 0, 0);") < fogBody91.indexOf("tc.globalAlpha = 0.42;");
+  check(
+    "GB91 Fog-Overlay: erkundeter, nicht sichtbarer Boden bleibt Schleier (0.42) statt deckendem schwarzem Diagonalstreifen nach dem Heldenzug",
+    shroudNotAccumulated && shroudSeparate,
+    JSON.stringify({ shroudNotAccumulated, shroudSeparate }),
   );
 }
 

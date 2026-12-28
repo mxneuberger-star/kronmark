@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { writeFileSync, mkdirSync, rmSync, existsSync, copyFileSync } from "node:fs";
+import { writeFileSync, mkdirSync, rmSync, existsSync, copyFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 
@@ -51,6 +51,59 @@ function inTypePosition(node) {
   }
   return false;
 }
+
+function sourceFiles(dir, out = []) {
+  for (const name of readdirSync(dir).sort()) {
+    const full = join(dir, name);
+    const st = statSync(full);
+    if (st.isDirectory()) {
+      if (name !== "node_modules") sourceFiles(full, out);
+    } else if (/\.(ts|tsx)$/.test(name)) out.push(full);
+  }
+  return out;
+}
+
+function collectIds(code, clean) {
+  const kind = clean.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(clean, code, ts.ScriptTarget.Latest, true, kind);
+  const visit = (node) => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      const v = node.text;
+      if (isUiText(v) && !inTypePosition(node)) {
+        const p = node.parent;
+        const isImport = ts.isImportDeclaration(p) || ts.isExportDeclaration(p);
+        const isKey = ts.isPropertyAssignment(p) && p.name === node;
+        if (!isImport && !isKey) idFor(v);
+      }
+    } else if (ts.isTemplateExpression(node)) {
+      const parts = [node.head.text, ...node.templateSpans.map((s) => s.literal.text)];
+      if (parts.some((t) => isUiText(t) || /[äöüÄÖÜß]/.test(t))) {
+        const head = node.head;
+        if (head.text && /[A-Za-zÄÖÜäöüß]/.test(head.text) && !CLASSY.test(head.text)) idFor(head.text);
+        for (const span of node.templateSpans) {
+          const lit = span.literal;
+          if (lit.text && /[A-Za-zÄÖÜäöüß]/.test(lit.text) && !CLASSY.test(lit.text)) idFor(lit.text);
+        }
+      }
+    } else if (ts.isJsxText(node)) {
+      const raw = node.getText(sf);
+      const trimmed = raw.trim().replace(/&(amp|lt|gt|quot|apos|nbsp|#\d+|#x[0-9a-fA-F]+);/g, (m, e) => {
+        if (e === "amp") return "&";
+        if (e === "lt") return "<";
+        if (e === "gt") return ">";
+        if (e === "quot") return '"';
+        if (e === "apos") return "'";
+        if (e === "nbsp") return "\u00a0";
+        if (e[1] === "x" || e[1] === "X") return String.fromCodePoint(parseInt(e.slice(2), 16));
+        return String.fromCodePoint(parseInt(e.slice(1), 10));
+      });
+      if (trimmed.length >= 2 && /[A-Za-zÄÖÜäöüß]/.test(trimmed)) idFor(trimmed);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+}
+
 export function textExtractPlugin() {
   return {
     name: "kronmark-text-extract",
@@ -59,6 +112,13 @@ export function textExtractPlugin() {
     buildStart() {
       list.length = 0;
       index.clear();
+      // GB-91: IDs vor dem parallelen Transform in sortierter Dateireihenfolge vergeben,
+      // damit km-texts.bin bei jedem Build dieselbe String-Reihenfolge hat.
+      const root = join(process.cwd(), "src");
+      for (const file of sourceFiles(root)) {
+        if (file.endsWith("/src/game/blurbLoader.ts")) continue;
+        collectIds(readFileSync(file, "utf8"), file);
+      }
     },
     transform(code, id) {
       if (this.environment && this.environment.name !== "client") return null;

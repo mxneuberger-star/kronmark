@@ -99,3 +99,4 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 
 ## Spickzettel des Experten-Rats (5-Zeilen-Format)
 *(Prinzip · Anwendung auf Kronmark · typischer Fehler · Prüfkriterium — Studio-Methoden stehen jetzt in `game-dev-playbook.md`.)*
+- **F-20 · [RENDER] ·** Schwarzer diagonaler Nebelstreifen nach Heldenzug → Schleier-Ellipsen mit Alpha 0.42 in `drawSeamlessFogPass` ueberlappten sich, Deckkraft summierte sich, Boost machte erkundeten unsichtbaren Boden deckend schwarz; Offset `+ox/+oy` war korrekt → halbtransparente Ueberlagerungen nie mit Alpha < 1 in dieselbe Maske zeichnen, sondern separat deckend aufbauen und einmal mit Ziel-Alpha auflegen · Status: durch Test abgesichert (GB91 Fog-Overlay) · 2026-12-28

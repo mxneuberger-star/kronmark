@@ -115,7 +115,6 @@ import {
   exportSeedCode,
   forgeEmpower,
   parseSeedCode,
-  adjacentOwnTown,
   attackTarget,
   aiStrike,
   build,
@@ -269,7 +268,7 @@ type Action =
   | { type: "move"; x: number; y: number }
   | { type: "end" }
   | { type: "seat" }
-  | { type: "town" }
+  | { type: "town"; townId?: number }
   | { type: "leave" }
   | { type: "build"; id: BuildingId }
   | { type: "hire"; id: UnitId; count: number }
@@ -350,7 +349,7 @@ function reducer(state: Game, action: Action): Game {
     case "seat":
       return takeSeat(state);
     case "town":
-      return openTown(state);
+      return openTown(state, action.townId);
     case "leave":
       return closeTown(state);
     case "build":
@@ -1610,8 +1609,8 @@ export function Kronmark() {
                   if (cur.mode !== "map") return;
                   const hero = cur.players[cur.turn].hero;
                   const clickedOwnTown = cur.towns.find((t) => t.owner === cur.turn && t.x === gx && t.y === gy);
-                  if (clickedOwnTown && Math.abs(clickedOwnTown.x - hero.x) + Math.abs(clickedOwnTown.y - hero.y) <= 1) {
-                    dispatch({ type: "town" });
+                  if (clickedOwnTown) {
+                    dispatch({ type: "town", townId: clickedOwnTown.id });
                     return;
                   }
                   const key = `${gx},${gy}`;
@@ -1655,11 +1654,9 @@ export function Kronmark() {
                 focus3dTile(gx, gy);
               }}
               onOpenTown={() => {
-                if (adjacentOwnTown(state)) {
+                const own = state.towns.find((t) => t.owner === state.turn);
+                if (own) {
                   dispatch({ type: "town" });
-                } else {
-                  const own = state.towns.find((t) => t.owner === state.turn);
-                  if (own) focus3dTile(own.x, own.y);
                 }
               }}
               onOpenResearch={() => {

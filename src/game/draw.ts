@@ -1129,9 +1129,13 @@ function drawSeamlessFogPass(
       const seen = explored(game, x, y);
       const live = seen && inSight(game, x, y);
       if (live) continue;
+      // GB-91: Schleier (erkundet, aber nicht sichtbar) nicht hier mit Alpha 0.42 einzeichnen.
+      // Ueberlappende Ellipsen addieren die Deckkraft, und der spaetere Boost macht daraus
+      // deckenden schwarzen Nebel ueber bereits erkundetem Boden (diagonaler Streifen nach Heldenzug).
+      if (seen) continue;
       const p = iso(x, y, cam);
       const cy = p.y + th() * 0.5;
-      mc.globalAlpha = seen ? 0.42 : 1;
+      mc.globalAlpha = 1;
       // Weiche Ellipsen statt Rauten: ueberlappen lueckenlos und hinterlassen kein Rauten-Gitter.
       mc.beginPath();
       mc.ellipse(p.x, cy, hw * 1.55, hh * 1.7, 0, 0, Math.PI * 2);
@@ -1170,6 +1174,51 @@ function drawSeamlessFogPass(
       for (let pass = 0; pass < 3; pass++) bc.drawImage(fogTint, 0, 0);
       tc.clearRect(0, 0, mw, mh);
       tc.drawImage(fogBoost, 0, 0);
+    }
+  }
+
+  // GB-91: Schleier separat mit voller Deckkraft zeichnen, einmal weichzeichnen und erst danach
+  // mit 0.42 auflegen. So bleibt erkundeter, gerade nicht sichtbarer Boden abgedunkelt, aber lesbar.
+  {
+    const shroud = ensureFogCanvas(fogBoost, fogBoostCtx, mw, mh);
+    fogBoost = shroud.canvas;
+    fogBoostCtx = shroud.ctx;
+    if (fogBoostCtx) {
+      const bc = fogBoostCtx;
+      bc.setTransform(1, 0, 0, 1, 0, 0);
+      bc.globalCompositeOperation = "source-over";
+      bc.globalAlpha = 1;
+      bc.clearRect(0, 0, mw, mh);
+      bc.setTransform(FOG_SCALE, 0, 0, FOG_SCALE, pad * FOG_SCALE, pad * FOG_SCALE);
+      bc.fillStyle = "#ffffff";
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (!explored(game, x, y) || inSight(game, x, y)) continue;
+          const p = iso(x, y, cam);
+          const cy = p.y + th() * 0.5;
+          bc.beginPath();
+          bc.ellipse(p.x, cy, hw * 1.55, hh * 1.7, 0, 0, Math.PI * 2);
+          bc.fill();
+        }
+      }
+      bc.setTransform(1, 0, 0, 1, 0, 0);
+      // In die Maske zurueckschreiben und weichzeichnen, ohne einen weiteren Canvas anzulegen.
+      mc.setTransform(1, 0, 0, 1, 0, 0);
+      mc.globalCompositeOperation = "source-over";
+      mc.globalAlpha = 1;
+      mc.clearRect(0, 0, mw, mh);
+      mc.drawImage(fogBoost, 0, 0);
+      bc.clearRect(0, 0, mw, mh);
+      bc.filter = "blur(7px)";
+      bc.drawImage(fogMask, 0, 0);
+      bc.filter = "none";
+      bc.globalCompositeOperation = "source-in";
+      bc.fillStyle = `rgb(${fogRgb})`;
+      bc.fillRect(0, 0, mw, mh);
+      bc.globalCompositeOperation = "source-over";
+      tc.globalAlpha = 0.42;
+      tc.drawImage(fogBoost, 0, 0);
+      tc.globalAlpha = 1;
     }
   }
 
