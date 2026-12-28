@@ -15148,9 +15148,12 @@ function decodeKmTexts(buf: Buffer): Buffer {
   const zeroLagOrder =
     owSrc92.includes("stepHeroWalkTracks(") &&
     owSrc92.indexOf("stepHeroWalkTracks(") < owSrc92.indexOf("followCameraDeadZone(");
+  const hwSrc92 = readFileSync(join(process.cwd(), "src/game/heroWalk.ts"), "utf8");
   const depthSortByDisplay =
     drawSrc92.includes("heroDrawTileX[i] === x && heroDrawTileY[i] === y") &&
-    drawSrc92.includes("sampleInterpolatedLift(");
+    drawSrc92.includes("sampleInterpolatedLift(tr.x, tr.y, sampleTileLiftBound)") &&
+    !drawSrc92.includes("sampleInterpolatedLift(tr.x, tr.y, (") &&
+    hwSrc92.includes("out: TrapSample = trapOut");
 
   check(
     "GB92 Overworld-Walk: 15-vs-60-FPS <=5%, Segment-Blick auf Kurve, stetige Huegelhoehe, 2 Schritte/Feld, Re-Click-Schwung & Zero-Lag",

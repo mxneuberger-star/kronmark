@@ -163,9 +163,17 @@ export function easeInOut(u: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Trapez-Profil: kurzer Antritt (60ms) -> konstante Fahrt -> weiches Abbremsen (90ms). */
-function trapezoidDistance(elapsed: number, dur: number, len: number, rIn: number, rOut: number): { s: number; speedFrac: number; accelPhase: number } {
-  if (dur <= 1e-6 || len <= 1e-6) return { s: len, speedFrac: 0, accelPhase: 0 };
+interface TrapSample { s: number; speedFrac: number; accelPhase: number }
+const trapOut: TrapSample = { s: 0, speedFrac: 0, accelPhase: 0 };
+
+/** Trapez-Profil: kurzer Antritt (60ms) -> konstante Fahrt -> weiches Abbremsen (90ms), Zero-GC via out-Parameter. */
+function trapezoidDistance(elapsed: number, dur: number, len: number, rIn: number, rOut: number, out: TrapSample = trapOut): TrapSample {
+  if (dur <= 1e-6 || len <= 1e-6) {
+    out.s = len;
+    out.speedFrac = 0;
+    out.accelPhase = 0;
+    return out;
+  }
   const t = Math.max(0, Math.min(dur, elapsed));
   const area = Math.max(1e-6, dur - 0.5 * rIn - 0.5 * rOut);
   const vCruise = len / area;
@@ -189,7 +197,10 @@ function trapezoidDistance(elapsed: number, dur: number, len: number, rIn: numbe
     speedFrac = 1;
     accelPhase = 0;
   }
-  return { s: Math.min(len, Math.max(0, s)), speedFrac, accelPhase };
+  out.s = Math.min(len, Math.max(0, s));
+  out.speedFrac = speedFrac;
+  out.accelPhase = accelPhase;
+  return out;
 }
 
 const tmpDir: WalkPoint = { x: 1, y: 0 };

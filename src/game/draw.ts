@@ -752,6 +752,12 @@ let heroTrackPreStepped = false;
 const heroTrackPreSteppedSide = [false, false];
 const heroDrawTileX = [0, 0];
 const heroDrawTileY = [0, 0];
+let liftSampleGame: Game | null = null;
+let liftSampleW = 1;
+let liftSampleH = 1;
+function sampleTileLiftBound(gx: number, gy: number): number {
+  return liftOf(terrainAt(liftSampleGame!, Math.max(0, Math.min(liftSampleW - 1, gx)), Math.max(0, Math.min(liftSampleH - 1, gy))));
+}
 
 function smoothHeroPos(key: string, i: number, game: Game, _drawX: number, _drawY: number, dt: number): WalkTrack {
   const pl = game.players[i];
@@ -1751,9 +1757,10 @@ function renderWorldLayers(
             const isMoving = walkTrackMoving(tr);
             const spIso = iso(tr.x, tr.y, cam);
             const onTown = !isMoving && townMap.has(tileKey);
-            const hLift = sampleInterpolatedLift(tr.x, tr.y, (gx, gy) =>
-              liftOf(terrainAt(game, Math.max(0, Math.min(W - 1, gx)), Math.max(0, Math.min(H - 1, gy)))),
-            );
+            liftSampleGame = game;
+            liftSampleW = W;
+            liftSampleH = H;
+            const hLift = sampleInterpolatedLift(tr.x, tr.y, sampleTileLiftBound);
             const hcx = spIso.x + (onTown ? tw() * 0.24 : 0);
             const hfoot = spIso.y - hLift + th() / 2 + 2 + (onTown ? th() * 0.78 : 0);
             if (i === game.turn) {
