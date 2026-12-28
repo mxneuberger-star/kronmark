@@ -13948,7 +13948,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
   const expanded79: string[] = [];
   const unknownDyn79: string[] = [];
   for (const d of new Set(dynamicRefs79)) {
-    if (/\/game\/art-\$\{[^}]+\}\.png$/.test(d)) expanded79.push(...artIds79.map((id) => `game/art-${id}.png`));
+    if (/\/game\/art-\$\{[^}]+\}\.png$/.test(d)) expanded79.push(...artIds79.filter((id) => !inlineIds79.has(id)).map((id) => `game/art-${id}.png`));
     else if (/\/game\/mine-\$\{[^}]+\}\.png$/.test(d)) expanded79.push(...listOf79("RES_KEYS").map((id) => `game/mine-${id}.png`));
     else if (/^\/?game\/\$\{(?:[^}]*unitId|id)\}\.webp$/.test(d)) expanded79.push(...unitIds79.map((id) => `game/${id}.webp`));
     else if (/\/game\/\$\{[^}]+\}\.png$/.test(d) && beastIds79.length > 0) expanded79.push(...beastIds79.map((id) => `game/${id}.png`));
