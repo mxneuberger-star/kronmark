@@ -14715,6 +14715,62 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+// Nash C0-Folgebefund: Tages-KI-Arbeitsschranke (deterministisch, keine Wanduhr).
+// Befund: Ist Calders Ziel unerreichbar, scannt actLord die ganze Karte und ruft pro Feld monsterAt()
+// (= g.monsters.findIndex) auf -> ~4.300-5.600 monsterAt-Aufrufe an einem Tag (84x84, ~75 Monster).
+// Schranke: hoechstens 100 monsterAt-Aufrufe pro Tageswechsel (Normalwert <= 16).
+{
+  const origFI = Array.prototype.findIndex;
+  let monsterLookups = 0;
+  (Array.prototype as any).findIndex = function (...args: any[]) {
+    const a = this as any;
+    if (a?.length && a[0] && typeof a[0] === "object" && "army" in a[0] && "name" in a[0]) monsterLookups++;
+    return (origFI as any).apply(this, args);
+  };
+  let days = 0;
+  let worst = 0;
+  let worstAt = "";
+  const over: string[] = [];
+  try {
+    for (const diff of ["relaxed", "kronmark", "iron"] as const) {
+      for (const seed of [3, 11, 27, 42, 77]) {
+        let g: any = startGame(newGame(seed, "foe", 84, diff, { gameMode: "solo", faction: "crown", origin: "warlord" }));
+        for (let d = 0; d < 40; d++) {
+          let guard = 0;
+          while (guard++ < 60) {
+            if (g.winner != null) break;
+            if (g.event) { g = resolveEvent(g, "a"); continue; }
+            if (g.activeMapEvent) { g = resolveMapEvent(g, 0); continue; }
+            if (g.activeCrisisEvent) {
+              let done = false;
+              for (let i = 0; i < 3 && !done; i++) {
+                const n = resolveCrisisEvent(g, i);
+                if (n !== g && !n.activeCrisisEvent) { g = n; done = true; }
+              }
+              if (!done) break;
+              continue;
+            }
+            break;
+          }
+          if (g.winner != null || g.day > 40 || g.mode !== "map") break;
+          monsterLookups = 0;
+          g = endTurn(g);
+          days++;
+          if (monsterLookups > worst) { worst = monsterLookups; worstAt = diff + "/" + seed + "/Tag " + g.day; }
+          if (monsterLookups > 100) over.push(diff + "/" + seed + "/Tag " + g.day + ":" + monsterLookups);
+        }
+      }
+    }
+  } finally {
+    Array.prototype.findIndex = origFI;
+  }
+  check(
+    "Nash C0 Tages-KI Arbeitsschranke: <= 100 Monster-Suchen (monsterAt) pro Tageswechsel, 84x84 Solo, 3 Profile x 5 Seeds x 40 Tage",
+    days > 0 && over.length === 0,
+    "days=" + days + ", max=" + worst + " (" + worstAt + "), over100=" + over.length + " [" + over.join(" ") + "]",
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);
