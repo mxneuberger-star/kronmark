@@ -220,7 +220,6 @@ import {
   APPROACH_SCORE_SPEC,
   scoreApproachCell,
   pickApproachCell,
-  fleeCombat,
   recruit,
   VETERAN_RANKS,
   EVOLUTION_CAP,
