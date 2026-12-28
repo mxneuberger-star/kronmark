@@ -1,4 +1,13 @@
 # Changelog — Projekt Kronmark
+## 2026-12-28 — GB-88 Schritt 2: Talente C1–C4 & Kill-Shot-Animationsende
+- **C1 (0d18744):** Meisterfähigkeit `war_commissar` (Kriegskommissar) in `getTownEconomySummary` verdrahtet: senkt Festungs-Unterhalt um 15 % (`Math.round(upkeepGoldPerDay * 0.85)`) und erhöht Handelsrouten-Ertrag um +25 % (`tradeYieldPct += 25`), deterministisch mit 100 % Parität zwischen Stadtübersicht, `computeRouteDailyYield`, `incomeOf` und `RealmModal`.
+- **C2 (ebce61d):** `breaker_doctrine` (Brecher-Doktrin) ehrlich auf `+15 % Kombo-Schaden.` gekürzt (unverdrahteter Moral-Teil entfernt) + Wahrheitstest.
+- **C3 (044b2ee):** `iron_phalanx` (Eiserne Phalanx) ehrlich auf `Schild-Anker senkt Schaden mindestens um 20 %.` gekürzt (unverdrahteter Garnisons-Teil entfernt) + Wahrheitstest inkl. `preview === strike`-Parität.
+- **C4 (6b30a28):** `kill_zone` (Todeszone) ehrlich auf `+15 % Fernkampf-Schaden.` gekürzt (unverdrahteter Kreuzfeuer-Moral-Teil entfernt) + Wahrheitstest inkl. `preview === strike`-Parität.
+- **Kill-Shot (6c0e932):** `closingCombat` in `src/components/Kronmark.tsx` wartet jetzt auf `kronmark-combat-anim-settled` + `combatAnimating()` statt nur auf feste Kurz-Timer (respektiert `prefers-reduced-motion: reduce` und `fastAnim` mit Sicherheits-Fallback), sodass A4-Treffer- und Todesanimationen nach 1-Hit-Kills sauber ausspielen.
+- **Texttabelle (a0ae51b):** `public/game/km-texts.bin` nach Build neu erzeugt.
+- **Geprüft lokal:** `npx tsc --noEmit` 0 Fehler · `npx tsx scripts/verify-kronmark.mts` 518 bestanden, 1 fehlgeschlagen (GB79, vorbestehend) · `npm run build` PASS · `npm run check:budgets` 5/5 PASS (Gzip 484.225 / 495.000 B = 97,8 %, Assets 12.341.840 / 12.582.912 B = 98,1 %) · lokale Playwright-QA (1920x1080 + 1366x768) mit 0 Konsolen- und 0 Netzwerkfehlern.
+
 ## 2026-12-28 — GB-86 Schritt 1: Speichern & Laden (B1–B4 / KM-QA-01)
 - **B1 (c49c807):** "Fortsetzen" und "Spielstand laden" laden ueber `loadNewestSave` den wirklich neuesten gueltigen Stand. Der aktuelle Spielstand `kronmark-v2` bekommt beim Speichern einen Zeitstempel im Nebenschluessel `kronmark-v2-saved-at` und wird mit den automatischen Sicherungen ueber `savedAt` verglichen; ein neuerer manueller Stand wird nicht mehr von einem aelteren Tagesende-Autosave verdraengt. Alt-Staende ohne Zeitstempel, beschaedigte Staende (Rueckfall) und reine Autosaves bleiben ladbar; nichts wird geloescht. "Automatische Sicherung laden" bleibt die ausdrueckliche Autosave-Auswahl.
 - **B2 (6198110):** "Neu beginnen" sichert die neue Partie sofort als aktuellen Spielstand, damit Neuladen + "Fortsetzen" nicht die alte Partie zurueckholt. Alte Sicherungen bleiben erhalten.

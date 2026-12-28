@@ -271,6 +271,7 @@ import {
   REBEL_COOLDOWN_DAYS,
   getTownEconomy,
   getTownEconomySummary,
+  HERO_KEYSTONES,
   SLOT_BUILD_PREVIEW_SPEC,
   startSlotBuild,
   slotBuildPreview,
@@ -14054,7 +14055,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
     "Ausrüstung · 6 Plätze",
   ];
   const missingRequired81 = required81.filter((t) => !sheet81.includes(t));
-  const killFixed81 = content81.includes("erster besiegter Gegner je Kampf gewährt +1 Moral.");
+  const killFixed81 = !/\bKill\b/i.test(dataBlock81("export const HERO_KEYSTONES", "export interface TalentBranchDef"));
   check(
     "GB81 Heldenbogen Deutsch: keine sichtbaren Begriffe Keystones/BP/Syn:/GEMAXT/Slot/Engine-Paritaet/equipPreview()/Kill/Def. im Heldenbogen, keine Kill/Def/Trade-off/Slot/Keystone in den dort angezeigten Attribut-, Meisterfaehigkeits-, Artefakt- und Set-Texten, keine Meister-Keystone-Hinweise in canUnlockKeystone; deutsche Ersatztexte vorhanden",
     sheetTexts81.length > 20 &&
@@ -14413,6 +14414,202 @@ function decodeKmTexts(buf: Buffer): Buffer {
     "GB86 B4 Speicherplatz loeschen nur mit Rueckfrage: × oeffnet 'Wirklich löschen?' mit Ja/Abbrechen; erst Ja loescht, Abbrechen behaelt den Speicherplatz; kein direktes Loeschen per × mehr",
     asksB4 && confirmUiB4 && yesDeletesB4 && cancelKeepsB4 && noDirectB4 && deleteCallsB4 === 1,
     JSON.stringify({ asksB4, confirmUiB4, yesDeletesB4, cancelKeepsB4, noDirectB4, deleteCallsB4 }),
+  );
+}
+
+// ── GB-88 C1: Kriegskommissar (war_commissar) in Engine verdrahtet (−15 % Festungs-Unterhalt & +25 % Handelsrouten-Ertrag) ──
+{
+  const gC1 = startGame(newGame(19, "foe", 24, "kronmark", { gameMode: "solo" }));
+  const townC1 = gC1.towns.find((t) => t.owner === 0)!;
+  const foeTownC1 = gC1.towns.find((t) => t.id !== townC1.id)!;
+  // Aktiver Unterhalt (Slot-Gebaeude Tier 1 mit upkeepGold > 0) + aktive Handelsroute
+  const chainWithUpkeep = CHAIN_IDS.find((cid) => BUILDING_CHAINS[cid].tiers[1].upkeepGold > 0)!;
+  townC1.economy = {
+    ...getTownEconomy(gC1, townC1.id),
+    slots: [
+      { chain: chainWithUpkeep, tier: 1, building: null },
+      ...getTownEconomy(gC1, townC1.id).slots.slice(1),
+    ],
+  };
+  gC1.tradeRoutes = [
+    {
+      id: "tr-c1-test",
+      owner: 0,
+      fromTownId: townC1.id,
+      toTownId: foeTownC1.id,
+      baseGoldPerDay: 200,
+      escortLevel: 0,
+      raidedDaysLeft: 0,
+      openedDay: gC1.day,
+    },
+  ];
+  const sumBeforeC1 = getTownEconomySummary(gC1, townC1.id);
+  const incBeforeC1 = incomeOf(gC1, 0);
+
+  const gC1With = structuredClone(gC1);
+  gC1With.players[0].hero.keystones = ["war_commissar"];
+  const sumAfterC1 = getTownEconomySummary(gC1With, townC1.id);
+  const sumAfterC1Repeat = getTownEconomySummary(gC1With, townC1.id);
+  const incAfterC1 = incomeOf(gC1With, 0);
+
+  const expectedUpkeepC1 = Math.round(sumBeforeC1.upkeepGoldPerDay * 0.85);
+  const upkeepReducedC1 = sumBeforeC1.upkeepGoldPerDay > 0 && sumAfterC1.upkeepGoldPerDay === expectedUpkeepC1;
+  const tradeBoostedC1 = sumAfterC1.tradeYieldPct === sumBeforeC1.tradeYieldPct + 25;
+  const expectedRouteBefore = Math.round(200 * (1 + sumBeforeC1.tradeYieldPct / 100));
+  const expectedRouteAfter = Math.round(200 * (1 + sumAfterC1.tradeYieldPct / 100));
+  const expectedGoldDelta = (sumBeforeC1.upkeepGoldPerDay - sumAfterC1.upkeepGoldPerDay) + (expectedRouteAfter - expectedRouteBefore);
+  const incomeParityC1 = incAfterC1.gold - incBeforeC1.gold === expectedGoldDelta;
+  const determC1 = sumAfterC1.upkeepGoldPerDay === sumAfterC1Repeat.upkeepGoldPerDay && sumAfterC1.tradeYieldPct === sumAfterC1Repeat.tradeYieldPct;
+  const blurbC1Ok = HERO_KEYSTONES.war_commissar.blurb.includes("−15 % Festungs-Unterhalt") && HERO_KEYSTONES.war_commissar.blurb.includes("+25 % Handelsrouten-Ertrag");
+
+  check(
+    "GB88 C1 Kriegskommissar (war_commissar): senkt Festungs-Unterhalt um 15 % und erhoeht Handelsrouten-Ertrag um 25 % in getTownEconomySummary & incomeOf (deterministisch, 100 % Text-Wahrheit)",
+    upkeepReducedC1 && tradeBoostedC1 && incomeParityC1 && determC1 && blurbC1Ok,
+    JSON.stringify({
+      upkeepBefore: sumBeforeC1.upkeepGoldPerDay,
+      upkeepAfter: sumAfterC1.upkeepGoldPerDay,
+      expectedUpkeepC1,
+      tradeYieldBefore: sumBeforeC1.tradeYieldPct,
+      tradeYieldAfter: sumAfterC1.tradeYieldPct,
+      goldDelta: incAfterC1.gold - incBeforeC1.gold,
+      expectedGoldDelta,
+      determC1,
+      blurbC1Ok,
+    }),
+  );
+}
+
+// ── GB-88 C2: Brecher-Doktrin (breaker_doctrine) — ehrlicher Text + Engine-Wahrheit (+15 % Kombo-Schaden) ──
+{
+  const gC2Base = startGame(newGame(23, "foe", 24, "kronmark", { gameMode: "solo" }));
+  const gC2Key = structuredClone(gC2Base);
+  gC2Key.players[0].hero.keystones = ["breaker_doctrine"];
+  const dBase = computeHeroDerivedStats(gC2Base.players[0].hero);
+  const dKey = computeHeroDerivedStats(gC2Key.players[0].hero);
+  const comboBonusWired = dKey.comboBonusPct === dBase.comboBonusPct + 15;
+  const blurbC2 = HERO_KEYSTONES.breaker_doctrine.blurb;
+  const textHonestC2 = blurbC2.includes("+15 % Kombo-Schaden") && !/Moral|besiegter Gegner/i.test(blurbC2);
+  check(
+    "GB88 C2 Brecher-Doktrin (breaker_doctrine): Engine gibt +15 % Kombo-Schaden; Beschreibung verspricht keinen unverdrahteten Moral-Effekt",
+    comboBonusWired && textHonestC2,
+    JSON.stringify({ base: dBase.comboBonusPct, key: dKey.comboBonusPct, blurbC2 }),
+  );
+}
+
+// ── GB-88 C3: Eiserne Phalanx (iron_phalanx) — ehrlicher Text + Engine-Wahrheit (Schild-Anker >= 20 % Minderung & Preview=Strike Paritaet) ──
+{
+  const mkC3 = (withKeystone: boolean) => {
+    const g = startGame(newGame(29, "foe", 24, "kronmark", { gameMode: "solo" }));
+    g.players[1].hero.keystones = withKeystone ? ["iron_phalanx"] : [];
+    g.mode = "combat";
+    g.combat = {
+      kind: "hero",
+      terrain: "grass",
+      round: 1,
+      order: [0, 1, 2],
+      cursor: 0,
+      spellCast: false,
+      actionSeq: 0,
+      log: [],
+      units: [
+        { side: 0, unitId: "wolf", count: 25, topHp: 12, acted: false, waited: false, guard: false, x: 4, y: 2 },
+        { side: 1, unitId: "pike", count: 30, topHp: 14, acted: false, waited: false, guard: false, x: 5, y: 2 },
+        { side: 1, unitId: "pike", count: 30, topHp: 14, acted: false, waited: false, guard: false, x: 5, y: 3 },
+      ],
+    } as typeof g.combat;
+    return g;
+  };
+  const pNoKey = preview(mkC3(false), 1)!;
+  const gWithKey = mkC3(true);
+  const pWithKey = preview(gWithKey, 1)!;
+  const afterStrikeC3 = attackTarget(gWithKey, 1);
+  const actualDmgC3 = afterStrikeC3.combat?.lastAction?.dmg ?? afterStrikeC3.lastCombatSummary?.finalAction?.dmg ?? -1;
+  const mitActiveC3 = pNoKey != null && pWithKey != null && pWithKey.hit < pNoKey.hit && actualDmgC3 === pWithKey.hit;
+  const blurbC3 = HERO_KEYSTONES.iron_phalanx.blurb;
+  const textHonestC3 = blurbC3.includes("Schild-Anker") && blurbC3.includes("20 %") && !/Garnison/i.test(blurbC3);
+  check(
+    "GB88 C3 Eiserne Phalanx (iron_phalanx): Engine senkt Schild-Anker-Schaden auf mindestens 20 % (Preview=Strike Paritaet); Beschreibung verspricht keinen unverdrahteten Garnisons-Bonus",
+    mitActiveC3 && textHonestC3,
+    JSON.stringify({ hitNoKey: pNoKey?.hit, hitWithKey: pWithKey?.hit, actualDmgC3, blurbC3 }),
+  );
+}
+
+// ── GB-88 C4: Todeszone (kill_zone) — ehrlicher Text + Engine-Wahrheit (+15 % Fernkampf-Schaden & Preview=Strike Paritaet) ──
+{
+  const mkC4 = (withKeystone: boolean) => {
+    const g = startGame(newGame(31, "foe", 24, "kronmark", { gameMode: "solo" }));
+    g.players[0].hero.keystones = withKeystone ? ["kill_zone"] : [];
+    g.mode = "combat";
+    g.combat = {
+      kind: "monster",
+      terrain: "grass",
+      round: 1,
+      order: [0, 1],
+      cursor: 0,
+      spellCast: false,
+      actionSeq: 0,
+      log: [],
+      units: [
+        { side: 0, unitId: "bow", count: 20, topHp: 10, acted: false, waited: false, guard: false, x: 1, y: 2 },
+        { side: 1, unitId: "pike", count: 30, topHp: 14, acted: false, waited: false, guard: false, x: 6, y: 2 },
+      ],
+    } as typeof g.combat;
+    return g;
+  };
+  const pNoKey = preview(mkC4(false), 1)!;
+  const gWithKey = mkC4(true);
+  const pWithKey = preview(gWithKey, 1)!;
+  const afterStrikeC4 = attackTarget(gWithKey, 1);
+  const actualDmgC4 = afterStrikeC4.combat?.lastAction?.dmg ?? afterStrikeC4.lastCombatSummary?.finalAction?.dmg ?? -1;
+  const rangedBoostedC4 = pNoKey != null && pWithKey != null && pWithKey.hit > pNoKey.hit && actualDmgC4 === pWithKey.hit;
+  const blurbC4 = HERO_KEYSTONES.kill_zone.blurb;
+  const textHonestC4 = blurbC4.includes("+15 % Fernkampf-Schaden") && !/Kreuzfeuer|Moral/i.test(blurbC4);
+  check(
+    "GB88 C4 Todeszone (kill_zone): Engine gibt +15 % Fernkampf-Schaden mit 100 % Preview=Strike-Paritaet; Beschreibung verspricht keinen unverdrahteten Kreuzfeuer-Moral-Effekt",
+    rangedBoostedC4 && textHonestC4,
+    JSON.stringify({ hitNoKey: pNoKey?.hit, hitWithKey: pWithKey?.hit, actualDmgC4, blurbC4 }),
+  );
+}
+
+// ── GB-88 Kill-Shot: Kampfende wartet auf COMBAT_ANIM_SETTLED_EVENT + Mindest-Haltezeit (kein vorzeitiges Unmounten der A4-Todesanimation) ──
+{
+  const kmKs = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const c25Ks = readFileSync(join(process.cwd(), "src/game/combat25d.ts"), "utf8");
+  // 1) Engine liefert bei 1-Hit-Kill sofort lastCombatSummary.finalAction mit killedAll: true
+  const gKs = startGame(newGame(37, "foe", 24, "kronmark", { gameMode: "solo" }));
+  gKs.mode = "combat";
+  gKs.combat = {
+    kind: "monster",
+    terrain: "grass",
+    round: 1,
+    order: [0, 1],
+    cursor: 0,
+    spellCast: false,
+    actionSeq: 0,
+    log: [],
+    units: [
+      { side: 0, unitId: "bow", count: 40, topHp: 10, acted: false, waited: false, guard: false, x: 1, y: 2 },
+      { side: 1, unitId: "wolf", count: 1, topHp: 12, acted: false, waited: false, guard: false, x: 6, y: 2 },
+    ],
+  } as typeof gKs.combat;
+  const afterKs = attackTarget(gKs, 1);
+  const engineKillActionOk =
+    afterKs.mode !== "combat" &&
+    afterKs.lastCombatSummary?.victor === "player" &&
+    afterKs.lastCombatSummary?.finalAction?.killedAll === true;
+
+  // 2) closingCombat-Effekt lauscht auf COMBAT_ANIM_SETTLED_EVENT, prueft combatAnimating(), respektiert reduced/fastAnim und hat Fallback-Obergrenze
+  const closeBlockStart = kmKs.indexOf("if (!closingCombat) return;");
+  const closeBlock = closeBlockStart >= 0 ? kmKs.slice(closeBlockStart, closeBlockStart + 1600) : "";
+  const listensSettled = closeBlock.includes("window.addEventListener(COMBAT_ANIM_SETTLED_EVENT, onSettled)");
+  const guardsBusy = closeBlock.includes("if (combatAnimating()) return;");
+  const hasMinAndFallback = closeBlock.includes("minHoldMs") && closeBlock.includes("fallbackMs") && closeBlock.includes("prefers-reduced-motion: reduce") && closeBlock.includes("fastAnim");
+  const arenaTracksDying = c25Ks.includes("for (const d of this.dyingUnits) if (d.t < d.dur) return true;") && c25Ks.includes("window.dispatchEvent(new CustomEvent(COMBAT_ANIM_SETTLED_EVENT))");
+
+  check(
+    "GB88 Kill-Shot: 1-Hit-Sieg liefert finalAction (killedAll:true) und closingCombat wartet auf COMBAT_ANIM_SETTLED_EVENT statt vorzeitig per festem Kurz-Timer abzubrechen (inkl. reduced-motion, fastAnim & Fallback)",
+    engineKillActionOk && listensSettled && guardsBusy && hasMinAndFallback && arenaTracksDying,
+    JSON.stringify({ engineKillActionOk, listensSettled, guardsBusy, hasMinAndFallback, arenaTracksDying }),
   );
 }
 

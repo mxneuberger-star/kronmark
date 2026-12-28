@@ -894,20 +894,49 @@ export function Kronmark() {
     const reduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const holdMs = reduced
-      ? 450
+    const minHoldMs = reduced ? 450 : fastAnim ? 750 : 1100;
+    const settleBeatMs = reduced ? 80 : fastAnim ? 140 : 220;
+    const fallbackMs = reduced
+      ? 950
       : fastAnim
-        ? 1050
+        ? 2400
         : la?.kind === "spell"
-          ? 1650
+          ? 2800
           : la?.ranged
-            ? 1850
-            : 2050;
-    const tid = window.setTimeout(() => {
+            ? 3000
+            : 3400;
+    const startedAt = performance.now();
+    let closed = false;
+    let settleTimer = 0;
+    const closeNow = () => {
+      if (closed) return;
+      closed = true;
       finishedClosingBattleRef.current = closingCombat.battleId;
       setClosingCombat(null);
-    }, holdMs);
-    return () => window.clearTimeout(tid);
+    };
+    const scheduleCloseAfterMin = (extraMs: number) => {
+      const elapsed = performance.now() - startedAt;
+      const waitMs = Math.max(extraMs, minHoldMs - elapsed);
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(closeNow, waitMs);
+    };
+    const onSettled = () => {
+      if (combatAnimating()) return;
+      scheduleCloseAfterMin(settleBeatMs);
+    };
+    window.addEventListener(COMBAT_ANIM_SETTLED_EVENT, onSettled);
+    const fallbackId = window.setTimeout(closeNow, fallbackMs);
+    const idleCheckId = window.setTimeout(() => {
+      if (!closed && !combatAnimating()) {
+        scheduleCloseAfterMin(settleBeatMs);
+      }
+    }, Math.min(240, minHoldMs));
+    return () => {
+      window.clearTimeout(fallbackId);
+      window.clearTimeout(settleTimer);
+      window.clearTimeout(idleCheckId);
+      window.removeEventListener(COMBAT_ANIM_SETTLED_EVENT, onSettled);
+    };
   }, [closingCombat?.battleId, fastAnim]);
 
   useEffect(() => {

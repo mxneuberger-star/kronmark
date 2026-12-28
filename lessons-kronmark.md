@@ -7,10 +7,10 @@
 ## Tag-Index (Schnellabruf)
 | Tag | Bereich | Einträge |
 |---|---|---|
-| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, F-06, F-07, F-08 |
+| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, F-06, F-07, F-08, F-19 |
 | `[UX]` | Menüs, Eingabe, Schrift, Texte, Bedienung | L-04, L-06, F-09, F-11, F-14, F-17 |
 | `[BALANCE]` | Wirtschaft, Kampfbalance, KI-Stärke | F-12 |
-| `[ENGINE]` | Spielregeln, Spielstand, Determinismus, Schnittstellen | L-03, F-10, F-16 |
+| `[ENGINE]` | Spielregeln, Spielstand, Determinismus, Schnittstellen | L-03, L-14, F-10, F-16, F-18 |
 | `[PERF]` | Bundle, Speicher, GPU, Budgets | L-01, L-04 |
 | `[DEPLOY]` | Git, `main`/`gh-pages`, Publish, Assets, Connector | L-02, L-07, L-08, L-13, F-01, F-02, F-15 |
 | `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, L-12, F-03, F-04, F-05, F-13, F-14 |
@@ -74,6 +74,9 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **F-16 · [ENGINE] ·** "Spielstand laden"/"Fortsetzen" sprangen zum Tagesbeginn zurueck und holten nach "Neu beginnen" die alte Partie → `loadBestSaveWithNotice` (`Kronmark.tsx:632`) rief `loadBestAutosave` (`engine.ts:12391`), das die nur beim Tagesende geschriebene automatische Sicherung vor dem aktuellen `kronmark-v2`-Stand bevorzugte → Ladewege fuer "neuester Stand" ueber Zeitstempel vergleichen (`loadNewestSave`, Nebenschluessel `kronmark-v2-saved-at`, Save-Format unveraendert); die ausdrueckliche Autosave-Auswahl (`loadBestAutosave`) unveraendert lassen, weil "Automatische Sicherung laden" und `getAutosaveMeta` sie nutzen · Status: durch Test abgesichert (GB-86 B1/B2, lokal) · 2026-12-28
 - **F-17 · [UX] ·** "×" loeschte einen Speicherplatz sofort → kein Rueckfrage-Schritt (`Kronmark.tsx:2417`) → zerstoerende Speicheraktionen nur mit zweistufiger Rueckfrage im Spielstil ("Wirklich löschen? Ja / Abbrechen") · Status: durch Test abgesichert (GB-86 B4, lokal) · 2026-12-28
 - **L-13 · [DEPLOY] ·** `public/game/km-texts.bin` unterscheidet sich je nach Build: `npm run build` und `vite build --config vite.pages.config.ts` erzeugen verschiedene Reihenfolgen der Texttabelle → fuer gh-pages immer die Pages-Build-Fassung ausliefern und Hashes der Pages-Chunks vor dem Upload nicht durch erneutes Bauen veraendern · Status: aktiv · 2026-12-28
+
+- **F-18 · [ENGINE] ·** Keystone-Texte (`breaker_doctrine`, `iron_phalanx`, `kill_zone`) versprachen unverdrahtete Zweiteffekte → Content-Texte wurden ohne Engine-Wahrheitstest gepflegt → jeder Talent-/Keystone-Text muss exakt der realen `engine.ts`-Ausführung entsprechen und per Wahrheitstest abgesichert sein · Status: durch Test abgesichert (GB88 C1–C4) · 2026-12-28
+- **F-19 · [ANIM] ·** `closingCombat` nutzte feste Timeouts (u. a. 1050 ms bei `fastAnim`, 450 ms bei `reduced`) ohne `kronmark-combat-anim-settled` → 1-Hit-Kill-Todesanimationen konnten vorzeitig abgeschnitten werden → Kampfende immer an `COMBAT_ANIM_SETTLED_EVENT` + `combatAnimating()` mit Mindest-Haltezeit und Sicherheits-Fallback koppeln · Status: durch Test abgesichert (GB88 Kill-Shot) · 2026-12-28
 
 ## 3. Was wir künftig strikt vermeiden
 - **[DEPLOY]** Nie von einem `main` arbeiten, der nicht mit `origin/main` und dem Live-Stand abgeglichen ist (F-01, L-07).

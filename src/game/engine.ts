@@ -15702,6 +15702,11 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
   if (hasExpeditionOath(g, "iron_tithe") && upkeepGoldPerDay > 0) {
     upkeepGoldPerDay = Math.round(upkeepGoldPerDay * 1.3);
   }
+  const ownerHero = town && (town.owner === 0 || town.owner === 1) ? g.players[town.owner]?.hero : null;
+  const hasWarCommissar = Boolean(ownerHero?.keystones?.includes("war_commissar"));
+  if (hasWarCommissar && upkeepGoldPerDay > 0) {
+    upkeepGoldPerDay = Math.round(upkeepGoldPerDay * 0.85);
+  }
   const order = Math.max(-100, Math.min(100, eco.order));
   const orderBand: TownEconomySummary["orderBand"] =
     order >= 50 ? "stable" : order >= -24 ? "neutral" : order >= -74 ? "unrest" : "revolt";
@@ -15740,7 +15745,7 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
     garrisonStrengthPct,
     garrisonDefBonus: edictDef.garrisonDefBonus,
     raidReductionPct,
-    tradeYieldPct: tradeYieldPct + orderTradePct,
+    tradeYieldPct: tradeYieldPct + orderTradePct + (hasWarCommissar ? 25 : 0),
     marketSpreadReductionPct,
     activeBuildSlot,
   };
