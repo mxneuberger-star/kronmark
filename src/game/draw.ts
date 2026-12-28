@@ -440,6 +440,7 @@ interface BlitOpts {
   flipX?: 1 | -1;
   noShadow?: boolean;
   stepLift?: number;
+  footAnchorY?: number;
 }
 
 // Track persistent hero facing on Overworld so the horse faces its travel direction smoothly
@@ -463,15 +464,16 @@ function blit(
   const lean = opts?.lean ?? 0;
   const flipX = opts?.flipX ?? 1;
   const stepLift = opts?.stepLift ?? 0;
+  const footAnchorY = opts?.footAnchorY ?? metrics.footAnchorY;
   if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0) {
     ctx.save();
     ctx.translate(footX, footY - stepLift);
     if (lean !== 0) ctx.rotate(lean);
     ctx.scale(flipX * (1 - breath * 0.5), 1 + breath);
-    ctx.drawImage(img, -w / 2, -height * metrics.footAnchorY, w, height);
+    ctx.drawImage(img, -w / 2, -height * footAnchorY, w, height);
     ctx.restore();
   } else {
-    ctx.drawImage(img, footX - w / 2, footY - height * metrics.footAnchorY, w, height);
+    ctx.drawImage(img, footX - w / 2, footY - height * footAnchorY, w, height);
   }
 }
 
@@ -1416,6 +1418,8 @@ function renderWorldLayers(
   const minY = Math.max(0, Math.min(cTL.y, cTR.y, cBL.y, cBR.y) - 3);
   const maxY = Math.min(H - 1, Math.max(cTL.y, cTR.y, cBL.y, cBR.y) + 3);
 
+  let drawSumStart = minX + minY;
+  let drawSumEnd = maxX + maxY;
   if (worldLayer !== "static" && game.mode !== "title") {
     if (!heroTrackPreStepped) stepHeroWalkTracks(game, dt);
     heroTrackPreStepped = false;
@@ -1424,7 +1428,10 @@ function renderWorldLayers(
       const hx = tr ? tr.x : game.players[i].hero.x;
       const hy = tr ? tr.y : game.players[i].hero.y;
       // Exakte Tiefenordnung: nach allen Tiles mit ox+oy <= floor(hx+hy), vor allen mit ox+oy >= floor(hx+hy)+1
-      const targetSum = Math.max(minX + minY, Math.min(maxX + maxY, Math.floor(hx + hy)));
+      let targetSum = Math.floor(hx + hy);
+      // Randfaelle: vor der ersten bzw. nach der letzten Tile-Diagonale eine eigene Helden-Diagonale einfuegen.
+      if (targetSum < minX + minY) targetSum = drawSumStart = minX + minY - 1;
+      else if (targetSum > maxX + maxY) targetSum = drawSumEnd = maxX + maxY + 1;
       const dxTile = Math.min(maxX, targetSum - minY);
       heroDrawTileX[i] = dxTile;
       heroDrawTileY[i] = targetSum - dxTile;
@@ -1434,7 +1441,8 @@ function renderWorldLayers(
   for (let pass = 0; pass < 2; pass++) {
     if (worldLayer === "static" && pass === 1) continue;
     if (worldLayer === "dynamic" && pass === 0) continue;
-    for (let sum = minX + minY; sum <= maxX + maxY; sum++) {
+    const sumEnd = pass === 1 ? drawSumEnd : maxX + maxY;
+    for (let sum = pass === 1 ? drawSumStart : minX + minY; sum <= sumEnd; sum++) {
       const xStart = Math.max(minX, sum - maxY);
       const xEnd = Math.min(maxX, sum - minY);
       for (let x = xStart; x <= xEnd; x++) {
@@ -1753,106 +1761,6 @@ function renderWorldLayers(
             if (relic) blit(ctx, relic, cx, foot - th() * 0.38 + hoverY, th() * 0.68, { noShadow: true });
           }
         }
-        for (let i = 0; i < game.players.length; i++) {
-          const pl = game.players[i];
-          if (game.mode !== "title" && heroDrawTileX[i] === x && heroDrawTileY[i] === y) {
-            const tr = smoothHeroPos(`hero-${i}`, i, game, x, y, dt);
-            const hVisX = Math.max(0, Math.min(W - 1, Math.round(tr.x)));
-            const hVisY = Math.max(0, Math.min(H - 1, Math.round(tr.y)));
-            if (i !== game.turn && !inSight(game, hVisX, hVisY)) continue;
-            const isMoving = walkTrackMoving(tr);
-            const spIso = iso(tr.x, tr.y, cam);
-            const onTown = !isMoving && townMap.has(pl.hero.y * W + pl.hero.x);
-            liftSampleGame = game;
-            liftSampleW = W;
-            liftSampleH = H;
-            const hLift = sampleInterpolatedLift(tr.x, tr.y, sampleTileLiftBound);
-            const hcx = spIso.x + (onTown ? tw() * 0.24 : 0);
-            const hfoot = spIso.y - hLift + th() / 2 + 2 + (onTown ? th() * 0.78 : 0);
-            if (i === game.turn) {
-              const ring = 0.52 + 0.26 * Math.sin(time / 280);
-              ctx.strokeStyle = `rgba(242, 206, 118, ${ring.toFixed(2)})`;
-              ctx.lineWidth = 2.2;
-              ctx.beginPath();
-              ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
-              ctx.stroke();
-            }
-            if (game.coop && i !== game.turn) {
-              const allyRing = 0.55 + 0.28 * Math.sin(time / 280);
-              ctx.strokeStyle = `rgba(56, 189, 248, ${allyRing.toFixed(2)})`;
-              ctx.lineWidth = 2.2;
-              ctx.beginPath();
-              ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
-              ctx.stroke();
-            }
-            const isoDirX = tr.dirX - tr.dirY;
-            const isoDirY = (tr.dirX + tr.dirY) * 0.5;
-            if (isMoving && Math.abs(isoDirX) > 0.05) {
-              heroLastFacing[i] = isoDirX >= 0 ? 1 : -1;
-            }
-            const desiredFacing: 1 | -1 = heroLastFacing[i] ?? (i === 0 ? 1 : -1);
-            const reduced = prefersReducedMotion();
-            const pose = heroGallopPose(tr, time / 1000, i, reduced);
-
-            if (isMoving && !reduced) {
-              const dirLen = Math.hypot(isoDirX, isoDirY) || 1;
-              const txN = -isoDirX / dirLen;
-              const tyN = -isoDirY / dirLen;
-              for (let d = 0; d < 4; d++) {
-                const du = (tr.strideDist * 1.6 + d * 0.25) % 1;
-                const dist = (10 + du * 24) * zoom;
-                const side = (d % 2 === 0 ? 1 : -1) * (2.2 + du * 2.5);
-                ctx.fillStyle = `rgba(214, 196, 166, ${((1 - du) * 0.32 * tr.speedFrac).toFixed(2)})`;
-                ctx.beginPath();
-                ctx.ellipse(
-                  hcx + txN * dist + -tyN * side,
-                  hfoot + tyN * dist - du * 5 + txN * side * 0.4,
-                  (2.6 + du * 4.2) * zoom,
-                  (1.8 + du * 2.4) * zoom,
-                  0,
-                  0,
-                  Math.PI * 2,
-                );
-                ctx.fill();
-              }
-            }
-
-            // Grounded warhorse contact shadow (pulses softly with gallop flight phase)
-            ctx.fillStyle = "rgba(12, 9, 6, 0.44)";
-            ctx.beginPath();
-            ctx.ellipse(hcx + 2, hfoot + 1, tw() * 0.3 * pose.shadowScale, th() * 0.16 * pose.shadowScale, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            const knightImg = sheet(i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp");
-            const look = pl.hero.look;
-            const clampedLift = Math.min(1.8, Math.max(0, pose.lift * zoom));
-            if (knightImg) {
-              if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot - clampedLift, th() * 1.72, desiredFacing, isMoving);
-              blit(ctx, knightImg, hcx, hfoot, th() * 2.25, {
-                flipX: desiredFacing,
-                noShadow: true,
-                stepLift: clampedLift,
-                lean: desiredFacing * pose.lean,
-                breath: pose.breath,
-              });
-              if (look) drawHeroLookFront(ctx, look, hcx, hfoot - clampedLift, th() * 1.72);
-            } else {
-              preloadAllSpriteSheets();
-              if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot, th() * 1.48, desiredFacing, isMoving);
-              drawAnimatedSheet(ctx, {
-                sheetId: i === 0 ? "hero-red" : "hero-blue",
-                x: hcx,
-                y: hfoot,
-                targetBodyH: th() * 1.48,
-                flipX: desiredFacing,
-                state: isMoving ? "walk" : "idle",
-                timeSec: time / 1000,
-                phase: i * 1.7,
-              });
-              if (look) drawHeroLookFront(ctx, look, hcx, hfoot, th() * 1.48);
-            }
-          }
-        }
         const site = siteMap.get(tileKey);
         if (site) {
           const aura = 0.2 + 0.14 * Math.sin(time / 360 + x);
@@ -2032,6 +1940,114 @@ function renderWorldLayers(
           }
         }
         // M5: Schleier fuer erkundete, aber nicht sichtbare Felder liegt jetzt im nahtlosen Nebel-Pass (keine Rauten-Kanten).
+      }
+      // GB-92e: Helden nach allen Tiles der Diagonale zeichnen, unabhaengig von uebersprungenen Tiles.
+      if (pass === 1 && game.mode !== "title") {
+        const x = xEnd;
+        const y = sum - xEnd;
+        for (let i = 0; i < game.players.length; i++) {
+          const pl = game.players[i];
+          if (heroDrawTileX[i] === x && heroDrawTileY[i] === y) {
+            const tr = smoothHeroPos(`hero-${i}`, i, game, x, y, dt);
+            const hVisX = Math.max(0, Math.min(W - 1, Math.round(tr.x)));
+            const hVisY = Math.max(0, Math.min(H - 1, Math.round(tr.y)));
+            if (i !== game.turn && !inSight(game, hVisX, hVisY)) continue;
+            const isMoving = walkTrackMoving(tr);
+            const spIso = iso(tr.x, tr.y, cam);
+            const onTown = !isMoving && townMap.has(pl.hero.y * W + pl.hero.x);
+            liftSampleGame = game;
+            liftSampleW = W;
+            liftSampleH = H;
+            const hLift = sampleInterpolatedLift(tr.x, tr.y, sampleTileLiftBound);
+            const hcx = spIso.x + (onTown ? tw() * 0.24 : 0);
+            const hfoot = spIso.y - hLift + th() / 2 + 2 + (onTown ? th() * 0.78 : 0);
+            if (i === game.turn) {
+              const ring = 0.52 + 0.26 * Math.sin(time / 280);
+              ctx.strokeStyle = `rgba(242, 206, 118, ${ring.toFixed(2)})`;
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            if (game.coop && i !== game.turn) {
+              const allyRing = 0.55 + 0.28 * Math.sin(time / 280);
+              ctx.strokeStyle = `rgba(56, 189, 248, ${allyRing.toFixed(2)})`;
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            const isoDirX = tr.dirX - tr.dirY;
+            const isoDirY = (tr.dirX + tr.dirY) * 0.5;
+            if (isMoving && Math.abs(isoDirX) > 0.05) {
+              heroLastFacing[i] = isoDirX >= 0 ? 1 : -1;
+            }
+            const desiredFacing: 1 | -1 = heroLastFacing[i] ?? (i === 0 ? 1 : -1);
+            const reduced = prefersReducedMotion();
+            const pose = heroGallopPose(tr, time / 1000, i, reduced);
+
+            if (isMoving && !reduced) {
+              const dirLen = Math.hypot(isoDirX, isoDirY) || 1;
+              const txN = -isoDirX / dirLen;
+              const tyN = -isoDirY / dirLen;
+              for (let d = 0; d < 4; d++) {
+                const du = (tr.strideDist * 1.6 + d * 0.25) % 1;
+                const dist = (10 + du * 24) * zoom;
+                const side = (d % 2 === 0 ? 1 : -1) * (2.2 + du * 2.5);
+                ctx.fillStyle = `rgba(214, 196, 166, ${((1 - du) * 0.32 * tr.speedFrac).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.ellipse(
+                  hcx + txN * dist + -tyN * side,
+                  hfoot + tyN * dist - du * 5 + txN * side * 0.4,
+                  (2.6 + du * 4.2) * zoom,
+                  (1.8 + du * 2.4) * zoom,
+                  0,
+                  0,
+                  Math.PI * 2,
+                );
+                ctx.fill();
+              }
+            }
+
+            // Grounded warhorse contact shadow (pulses softly with gallop flight phase)
+            ctx.fillStyle = "rgba(12, 9, 6, 0.44)";
+            ctx.beginPath();
+            ctx.ellipse(hcx + 2, hfoot + 1, tw() * 0.3 * pose.shadowScale, th() * 0.16 * pose.shadowScale, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            const knightImg = sheet(i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp");
+            const look = pl.hero.look;
+            const clampedLift = Math.min(1.8, Math.max(0, pose.lift * zoom));
+            if (knightImg) {
+              // Beide Ritter-Sprites: unterste deckende Hufzeile bei 318/320; Schattenmitte liegt bei hfoot + 1.
+              const knightFoot = hfoot + 1;
+              if (look) drawHeroLookOverlay(ctx, look, hcx, knightFoot - clampedLift, th() * 1.72, desiredFacing, isMoving);
+              blit(ctx, knightImg, hcx, knightFoot, th() * 2.25, {
+                flipX: desiredFacing,
+                noShadow: true,
+                footAnchorY: 318 / 320,
+                stepLift: clampedLift,
+                lean: desiredFacing * pose.lean,
+                breath: pose.breath,
+              });
+              if (look) drawHeroLookFront(ctx, look, hcx, knightFoot - clampedLift, th() * 1.72);
+            } else {
+              preloadAllSpriteSheets();
+              if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot, th() * 1.48, desiredFacing, isMoving);
+              drawAnimatedSheet(ctx, {
+                sheetId: i === 0 ? "hero-red" : "hero-blue",
+                x: hcx,
+                y: hfoot,
+                targetBodyH: th() * 1.48,
+                flipX: desiredFacing,
+                state: isMoving ? "walk" : "idle",
+                timeSec: time / 1000,
+                phase: i * 1.7,
+              });
+              if (look) drawHeroLookFront(ctx, look, hcx, hfoot, th() * 1.48);
+            }
+          }
+        }
       }
     }
     if (pass === 0) {

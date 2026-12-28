@@ -15239,6 +15239,175 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+
+// ── GB92e: Held wird nach jeder Diagonale gezeichnet, auch wenn das Endfeld uebersprungen wird ──
+{
+  const ts92e = (await import("typescript")).default;
+  const hw92e = await import("../src/game/heroWalk.ts");
+  const draw92e = await import("../src/game/draw.ts");
+  const src92e = readFileSync(join(process.cwd(), "src/game/draw.ts"), "utf8");
+  const results92e: Record<string, unknown> = {};
+  let ok92e = true;
+  try {
+    const sf = ts92e.createSourceFile("draw.ts", src92e, ts92e.ScriptTarget.Latest, true);
+    const fn = sf.statements.find((n) => ts92e.isFunctionDeclaration(n) && n.name?.text === "renderWorldLayers") as import("typescript").FunctionDeclaration | undefined;
+    if (!fn?.body) throw new Error("renderWorldLayers not found");
+    const body = fn.body.statements;
+    const maxIdx = body.findIndex((n) => ts92e.isVariableStatement(n) && n.declarationList.declarations.some((d) => d.name.getText(sf) === "maxY"));
+    const passIdx = body.findIndex((n) => ts92e.isForStatement(n) && n.initializer?.getText(sf).startsWith("let pass") === true);
+    if (maxIdx < 0 || passIdx < 0) throw new Error("render loop not found");
+    const start = body[maxIdx].end;
+    const end = body[passIdx].end;
+    const edits: { a: number; b: number; text: string }[] = [];
+    let tileLoops = 0;
+    const visit = (n: import("typescript").Node): void => {
+      if (ts92e.isForStatement(n) && n.initializer?.getText(sf) === "let x = xStart" && ts92e.isBlock(n.statement)) {
+        tileLoops++;
+        const statements = n.statement.statements;
+        const water = statements.findIndex((st) => st.getText(sf) === 'if (t === "water") continue;');
+        if (water < 0) throw new Error("water check not found");
+        for (const st of statements.slice(0, water)) {
+          if (ts92e.isIfStatement(st) && st.expression.getText(sf) === "pass === 0") {
+            edits.push({ a: st.thenStatement.getStart(sf), b: st.thenStatement.end, text: "{ continue; }" });
+          }
+        }
+        const rest = statements.slice(water + 1);
+        const keep = rest.filter((st) => st.getText(sf).includes("smoothHeroPos("));
+        edits.push({
+          a: rest[0].getStart(sf),
+          b: rest[rest.length - 1].end,
+          text: ["recordTile(x, y);", ...keep.map((st) => st.getText(sf))].join("\n"),
+        });
+        return;
+      }
+      ts92e.forEachChild(n, visit);
+    };
+    visit(body[passIdx]);
+    if (tileLoops !== 1) throw new Error("tile loop not found");
+    let code = "";
+    let pos = start;
+    for (const e of edits.sort((a, b) => a.a - b.a)) {
+      code += src92e.slice(pos, e.a) + e.text;
+      pos = e.b;
+    }
+    code += src92e.slice(pos, end);
+    const js = ts92e.transpileModule("function run(env: any) {\nwith (env) {\n" + code + "\n}\n}\nreturn run;", {
+      compilerOptions: { target: ts92e.ScriptTarget.ES2022, module: ts92e.ModuleKind.ESNext },
+    }).outputText;
+    const run = new Function(js)() as (env: Record<string, unknown>) => void;
+
+    type Scenario = "normal" | "unexplored" | "water" | "offscreen" | "all-skipped" | "before-range" | "after-range";
+    const execute = (scenario: Scenario, hx: number, hy: number, worldLayer: "all" | "dynamic" | "static") => {
+      const W = 64, H = 64;
+      const minX = 20, maxX = 30, minY = 20, maxY = 30;
+      const heroSum = Math.floor(hx + hy);
+      const endX = Math.min(maxX, heroSum - minY);
+      const endY = heroSum - endX;
+      const isEnd = (x: number, y: number) => x === endX && y === endY;
+      const events: { kind: string; sum: number }[] = [];
+      const track = hw92e.createWalkTrack(hx, hy);
+      const ctx: Record<string, unknown> = new Proxy({}, {
+        get(target: Record<string, unknown>, prop: string) {
+          if (prop in target) return target[prop];
+          return () => {};
+        },
+        set(target: Record<string, unknown>, prop: string, value: unknown) {
+          target[prop] = value;
+          return true;
+        },
+      });
+      // Offscreen-Fall: Held links im Bild, das rechte Endfeld derselben Diagonale liegt ausserhalb.
+      const cam = scenario === "offscreen"
+        ? { x: 100 - (hx - hy) * 56, y: 0 }
+        : { x: 1000, y: 0 };
+      const viewW = scenario === "offscreen" ? 400 : 4000;
+      const viewH = 4000;
+      const endPos = draw92e.iso(endX, endY, cam);
+      const endOffscreen = endPos.x < -220 || endPos.y < -300 || endPos.x > viewW + 220 || endPos.y > viewH + 140;
+      const env: Record<string, unknown> = {
+        ctx, W, H, minX, maxX, minY, maxY, worldLayer,
+        viewW, viewH, bgPad: 0, staticBand: null,
+        cam, time: 1000, dt: 1 / 60, zoom: 1,
+        game: { mode: "map", turn: 0, coop: false, players: [{ hero: { x: Math.round(hx), y: Math.round(hy) } }] },
+        heroTrackPreStepped: true,
+        stepHeroWalkTracks() {},
+        heroTracks: new Map([["hero-0", track]]),
+        heroDrawTileX: [0, 0], heroDrawTileY: [0, 0],
+        terrainAt: (_g: unknown, x: number, y: number) =>
+          scenario === "all-skipped" || (scenario === "water" && isEnd(x, y)) ? "water" : "grass",
+        explored: (_g: unknown, x: number, y: number) => !(scenario === "unexplored" && isEnd(x, y)),
+        inSight: () => true,
+        iso: draw92e.iso,
+        liftOf: (t: string) => t === "water" ? 0 : 10,
+        tw: () => 112, th: () => 56,
+        townMap: new Map(), mineMap: new Map(),
+        recordTile: (x: number, y: number) => events.push({ kind: "tile", sum: x + y }),
+        smoothHeroPos: () => track,
+        walkTrackMoving: hw92e.walkTrackMoving,
+        sampleInterpolatedLift: hw92e.sampleInterpolatedLift,
+        sampleTileLiftBound: () => 10,
+        heroGallopPose: hw92e.heroGallopPose,
+        prefersReducedMotion: () => false,
+        heroLastFacing: { 0: 1, 1: -1 },
+        sheet: (name: string) => ({ name }),
+        blit: (_ctx: unknown, img: { name: string }, _x: number, _y: number, _h: number, opts: { stepLift: number }) => {
+          events.push({ kind: img.name, sum: heroSum });
+          if (opts.stepLift < 0 || opts.stepLift > 1.8) ok92e = false;
+        },
+        preloadAllSpriteSheets() {},
+        drawAnimatedSheet() {},
+        drawContinuousRoadPass() {},
+      };
+      run(env);
+      return { events, endOffscreen };
+    };
+
+    const scenarios: Scenario[] = ["normal", "unexplored", "water", "offscreen", "all-skipped", "before-range", "after-range"];
+    for (const scenario of scenarios) {
+      const positions: Array<[number, number]> =
+        scenario === "before-range" ? [[19, 20.5]] :
+        scenario === "after-range" ? [[31, 30.5]] :
+        scenario === "offscreen" ? [[20.25, 29.75], [21, 29]] :
+        [[24, 25.5], [24.5, 25], [25, 25]];
+      let drawn = 0;
+      let scenarioOk = true;
+      for (const worldLayer of ["all", "dynamic", "static"] as const) {
+        for (const [hx, hy] of positions) {
+          const { events, endOffscreen } = execute(scenario, hx, hy, worldLayer);
+          const heroIndices = events.flatMap((e, i) => e.kind === "/game/hero-knight-red.webp" ? [i] : []);
+          drawn += heroIndices.length;
+          if (worldLayer === "static") {
+            if (heroIndices.length !== 0) scenarioOk = false;
+            continue;
+          }
+          if (heroIndices.length !== 1) {
+            scenarioOk = false;
+            continue;
+          }
+          if (scenario === "offscreen" && !endOffscreen) scenarioOk = false;
+          const at = heroIndices[0];
+          const depth = Math.floor(hx + hy);
+          events.forEach((e, i) => {
+            if (e.kind !== "tile") return;
+            if (i < at && e.sum > depth) scenarioOk = false;
+            if (i > at && e.sum <= depth) scenarioOk = false;
+          });
+        }
+      }
+      results92e[scenario] = { drawn, ok: scenarioOk };
+      if (!scenarioOk) ok92e = false;
+    }
+  } catch (error) {
+    ok92e = false;
+    results92e.error = String(error);
+  }
+  check(
+    "GB92e Overworld-Walk Sichtbarkeit: Held gezeichnet bei Endfeld unerkundet, Wasser oder offscreen, mit exakter Tiefenordnung",
+    ok92e,
+    JSON.stringify(results92e),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);
