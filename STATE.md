@@ -1,4 +1,6 @@
 # STATE — Projekt Kronmark
+> **Stand 2026-12-28 (GB-86 Schritt 1 Speichern & Laden B1–B4):** Auf Zweig `fix/b1-b4-save-load` (Worktree `/tmp/kronmark-gb86`, Basis `origin/main` `f9ec67a`) umgesetzt: B1 `c49c807`, B2 `6198110`, B3 `66b6dab`, B4 `fbf2fbb`, Texttabelle `1d44aec`. Lokal: tsc 0 Fehler · verify 513 bestanden, 1 fehlgeschlagen (GB79, vorbestehend) · build PASS · budgets 5/5 PASS. Browser-QA lokal am Pages-Build bei 1920x1080 und 1366x768: B1–B4 bestanden, 0 Konsolen-, 0 Netzwerkfehler. **Nicht veroeffentlicht:** GitHub-Connector hier nicht verfuegbar, gh-Token ungueltig; `origin/main` steht weiter auf `f9ec67a`, live weiter GB-83.
+
 > **Stand 2026-12-28 (GB-83 Paket A):** Animationen A1–A5 umgesetzt: Held laeuft den echten Weg, Kamera folgt mit Totzone, Kampf zeigt gemalte Einheiten, Angriff mit Ausholen/Trefferpause/Rueckstoss, Gegnerzug wartet auf Animationsende. Lokale Gates: tsc 0 Fehler · verify-kronmark 510/510 PASS · build PASS · budgets 5/5 PASS. Live auf GitHub Pages veroeffentlicht und per Live-Browser-QA (1920x1080 + 1366x768) mit 0 Konsolen- und 0 Netzwerk-/404-Fehlern geprueft.
 
 Verantwortlich: Chef Grok Bot · Stand: 2026-12-28 · wird nach jedem Auftrag aktualisiert

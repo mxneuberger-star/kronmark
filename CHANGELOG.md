@@ -1,4 +1,13 @@
 # Changelog — Projekt Kronmark
+## 2026-12-28 — GB-86 Schritt 1: Speichern & Laden (B1–B4 / KM-QA-01)
+- **B1 (c49c807):** "Fortsetzen" und "Spielstand laden" laden ueber `loadNewestSave` den wirklich neuesten gueltigen Stand. Der aktuelle Spielstand `kronmark-v2` bekommt beim Speichern einen Zeitstempel im Nebenschluessel `kronmark-v2-saved-at` und wird mit den automatischen Sicherungen ueber `savedAt` verglichen; ein neuerer manueller Stand wird nicht mehr von einem aelteren Tagesende-Autosave verdraengt. Alt-Staende ohne Zeitstempel, beschaedigte Staende (Rueckfall) und reine Autosaves bleiben ladbar; nichts wird geloescht. "Automatische Sicherung laden" bleibt die ausdrueckliche Autosave-Auswahl.
+- **B2 (6198110):** "Neu beginnen" sichert die neue Partie sofort als aktuellen Spielstand, damit Neuladen + "Fortsetzen" nicht die alte Partie zurueckholt. Alte Sicherungen bleiben erhalten.
+- **B3 (66b6dab):** `saveGame` verschluckt `QuotaExceededError` nicht mehr, sondern liefert `{ ok, errorDe }`. Menue-Speichern, Speicherplatz-Speichern, "Zum Titelbildschirm" und die automatische Sicherung pruefen das Ergebnis und zeigen eine deutsche Fehlermeldung statt eines falschen Erfolgs.
+- **B4 (fbf2fbb):** Das "×" an einem Speicherplatz fragt zuerst "Wirklich löschen? Ja / Abbrechen"; erst "Ja" loescht.
+- **Texttabelle (1d44aec):** `public/game/km-texts.bin` mit den neuen Hinweisen neu erzeugt (ASCII-Base64).
+- **Regressionstests:** GB86 B1–B4 in `scripts/verify-kronmark.mts`. Ohne jeweiligen Fix: B1 und B3 brechen mit fehlendem Export ab, B2 und B4 schlagen fehl.
+- **Geprueft lokal:** npx tsc --noEmit 0 Fehler · npx tsx scripts/verify-kronmark.mts 513 bestanden, 1 fehlgeschlagen (GB79, 4 Artefakt-PNGs fehlen auf origin/main wie vorher) · npm run build PASS · check-budgets 5/5 PASS. Noch nicht veroeffentlicht (kein Push-Zugang von der Box).
+
 ## 2026-12-28 — GB-83 Paket A Animationen (A1–A5)
 - **A1 (8229dea):** Der Held laeuft Wegpunkt fuer Wegpunkt ueber den echten Pfad statt in Luftlinie. Wegpunkte werden nur fuer die Darstellung gemerkt (`src/game/heroWalk.ts`), das Save-Format `kronmark-v2` bleibt unveraendert. Ease-in/out; hartes Setzen nur bei Teleport, Laden oder Spielerwechsel. Lange Wege ueber 7 Felder springen nicht mehr.
 - **A2 (8c12c4f):** Nach einem Heldenzug springt die Kamera nicht mehr sofort aufs Zielfeld, sondern folgt der angezeigten Heldenposition mit Totzone. Manuelles Schwenken beendet die Folge. GB-78 Nebel-Ausrichtung `+ox/+oy` unveraendert.

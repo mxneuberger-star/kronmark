@@ -154,6 +154,8 @@ import {
   exportSaveFileJson,
   importSaveFileJson,
   loadBestAutosave,
+  loadNewestSave,
+  SAVE_FAILED_DE,
   campaignStats,
   getAutosaveMeta,
   listSaveSlots,
@@ -471,7 +473,11 @@ function reducer(state: Game, action: Action): Game {
       return moveCombatUnit(state, action.x, action.y);
     case "fresh": {
       const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg);
-      return action.play ? startGame(g) : g;
+      const started = action.play ? startGame(g) : g;
+      // GB-86 B2: "Neu beginnen" sichert die neue Partie sofort als aktuellen Spielstand,
+      // damit Neuladen + "Fortsetzen" nie die alte Partie zurueckholt.
+      if (action.play && started.mode !== "title") saveGame(started);
+      return started;
     }
     case "dismissSummary":
       return dismissCombatSummary(state);
@@ -622,14 +628,23 @@ export function Kronmark() {
   const [autoMeta, setAutoMeta] = useState<AutosaveMeta | null>(() => getAutosaveMeta());
   const [importText, setImportText] = useState("");
   const [slotNotice, setSlotNotice] = useState<string | null>(null);
+  // GB-86 B4: Speicherplatz-Loeschen nur nach Rueckfrage.
+  const [confirmDeleteSlot, setConfirmDeleteSlot] = useState<SaveSlot | null>(null);
   const [saveToast, setSaveToast] = useState<string | null>(null);
+  // GB-86 B3: Speicherfehler sichtbar melden (Toast + Hinweis), nie faelschlich Erfolg zeigen.
+  const reportSaveFailure = (msg: string) => {
+    setSlotNotice(msg);
+    setSeedMsg(msg);
+    showSaveToast(msg);
+  };
   const showSaveToast = (msg: string) => {
     setSaveToast(msg);
     window.setTimeout(() => setSaveToast((cur) => (cur === msg ? null : cur)), 6000);
   };
   const loadBestSaveWithNotice = () => {
     if (typeof window === "undefined") return;
-    const res = loadBestAutosave(window.localStorage);
+    // GB-86 B1/B2: neuester gueltiger Stand (aktueller Spielstand oder automatische Sicherung).
+    const res = loadNewestSave(window.localStorage);
     if (res.ok) {
       dispatch({ type: "replace", game: res.game });
       if (res.noticeDe) {
@@ -1224,8 +1239,16 @@ export function Kronmark() {
     }
   };
 
+  const autoSaveFailedRef = useRef(false);
   useEffect(() => {
-    if (state.mode !== "title") saveGame(state);
+    if (state.mode === "title") return;
+    const saved = saveGame(state);
+    if (!saved.ok) {
+      if (!autoSaveFailedRef.current) reportSaveFailure(saved.errorDe ?? SAVE_FAILED_DE);
+      autoSaveFailedRef.current = true;
+    } else {
+      autoSaveFailedRef.current = false;
+    }
   }, [state]);
 
   const lookRef = useRef(false);
@@ -2319,10 +2342,15 @@ export function Kronmark() {
                     <button
                       className="btn btn-tiny"
                                 onClick={() => {
-                        saveGame(state);
+                        const saved = saveGame(state);
+                        if (!saved.ok) {
+                          reportSaveFailure(saved.errorDe ?? SAVE_FAILED_DE);
+                          return;
+                        }
                         setCanLoad(true);
                         sfx("gold");
                         setSeedMsg("Spielstand gespeichert.");
+                        showSaveToast("Spielstand gespeichert.");
                       }}
                     >
                       Speichern
@@ -2365,7 +2393,10 @@ export function Kronmark() {
                     <button
                       className="btn btn-tiny"
                       onClick={() => {
-                        if (state.mode !== "title") saveGame(state);
+                        if (state.mode !== "title") {
+                          const saved = saveGame(state);
+                          if (!saved.ok) reportSaveFailure(saved.errorDe ?? SAVE_FAILED_DE);
+                        }
                         dispatch({ type: "title" });
                         setShowMainMenu(false);
                       }}
@@ -2389,8 +2420,12 @@ export function Kronmark() {
                             <button
                               className="btn btn-tiny"
                                                 onClick={() => {
-                                saveToSlot(state, slot);
+                                const metaSaved = saveToSlot(state, slot);
                                 refreshSlots();
+                                if (!metaSaved) {
+                                  reportSaveFailure(`Speicherplatz ${slot} konnte nicht gespeichert werden: Der Browser-Speicher ist voll oder nicht verfügbar. Der Speicherplatz wurde nicht beschrieben.`);
+                                  return;
+                                }
                                 sfx("gold");
                                 setSlotNotice(`In Speicherplatz ${slot} gespeichert.`);
                               }}
@@ -2410,14 +2445,38 @@ export function Kronmark() {
                             >
                               Laden
                             </button>
-                            {meta && (
+                            {meta && confirmDeleteSlot === slot && (
+                              <span className="flex items-center gap-1" data-testid={`slot-delete-confirm-${slot}`}>
+                                <span className="text-xs text-parchment">Wirklich löschen?</span>
+                                <button
+                                  type="button"
+                                  className="btn btn-tiny"
+                                  data-testid={`slot-delete-yes-${slot}`}
+                                  onClick={() => {
+                                    deleteSaveSlot(slot);
+                                    setConfirmDeleteSlot(null);
+                                    refreshSlots();
+                                    setSlotNotice(`Speicherplatz ${slot} geleert.`);
+                                  }}
+                                >
+                                  Ja
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-tiny"
+                                  data-testid={`slot-delete-cancel-${slot}`}
+                                  onClick={() => setConfirmDeleteSlot(null)}
+                                >
+                                  Abbrechen
+                                </button>
+                              </span>
+                            )}
+                            {meta && confirmDeleteSlot !== slot && (
                               <button
                                 className="btn btn-tiny"
-                                onClick={() => {
-                                  deleteSaveSlot(slot);
-                                  refreshSlots();
-                                  setSlotNotice(`Speicherplatz ${slot} geleert.`);
-                                }}
+                                aria-label={`Speicherplatz ${slot} löschen`}
+                                data-testid={`slot-delete-${slot}`}
+                                onClick={() => setConfirmDeleteSlot(slot)}
                               >
                                 ×
                               </button>

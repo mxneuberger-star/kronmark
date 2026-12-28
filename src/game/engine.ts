@@ -12093,12 +12093,31 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   return g;
 }
 
-export function saveGame(g: Game) {
+export interface SaveWriteResult {
+  ok: boolean;
+  errorDe?: string;
+}
+
+export const SAVE_FAILED_DE = "Speichern fehlgeschlagen: Der Browser-Speicher ist voll oder nicht verfügbar. Der Spielstand wurde nicht geschrieben.";
+
+export function saveGame(g: Game): SaveWriteResult {
+  let written = false;
   try {
     localStorage.setItem(SAVE_KEY, serializeSave(g));
+    written = true;
   } catch {
-    /* ignore quota */
+    /* GB-86 B3: Fehler wird gemeldet statt verschluckt */
   }
+  // GB-86 B1: Zeitpunkt des aktuellen Spielstands (Nebenschluessel, kronmark-v2 unveraendert).
+  if (written) {
+    try {
+      localStorage.setItem(SAVE_SAVED_AT_KEY, String(Date.now()));
+    } catch {
+      /* Zeitstempel optional */
+    }
+    return { ok: true };
+  }
+  return { ok: false, errorDe: SAVE_FAILED_DE };
 }
 
 export function loadGame(): Game | null {
@@ -12497,6 +12516,121 @@ export function loadBestAutosave(storage: SaveStorageLike): AutosaveLoadResult {
     ok: false,
     errorDe: `Alle vorhandenen Autosave-Slots (${corruptedSlots.length}) sind beschädigt und konnten nicht geladen werden.`,
     corruptedSlots,
+  };
+}
+
+/**
+ * GB-86 B1/B2: Zeitstempel des aktuellen Spielstands (kronmark-v2) als eigener Nebenschluessel.
+ * Das Save-Format kronmark-v2 selbst bleibt unveraendert; fehlt der Schluessel (Alt-Stand),
+ * gilt der aktuelle Spielstand als zuletzt geschriebener Stand, weil er bei jeder Zustandsaenderung
+ * gesichert wird, waehrend die automatische Sicherung nur beim Tagesende entsteht.
+ */
+export const SAVE_SAVED_AT_KEY = `${SAVE_KEY}-saved-at` as const;
+
+function readManualSavedAt(storage: SaveStorageLike): number | null {
+  try {
+    const raw = storage.getItem(SAVE_SAVED_AT_KEY);
+    if (raw === null) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function readAutosaveSavedAt(raw: string): number {
+  try {
+    const parsed = JSON.parse(raw) as { meta?: { savedAt?: number } };
+    const t = parsed?.meta?.savedAt;
+    return typeof t === "number" && Number.isFinite(t) ? t : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * GB-86 B1/B2: "Fortsetzen" und "Spielstand laden" laden den wirklich neuesten gueltigen Stand:
+ * aktueller Spielstand (kronmark-v2) oder eine automatische Sicherung, verglichen ueber savedAt.
+ * Bei Gleichstand gewinnt der aktuelle Spielstand. Beschaedigte Staende werden uebersprungen,
+ * nichts wird geloescht. Die reine Autosave-Auswahl (loadBestAutosave) bleibt unveraendert.
+ */
+export function loadNewestSave(storage: SaveStorageLike): AutosaveLoadResult {
+  type Cand = {
+    key: AutosaveSlotKey | typeof LEGACY_AUTOSAVE_KEY | typeof SAVE_KEY;
+    slotIndex: 0 | 1 | 2 | null;
+    savedAt: number;
+    manual: boolean;
+    raw: string;
+    valid: boolean;
+    game: Game | null;
+    meta: AutosaveMeta | null;
+  };
+  const cands: Cand[] = [];
+  const autoKeys: Array<{ key: AutosaveSlotKey | typeof LEGACY_AUTOSAVE_KEY; slotIndex: 0 | 1 | 2 | null }> = [
+    ...AUTOSAVE_SLOT_KEYS.map((key, i) => ({ key, slotIndex: i as 0 | 1 | 2 })),
+    { key: LEGACY_AUTOSAVE_KEY, slotIndex: null },
+  ];
+  for (const a of autoKeys) {
+    let raw: string | null = null;
+    try {
+      raw = storage.getItem(a.key);
+    } catch {
+      raw = null;
+    }
+    if (raw === null) continue;
+    const v = verifyAndParseSave(raw);
+    let meta: AutosaveMeta | null = null;
+    try {
+      const parsed = JSON.parse(raw) as { meta?: AutosaveMeta };
+      if (parsed?.meta && typeof parsed.meta === "object") meta = parsed.meta;
+    } catch {
+      /* ignore */
+    }
+    cands.push({ key: a.key, slotIndex: a.slotIndex, savedAt: readAutosaveSavedAt(raw), manual: false, raw, valid: v.ok, game: v.ok ? v.game : null, meta });
+  }
+  let manualRaw: string | null = null;
+  try {
+    manualRaw = storage.getItem(SAVE_KEY);
+  } catch {
+    manualRaw = null;
+  }
+  if (manualRaw !== null) {
+    const v = verifyAndParseSave(manualRaw);
+    const t = readManualSavedAt(storage);
+    cands.push({ key: SAVE_KEY, slotIndex: null, savedAt: t ?? Number.POSITIVE_INFINITY, manual: true, raw: manualRaw, valid: v.ok, game: v.ok ? v.game : null, meta: null });
+  }
+
+  const corruptedSlots = cands.filter((c) => !c.valid).map((c) => c.key);
+  const valid = cands.filter((c) => c.valid && c.game);
+  if (valid.length === 0) {
+    if (corruptedSlots.length === 0) return { ok: false, errorDe: "Kein Spielstand vorhanden.", corruptedSlots: [] };
+    return {
+      ok: false,
+      errorDe: `Alle vorhandenen Spielstaende (${corruptedSlots.length}) sind beschaedigt und konnten nicht geladen werden.`,
+      corruptedSlots,
+    };
+  }
+  valid.sort((a, b) => {
+    if (b.savedAt !== a.savedAt) return b.savedAt - a.savedAt;
+    if (a.manual !== b.manual) return a.manual ? -1 : 1;
+    return 0;
+  });
+  const best = valid[0];
+  // Beschaedigt und nachweislich neuer als der gewaehlte Stand?
+  const newerCorrupted = cands.filter((c) => !c.valid && c.savedAt > best.savedAt).length;
+  const recoveredFromCorruption = newerCorrupted > 0;
+  const noticeDe = recoveredFromCorruption
+    ? `Neuester Spielstand war beschaedigt (${newerCorrupted} uebersprungen) — automatisch auf gueltigen Spielstand (Tag ${best.game!.day}) zurueckgefallen.`
+    : undefined;
+  return {
+    ok: true,
+    game: best.game!,
+    slot: best.key,
+    slotIndex: best.slotIndex,
+    meta: best.meta,
+    recoveredFromCorruption,
+    corruptedSlots,
+    ...(noticeDe ? { noticeDe } : {}),
   };
 }
 

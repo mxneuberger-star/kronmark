@@ -362,6 +362,9 @@ import {
   LEGACY_AUTOSAVE_KEY,
   saveAutosaveRotated,
   loadBestAutosave,
+  loadNewestSave,
+  SAVE_SAVED_AT_KEY,
+  SAVE_FAILED_DE,
   exportSaveFileJson,
   importSaveFileJson,
   encodeExpeditionSeedCode,
@@ -14236,6 +14239,180 @@ function decodeKmTexts(buf: Buffer): Buffer {
     "GB83 A5 Gegnerzug wartet auf Animationsende: kein fester 950-ms-Timer mehr als Hauptsteuerung; die Arena meldet 'Animation beendet' (inkl. Gegenangriff, Tod, Projektil, Trefferpause), Kronmark startet den KI-Zug darauf; Fallback-Obergrenze >= 2500 ms verhindert Haengen, ohne Animation bleibt der 950-ms-Takt",
     noFixedA5 && listensA5 && emitsA5 && busyA5 && fallbackA5,
     JSON.stringify({ noFixedA5, listensA5, emitsA5, busyA5, fbA5, fallbackA5 }),
+  );
+}
+
+// ── GB-86 B1: "Spielstand laden" / "Fortsetzen" laden den neuesten gueltigen Stand ──
+{
+  const mkB1 = () => {
+    const map = new Map<string, string>();
+    return {
+      map,
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); },
+      removeItem: (k: string) => { map.delete(k); },
+    };
+  };
+  const kmB1 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  // Tagesende-Autosave Tag 2 (t=1000), danach mitten am Tag weitergespielt und gespeichert: Tag 3 (t=2000)
+  const memB1 = mkB1();
+  (globalThis as unknown as { localStorage: unknown }).localStorage = memB1;
+  let gB1 = startGame(newGame(31, "foe", 24, "kronmark", { gameMode: "solo" }));
+  gB1 = endTurn(gB1);
+  saveAutosaveRotated(memB1, gB1, 1000);
+  const gMidB1 = endTurn(gB1);
+  saveGame(gMidB1);
+  memB1.setItem(SAVE_SAVED_AT_KEY, "2000");
+  const newestB1 = loadNewestSave(memB1);
+  const manualWinsB1 = newestB1.ok && newestB1.slot === SAVE_KEY && newestB1.game.day === gMidB1.day;
+
+  // Umgekehrt: automatische Sicherung neuer als der aktuelle Spielstand -> Autosave gewinnt
+  const memB1b = mkB1();
+  (globalThis as unknown as { localStorage: unknown }).localStorage = memB1b;
+  saveGame(gB1);
+  memB1b.setItem(SAVE_SAVED_AT_KEY, "1000");
+  saveAutosaveRotated(memB1b, gMidB1, 5000);
+  const newestB1b = loadNewestSave(memB1b);
+  const autoWinsB1 = newestB1b.ok && newestB1b.slot !== SAVE_KEY && newestB1b.game.day === gMidB1.day;
+
+  // Alt-Stand ohne Zeitstempel: aktueller Spielstand gilt als zuletzt geschrieben
+  const memB1c = mkB1();
+  (globalThis as unknown as { localStorage: unknown }).localStorage = memB1c;
+  saveAutosaveRotated(memB1c, gB1, 1000);
+  memB1c.setItem(SAVE_KEY, serializeSave(gMidB1));
+  const newestB1c = loadNewestSave(memB1c);
+  const legacyB1 = newestB1c.ok && newestB1c.slot === SAVE_KEY && newestB1c.game.day === gMidB1.day;
+
+  // Beschaedigter aktueller Spielstand -> Rueckfall auf gueltige automatische Sicherung, nichts geloescht
+  const memB1d = mkB1();
+  (globalThis as unknown as { localStorage: unknown }).localStorage = memB1d;
+  saveAutosaveRotated(memB1d, gB1, 1000);
+  memB1d.setItem(SAVE_KEY, "{kaputt");
+  const newestB1d = loadNewestSave(memB1d);
+  const fallbackB1 = newestB1d.ok && newestB1d.game.day === gB1.day && memB1d.getItem(SAVE_KEY) === "{kaputt" && memB1d.getItem(AUTOSAVE_SLOT_KEYS[0]) !== null;
+
+  // Nur automatische Sicherung vorhanden -> weiterhin ladbar
+  const memB1e = mkB1();
+  saveAutosaveRotated(memB1e, gB1, 1000);
+  const newestB1e = loadNewestSave(memB1e);
+  const onlyAutoB1 = newestB1e.ok && newestB1e.game.day === gB1.day;
+
+  // Beide Ladewege der UI (Fortsetzen, Spielstand laden) nutzen loadBestSaveWithNotice
+  const uiUsesNewestB1 = /const res = loadNewestSave\(window\.localStorage\);/.test(kmB1) && (kmB1.match(/onClick=\{loadBestSaveWithNotice\}|loadBestSaveWithNotice\(\);/g) ?? []).length >= 2;
+
+  check(
+    "GB86 B1 Neuester Spielstand gewinnt: Fortsetzen/Spielstand laden vergleichen aktuellen Spielstand (kronmark-v2 + Zeitstempel) und automatische Sicherungen ueber savedAt; neuerer manueller Stand wird nie von aelterem Tagesende-Autosave verdraengt; Alt-Stand ohne Zeitstempel, Korruptions-Rueckfall und Nur-Autosave bleiben ladbar",
+    manualWinsB1 && autoWinsB1 && legacyB1 && fallbackB1 && onlyAutoB1 && uiUsesNewestB1,
+    JSON.stringify({ manualWinsB1, autoWinsB1, legacyB1, fallbackB1, onlyAutoB1, uiUsesNewestB1, dayMid: gMidB1.day, dayAuto: gB1.day }),
+  );
+}
+
+// ── GB-86 B2: "Neu beginnen" + Neuladen holt nie die alte Partie zurueck ──
+{
+  const mkB2 = () => {
+    const map = new Map<string, string>();
+    return {
+      map,
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); },
+      removeItem: (k: string) => { map.delete(k); },
+    };
+  };
+  const kmB2 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const memB2 = mkB2();
+  (globalThis as unknown as { localStorage: unknown }).localStorage = memB2;
+  // Alte Partie: mehrere Tagesenden (Autosave-Ring gefuellt) + aktueller Spielstand
+  let oldB2 = startGame(newGame(31, "foe", 24, "kronmark", { gameMode: "solo" }));
+  saveGame(oldB2);
+  for (let i = 0; i < 4; i++) {
+    oldB2 = endTurn(oldB2);
+    saveAutosaveRotated(memB2, oldB2, 1000 + i);
+  }
+  saveGame(oldB2);
+  const autoBeforeB2 = AUTOSAVE_SLOT_KEYS.map((k) => memB2.getItem(k));
+  // "Neu beginnen": neue Partie mit anderem Seed, sofort gesichert (Reducer) bzw. per Effekt
+  const freshB2 = startGame(newGame(77, "foe", 24, "kronmark", { gameMode: "solo" }));
+  saveGame(freshB2);
+  // Neuladen + "Fortsetzen"
+  const contB2 = loadNewestSave(memB2);
+  const staysNewB2 = contB2.ok && contB2.game.seed === 77 && contB2.game.day === freshB2.day;
+  // Alte Sicherungen bleiben erhalten (nichts geloescht)
+  const keptB2 = AUTOSAVE_SLOT_KEYS.every((k, i) => memB2.getItem(k) === autoBeforeB2[i]);
+  // "Automatische Sicherung laden" bleibt die ausdrueckliche Autosave-Auswahl (unveraendert)
+  const autoStillB2 = loadBestAutosave(memB2);
+  const autoUnchangedB2 = autoStillB2.ok && autoStillB2.game.seed === 31;
+  // Reducer sichert die neue Partie sofort bei "Neu beginnen" (play: true)
+  const freshSavesB2 = /if \(action\.play && started\.mode !== "title"\) saveGame\(started\);/.test(kmB2);
+  check(
+    "GB86 B2 Neu beginnen: neue Partie wird sofort als aktueller Spielstand gesichert; nach Neuladen liefert Fortsetzen die neue Partie statt alter Tagesende-Autosaves; alte Sicherungen bleiben erhalten",
+    staysNewB2 && keptB2 && autoUnchangedB2 && freshSavesB2,
+    JSON.stringify({ staysNewB2, keptB2, autoUnchangedB2, freshSavesB2, seed: contB2.ok ? contB2.game.seed : null }),
+  );
+}
+
+// ── GB-86 B3: Speicherfehler (QuotaExceededError) sichtbar melden, nie falscher Erfolg ──
+{
+  const kmB3 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const quotaStoreB3 = new Map<string, string>();
+  let fullB3 = false;
+  (globalThis as unknown as { localStorage: unknown }).localStorage = {
+    getItem: (k: string) => quotaStoreB3.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (fullB3) {
+        const e = new Error("QuotaExceededError");
+        e.name = "QuotaExceededError";
+        throw e;
+      }
+      quotaStoreB3.set(k, v);
+    },
+    removeItem: (k: string) => { quotaStoreB3.delete(k); },
+    clear: () => { quotaStoreB3.clear(); },
+    key: () => null,
+    length: 0,
+  };
+  const gB3 = startGame(newGame(41, "foe", 24, "kronmark", { gameMode: "solo" }));
+  const okResB3 = saveGame(gB3) as unknown as { ok?: boolean } | undefined;
+  const okReportedB3 = !!okResB3 && okResB3.ok === true;
+  fullB3 = true;
+  let threwB3 = false;
+  let failResB3: { ok?: boolean; errorDe?: string } | undefined;
+  try {
+    failResB3 = saveGame(endTurn(gB3)) as unknown as { ok?: boolean; errorDe?: string } | undefined;
+  } catch {
+    threwB3 = true;
+  }
+  const failReportedB3 = !threwB3 && !!failResB3 && failResB3.ok === false && typeof failResB3.errorDe === "string" && failResB3.errorDe === SAVE_FAILED_DE && /Speichern fehlgeschlagen/.test(failResB3.errorDe);
+  const slotFailB3 = saveToSlot(gB3, 1) === null;
+  fullB3 = false;
+
+  // UI: Menue "Speichern" prueft das Ergebnis und meldet Fehler statt Erfolg
+  const menuChecksB3 = /const saved = saveGame\(state\);\s*if \(!saved\.ok\) \{\s*reportSaveFailure\(saved\.errorDe \?\? SAVE_FAILED_DE\);\s*return;/.test(kmB3);
+  // UI: Speicherplatz-Speichern prueft null und meldet Fehler statt "gespeichert"
+  const slotChecksB3 = /const metaSaved = saveToSlot\(state, slot\);[\s\S]{0,200}if \(!metaSaved\) \{\s*reportSaveFailure\(`Speicherplatz \$\{slot\} konnte nicht gespeichert werden/.test(kmB3);
+  // UI: automatische Sicherung bei Zustandsaenderung meldet Fehler
+  const autoChecksB3 = /const saved = saveGame\(state\);\s*if \(!saved\.ok\) \{\s*if \(!autoSaveFailedRef\.current\) reportSaveFailure/.test(kmB3);
+  const titleChecksB3 = /const saved = saveGame\(state\);\s*if \(!saved\.ok\) reportSaveFailure/.test(kmB3);
+  const reporterB3 = /const reportSaveFailure = \(msg: string\) => \{\s*setSlotNotice\(msg\);\s*setSeedMsg\(msg\);\s*showSaveToast\(msg\);/.test(kmB3);
+  check(
+    "GB86 B3 Speicherfehler sichtbar: saveGame liefert { ok, errorDe } statt Fehler zu verschlucken; QuotaExceededError -> ok:false mit deutscher Meldung; Menue-Speichern, Speicherplatz-Speichern, Titelwechsel und automatische Sicherung pruefen das Ergebnis und zeigen die Fehlermeldung statt eines falschen Erfolgs",
+    okReportedB3 && failReportedB3 && slotFailB3 && menuChecksB3 && slotChecksB3 && autoChecksB3 && titleChecksB3 && reporterB3,
+    JSON.stringify({ okReportedB3, failReportedB3, slotFailB3, menuChecksB3, slotChecksB3, autoChecksB3, titleChecksB3, reporterB3 }),
+  );
+}
+
+// ── GB-86 B4: Speicherplatz-Loeschen ("×") nur mit Rueckfrage ──
+{
+  const kmB4 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const asksB4 = /\{meta && confirmDeleteSlot !== slot && \(\s*<button[\s\S]{0,300}onClick=\{\(\) => setConfirmDeleteSlot\(slot\)\}[\s\S]{0,80}×/.test(kmB4);
+  const confirmUiB4 = kmB4.includes("Wirklich löschen?") && kmB4.includes("data-testid={`slot-delete-yes-${slot}`}") && kmB4.includes("data-testid={`slot-delete-cancel-${slot}`}");
+  const yesDeletesB4 = /data-testid=\{`slot-delete-yes-\$\{slot\}`\}\s*onClick=\{\(\) => \{\s*deleteSaveSlot\(slot\);/.test(kmB4);
+  const cancelKeepsB4 = /data-testid=\{`slot-delete-cancel-\$\{slot\}`\}\s*onClick=\{\(\) => setConfirmDeleteSlot\(null\)\}/.test(kmB4);
+  const noDirectB4 = !/onClick=\{\(\) => \{\s*deleteSaveSlot\(slot\);\s*refreshSlots\(\);\s*setSlotNotice\(`Speicherplatz \$\{slot\} geleert\.`\);/.test(kmB4);
+  const deleteCallsB4 = (kmB4.match(/deleteSaveSlot\(slot\)/g) ?? []).length;
+  check(
+    "GB86 B4 Speicherplatz loeschen nur mit Rueckfrage: × oeffnet 'Wirklich löschen?' mit Ja/Abbrechen; erst Ja loescht, Abbrechen behaelt den Speicherplatz; kein direktes Loeschen per × mehr",
+    asksB4 && confirmUiB4 && yesDeletesB4 && cancelKeepsB4 && noDirectB4 && deleteCallsB4 === 1,
+    JSON.stringify({ asksB4, confirmUiB4, yesDeletesB4, cancelKeepsB4, noDirectB4, deleteCallsB4 }),
   );
 }
 
