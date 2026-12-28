@@ -1,0 +1,1 @@
+gb98 probe: $file substitution check
