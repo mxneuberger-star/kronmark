@@ -2629,6 +2629,19 @@ function advance(c: Combat, seed?: number, g?: Game) {
       u.moraleDone = false;
     }
   }
+  // GB-74 P0: Rundenbeginn-Schaden (Blutung/Brand/Feuerflaeche) kann den letzten Haufen
+  // einer Seite toeten. Dann endet der Kampf sofort (Niederlage/Sieg), statt mit
+  // 0 lebenden Haufen im Kampfmodus haengen zu bleiben.
+  if (g && g.combat === c && g.mode === "combat") {
+    if (!living(c, 0)) {
+      finishCombat(g, "lose");
+      return;
+    }
+    if (!living(c, 1)) {
+      finishCombat(g, "win");
+      return;
+    }
+  }
   if (c.grid && c.grid.length === COMBAT_GRID_COLS * COMBAT_GRID_ROWS) {
     tickCombatGridRound(c);
   }
@@ -9763,6 +9776,120 @@ function lordField(g: Game, lord: Lord, _stub: Hero) {
 }
 
 
+const CALDER_CONTACT_OPEN_DAY = 12;
+
+function calderPathOpen(field: ReturnType<typeof lordField>, lord: Lord, goal: { x: number; y: number }): boolean {
+  if (goal.x === lord.x && goal.y === lord.y) return false;
+  const path = reconstructLordPath(field, goal);
+  return path.length > 0;
+}
+
+function homeForAvoid(g: Game): { x: number; y: number } {
+  return g.towns.find((t) => t.owner === 0) ?? g.players[0].hero;
+}
+
+function calderPatrolGoal(
+  g: Game,
+  lord: Lord,
+  field: ReturnType<typeof lordField>,
+  avoidPlayer: boolean,
+): { x: number; y: number } | null {
+  const home = g.towns.find((t) => t.owner === 0) ?? g.players[0].hero;
+  const mines = g.mines
+    .filter((m) => !(m.x === lord.x && m.y === lord.y))
+    .filter((m) => !avoidPlayer || manhattan(m, home) >= 20)
+    .filter((m) => calderPathOpen(field, lord, m))
+    .sort((a, b) => manhattan(lord, a) - manhattan(lord, b) || a.x - b.x || a.y - b.y);
+  if (mines.length) {
+    const pick = mines[(g.day + g.seed) % mines.length];
+    return { x: pick.x, y: pick.y };
+  }
+  const w = g.w;
+  const h = g.h;
+  let best: { x: number; y: number; score: number } | null = null;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      if (x === lord.x && y === lord.y) continue;
+      if (!field.dist.has(y * w + x)) continue;
+      if (avoidPlayer && manhattan({ x, y }, home) < 20) continue;
+      const score = manhattan(lord, { x, y });
+      if (score < 3 || score > 8) continue;
+      if (!best || score > best.score || (score === best.score && (y < best.y || (y === best.y && x < best.x)))) {
+        best = { x, y, score };
+      }
+    }
+  }
+  return best ? { x: best.x, y: best.y } : null;
+}
+
+function tuneCalderActivity(g: Game, lord: Lord, field: ReturnType<typeof lordField>, aiState: CommanderAiState): void {
+  if (!lord.alive || g.coop) return;
+  const playerTown = g.towns.find((t) => t.owner === 0 && !t.lordHold) ?? null;
+  const contacted = g.towns.some((t) => t.lordHold && t.owner === 0);
+  if (g.day < CALDER_CONTACT_OPEN_DAY) {
+    const goal = aiState.targetPos;
+    const targetsPlayer =
+      aiState.targetId === "hero:0" ||
+      (aiState.targetId?.startsWith("town:") === true &&
+        g.towns.some((t) => t.owner === 0 && aiState.targetId === `town:${t.id}`));
+    const hostilePush = (aiState.intent === "siege" || aiState.intent === "attack") && targetsPlayer;
+    const nearPlayer =
+      manhattan(lord, homeForAvoid(g)) < 22 ||
+      (goal != null &&
+        (manhattan(goal, g.players[0].hero) <= 12 || g.towns.some((t) => t.owner === 0 && manhattan(goal, t) <= 12)));
+    const stuck = !goal || !calderPathOpen(field, lord, goal);
+    if (hostilePush || nearPlayer || stuck || aiState.intent === "secure") {
+      const patrol = calderPatrolGoal(g, lord, field, true);
+      if (patrol) {
+        aiState.intent = "raid";
+        aiState.targetId = `patrol:${patrol.x},${patrol.y}`;
+        aiState.targetPos = patrol;
+        aiState.targetLabel = "Streifzug";
+        aiState.reason = "GB74 Streifzug vor dem ersten Kontakt";
+      }
+    }
+    return;
+  }
+  if (g.day <= 18 && playerTown && !contacted) {
+    aiState.intent = "siege";
+    aiState.targetId = `town:${playerTown.id}`;
+    aiState.targetPos = { x: playerTown.x, y: playerTown.y };
+    aiState.targetLabel = playerTown.name;
+    aiState.reason = "GB74-Kontakt Vorstoss auf die Spielerfestung";
+    return;
+  }
+  const stuck = !aiState.targetPos || !calderPathOpen(field, lord, aiState.targetPos);
+  if (stuck || aiState.intent === "secure") {
+    const owned = g.mines
+      .filter((m) => m.owner === 0 && !m.lordHold && !(m.x === lord.x && m.y === lord.y) && calderPathOpen(field, lord, m))
+      .sort((a, b) => manhattan(lord, a) - manhattan(lord, b) || a.x - b.x || a.y - b.y);
+    if (owned.length) {
+      aiState.intent = "raid";
+      aiState.targetId = `mine:${owned[0].x},${owned[0].y}`;
+      aiState.targetPos = { x: owned[0].x, y: owned[0].y };
+      aiState.targetLabel = "Spielermine";
+      aiState.reason = "GB74 Druck auf Spielerminen";
+      return;
+    }
+    if (playerTown) {
+      aiState.intent = "siege";
+      aiState.targetId = `town:${playerTown.id}`;
+      aiState.targetPos = { x: playerTown.x, y: playerTown.y };
+      aiState.targetLabel = playerTown.name;
+      aiState.reason = "GB74 Druck auf die Spielerfestung";
+      return;
+    }
+    const patrol = calderPatrolGoal(g, lord, field, false);
+    if (patrol) {
+      aiState.intent = "raid";
+      aiState.targetId = `patrol:${patrol.x},${patrol.y}`;
+      aiState.targetPos = patrol;
+      aiState.targetLabel = "Streifzug";
+      aiState.reason = "GB74 Streifzug";
+    }
+  }
+}
+
 function actLord(g: Game): number {
   const lord = g.lord;
   if (!lord) return 0;
@@ -9846,6 +9973,7 @@ function actLord(g: Game): number {
   // Richter AI1: Höchstens 1 Distanzfeld pro Tag!
   const field = lordField(g, lord, stub);
   const aiState = evaluateCommanderIntent(g, lord, field);
+  tuneCalderActivity(g, lord, field, aiState);
   lord.aiState = aiState;
 
   if (aiState.intent === "retreat") {
@@ -9865,11 +9993,12 @@ function actLord(g: Game): number {
     const foe = g.players[preyIdx].hero;
     const distFoe = manhattan(lord, foe);
     const truceActive = preyIdx === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
-    if (!truceActive && distFoe === 1 && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 1.05) {
+    const earlyContactBlocked = !g.coop && g.day < CALDER_CONTACT_OPEN_DAY && preyIdx === 0;
+    if (!earlyContactBlocked && !truceActive && distFoe === 1 && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 1.05) {
       const ap = Math.max(1, power(lord.army));
       const dp = Math.max(1, power(foe.army));
       if (ap >= dp) {
-        lord.army = thin(lord.army, Math.max(0.5, 1 - (dp / ap) * 0.45));
+        lord.army = thin(lord.army, Math.max(0.86, 1 - (dp / ap) * 0.18));
         wipeHero(g, preyIdx);
         pushLog(g, `${lord.name} schlägt ${foe.name}.`);
       } else {
@@ -9885,7 +10014,29 @@ function actLord(g: Game): number {
     }
   }
 
-  const goal = aiState.targetPos;
+  let goal = aiState.targetPos;
+  if (goal && lord.alive && !g.coop && reconstructLordPath(field, goal).length === 0 && !(goal.x === lord.x && goal.y === lord.y)) {
+    // Ziel unerreichbar (z. B. Monster sperrt den einzigen Weg): zum naechsten erreichbaren Feld in Zielrichtung.
+    let bestMonster: { x: number; y: number; d: number; dist: number } | null = null;
+    let best: { x: number; y: number; d: number; dist: number } | null = null;
+    for (let y = 0; y < g.h; y++) {
+      for (let x = 0; x < g.w; x++) {
+        const fd = field.dist.get(y * g.w + x);
+        if (fd == null || (x === lord.x && y === lord.y)) continue;
+        const d = Math.abs(x - goal.x) + Math.abs(y - goal.y);
+        const better = (cur: { x: number; y: number; d: number; dist: number } | null) =>
+          !cur || d < cur.d || (d === cur.d && fd < cur.dist) || (d === cur.d && fd === cur.dist && (y < cur.y || (y === cur.y && x < cur.x)));
+        if (better(best)) best = { x, y, d, dist: fd };
+        const mi = monsterAt(g, x, y);
+        if (mi >= 0 && power(lord.army) >= power(g.monsters[mi].army) * 0.55 && better(bestMonster)) {
+          bestMonster = { x, y, d, dist: fd };
+        }
+      }
+    }
+    const pick = bestMonster ?? best;
+    if (pick) goal = { x: pick.x, y: pick.y };
+
+  }
   if (goal && lord.alive) {
     const path = reconstructLordPath(field, goal);
     for (const step of path) {
@@ -9895,9 +10046,9 @@ function actLord(g: Game): number {
       const mi = monsterAt(g, step.x, step.y);
       if (mi >= 0) {
         const m = g.monsters[mi];
-        if (power(lord.army) < power(m.army)) break;
+        if (power(lord.army) < power(m.army) * 0.55) break;
         const ap = Math.max(1, power(lord.army));
-        lord.army = thin(lord.army, Math.max(0.55, 1 - (power(m.army) / ap) * 0.5));
+        lord.army = thin(lord.army, Math.max(0.78, 1 - (power(m.army) / ap) * 0.28));
         if (lord.army.length === 0) {
           lord.alive = false;
           pushLog(g, `${m.name} reibt ${lord.name} auf.`);
@@ -9917,6 +10068,7 @@ function actLord(g: Game): number {
       if (stepTown && !stepTown.lordHold && isLordHostileTo(lord, stepTown.owner)) {
         const townTruce = stepTown.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
         if (townTruce) break;
+        if (!g.coop && g.day < CALDER_CONTACT_OPEN_DAY && stepTown.owner === 0) break;
         const defenders = (stepTown.garrison ?? []).filter((st) => st.count > 0);
         const wallMul = stepTown.buildings.length >= 2 ? 1.15 : 1;
         const garPow = power(defenders) * wallMul;
@@ -10005,6 +10157,7 @@ function actLord(g: Game): number {
       manhattan(lord, siegeTown) <= 1
     ) {
       const townTruce = siegeTown.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
+      const earlySiegeBlocked = !g.coop && g.day < CALDER_CONTACT_OPEN_DAY && siegeTown.owner === 0;
       const heroDefending = g.players.some(
         (pl, pi) =>
           (pi === siegeTown.owner || g.coop) &&
@@ -10012,7 +10165,7 @@ function actLord(g: Game): number {
           manhattan(pl.hero, siegeTown) <= 1,
       );
       const coopDoubleCapBlocked = Boolean(g.coop && g.coopCapitalCountdown != null);
-      if (!townTruce && !heroDefending && !coopDoubleCapBlocked) {
+      if (!townTruce && !earlySiegeBlocked && !heroDefending && !coopDoubleCapBlocked) {
         const defenders = (siegeTown.garrison ?? []).filter((st) => st.count > 0);
         const wallMul = siegeTown.buildings.length >= 2 ? 1.15 : 1;
         const garPow = Math.max(20, power(defenders)) * wallMul;

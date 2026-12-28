@@ -13681,6 +13681,123 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+// ── GB-74 P0: Blutungstoedung am Rundenbeginn muss den Kampf sofort beenden ──
+{
+  const startBleedCombat74 = (seed: number) => {
+    let g = newGame(seed, "foe", 60, "kronmark");
+    g.mode = "map";
+    const h = g.players[0].hero;
+    h.army = [{ unitId: "pike", count: 4 }];
+    h.mp = 40;
+    const adj = [
+      { x: h.x + 1, y: h.y },
+      { x: h.x - 1, y: h.y },
+      { x: h.x, y: h.y + 1 },
+      { x: h.x, y: h.y - 1 },
+    ].find((pt) => pt.x > 0 && pt.x < g.w - 1 && pt.y > 0 && pt.y < g.h - 1 && g.terrain[pt.y * g.w + pt.x] !== "water" && g.terrain[pt.y * g.w + pt.x] !== "mountain")!;
+    g.monsters = [{ x: adj.x, y: adj.y, name: "GB74-Blutung", army: [{ unitId: "pike", count: 4 }] }];
+    return tryMove(g, adj.x, adj.y);
+  };
+  const bleedToRoundEnd74 = (victimSide: 0 | 1) => {
+    let g = startBleedCombat74(74);
+    const started = g.mode === "combat" && g.combat != null;
+    if (!started) return { g, started };
+    g = waitTurn(g);
+    if (g.mode === "combat" && g.combat) {
+      const au = g.combat.units[g.combat.order[g.combat.cursor]];
+      if (au?.side === 1) g = aiStrike(g);
+    }
+    if (g.mode !== "combat" || !g.combat) return { g, started };
+    // Erst unmittelbar vor dem Rundenende setzen, damit kein Treffer den Haufen vorher toetet.
+    const victim = g.combat.units.find((u) => u.side === victimSide && u.count > 0);
+    if (victim) {
+      victim.bleeding = 2;
+      victim.topHp = 1;
+      victim.count = 1;
+    }
+    const au = g.combat.units[g.combat.order[g.combat.cursor]];
+    if (au?.side === 0) g = useUnitAbility(g);
+    return { g, started };
+  };
+  const playerBleed = bleedToRoundEnd74(0);
+  const enemyBleed = bleedToRoundEnd74(1);
+  const playerLost =
+    playerBleed.started &&
+    playerBleed.g.mode !== "combat" &&
+    playerBleed.g.combat == null &&
+    (playerBleed.g.note ?? "").includes("schleppt sich verwundet");
+  const enemyWon =
+    enemyBleed.started &&
+    enemyBleed.g.mode !== "combat" &&
+    enemyBleed.g.combat == null &&
+    (enemyBleed.g.note ?? "").includes("gewinnt");
+  const detail74 = (r: { g: typeof playerBleed.g }) =>
+    JSON.stringify({
+      mode: r.g.mode,
+      combat: r.g.combat != null,
+      note: r.g.note,
+      round: r.g.combat?.round,
+      units: r.g.combat?.units.map((u) => ({ side: u.side, count: u.count })),
+    });
+  check(
+    "GB74 P0 Blutung: stirbt der letzte eigene Haufen am Rundenbeginn durch Blutung, endet der Kampf sofort mit Niederlage",
+    playerLost,
+    detail74(playerBleed),
+  );
+  check(
+    "GB74 P0 Blutung: stirbt der letzte gegnerische Haufen am Rundenbeginn durch Blutung, endet der Kampf sofort mit Sieg",
+    enemyWon,
+    detail74(enemyBleed),
+  );
+}
+
+// ── GB-74 Calder-KI: aktivere Streifzuege, weniger Sicherung, Kontaktfenster ab Tag 12 ──
+{
+  const seeds74 = [3, 11, 27, 42, 77];
+  const measureIdle74 = (seed: number) => {
+    let g = startGame(newGame(seed, "foe", 36, "kronmark", { gameMode: "solo", biome: "kronmark" }));
+    let prev = g.lord ? { x: g.lord.x, y: g.lord.y } : { x: -1, y: -1 };
+    let moves = 0;
+    let secure = 0;
+    let days = 0;
+    let siegeFrom12 = false;
+    let earlySiege = false;
+    for (let i = 0; i < 20 && g.lord; i++) {
+      const n = endTurn(g);
+      if (n.day === g.day) break;
+      g = n;
+      if (!g.lord) break;
+      days++;
+      if (g.lord.x !== prev.x || g.lord.y !== prev.y) moves++;
+      const intent = g.lord.aiState?.intent ?? "";
+      if (intent === "secure") secure++;
+      if (g.day < 12 && intent === "siege") earlySiege = true;
+      if (g.day >= 12 && g.day <= 18 && intent === "siege") siegeFrom12 = true;
+      prev = { x: g.lord.x, y: g.lord.y };
+      if (g.day >= 16) break;
+    }
+    const again = (() => {
+      let h = startGame(newGame(seed, "foe", 36, "kronmark", { gameMode: "solo", biome: "kronmark" }));
+      for (let i = 0; i < 20 && h.lord; i++) {
+        const n = endTurn(h);
+        if (n.day === h.day) break;
+        h = n;
+        if (h.day >= 16) break;
+      }
+      return h.lord ? `${h.lord.x},${h.lord.y},${h.lord.aiState?.intent ?? ""}` : "none";
+    })();
+    const now = g.lord ? `${g.lord.x},${g.lord.y},${g.lord.aiState?.intent ?? ""}` : "none";
+    return { seed, moves, secure, days, siegeFrom12, earlySiege, deterministic: now === again, day: g.day };
+  };
+  const rows74 = seeds74.map(measureIdle74);
+  const active = rows74.every((r) => r.days >= 14 && r.moves >= 12 && r.secure / Math.max(1, r.days) <= 0.4 && !r.earlySiege && r.siegeFrom12 && r.deterministic);
+  check(
+    "GB74 Calder-KI: bis Tag 16 auf Seeds 3/11/27/42/77 mindestens 12 Bewegungstage, hoechstens 40 % secure, keine Belagerung vor Tag 12, Belagerung im Fenster 12-18, deterministisch",
+    active,
+    JSON.stringify(rows74),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);
