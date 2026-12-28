@@ -1423,8 +1423,9 @@ function renderWorldLayers(
       const tr = heroTracks.get(i === 0 ? "hero-0" : "hero-1");
       const hx = tr ? tr.x : game.players[i].hero.x;
       const hy = tr ? tr.y : game.players[i].hero.y;
-      const targetSum = Math.max(0, Math.min(W + H - 2, Math.round(hx + hy)));
-      const dxTile = Math.max(Math.max(0, targetSum - (H - 1)), Math.min(Math.min(W - 1, targetSum), Math.round(hx)));
+      // Exakte Tiefenordnung: nach allen Tiles mit ox+oy <= floor(hx+hy), vor allen mit ox+oy >= floor(hx+hy)+1
+      const targetSum = Math.max(minX + minY, Math.min(maxX + maxY, Math.floor(hx + hy)));
+      const dxTile = Math.min(maxX, targetSum - minY);
       heroDrawTileX[i] = dxTile;
       heroDrawTileY[i] = targetSum - dxTile;
     }
@@ -1754,11 +1755,14 @@ function renderWorldLayers(
         }
         for (let i = 0; i < game.players.length; i++) {
           const pl = game.players[i];
-          if (game.mode !== "title" && heroDrawTileX[i] === x && heroDrawTileY[i] === y && (i === game.turn || live)) {
+          if (game.mode !== "title" && heroDrawTileX[i] === x && heroDrawTileY[i] === y) {
             const tr = smoothHeroPos(`hero-${i}`, i, game, x, y, dt);
+            const hVisX = Math.max(0, Math.min(W - 1, Math.round(tr.x)));
+            const hVisY = Math.max(0, Math.min(H - 1, Math.round(tr.y)));
+            if (i !== game.turn && !inSight(game, hVisX, hVisY)) continue;
             const isMoving = walkTrackMoving(tr);
             const spIso = iso(tr.x, tr.y, cam);
-            const onTown = !isMoving && townMap.has(tileKey);
+            const onTown = !isMoving && townMap.has(pl.hero.y * W + pl.hero.x);
             liftSampleGame = game;
             liftSampleW = W;
             liftSampleH = H;

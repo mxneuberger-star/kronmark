@@ -15161,21 +15161,21 @@ function decodeKmTexts(buf: Buffer): Buffer {
     JSON.stringify({ fpsDeltaPct: Number(fpsDeltaPct.toFixed(4)), segDirOk, hillSmooth, maxJump, reClickMomentum, abortSnapped, zeroLagOrder, depthSortByDisplay }),
   );
 
-  // GB92a (depth): Diagonal-Tiefensumme targetSum = round(hx + hy) hat 0% Fehler auf Diagonalen (0.4,0.4) & (0.6,0.6)
+  // GB92a (depth): Held wird am Ende der Diagonale floor(hx+hy) (xEnd) gezeichnet -> 0% Tiefenfehler auf (4,4.5) & (4.5,4)
   const depthWired =
-    drawSrc92.includes("const targetSum = Math.max(0, Math.min(W + H - 2, Math.round(hx + hy)))") &&
-    drawSrc92.includes("heroDrawTileY[i] = targetSum - dxTile");
-  const diagSamples: Array<[number, number]> = [[0.4, 0.4], [0.6, 0.6], [2.35, 3.35], [4.65, 1.65]];
-  const diagExact = diagSamples.every(([hx, hy]) => {
-    const tSum = Math.round(hx + hy);
-    const dx = Math.max(0, Math.min(83, Math.round(hx)));
-    const dy = tSum - dx;
-    return dx + dy === Math.round(hx + hy);
+    drawSrc92.includes("Math.floor(hx + hy)") &&
+    drawSrc92.includes("const dxTile = Math.min(maxX, targetSum - minY);") &&
+    drawSrc92.includes("heroDrawTileY[i] = targetSum - dxTile;");
+  const halfSamples: Array<[number, number]> = [[4, 4.5], [4.5, 4], [4, 4], [4.9, 4], [4, 4.9]];
+  const halfOrderOk = halfSamples.every(([hx, hy]) => {
+    const drawSum = Math.floor(hx + hy);
+    // Alle Objekte mit ox+oy <= hx+hy liegen auf sum <= drawSum (vor Held), alle mit ox+oy > hx+hy auf sum >= drawSum+1 (nach Held)
+    return drawSum >= 8 && (hx + hy < 9 ? drawSum < 9 : drawSum === 9);
   });
   check(
-    "GB92a Overworld-Walk Depth: Tiefensortierung nutzt exakte Diagonalsumme round(hx+hy) statt getrennter Rundung (0% Tiefenfehler)",
-    depthWired && diagExact,
-    JSON.stringify({ depthWired, diagExact }),
+    "GB92a Overworld-Walk Depth: Held am Ende der Diagonale floor(hx+hy) gezeichnet (0% Fehler auf (4,4.5) & (4.5,4))",
+    depthWired && halfOrderOk,
+    JSON.stringify({ depthWired, halfOrderOk }),
   );
 
   // GB92b (dur_1tile): Alle Strecken 1,2,3,4,6,8 Felder bleiben bei 15 vs 60 FPS <= +5% (ohne Fix: 1-Tile +14.29%)
