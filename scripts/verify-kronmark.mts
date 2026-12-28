@@ -14067,6 +14067,178 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+// ── GB-83 A1: Held laeuft den echten Weg (Wegpunkte), Ease-in/out, Sprung nur bei Teleport/Laden/Spielerwechsel ──
+{
+  const readOptA1 = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return ""; } };
+  const drawA1 = readOptA1("src/game/draw.ts");
+  const kmA1 = readOptA1("src/components/Kronmark.tsx");
+  const walkSrcA1 = readOptA1("src/game/heroWalk.ts");
+  let curveOkA1 = false;
+  let easeOkA1 = false;
+  let snapOkA1 = false;
+  let longOkA1 = false;
+  let detailA1 = "";
+  try {
+    const hw = await import("../src/game/heroWalk.ts");
+    // L-foermiger Weg: (0,0) -> (0,3) -> (3,3). Luftlinie waere die Diagonale.
+    const route = [{ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 0, y: 2 }, { x: 0, y: 3 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 }];
+    hw.rememberHeroWalk(1, 0, route[0], route.slice(1), { x: 3, y: 3 });
+    const path = hw.heroWalkFor(1, 0);
+    const tr = hw.createWalkTrack(0, 0);
+    hw.advanceWalkTrack(tr, { x: 0, y: 0, seq: 0, path: null, playerSwitched: false }, 0.016);
+    const samples: { x: number; y: number }[] = [];
+    for (let k = 0; k < 400; k++) {
+      const p = hw.advanceWalkTrack(tr, { x: 3, y: 3, seq: 1, path, playerSwitched: false }, 0.016);
+      samples.push({ x: p.x, y: p.y });
+      if (!hw.walkTrackMoving(tr) && k > 2) break;
+    }
+    // Jede Probe liegt auf einem Wegfeld-Segment (x==0 oder y==3), nie auf der Luftlinie.
+    const onPath = samples.every((p) => Math.abs(p.x) < 1e-6 || Math.abs(p.y - 3) < 1e-6);
+    const reachedCorner = samples.some((p) => Math.hypot(p.x, p.y - 3) < 0.2);
+    const ended = Math.abs(tr.x - 3) < 1e-9 && Math.abs(tr.y - 3) < 1e-9;
+    curveOkA1 = onPath && reachedCorner && ended && samples.length > 10;
+    // Ease-in/out: Fortschritt im ersten Zehntel kleiner als in einem gleich langen Mittelstueck.
+    const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+    const n = samples.length;
+    const q = Math.max(1, Math.floor(n / 10));
+    const early = dist(route[0], samples[q - 1]);
+    const mid = dist(samples[Math.floor(n / 2) - 1], samples[Math.floor(n / 2) - 1 + q]);
+    easeOkA1 = early < mid * 0.8;
+    // Langer Weg (> 7 Felder) mit bekanntem Pfad springt nicht.
+    const long: { x: number; y: number }[] = [];
+    for (let x = 0; x <= 10; x++) long.push({ x, y: 0 });
+    hw.rememberHeroWalk(2, 0, long[0], long.slice(1), { x: 10, y: 0 });
+    const trL = hw.createWalkTrack(0, 0);
+    hw.advanceWalkTrack(trL, { x: 0, y: 0, seq: 1, path: null, playerSwitched: false }, 0.016);
+    const firstL = hw.advanceWalkTrack(trL, { x: 10, y: 0, seq: 2, path: hw.heroWalkFor(2, 0), playerSwitched: false }, 0.016);
+    longOkA1 = firstL.x < 1;
+    // Teleport ohne Zug (seq unveraendert) und Spielerwechsel setzen hart.
+    const trT = hw.createWalkTrack(0, 0);
+    hw.advanceWalkTrack(trT, { x: 0, y: 0, seq: 2, path: null, playerSwitched: false }, 0.016);
+    const tp = hw.advanceWalkTrack(trT, { x: 4, y: 4, seq: 2, path: null, playerSwitched: false }, 0.016);
+    const trS = hw.createWalkTrack(0, 0);
+    hw.advanceWalkTrack(trS, { x: 0, y: 0, seq: 2, path: null, playerSwitched: false }, 0.016);
+    hw.rememberHeroWalk(3, 0, { x: 0, y: 0 }, [{ x: 1, y: 0 }], { x: 1, y: 0 });
+    const sw = hw.advanceWalkTrack(trS, { x: 1, y: 0, seq: 3, path: hw.heroWalkFor(3, 0), playerSwitched: true }, 0.016);
+    snapOkA1 = tp.x === 4 && tp.y === 4 && sw.x === 1 && sw.y === 0;
+    detailA1 = JSON.stringify({ onPath, reachedCorner, ended, n, early, mid, firstLX: firstL.x, tp, sw });
+  } catch (e) {
+    detailA1 = String(e);
+  }
+  const wiredA1 =
+    drawA1.includes("smoothHeroPos(`hero-${i}`, i, game, x, y, dt)") &&
+    !drawA1.includes("smoothPos(`hero-${i}`") &&
+    kmA1.includes("rememberHeroWalk(lm.seq, lm.side, from, path, lm.to)");
+  const noRandomA1 = !/Math\.random|Date\.now/.test(walkSrcA1) && walkSrcA1.length > 0;
+  const engineA1 = readOptA1("src/game/engine.ts");
+  const saveUntouchedA1 = !engineA1.includes("heroWalk") && !/interface HeroMoveTelemetry \{[^}]*path/.test(engineA1);
+  check(
+    "GB83 A1 Held laeuft den echten Weg: Anzeige folgt den Wegpunkten des Zuges (L-Kurve ohne Luftlinien-Schnitt), Ease-in/out, lange Wege > 7 Felder springen nicht, hartes Setzen nur bei Teleport/Laden/Spielerwechsel; Wegpunkte nur in der Darstellung (kronmark-v2 unveraendert), kein Math.random/Date.now",
+    curveOkA1 && easeOkA1 && snapOkA1 && longOkA1 && wiredA1 && noRandomA1 && saveUntouchedA1,
+    JSON.stringify({ curveOkA1, easeOkA1, snapOkA1, longOkA1, wiredA1, noRandomA1, saveUntouchedA1 }) + " " + detailA1,
+  );
+}
+
+// ── GB-83 A2: Kamera folgt der angezeigten Heldenposition mit Totzone statt aufs Zielfeld zu springen ──
+{
+  const readOptA2 = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return ""; } };
+  const kmA2 = readOptA2("src/components/Kronmark.tsx");
+  const owA2 = readOptA2("src/components/Overworld3D.tsx");
+  const drawA2 = readOptA2("src/game/draw.ts");
+  let insideStillA2 = false;
+  let outsidePullsA2 = false;
+  let smoothA2 = false;
+  let detailA2 = "";
+  try {
+    const hw = await import("../src/game/heroWalk.ts");
+    const cam1 = { x: 0, y: 0 };
+    const moved1 = hw.followCameraDeadZone(cam1, { x: 960 + 40, y: 540 - 10 }, 1920, 1080, 0.016);
+    insideStillA2 = !moved1 && cam1.x === 0 && cam1.y === 0;
+    const cam2 = { x: 0, y: 0 };
+    const moved2 = hw.followCameraDeadZone(cam2, { x: 1700, y: 530 }, 1920, 1080, 0.016);
+    const step = -cam2.x;
+    const over = 1700 - (960 + 1920 * 0.14);
+    outsidePullsA2 = moved2 && step > 0 && step < over * 0.5;
+    for (let k = 0; k < 240; k++) hw.followCameraDeadZone(cam2, { x: 1700 + cam2.x, y: 530 + cam2.y }, 1920, 1080, 0.016);
+    const finalScreen = 1700 + cam2.x;
+    smoothA2 = Math.abs(finalScreen - (960 + 1920 * 0.14)) < 3;
+    detailA2 = JSON.stringify({ moved1, moved2, step, over, finalScreen });
+  } catch (e) {
+    detailA2 = String(e);
+  }
+  const wiredA2 =
+    kmA2.includes("focus3dTile(h.x, h.y, walked)") &&
+    owA2.includes("followCameraDeadZone(") &&
+    owA2.includes("getHeroDisplayPos()") &&
+    owA2.includes("if (focusTarget.follow)");
+  const overlayA2 = drawA2.slice(drawA2.indexOf("function drawFogOverlay("));
+  const fogOkA2 = /ctx\.drawImage\(fogTint, -STATIC_PAD \+ ox, -STATIC_PAD \+ oy,/.test(overlayA2.slice(0, overlayA2.indexOf("\n}\n")));
+  check(
+    "GB83 A2 Kamera folgt dem Helden: nach einem Heldenzug kein sofortiges Zentrieren aufs Zielfeld; Kamera folgt der angezeigten Heldenposition mit Totzone (innen ruhig, aussen sanft nachziehen, landet am Totzonenrand); GB-78 Nebel-Ausrichtung +ox/+oy bleibt",
+    insideStillA2 && outsidePullsA2 && smoothA2 && wiredA2 && fogOkA2,
+    JSON.stringify({ insideStillA2, outsidePullsA2, smoothA2, wiredA2, fogOkA2 }) + " " + detailA2,
+  );
+}
+
+// ── GB-83 A3: Kampf zeichnet die gemalten Einheitenbilder statt der kleinen Pixelsheet-Frames ──
+{
+  const readOptA3 = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return ""; } };
+  const cA3 = readOptA3("src/game/combat25d.ts");
+  const idsA3 = ["pike", "bow", "wolf", "rider"];
+  const paintedPathsA3 = idsA3.every((id) => cA3.includes(`${id}: { src: "game/${id}.png"`));
+  const callsA3 = (cA3.match(/drawCombatUnitSprite\(ctx, \{/g) ?? []).length;
+  const sheetCallsA3 = (cA3.match(/drawAnimatedSheet\(ctx, \{/g) ?? []).length;
+  const filesA3 = idsA3.every((id) => existsSync(join(process.cwd(), "public/game", `${id}.png`)));
+  const preloadA3 = cA3.includes("for (const d of Object.values(PAINTED_COMBAT_SPRITES)) loadImg(d.src);");
+  check(
+    "GB83 A3 Kampf zeigt gemalte Einheiten: Kampfarena zeichnet pike/bow/wolf/rider aus den gemalten public/game/<id>.png (vorhanden, vorgeladen) ueber drawCombatUnitSprite; kein direkter drawAnimatedSheet-Aufruf mehr in der Kampfdarstellung",
+    paintedPathsA3 && callsA3 >= 4 && sheetCallsA3 === 0 && filesA3 && preloadA3,
+    JSON.stringify({ paintedPathsA3, callsA3, sheetCallsA3, filesA3, preloadA3 }),
+  );
+}
+
+// ── GB-83 A4: Angriff mit Gewicht — Ausholen + Ausfall, Trefferpause 35-90 ms, Rueckstoss 8-10 px nur visuell ──
+{
+  const readOptA4 = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return ""; } };
+  const cA4 = readOptA4("src/game/combat25d.ts");
+  const sceneA4 = readOptA4("src/components/CombatScene3D.tsx");
+  const kbMatchA4 = cA4.match(/export const COMBAT_KNOCKBACK_PX = ([0-9.]+);/);
+  const kbA4 = kbMatchA4 ? Number(kbMatchA4[1]) : 0;
+  const knockOkA4 = kbA4 >= 8 && kbA4 <= 10 && cA4.includes("anim.recoilDir * knockPx * kick");
+  const windupA4 = cA4.includes("const back = 10 * Math.sin((au / wind) * Math.PI * 0.5);") && cA4.includes("ox -= (atk.dx / alen) * back;");
+  const hsA4 = cA4.includes("this.hitstopPending = (act.dmg ?? 0) >= 25 ? 0.06 : 0.042;");
+  const hsValsA4 = [...cA4.matchAll(/hitstopPending = [^;]*?([0-9]\.[0-9]+)/g)].map((m) => Number(m[1])).filter((v) => v > 0);
+  const hsRangeA4 = hsValsA4.length >= 3 && hsValsA4.every((v) => v >= 0.035 && v <= 0.095);
+  const reducedA4 = cA4.includes("const knockPx = this.reducedMotion ? 3 : COMBAT_KNOCKBACK_PX;") && cA4.includes("if (!this.reducedMotion) {");
+  const popupStableA4 = cA4.includes("x: x - knockApplied,");
+  const popupCssA4 = sceneA4.includes('data-testid="combat-damage-popup"');
+  check(
+    "GB83 A4 Angriff mit Gewicht: Nahkampf holt sichtbar aus (Rueckzug vor dem Ausfall), Trefferpause 35-90 ms bei jedem Einschlag mit Schaden, Rueckstoss des Ziels 8-10 px nur visuell mit Rueckkehr aufs Feld, prefers-reduced-motion verkuerzt, GB-77-Schadenszahl bleibt am Feld (Badge ohne Rueckstoss)",
+    knockOkA4 && windupA4 && hsA4 && hsRangeA4 && reducedA4 && popupStableA4 && popupCssA4,
+    JSON.stringify({ kbA4, knockOkA4, windupA4, hsA4, hsValsA4, hsRangeA4, reducedA4, popupStableA4, popupCssA4 }),
+  );
+}
+
+// ── GB-83 A5: Gegnerzug wartet auf das Animationsende der Kampfarena ──
+{
+  const readOptA5 = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return ""; } };
+  const kmA5 = readOptA5("src/components/Kronmark.tsx");
+  const cA5 = readOptA5("src/game/combat25d.ts");
+  const sceneA5 = readOptA5("src/components/CombatScene3D.tsx");
+  const noFixedA5 = !kmA5.includes('dispatch({ type: "ai" }), 950)');
+  const listensA5 = kmA5.includes("window.addEventListener(COMBAT_ANIM_SETTLED_EVENT, onSettled)") && kmA5.includes('const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";');
+  const emitsA5 = cA5.includes('export const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";') && cA5.includes("window.dispatchEvent(new CustomEvent(COMBAT_ANIM_SETTLED_EVENT))");
+  const busyA5 = cA5.includes("public isPresentationBusy(): boolean") && cA5.includes("if (a.move || a.attack || a.hitT > 0 || a.hitDelay > 0) return true;") && sceneA5.includes("isPresentationBusy: () => arena.isPresentationBusy(),");
+  const fbMatchA5 = kmA5.match(/const COMBAT_AI_FALLBACK_MS = ([0-9]+);/);
+  const fbA5 = fbMatchA5 ? Number(fbMatchA5[1]) : 0;
+  const fallbackA5 = fbA5 >= 2500 && kmA5.includes("const fallback = window.setTimeout(fire, COMBAT_AI_FALLBACK_MS);");
+  check(
+    "GB83 A5 Gegnerzug wartet auf Animationsende: kein fester 950-ms-Timer mehr als Hauptsteuerung; die Arena meldet 'Animation beendet' (inkl. Gegenangriff, Tod, Projektil, Trefferpause), Kronmark startet den KI-Zug darauf; Fallback-Obergrenze >= 2500 ms verhindert Haengen, ohne Animation bleibt der 950-ms-Takt",
+    noFixedA5 && listensA5 && emitsA5 && busyA5 && fallbackA5,
+    JSON.stringify({ noFixedA5, listensA5, emitsA5, busyA5, fbA5, fallbackA5 }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

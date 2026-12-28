@@ -1,5 +1,14 @@
 import { AI_INTENT_LABELS_DE, UNITS } from "./content";
 import { artifactIconSrc } from "./artifactIcons";
+import {
+  advanceWalkTrack,
+  createWalkTrack,
+  heroWalkFor,
+  setHeroDisplayPos,
+  walkTrackMoving,
+  type WalkPoint,
+  type WalkTrack,
+} from "./heroWalk";
 import { drawContactShadow, drawRiggedSprite, getSpriteFootAnchorY, getSpriteMetrics, type RigProfile } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets } from "./spriteSheet";
 export { getSpriteFootAnchorY };
@@ -720,6 +729,58 @@ function getEntityIndex(game: Game): EntityIndex {
 type LerpPos = { x: number; y: number };
 const visualLerp = new Map<string, LerpPos>();
 let lastLerpTime = 0;
+
+// GB-83 A1: Helden laufen Wegpunkt fuer Wegpunkt ueber den echten Pfad (Ease-in/out), kein Luftlinien-Schnitt.
+const heroTracks = new Map<string, WalkTrack>();
+let heroTrackTurn: number | null = null;
+let heroTrackGameKey: string | null = null;
+let reducedMotionCache: boolean | null = null;
+function prefersReducedMotion(): boolean {
+  if (reducedMotionCache === null) {
+    reducedMotionCache =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        : false;
+  }
+  return reducedMotionCache;
+}
+
+function smoothHeroPos(key: string, i: number, game: Game, tx: number, ty: number, dt: number): LerpPos {
+  let tr = heroTracks.get(key);
+  const gameKey = `${game.seed}|${game.players.length}`;
+  let reset = false;
+  if (!tr || heroTrackGameKey !== gameKey) {
+    tr = createWalkTrack(tx, ty);
+    heroTracks.set(key, tr);
+    reset = true;
+  }
+  if (heroTrackGameKey !== gameKey) {
+    heroTrackGameKey = gameKey;
+    heroTrackTurn = game.turn;
+  }
+  let playerSwitched = false;
+  if (i === game.turn) {
+    playerSwitched = heroTrackTurn !== null && heroTrackTurn !== game.turn;
+    heroTrackTurn = game.turn;
+  }
+  const lm = game.lastMove;
+  const mine = Boolean(lm && lm.side === i);
+  const seq = mine ? lm!.seq : tr.seq;
+  let path: WalkPoint[] | null = null;
+  if (mine && lm!.to.x === tx && lm!.to.y === ty) path = heroWalkFor(lm!.seq, lm!.side);
+  // Laden eines Spielstands: die Zugnummer springt zurueck -> hart setzen.
+  const loaded = tr.seen && mine && seq < tr.seq;
+  if (reset || loaded) {
+    tr.seen = false;
+  }
+  const p = advanceWalkTrack(
+    tr,
+    { x: tx, y: ty, seq, path, playerSwitched, reducedMotion: prefersReducedMotion() },
+    dt,
+  );
+  if (i === game.turn) setHeroDisplayPos(p.x, p.y, walkTrackMoving(tr));
+  return { x: p.x, y: p.y };
+}
 
 function smoothPos(key: string, tx: number, ty: number, dt: number): LerpPos {
   let cur = visualLerp.get(key);
@@ -1599,7 +1660,7 @@ function renderWorldLayers(
         }
         game.players.forEach((pl, i) => {
           if (pl.hero.x === x && pl.hero.y === y && game.mode !== "title" && (i === game.turn || live)) {
-            const sp = smoothPos(`hero-${i}`, x, y, dt);
+            const sp = smoothHeroPos(`hero-${i}`, i, game, x, y, dt);
             const spIso = iso(sp.x, sp.y, cam);
             const onTown = townMap.has(tileKey);
             // Frame mounted knight right in front of the castle gatehouse on the cobblestone road when stationed at town

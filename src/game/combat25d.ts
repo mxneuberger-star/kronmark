@@ -1,5 +1,5 @@
 import { getShowGrid, type GfxQuality } from "./draw";
-import { drawRiggedSprite } from "./spriteRig";
+import { drawRiggedSprite, getSpriteMetrics } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
 import type { Terrain } from "./engine";
 
@@ -87,6 +87,117 @@ function loadImg(rel: string): HTMLImageElement | null {
   return rec.ok ? rec.img : null;
 }
 
+// GB-83 A3: Kampf zeigt die gemalten Einheitenbilder (public/game/<id>.png, 256x256) statt der kleinen Pixelsheet-Frames.
+// native: Blickrichtung des gemalten Bildes (+1 rechts, -1 links). Bewegung ueber Rig: Atmen, Wippen, Neigen, Ausholen.
+export const PAINTED_COMBAT_SPRITES: Record<string, { src: string; native: 1 | -1 }> = {
+  pike: { src: "game/pike.png", native: 1 },
+  bow: { src: "game/bow.png", native: 1 },
+  rider: { src: "game/rider.png", native: 1 },
+  wolf: { src: "game/wolf.png", native: 1 },
+  bandit: { src: "game/bandit.png", native: -1 },
+  ogre: { src: "game/ogre.png", native: -1 },
+  wyrm: { src: "game/wyrm.png", native: -1 },
+  alchemist: { src: "game/alchemist.png", native: -1 },
+  automaton: { src: "game/automaton.png", native: -1 },
+  inquisitor: { src: "game/inquisitor.png", native: 1 },
+  "hero-red": { src: "game/hero-red.png", native: -1 },
+  "hero-blue": { src: "game/hero-blue.png", native: -1 },
+};
+
+export interface PaintedDrawParams {
+  sheetId: string;
+  x: number;
+  y: number;
+  targetBodyH: number;
+  flipX?: 1 | -1;
+  state: AnimState;
+  timeSec: number;
+  phase?: number;
+  actionProgress?: number;
+  hitFlash?: boolean;
+  reducedMotion?: boolean;
+}
+
+/** Zeichnet das gemalte Einheitenbild. false, wenn kein gemaltes Bild existiert oder noch nicht geladen ist. */
+export function drawPaintedCombatUnit(ctx: CanvasRenderingContext2D, p: PaintedDrawParams): boolean {
+  const def = PAINTED_COMBAT_SPRITES[p.sheetId];
+  if (!def) return false;
+  const img = loadImg(def.src);
+  if (!img || !img.complete || img.naturalWidth === 0) return false;
+  const metrics = getSpriteMetrics(img);
+  const bodyFrac = Math.max(0.5, metrics.footAnchorY - metrics.topAnchorY);
+  const drawH = p.targetBodyH / bodyFrac;
+  const drawW = drawH * (img.naturalWidth / Math.max(1, img.naturalHeight));
+  const facing = p.flipX ?? 1;
+  const dir = (facing * def.native) as 1 | -1;
+  const t = p.timeSec + (p.phase ?? 0);
+  const rm = Boolean(p.reducedMotion);
+  let bob = 0;
+  let lean = 0;
+  let sx = 1;
+  let sy = 1;
+  let alpha = 1;
+  if (p.state === "idle") {
+    if (!rm) {
+      sy = 1 + 0.02 * Math.sin(t * 2.6);
+    }
+  } else if (p.state === "walk") {
+    if (!rm) {
+      bob = -Math.abs(Math.sin(t * 10)) * 5;
+      lean = facing * 0.05 * (Math.sin(t * 10) >= 0 ? 1 : -1);
+    }
+  } else if (p.state === "attack") {
+    const u = Math.max(0, Math.min(1, p.actionProgress ?? 0));
+    // Ausholen (zuruecklehnen) bis 0.4, dann Ausfall nach vorn.
+    // GB-83 A4: Ausholen lehnt ca. -0.10 rad zurueck, Ausfall neigt nach vorn.
+    lean = u < 0.4 ? -facing * 0.10 * (u / 0.4) : facing * 0.12 * Math.sin(((u - 0.4) / 0.6) * Math.PI);
+  } else if (p.state === "hit") {
+    const u = Math.max(0, Math.min(1, p.actionProgress ?? 0));
+    lean = -facing * 0.12 * (1 - u);
+  } else if (p.state === "death") {
+    const u = Math.max(0, Math.min(1, p.actionProgress ?? 0));
+    lean = -facing * 1.35 * Math.min(1, u / 0.7);
+    alpha = u < 0.8 ? 1 : Math.max(0, 1 - (u - 0.8) / 0.2);
+  }
+  // Kontaktschatten am Boden
+  ctx.save();
+  ctx.fillStyle = `rgba(4, 3, 6, ${(0.42 * alpha).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, Math.max(12, p.targetBodyH * 0.36), Math.max(4, p.targetBodyH * 0.09), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.translate(p.x, p.y + bob);
+  if (lean !== 0) ctx.rotate(lean);
+  if (dir === -1) ctx.scale(-1, 1);
+  ctx.scale(sx, sy);
+  ctx.drawImage(img, -drawW / 2, -drawH * metrics.footAnchorY, drawW, drawH);
+  if (p.hitFlash) {
+    ctx.globalCompositeOperation = "source-atop";
+  }
+  ctx.restore();
+  if (p.hitFlash) {
+    ctx.save();
+    ctx.globalAlpha = 0.45 * alpha;
+    ctx.globalCompositeOperation = "lighter";
+    ctx.translate(p.x, p.y + bob);
+    if (lean !== 0) ctx.rotate(lean);
+    if (dir === -1) ctx.scale(-1, 1);
+    ctx.drawImage(img, -drawW / 2, -drawH * metrics.footAnchorY, drawW, drawH);
+    ctx.restore();
+  }
+  return true;
+}
+
+function drawCombatUnitSprite(ctx: CanvasRenderingContext2D, p: PaintedDrawParams): void {
+  if (drawPaintedCombatUnit(ctx, p)) return;
+  drawAnimatedSheet(ctx, p);
+}
+
 function propSpriteRel(kind: string): string | null {
   if (kind === "oil_barrel") return "game/props/oil_barrel.webp";
   if (kind === "crumbling_pillar" || kind === "pillar") return "game/props/pillar.webp";
@@ -112,6 +223,12 @@ function backdropForTerrain(terrain: Terrain, isSiege: boolean): string {
       return "game/arena-grass.webp";
   }
 }
+
+/** GB-83 A5: DOM-Ereignis, wenn die Kampfarena alle Animationen (inkl. Gegenangriff) beendet hat. */
+export const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";
+
+/** GB-83 A4: visueller Rueckstoss des getroffenen Haufens in px. */
+export const COMBAT_KNOCKBACK_PX = 9;
 
 const UNIT_SCALE: Record<string, number> = {
   wyrm: 1.32,
@@ -248,6 +365,7 @@ export class CombatArena25D {
   private shakeAmp = 0;
   private hitstopDelay = 0;
   private hitstopT = 0;
+  private presentationWasBusy = false;
   private hitstopPending = 0;
   private projectiles: ActiveProjectile[] = [];
   private bursts: ImpactBurst[] = [];
@@ -271,6 +389,7 @@ export class CombatArena25D {
 
     loadImg(backdropForTerrain(this.terrain, this.isSiege));
     preloadAllSpriteSheets();
+    for (const d of Object.values(PAINTED_COMBAT_SPRITES)) loadImg(d.src);
     loadImg("game/hero-red.png");
     if (this.hasEnemyHero) loadImg("game/hero-blue.png");
 
@@ -693,13 +812,29 @@ export class CombatArena25D {
         if (act.killedAll) {
           this.shakeT = 0.4;
           this.shakeAmp = 8.4;
-          this.hitstopPending = 0.095;
+          this.hitstopPending = 0.075;
         }
       } else if (act.kind === "melee") {
         this.shakeT = 0.14;
         this.shakeAmp = 2.8;
       }
+      // GB-83 A4: Trefferpause 35-90 ms bei jedem Einschlag mit Schaden (leichte Treffer kurz, schwere laenger).
+      if (this.hitstopPending <= 0 && ((act.dmg ?? 0) > 0 || (act.backDmg ?? 0) > 0)) {
+        this.hitstopDelay = Math.max(0.01, impactDelay);
+        this.hitstopPending = (act.dmg ?? 0) >= 25 ? 0.06 : 0.042;
+      }
     }
+  }
+
+  /** GB-83 A5: laeuft noch eine Kampfanimation (Bewegung, Angriff, Treffer, Gegenangriff, Tod, Projektil, Trefferpause)? */
+  public isPresentationBusy(): boolean {
+    if (this.hitstopT > 0 || this.hitstopPending > 0 || this.hitstopDelay > 0) return true;
+    for (const a of this.unitAnims.values()) {
+      if (a.move || a.attack || a.hitT > 0 || a.hitDelay > 0) return true;
+    }
+    for (const d of this.dyingUnits) if (d.t < d.dur) return true;
+    for (const p of this.projectiles) if (p.t < p.dur) return true;
+    return false;
   }
 
   public dispose(): void {
@@ -833,6 +968,12 @@ export class CombatArena25D {
       this.floaters[i].t += dt;
       if (this.floaters[i].t >= this.floaters[i].dur) this.floaters.splice(i, 1);
     }
+    // GB-83 A5: Ereignis "Animation beendet", sobald keine Kampfanimation mehr laeuft.
+    const busyNow = this.isPresentationBusy();
+    if (this.presentationWasBusy && !busyNow && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(COMBAT_ANIM_SETTLED_EVENT));
+    }
+    this.presentationWasBusy = busyNow;
   }
 
   private render(now: number): void {
@@ -1098,7 +1239,7 @@ export class CombatArena25D {
 
     // All CC0 sheets face RIGHT (+1) natively: side 0 faces right (+1), side 1 faces left (-1)
     // During spell cast, play clean arcane channel stance ("hit" raised-arms frames, zero melee sword slash!)
-    drawAnimatedSheet(ctx, {
+    drawCombatUnitSprite(ctx, {
       sheetId,
       x: groundX,
       y: groundY,
@@ -1153,7 +1294,7 @@ export class CombatArena25D {
 
     // Before the lethal blow/projectile arrives (d.t < 0), keep the unit visibly standing in idle pose
     if (d.t < 0) {
-      drawAnimatedSheet(ctx, {
+      drawCombatUnitSprite(ctx, {
         sheetId: d.unitId,
         x: c.x,
         y: c.y,
@@ -1178,7 +1319,7 @@ export class CombatArena25D {
     ctx.beginPath();
     ctx.ellipse(c.x, c.y, shadowRx, shadowRy, 0, 0, Math.PI * 2);
     ctx.fill();
-    drawAnimatedSheet(ctx, {
+    drawCombatUnitSprite(ctx, {
       sheetId: d.unitId,
       x: c.x,
       y: c.y,
@@ -1253,21 +1394,38 @@ export class CombatArena25D {
         actionProgress = au;
         animState = "attack";
         if (atk.kind === "melee") {
-          // Subtle grounded forward step during strike, then return to tile
-          const lunge = au < 0.5 ? Math.sin((au / 0.5) * Math.PI * 0.5) : Math.cos(((au - 0.5) / 0.5) * Math.PI * 0.5);
-          ox += atk.dx * 0.65 * lunge;
-          oy += atk.dy * 0.65 * lunge;
+          // GB-83 A4: deutliches Ausholen (zurueck) -> Ausfall -> Rueckkehr aufs Feld.
+          const wind = this.reducedMotion ? 0 : 0.3;
+          let lunge: number;
+          if (au < wind) {
+            lunge = 0; // Ausholen wird unten als fester Rueckzug von ca. 10 px gesetzt.
+          } else {
+            const v = (au - wind) / (1 - wind);
+            lunge = v < 0.45 ? Math.sin((v / 0.45) * Math.PI * 0.5) : Math.cos(((v - 0.45) / 0.55) * Math.PI * 0.5);
+          }
+          if (au < wind && wind > 0) {
+            const alen = Math.max(1, Math.hypot(atk.dx, atk.dy));
+            const back = 10 * Math.sin((au / wind) * Math.PI * 0.5);
+            ox -= (atk.dx / alen) * back;
+            oy -= (atk.dy / alen) * back;
+          } else {
+            ox += atk.dx * 0.8 * lunge;
+            oy += atk.dy * 0.8 * lunge;
+          }
         }
       }
     }
 
     let isHitFlash = false;
+    let knockApplied = 0;
     if (anim && anim.hitDelay <= 0 && anim.hitT > 0) {
       const hu = anim.hitT / Math.max(0.01, anim.hitDur); // 1 -> 0
       const prog = 1 - hu;
-      // Grounded 3px micro-recoil strictly along the floor (feet stay locked on groundY!)
+      // GB-83 A4: sichtbarer Rueckstoss ca. 9 px (nur visuell), kehrt sauber aufs Feld zurueck.
       const kick = Math.sin(Math.min(1, prog * 3) * Math.PI * 0.5) * hu;
-      ox += anim.recoilDir * 2.4 * kick;
+      const knockPx = this.reducedMotion ? 3 : COMBAT_KNOCKBACK_PX;
+      ox += anim.recoilDir * knockPx * kick;
+      knockApplied = anim.recoilDir * knockPx * kick;
       isHitFlash = hu > 0.45;
       if (animState === "idle") {
         animState = "hit";
@@ -1310,7 +1468,7 @@ export class CombatArena25D {
     const desiredFacing: 1 | -1 = moveFacing ?? (u.side === 0 ? 1 : -1);
     preloadSpriteSheet(u.unitId);
 
-    drawAnimatedSheet(ctx, {
+    drawCombatUnitSprite(ctx, {
       sheetId: u.unitId,
       x,
       y,
@@ -1326,7 +1484,8 @@ export class CombatArena25D {
 
     return {
       key: u.key,
-      x,
+      // GB-83 A4: Badges/Schadenszahl bleiben am Feld stehen, auch wenn der Haufen sichtbar zurueckgestossen wird.
+      x: x - knockApplied,
       y: y - targetBodyH * 1.08,
       visible: true,
     };

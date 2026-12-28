@@ -1,6 +1,16 @@
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
+import { rememberHeroWalk } from "@/game/heroWalk";
+const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";
+/** GB-83 A5: Fallback-Obergrenze fuer den Gegnerzug, falls kein Animationsende gemeldet wird. */
+const COMBAT_AI_FALLBACK_MS = 4200;
+/** GB-83 A5: Spieler-Kampfeingaben sind gesperrt, solange die Arena eine Aktion animiert. */
+function combatAnimating(): boolean {
+  if (typeof window === "undefined") return false;
+  const api = (window as unknown as { __kronmark3d?: { isPresentationBusy?: () => boolean } }).__kronmark3d;
+  return Boolean(api?.isPresentationBusy?.());
+}
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
 // Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
 const COMBAT_3D_READY = true;
@@ -317,8 +327,19 @@ type Action =
 
 function reducer(state: Game, action: Action): Game {
   switch (action.type) {
-    case "move":
-      return tryMove(state, action.x, action.y);
+    case "move": {
+      // GB-83 A1: Wegpunkte des Zuges nur fuer die Darstellung merken (nicht im Spielzustand, Save kronmark-v2 unveraendert).
+      const fromHero = state.players[state.turn].hero;
+      const from = { x: fromHero.x, y: fromHero.y };
+      const side = state.turn;
+      const path = state.mode === "map" ? findPath(state, action.x, action.y) : null;
+      const next = tryMove(state, action.x, action.y);
+      const lm = next.lastMove;
+      if (path && lm && lm !== state.lastMove && lm.side === side && lm.from.x === from.x && lm.from.y === from.y) {
+        rememberHeroWalk(lm.seq, lm.side, from, path, lm.to);
+      }
+      return next;
+    }
     case "end": {
       const next = endTurn(state);
       saveAutosave(next);
@@ -659,7 +680,9 @@ export function Kronmark() {
   const [combatDrawerOpen, setCombatDrawerOpen] = useState(false);
   const [focus3dTarget, setFocus3dTarget] = useState<{ x: number; y: number; seq: number } | null>(null);
   const [activeZoneId, setActiveZoneId] = useState<ZoneId>(DEFAULT_ZONE_ID);
-  const focus3dTile = (x: number, y: number) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1 }));
+  const focus3dTile = (x: number, y: number, follow = false) =>
+    setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, follow }));
+  const prevHeroFocusRef = useRef<{ turn: number; x: number; y: number } | null>(null);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
   const lastSeqRef = useRef<number>(0);
   const [closingCombat, setClosingCombat] = useState<{ battleId: string; combat: Combat } | null>(null);
@@ -1213,7 +1236,11 @@ export function Kronmark() {
     lookRef.current = false;
     const r = el.getBoundingClientRect();
     const h = state.players[state.turn].hero;
-    focus3dTile(h.x, h.y);
+    const prevFocus = prevHeroFocusRef.current;
+    prevHeroFocusRef.current = { turn: state.turn, x: h.x, y: h.y };
+    // GB-83 A2: Nach einem Heldenzug folgt die Kamera der laufenden Figur (Totzone) statt sofort aufs Zielfeld zu springen.
+    const walked = prevFocus !== null && prevFocus.turn === state.turn && (prevFocus.x !== h.x || prevFocus.y !== h.y);
+    focus3dTile(h.x, h.y, walked);
   }, [state.turn, state.players[state.turn].hero.x, state.players[state.turn].hero.y]);
 
   useEffect(() => {
@@ -1223,8 +1250,32 @@ export function Kronmark() {
     }
     const unit = activeUnit(state.combat);
     if (!unit || unit.side !== 1) return;
-    const timer = window.setTimeout(() => dispatch({ type: "ai" }), 950);
-    return () => window.clearTimeout(timer);
+    // GB-83 A5: Gegnerzug startet erst, wenn die Kampfarena ihre Animation (inkl. Gegenangriff) beendet hat.
+    // Die Obergrenze bleibt nur als Fallback, damit der Kampf nie haengen bleibt.
+    let fired = false;
+    const fire = () => {
+      if (fired) return;
+      fired = true;
+      dispatch({ type: "ai" });
+    };
+    const fallback = window.setTimeout(fire, COMBAT_AI_FALLBACK_MS);
+    let settleTimer = 0;
+    const onSettled = () => {
+      // Kurzer Moment, damit der Treffer lesbar bleibt, dann der naechste Zug.
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(fire, 140);
+    };
+    window.addEventListener(COMBAT_ANIM_SETTLED_EVENT, onSettled);
+    // Ohne laufende Animation (z. B. Kampfbeginn mit Gegner zuerst) bleibt der bisherige Takt von 950 ms.
+    const arenaApi = (window as unknown as { __kronmark3d?: { isPresentationBusy?: () => boolean } }).__kronmark3d;
+    const busy = arenaApi?.isPresentationBusy?.() ?? false;
+    const idleTimer = busy ? 0 : window.setTimeout(fire, 950);
+    return () => {
+      window.clearTimeout(fallback);
+      window.clearTimeout(settleTimer);
+      if (idleTimer) window.clearTimeout(idleTimer);
+      window.removeEventListener(COMBAT_ANIM_SETTLED_EVENT, onSettled);
+    };
   }, [state.mode, state.combat]);
 
   const showMainMenuRef = useRef(false);
@@ -3249,14 +3300,14 @@ export function Kronmark() {
                         : null
                     }
                     onCellClick={(x, y) => {
-                      if (!isPlayerTurn || !au || armedSpell || armedAbility) return;
+                      if (!isPlayerTurn || !au || armedSpell || armedAbility || combatAnimating()) return;
                       sfx("step");
                       setHoverGridCell(null);
                       dispatch({ type: "combatMove", x, y });
                     }}
                     onCellHover={(cell) => setHoverGridCell(cell)}
                     onUnitClick={(i) => {
-                      if (!isPlayerTurn) return;
+                      if (!isPlayerTurn || combatAnimating()) return;
                       if (armedSpell) {
                         sfx(spellSfxOf(armedSpell));
                         dispatch({ type: "spell", spell: armedSpell, target: i });
@@ -3273,7 +3324,7 @@ export function Kronmark() {
                     }}
                     onUnitHover={(i) => setHoverUnitIdx(i)}
                     onPropClick={(propId) => {
-                      if (!isPlayerTurn || armedSpell || armedAbility) return;
+                      if (!isPlayerTurn || armedSpell || armedAbility || combatAnimating()) return;
                       const prop = combat?.props?.find((pr) => pr.id === propId);
                       if (prop) sfx(propSfxOf(prop.kind));
                       setHoverPropId(null);
@@ -3549,14 +3600,14 @@ export function Kronmark() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { dispatch({ type: "wait" }); }}>
+                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { if (combatAnimating()) return; dispatch({ type: "wait" }); }}>
                       Warten
                     </button>
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || combat.guardUsed} onClick={() => dispatch({ type: "brace" })}>
+                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || combat.guardUsed} onClick={() => { if (combatAnimating()) return; dispatch({ type: "brace" }); }}>
                       Verteidigen
                     </button>
                     {!combat.relicUsed && (
-                      <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-gold" disabled={!isPlayerTurn} onClick={() => dispatch({ type: "relic" })}>
+                      <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-gold" disabled={!isPlayerTurn} onClick={() => { if (combatAnimating()) return; dispatch({ type: "relic" }); }}>
                         Reliquie
                       </button>
                     )}

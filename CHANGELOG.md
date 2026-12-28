@@ -1,4 +1,14 @@
 # Changelog — Projekt Kronmark
+## 2026-12-28 — GB-83 Paket A Animationen (A1–A5)
+- **A1 (8229dea):** Der Held laeuft Wegpunkt fuer Wegpunkt ueber den echten Pfad statt in Luftlinie. Wegpunkte werden nur fuer die Darstellung gemerkt (`src/game/heroWalk.ts`), das Save-Format `kronmark-v2` bleibt unveraendert. Ease-in/out; hartes Setzen nur bei Teleport, Laden oder Spielerwechsel. Lange Wege ueber 7 Felder springen nicht mehr.
+- **A2 (8c12c4f):** Nach einem Heldenzug springt die Kamera nicht mehr sofort aufs Zielfeld, sondern folgt der angezeigten Heldenposition mit Totzone. Manuelles Schwenken beendet die Folge. GB-78 Nebel-Ausrichtung `+ox/+oy` unveraendert.
+- **A3 (16173fa):** Der Kampf zeichnet die gemalten Einheitenbilder `public/game/<id>.png` (u. a. pike, bow, wolf, rider) statt der kleinen Pixelsheet-Frames, mit leichtem Transform-Rig (Atmen, Lauf-Wippen, Neigung; bei `prefers-reduced-motion` aus).
+- **A4 (aca731e):** Nahkampf holt aus, faellt aus, Trefferpause beim Einschlag, Rueckstoss des Ziels 9 px nur visuell mit Rueckkehr aufs Feld. Die GB-77-Schadenszahl bleibt am Feld stehen.
+- **A5 (eed1084):** Der Gegnerzug startet auf das Ereignis `kronmark-combat-anim-settled` der Kampfarena (inkl. Gegenangriff). Fallback-Obergrenze 4200 ms, damit der Kampf nicht haengt; ohne laufende Animation bleibt der bisherige 950-ms-Takt.
+- **Feinschliff (72f24ef):** Rig-Werte nach Spezifikation (Atmen `scaleY = 1 + 0.02*sin(t*2.6)`, Lauf-Wippen 5 px, Neigung ±0.05 rad), Ausholen ca. 10 px und -0.10 rad, Kill-Trefferpause 75 ms, Spieler-Kampfeingaben gesperrt solange die Arena animiert.
+- **Assets (921c2ae):** Die 4 GB-79-Artefakt-PNGs fehlten erneut auf `origin/main` `9e8a4d8`; lokal aus `5fd7741` wiederhergestellt, damit der GB79-Bild-Audit gruen ist.
+- **Geprueft lokal:** npx tsc --noEmit 0 Fehler · verify-kronmark.mts 510/510 PASS · npm run build PASS · check-budgets 5/5 PASS.
+
 ## 2026-12-28 — GB-81 Heldenbogen auf natuerliches Deutsch + Rolle Game-Dev-Berater / Blinde-Flecken-Waechter
 - **Heldenbogen (src/components/HeroSheetModal.tsx):** "Keystones 0/2" -> "Meisterfähigkeiten 0/2"; Attribut-Marke "BP" -> "Meisterschaft" (wie "Aktive Meisterschaften" im Charaktereditor); "Stufe 3 · Meister-Keystone (1 aus 2)" -> "Stufe 3 · Meisterfähigkeit (1 aus 2)"; "Syn:" -> "Passt zu:"; "GEMAXT" -> "VOLL AUSGEBAUT"; "6-Slot-Rüstung" -> "Ausrüstung · 6 Plätze"; "Beutel oder Slot" -> "Beutel oder auf einem Ausrüstungsplatz"; Entwicklerzeile "100 % Engine-Parität über equipPreview()" -> "Die Vorschau zeigt genau die Werte, die nach dem Anlegen oder Ablegen gelten."
 - **Angezeigte Texte (src/game/content.ts):** "erster Kill je Kampf" -> "erster besiegter Gegner je Kampf"; "+1 Def" -> "+1 Verteidigung" (Standhaftigkeit-Meisterschaft und Eiserne Phalanx); "(Def)" -> "(Verteidigung)"; "Trade-off:" -> "Nachteil:"; "Kampfzauber-Slot" -> "Kampfzauber-Platz"; "(min. 1)" -> "(mindestens 1)".

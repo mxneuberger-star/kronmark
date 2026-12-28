@@ -11,7 +11,10 @@ import {
   type GfxQuality,
 } from "@/game/draw";
 import { applyCameraDrag, applyCameraPan, clampCameraToMap } from "@/game/cameraPan";
+// GB-83 A2: gleiche Rand-Begrenzung fuer die Kamerafolge.
+const clampFollowCamera = clampCameraToMap;
 import { explored, findPath, reachable, terrainAt, type Game, type PathNode } from "@/game/engine";
+import { followCameraDeadZone, getHeroDisplayPos } from "@/game/heroWalk";
 import {
   TILE_INTENT_CURSOR,
   TILE_INTENT_RING,
@@ -126,7 +129,7 @@ export interface Overworld3DProps {
   state: Game;
   zoneId?: ZoneId;
   quality: GfxQuality;
-  focusTarget?: { x: number; y: number; seq: number } | null;
+  focusTarget?: { x: number; y: number; seq: number; follow?: boolean } | null;
   edgeScroll?: boolean;
   onTileClick: (gx: number, gy: number) => void;
   onTileHover?: (tile: { x: number; y: number } | null) => void;
@@ -170,6 +173,11 @@ const Overworld3D = memo(function Overworld3D({
   const pointerInsideRef = useRef(false);
   const rippleRef = useRef<{ x: number; y: number; intent: TileIntent; startedAt: number } | null>(null);
 
+  // GB-83 A2: Kamerafolge — die Kamera folgt der angezeigten Heldenposition mit Totzone statt aufs Zielfeld zu springen.
+  const followHeroRef = useRef(false);
+  const followOffXRef = useRef(0);
+  const followOffYRef = useRef(0);
+
   const centerOnTile = (gx: number, gy: number, instant = false) => {
     const { w, h } = viewRef.current;
     const next = cameraOn(gx, gy, Math.max(320, w), Math.max(240, h));
@@ -197,8 +205,18 @@ const Overworld3D = memo(function Overworld3D({
 
   useEffect(() => {
     if (focusTarget) {
+      if (focusTarget.follow) {
+        // Heldenzug: nicht aufs Zielfeld zentrieren, sondern der laufenden Figur folgen.
+        followHeroRef.current = true;
+        followOffXRef.current = 0;
+        followOffYRef.current = 0;
+        targetCamRef.current = null;
+        return;
+      }
+      followHeroRef.current = false;
       centerOnTile(focusTarget.x, focusTarget.y, false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTarget]);
 
   useEffect(() => {
@@ -269,6 +287,7 @@ const Overworld3D = memo(function Overworld3D({
         }
         if (dragged) {
           targetCamRef.current = null;
+          followHeroRef.current = false;
           applyCameraDrag(camRef.current, dx, dy);
           const vw = viewRef.current;
           const g = stateRef.current;
@@ -426,6 +445,7 @@ const Overworld3D = memo(function Overworld3D({
       if (lookX !== 0 || lookY !== 0) {
         applyCameraPan(camRef.current, lookX, lookY, panSpeed);
         targetCamRef.current = null;
+        followHeroRef.current = false;
         const vw = viewRef.current;
         const g = stateRef.current;
         clampCameraToMap(camRef.current, vw.w, vw.h, g.w, g.h);
@@ -436,9 +456,34 @@ const Overworld3D = memo(function Overworld3D({
         // GB-69: edgeDX/edgeDY sind Blickrichtungen (-1 = linker/oberer Rand).
         applyCameraPan(camRef.current, edgeDX, edgeDY, sp);
         targetCamRef.current = null;
+        followHeroRef.current = false;
         const vw = viewRef.current;
         const g = stateRef.current;
         clampCameraToMap(camRef.current, vw.w, vw.h, g.w, g.h);
+      }
+
+      // GB-83 A2: Kamerafolge mit Totzone an der angezeigten Heldenposition.
+      let heroWalkActive = false;
+      if (followHeroRef.current) {
+        const disp = getHeroDisplayPos();
+        if (disp) {
+          heroWalkActive = disp.moving;
+          const { w: fw, h: fh } = viewRef.current;
+          const hs = iso(disp.x, disp.y, camRef.current);
+          followCameraDeadZone(camRef.current, { x: hs.x, y: hs.y + followOffYRef.current }, fw, fh, dt);
+          const vw = viewRef.current;
+          const g = stateRef.current;
+          clampFollowCamera(camRef.current, vw.w, vw.h, g.w, g.h);
+          const lh = g.players[g.turn].hero;
+          const arrived = !disp.moving && Math.hypot(disp.x - lh.x, disp.y - lh.y) < 0.01;
+          const hs2 = iso(disp.x, disp.y, camRef.current);
+          const inside =
+            Math.abs(hs2.x - fw / 2) <= fw * 0.14 + 1 && Math.abs(hs2.y - (fh / 2 - 10)) <= fh * 0.14 + 1;
+          if (arrived && inside) {
+            // Nach dem Lauf Folge beenden, sobald der Held angekommen und in der Totzone ist.
+            followHeroRef.current = false;
+          }
+        }
       }
 
       // Smooth camera target lerp
@@ -465,7 +510,7 @@ const Overworld3D = memo(function Overworld3D({
       if (rippleNow !== null && rippleNow.startedAt < 0) rippleNow.startedAt = now;
       const rippleActive = rippleNow !== null && clickRippleProgress(rippleNow.startedAt, now) !== null;
       if (rippleNow !== null && !rippleActive) rippleRef.current = null;
-      if (camMoved || stateChanged || hoverChanged || feedbackChanged || rippleActive || targetCamRef.current || keys.size > 0 || pointerDown) busyUntil = now + 900;
+      if (camMoved || stateChanged || hoverChanged || feedbackChanged || rippleActive || targetCamRef.current || heroWalkActive || keys.size > 0 || pointerDown) busyUntil = now + 900;
       lastCamX = camRef.current.x;
       lastCamY = camRef.current.y;
       lastStateSeen = stateRef.current;

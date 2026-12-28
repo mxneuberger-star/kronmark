@@ -7,13 +7,13 @@
 ## Tag-Index (Schnellabruf)
 | Tag | Bereich | Einträge |
 |---|---|---|
-| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, L-12, F-06, F-07, F-08 |
+| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, F-06, F-07, F-08 |
 | `[UX]` | Menüs, Eingabe, Schrift, Texte, Bedienung | L-04, L-06, F-09, F-11, F-14 |
 | `[BALANCE]` | Wirtschaft, Kampfbalance, KI-Stärke | F-12 |
 | `[ENGINE]` | Spielregeln, Spielstand, Determinismus, Schnittstellen | L-03, F-10 |
 | `[PERF]` | Bundle, Speicher, GPU, Budgets | L-01, L-04 |
-| `[DEPLOY]` | Git, `main`/`gh-pages`, Publish, Assets, Connector | L-02, L-07, L-08, F-01, F-02 |
-| `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, F-03, F-04, F-05, F-13, F-14 |
+| `[DEPLOY]` | Git, `main`/`gh-pages`, Publish, Assets, Connector | L-02, L-07, L-08, F-01, F-02, F-15 |
+| `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, L-12, F-03, F-04, F-05, F-13, F-14 |
 
 **Eintragsformat (seit 2026-12-28):**
 `ID · [TAG] · Symptom → Ursache → Regel · Status · Datum`
@@ -48,7 +48,10 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **L-07 · [DEPLOY] ·** Arbeit setzte auf veraltetem Stand auf → `main` und `gh-pages` liefen auseinander → vor jeder Arbeit `origin/main` holen und nach jedem Publish `main` = live abgleichen (GB-80 Sync `a16e160`) · Status: aktiv · 2026-12-28
 - **L-08 · [DEPLOY] ·** 404 bei Händler-Artefakten → 4 PNG-Icons fehlten, Binär-Upload nicht möglich → Inline-SVG im gleichen Medaillon-Stil (GB-79), 0 Bild-404 · Status: durch Test abgesichert (GB79 Bild-Audit) · 2026-12-28
 - **L-09 · [QA] ·** Laien-Blinde-Flecken blieben unentdeckt → keine eigene Prüfrolle → Game-Dev-Berater / Blinde-Flecken-Check mit Belegen (GB-81: stille Speicherfehler, Pfeiltasten bei offenem Fenster, 23,5-MB-Welt-Cache, Kleinstschrift) · Status: aktiv · 2026-12-28
-- **L-10 · [ANIM] ·** Animationen wirkten schlecht → keine Studio-Methode als Maßstab → Playbook-Säule 1: Pfad-Folgen + Kamera mit Totzone, Anticipation + Hit-Stop + Rückstoß, Animations-Queue (`game-dev-playbook.md`) · Status: aktiv (Anwendung in Paket A steht aus) · 2026-12-28
+- **L-10 · [ANIM] ·** Animationen wirkten schlecht → keine Studio-Methode als Maßstab → Playbook-Säule 1: Pfad-Folgen + Kamera mit Totzone, Anticipation + Hit-Stop + Rückstoß, Animations-Queue (`game-dev-playbook.md`) · Status: durch Test abgesichert (GB83 A1–A5) · 2026-12-28
+
+- **L-11 · [ANIM] ·** Wegpunkte im Spielzustand wuerden `kronmark-v2` veraendern, und `movePreview()` ruft `tryMove()` auf einer Kopie auf → Anzeige-Pfad deshalb nur im Reducer nach einem echten Zug merken (`heroWalk.ts`), nie in der Engine · Status: durch Test abgesichert (GB83 A1) · 2026-12-28
+- **L-12 · [QA] ·** GB69 zaehlt `clampCameraToMap(camRef.current` exakt 3-mal → ein zusaetzlicher Clamp in der Kamerafolge liess GB69 fehlschlagen → bestehende Quelltext-Zusicherungen vor dem Commit mitlaufen lassen · Status: aktiv · 2026-12-28
 
 ## 2. Welche Fehler wir gemacht haben
 
@@ -58,14 +61,16 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **F-04 · [QA] ·** Fortschritt und Dashboard zeigten wiederholt denselben alten Stand und dieselben 89 % → alter Bericht wiederverwendet → jeder Bericht nennt den aktuell gemessenen Stand mit Commit und Zahlen · Status: aktiv · 2026-12-28
 - **F-05 · [QA] ·** Unit-Tests grün, aber Live-Playtest zeigte UX-Blocker (Start-Modal, Solo-Toggle, Sidebar-Scroll) → nur Tests statt Klick-Playtest → nach Publish live durchklicken (Erststart, Karte, Kampf, Stadt) · Status: aktiv · 2026-12-20
 - **F-06 · [ANIM] ·** Unerkundeter Nebel flackerte über erkundetem Boden (von Max gemeldet) → `drawFogOverlay` verschob mit `-ox/-oy` statt `+ox/+oy`, gegenläufig zum Welt-Cache → Overlay-Versatz immer mit derselben Richtung wie der Welt-Cache, Schwenktest · Status: durch Test abgesichert (GB78 P0 Nebel des Krieges) · 2026-12-28
-- **F-07 · [ANIM] ·** Kampf zeigt kleine Spritesheet-Figuren statt gemalter Einheiten → `pike.png`, `bow.png`, `wolf.png`, `rider.png` werden geladen, aber nie gezeichnet; gezeichnet werden `public/game/sheets/*.webp` → ein Asset gilt erst als eingebaut, wenn der Live-Screenshot es zeigt · Status: aktiv (Paket A3 offen) · 2026-12-28
-- **F-08 · [ANIM] ·** Gegnerzug startet mitten in der Angriffsanimation; Held läuft Luftlinie, Kamera springt voraus → KI-Timer `950 ms` (`Kronmark.tsx:1226`) kürzer als Nahkampf bis ca. `1,35 s`; `smoothPos` (`draw.ts:724`) läuft gerade zum Ziel und springt bei > 7 Feldern; `focus3dTile` (`Kronmark.tsx:1216`) setzt die Kamera sofort aufs Ziel → nächste Aktion erst nach Animationsende; Figur folgt dem Pfad; Kamera folgt geglättet · Status: aktiv (Paket A1, A2, A5 offen — danach durch Test absichern) · 2026-12-28
+- **F-07 · [ANIM] ·** Kampf zeigt kleine Spritesheet-Figuren statt gemalter Einheiten → `pike.png`, `bow.png`, `wolf.png`, `rider.png` werden geladen, aber nie gezeichnet; gezeichnet werden `public/game/sheets/*.webp` → ein Asset gilt erst als eingebaut, wenn der Live-Screenshot es zeigt · Status: durch Test abgesichert (GB83 A3) · 2026-12-28
+- **F-08 · [ANIM] ·** Gegnerzug startet mitten in der Angriffsanimation; Held läuft Luftlinie, Kamera springt voraus → KI-Timer `950 ms` (`Kronmark.tsx:1226`) kürzer als Nahkampf bis ca. `1,35 s`; `smoothPos` (`draw.ts:724`) läuft gerade zum Ziel und springt bei > 7 Feldern; `focus3dTile` (`Kronmark.tsx:1216`) setzt die Kamera sofort aufs Ziel → nächste Aktion erst nach Animationsende; Figur folgt dem Pfad; Kamera folgt geglättet · Status: durch Test abgesichert (GB83 A1, A2, A5) · 2026-12-28
 - **F-09 · [UX] ·** Pfeiltasten bewegen den Helden bei offenem Fenster; Tab wechselt Held/Stadt statt Fokus → `modalOpen` nur für Enter geprüft (`Kronmark.tsx:1431-1447`), nicht für Pfeiltasten (ab 1448) → zentrale Eingabe-Kontextprüfung für alle Spieltasten · Status: aktiv (Paket B1/B2 offen — danach durch Test absichern) · 2026-12-28
 - **F-10 · [ENGINE] ·** Spielstand kann unbemerkt verloren gehen → `saveGame` verschluckt Schreibfehler (`/* ignore quota */`) → Speicherfehler sichtbar melden · Status: aktiv (offen) · 2026-12-28
 - **F-11 · [UX] ·** Texte schwer lesbar → über 170 Stellen mit 8–11 px (gezählt 2026-12-28 auf `2afb0da`: 238 Vorkommen `text-[8px]`–`text-[11px]` in `src/`) → Informationstexte ≥ 12 px, Menüs ≥ 14 px · Status: aktiv (Paket B4 offen) · 2026-12-28
 - **F-12 · [BALANCE] ·** Balancing wirkt unfair (Max: „absoluter Bullshit“) → Tag-1-Holz-Engpass (Wachturm statt Holzhof kostet eine Woche); Startkämpfe zu leicht (Blitz für 4 Mana löscht 4 von 5 Wölfen); Calder kippt: guter Aufbau überrollt ihn an Tag 15 in 2 Runden, Startfehler verliert auf Seed 11 an Tag 8–10 → Balancing nur mit Vorher/Nachher-Messung auf denselben Seeds; keine Tag-1-Falle, kein Ausreißer-Zauber, kein 2-Runden-Überrollen · Status: aktiv (Paket C offen) · 2026-12-28
 - **F-13 · [QA] ·** 16 Farbkreise im Charaktereditor zu Ovalen gestreckt → globale Regel `.km-creator button { min-height }` übersehen → globale CSS-Regeln vor UI-Änderungen prüfen · Status: durch Test abgesichert (GB80 Charaktereditor-Farbkreise) · 2026-12-28
 - **F-14 · [QA] ·** Max bewertete Animationen, Menüführung und Balancing deutlich als schlecht → Kernbereiche zu lange nur kosmetisch behandelt → Kritik an Kernbereichen als Ursachenanalyse nach Playbook behandeln, Pakete A → B → C · Status: aktiv · 2026-12-28
+
+- **F-15 · [DEPLOY] ·** GB79-Bild-Audit war auf sauberem `origin/main` `9e8a4d8` rot (504 bestanden, 1 fehlgeschlagen) → die 4 Artefakt-PNGs aus GB-81 `5fd7741` sind nicht auf `main` gelandet → vor Paketarbeit Baseline-Gates auf `origin/main` messen; fehlende Binaerdateien nicht ueber den Text-Connector hochladen · Status: aktiv · 2026-12-28
 
 ## 3. Was wir künftig strikt vermeiden
 - **[DEPLOY]** Nie von einem `main` arbeiten, der nicht mit `origin/main` und dem Live-Stand abgeglichen ist (F-01, L-07).

@@ -94,6 +94,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
 
     (window as unknown as Record<string, unknown>).__kronmark3d = {
       getStats: () => arena.getStats(),
+      isPresentationBusy: () => arena.isPresentationBusy(),
       getCameraState: () => arena.getCameraState(),
     };
 

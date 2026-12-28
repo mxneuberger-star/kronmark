@@ -260,3 +260,4 @@ Methoden: 3.1–3.6.
 
 ## 8. Änderungsprotokoll des Playbooks
 - 2026-12-28 (GB-82): Erstanlage mit Säulen 1–3, Performance-Hygiene, Kombinationen und Anwendung auf Pakete A, B, C.
+- 2026-12-28 (GB-83): Paket A bestaetigt Saeule 1: Pfad-Folgen mit Ease-in/out, Kamera mit Totzone an der Anzeigeposition, gemalte Standbilder mit Transform-Rig, Ausholen + Trefferpause + visueller Rueckstoss, Animations-Queue statt festem Timer. Fallback muss laenger sein als die laengste Animation (deshalb 4200 ms, nicht 1500 ms).
