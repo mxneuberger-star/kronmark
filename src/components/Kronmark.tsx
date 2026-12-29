@@ -180,6 +180,7 @@ import {
   brace,
   invokeRelic,
   isCoop,
+  getGameMode,
   activeCoopPlayer,
   coopSummary,
   sendCoopResources,
@@ -322,7 +323,7 @@ type Action =
   | { type: "enchantGear"; artId: ArtId; runeId: GearRuneId }
   | { type: "coopTransfer"; transfer: Partial<Record<ResKey, number>> }
   | { type: "prop"; propId: string }
-  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig }
+  | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig; heroCfgP2?: HeroConfig }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "dismissSummary" }
   | { type: "replace"; game: Game };
@@ -472,7 +473,7 @@ function reducer(state: Game, action: Action): Game {
     case "combatMove":
       return moveCombatUnit(state, action.x, action.y);
     case "fresh": {
-      const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg);
+      const g = newGame(action.seed, action.stance ?? state.lord?.stance ?? "foe", action.size ?? state.w, action.difficulty ?? state.difficulty ?? "kronmark", action.heroCfg, Boolean(action.heroCfg?.coop), action.heroCfgP2);
       const started = action.play ? startGame(g) : g;
       // GB-86 B2: "Neu beginnen" sichert die neue Partie sofort als aktuellen Spielstand,
       // damit Neuladen + "Fortsetzen" nie die alte Partie zurueckholt.
@@ -663,6 +664,24 @@ export function Kronmark() {
     setAutoMeta(getAutosaveMeta());
   };
   const [seedInput, setSeedInput] = useState("");
+  // LOK-3: "Neu beginnen" / Karten-Code behalten Modus, Helden, Schwierigkeit und Biom der laufenden Partie.
+  const restartCfg = (): { heroCfg: HeroConfig; heroCfgP2?: HeroConfig } => {
+    const mode = getGameMode(state);
+    const pick = (i: 0 | 1): HeroConfig => {
+      const h = state.players[i].hero;
+      // Startattribute: Entwurf dieser Sitzung, wenn er zum selben Helden gehoert; sonst aktuelle Werte (Engine begrenzt auf Startbudget, nie 0 Punkte).
+      const d = i === 0 ? p1Draft : p2Draft;
+      const sameHero = (d.name.trim() || h.name) === h.name && d.faction === h.faction && d.origin === h.origin && (h.classId == null || d.classId === h.classId);
+      const attrs = sameHero ? d.attrs : h.attrs;
+      return { name: h.name, faction: h.faction, origin: h.origin, traits: i === 0 ? h.traits : undefined, portrait: h.portrait, doctrine: h.doctrine, crest: h.crest, epithet: h.epithet, classId: h.classId, look: h.look, attrs };
+    };
+    const heroCfg: HeroConfig = { ...pick(0), biome: state.biome, gameMode: mode, solo: mode === "solo", coop: mode === "coop" };
+    return mode === "solo" ? { heroCfg } : { heroCfg, heroCfgP2: { ...pick(1), coop: mode === "coop" } };
+  };
+  const confirmRestart = () =>
+    state.mode === "title"
+      ? !canLoad || window.confirm("Vorhandenen Spielstand überschreiben und neu beginnen?")
+      : window.confirm("Partie wirklich neu beginnen? Der aktuelle Spielstand wird überschrieben.");
   const [seedMsg, setSeedMsg] = useState<string | null>(null);
   const [yieldLens, setYieldLens] = useState(true);
   const [hoverUnitIdx, setHoverUnitIdx] = useState<number | null>(null);
@@ -2431,8 +2450,9 @@ export function Kronmark() {
                     <button
                       className="btn btn-tiny"
                       onClick={() => {
+                        if (!confirmRestart()) return;
                         const nextSeed = ((state.seed * 31 + 17) % 8999) + 1;
-                        dispatch({ type: "fresh", seed: nextSeed, play: true, stance, size: mapSize });
+                        dispatch({ type: "fresh", seed: nextSeed, play: true, stance, size: state.mode === "title" ? mapSize : state.w, difficulty: state.mode === "title" ? difficulty : state.difficulty, ...(state.mode === "title" ? {} : restartCfg()) });
                         setShowMainMenu(false);
                       }}
                     >
@@ -2795,9 +2815,10 @@ export function Kronmark() {
                           setSeedMsg("Ungültiger Code (Format: KM-Karten-Code-Größe-Haltung).");
                           return;
                         }
+                        if (!confirmRestart()) return;
                         setStance(parsed.stance);
                         setMapSize(parsed.size);
-                        dispatch({ type: "fresh", seed: parsed.seed, play: true, stance: parsed.stance, size: parsed.size });
+                        dispatch({ type: "fresh", seed: parsed.seed, play: true, stance: parsed.stance, size: parsed.size, difficulty: state.mode === "title" ? difficulty : state.difficulty, ...(state.mode === "title" ? {} : restartCfg()) });
                         setSeedMsg(`Partie ${exportSeedCode({ seed: parsed.seed, w: parsed.size, lord: parsed.stance === "off" ? null : { stance: parsed.stance } as Game["lord"] })} gestartet.`);
                         setShowMainMenu(false);
                       }}

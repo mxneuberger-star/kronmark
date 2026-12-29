@@ -14931,6 +14931,35 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+{
+  const kmL3 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const confirmL3 = (kmL3.match(/if \(!confirmRestart\(\)\) return;/g) ?? []).length === 2;
+  const passL3 = (kmL3.match(/\.\.\.\(state\.mode === "title" \? \{\} : restartCfg\(\)\)/g) ?? []).length === 2;
+  const p2L3 = /action\.heroCfg, Boolean\(action\.heroCfg\?\.coop\), action\.heroCfgP2\)/.test(kmL3);
+  const sizeL3 = /size: state\.mode === "title" \? mapSize : state\.w/.test(kmL3);
+  // Engine-Beleg: Neustart mit uebernommenem Helden bleibt Solo; alter Aufruf ohne heroCfg wird Hotseat
+  const stL3: any = startGame(newGame(5, "foe", 60, "iron", { name: "Vaelen Ascheklinge", faction: "crown", origin: "warlord", gameMode: "solo", solo: true }));
+  const hL3 = stL3.players[0].hero;
+  const reL3: any = startGame(newGame(9, "foe", stL3.w, stL3.difficulty, { name: hL3.name, faction: hL3.faction, origin: hL3.origin, gameMode: "solo", solo: true }));
+  const oldL3: any = startGame(newGame(9, "foe", 60));
+  const keepL3 = Boolean(stL3.solo) && Boolean(reL3.solo) && reL3.players[0].hero.name === "Vaelen Ascheklinge" && reL3.difficulty === "iron" && !oldL3.solo;
+  // Spaeter vergebene Attributpunkte (Summe > 10) und Merkmale von Spieler 2 gehen nicht in die neue Partie.
+  const noLeakL3 = /const attrs = sameHero \? d\.attrs : h\.attrs;/.test(kmL3) && /traits: i === 0 \? h\.traits : undefined/.test(kmL3) && !/<= 10 \? h\.attrs : undefined/.test(kmL3);
+  const titleAskL3 = /state\.mode === "title"\s*\? !canLoad \|\| window\.confirm\("Vorhandenen Spielstand/.test(kmL3);
+  // Neustart eines Helden mit spaeter vergebenen Punkten: Engine begrenzt auf das Startbudget (Summe 10), nie 0 Punkte.
+  const lvlL3: any = startGame(newGame(5, "foe", 60, "iron", { name: "Vaelen Ascheklinge", faction: "crown", origin: "warlord", gameMode: "solo", solo: true, attrs: { might: 3, knowledge: 2, command: 5 } }));
+  const grownL3 = { ...(lvlL3.players[0].hero.attrs ?? {}), might: 6, fortitude: 2 };
+  const reAttrL3: any = startGame(newGame(9, "foe", 60, "iron", { name: "Vaelen Ascheklinge", faction: "crown", origin: "warlord", gameMode: "solo", solo: true, attrs: grownL3 }));
+  const aL3 = reAttrL3.players[0].hero.attrs ?? {};
+  const sumL3 = Object.values(aL3).reduce((a: number, b: any) => a + (Number(b) || 0), 0);
+  const budgetL3 = sumL3 === 10 && Object.values(aL3).every((v: any) => v >= 0 && v <= 5);
+  check(
+    "VER-LOK-3 Neu beginnen und Karten-Code: Rueckfrage vor dem Neustart; Modus, Helden, Schwierigkeit und Kartengroesse der laufenden Partie werden uebernommen (heroCfgP2 fuer Spieler 2); Solo bleibt Solo",
+    confirmL3 && passL3 && p2L3 && sizeL3 && keepL3 && noLeakL3 && titleAskL3 && budgetL3,
+    JSON.stringify({ confirmL3, passL3, p2L3, sizeL3, keepL3, noLeakL3, titleAskL3, budgetL3, sumL3, aL3 }),
+  );
+}
+
 // ── VER-1: Kampagnen-Modal blockiert Tag 1 nicht mehr ──
 {
   let ok96 = false;
