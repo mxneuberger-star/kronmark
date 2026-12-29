@@ -2979,6 +2979,9 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       pushLog(g, `${g.lord.name} wirft ${g.players[me].hero.name} zurück.`);
     }
   }
+  // LOK-FAIL Batch 2: Verlorene oder geflohene Solo-Verteidigung gegen Calder an/neben einer eigenen Festung laesst diese fallen.
+  const soloLordLoss = (result === "lose" || result === "flee") && c.kind === "lord" && !!g.solo && !g.coop && me === 0 && !!g.lord?.alive;
+  const defendedAt = { x: g.players[me].hero.x, y: g.players[me].hero.y };
   let afterPlayerArmy: Stack[] = [];
   if (result === "lose") {
     wipeHero(g, me);
@@ -3011,6 +3014,18 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     turnCount: summaryTurnCount,
     ...(result === "lose" && c.lastAction ? { finalAction: { ...c.lastAction } } : {}),
   };
+  if (soloLordLoss && g.winner == null) {
+    const fallen = g.towns.find((tw) => tw.owner === 0 && !tw.lordHold && manhattan(defendedAt, tw) <= 1);
+    if (fallen && g.lord) {
+      fallen.garrison = [];
+      fallen.lordHold = true;
+      syncSupplyRoutes(g);
+      pruneInvalidTradeRoutes(g);
+      pushLog(g, g.lord.name + " besetzt " + fallen.name + "!");
+      pushWorldTicker(g, { day: g.day, category: "calder", speaker: g.lord.name, text: fallen.name + " fällt unter die Eisenmark-Besatzung!", targetPos: { x: fallen.x, y: fallen.y } });
+      if (!playerHoldsCapital(g, 0) && !g.coopCapitalCountdown) syncCoopCapitalCountdown(g, true);
+    }
+  }
 }
 
 export function getCalderBossPhase(
@@ -10128,7 +10143,9 @@ function actLord(g: Game, clash: [boolean]): number {
     const realClash = preyIdx === 0 && !!g.solo && !g.coop && foe.army.some((st) => st.count > 0);
     const guardedSiege = realClash && g.towns.some((tw) => tw.owner === 0 && !tw.lordHold && manhattan(lord, tw) <= 1 && manhattan(foe, tw) <= 1);
     const reprieved = realClash && g.day <= (lord.reprieveUntil ?? 0);
-    if (!reprieved && !earlyContactBlocked && !truceActive && (distFoe === 1 || guardedSiege) && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 1.05) {
+    // LOK-FAIL Batch 2: Calder erzwingt keinen Kampf gegen einen Helden, der auf seiner gefallenen eigenen Festung sitzt.
+    const onFallenHome = realClash && g.towns.some((tw) => tw.owner === 0 && tw.lordHold && tw.x === foe.x && tw.y === foe.y);
+    if (!onFallenHome && !reprieved && !earlyContactBlocked && !truceActive && (distFoe === 1 || guardedSiege) && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 1.05) {
       if (realClash) {
         clash[0] = true;
         return 1;

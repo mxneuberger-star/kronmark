@@ -5178,7 +5178,9 @@ function totalHp(u: Combatant) {
     restC.lord!.x = townC.lord!.x; restC.lord!.y = townC.lord!.y;
     const nx = endTurn(restC);
     const late = structuredClone(restC); late.day += 3;
-    restOk = nx.mode === "map" && endTurn(late).combat?.kind === "lord";
+    // LOK-FAIL Batch 2: die verlorene Stadtverteidigung laesst die Festung fallen; kein erneuter Pflichtkampf am gefallenen Ort.
+    restOk = nx.mode === "map" && !!restC.towns[0].lordHold && restC.coopCapitalCountdown?.daysLeft === 7 &&
+      endTurn(late).mode === "map" && !endTurn(late).combat;
   }
   check(
     "NAS 2a: vor Tag 12 kein Angriff; Stadtverteidigung kaempft mit 3 Tagen Schonfrist nach Niederlage; offenes Ereignis kollidiert nicht; Hotseat unveraendert",
@@ -5279,6 +5281,41 @@ function totalHp(u: Combatant) {
     "NAS LOK4: Rueckeroberung oder Eroberung bricht den Countdown ab; Hotseat bleibt ohne Countdown",
     cancelled && noneCd && gT.towns[0].owner === 0 && !gT.coopCapitalCountdown && gT.winner == null && gH.mode === "handoff" && !gH.coopCapitalCountdown && gH.winner == null,
     `cancel=${cancelled}, none=${noneCd}, owner=${gT.towns[0].owner}, hot=${gH.mode}`,
+  );
+}
+
+
+{
+  // LOK-FAIL Batch 2: passiv zu Hause (Held bleibt in der Festung, verliert jede Verteidigung) endet in allen 3 Schwierigkeiten in der Niederlage.
+  const passive = (seed: number, difficulty: "relaxed" | "kronmark" | "iron") => {
+    let g = startGame(newGame(seed, "foe", 60, difficulty, { gameMode: "solo" }));
+    const tw = g.towns[0];
+    let fights = 0;
+    for (let i = 0; i < 80 && g.winner == null; i++) {
+      if (g.mode === "combat" && g.combat) {
+        fights++;
+        const beat = structuredClone(g);
+        for (const u of beat.combat!.units) if (u.side === 1) u.count *= 6;
+        g = autoResolveCombat(beat);
+        if (g.mode === "combat") g = fleeCombat(g);
+        g = dismissCombatSummary(g);
+        continue;
+      }
+      if (g.event) { g = resolveEvent(g, "a"); if (g.event) g = resolveEvent(g, "leave"); continue; }
+      if (g.activeMapEvent) { for (let c = 0; c < 4 && g.activeMapEvent; c++) g = resolveMapEvent(g, c); continue; }
+      if (g.activeCrisisEvent) { for (const c of [0, 1, 2]) { const n = resolveCrisisEvent(g, c); if (!n.activeCrisisEvent) { g = n; break; } } continue; }
+      if (g.offer != null) { g = chooseGrowth(g, g.deals[0]); continue; }
+      if (g.mode === "town") { g = closeTown(g); continue; }
+      g.players[0].hero.x = tw.x; g.players[0].hero.y = tw.y;
+      g = endTurn(g);
+    }
+    return { g, fights };
+  };
+  const res = (["relaxed", "kronmark", "iron"] as const).map((d) => ({ d, ...passive(3, d) }));
+  check(
+    "NAS LOK4: passiv zu Hause endet im Solo in allen 3 Schwierigkeiten nach Fall der Festung in der Niederlage",
+    res.every((r) => r.g.winner === 1 && r.fights <= 3),
+    res.map((r) => r.d + ":winner=" + r.g.winner + ",day=" + r.g.day + ",fights=" + r.fights).join(" | "),
   );
 }
 
