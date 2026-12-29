@@ -336,6 +336,12 @@ import {
   SIEGE_GATE_HP_BY_TIER,
   SIEGE_WALL_COVER_PCT,
   deserializeSave,
+  takeLordTerrainCostBuildsForTest,
+  resetLordFieldScratchForTest,
+  takeLordFieldScratchBuildsForTest,
+  resetDailyAiWarmForTest,
+  dailyAiWarmRunsForTest,
+  warmDailyAiPathForTest,
   SEVEN_SEALS_START_DAY,
   SEVEN_SEALS_ARCHON_OATH_START_DAY,
   EXPEDITION_OATHS,
@@ -14768,6 +14774,315 @@ function decodeKmTexts(buf: Buffer): Buffer {
     "Nash C0 Tages-KI Arbeitsschranke: <= 100 Monster-Suchen (monsterAt) pro Tageswechsel, 84x84 Solo, 3 Profile x 5 Seeds x 40 Tage",
     days > 0 && over.length === 0,
     "days=" + days + ", max=" + worst + " (" + worstAt + "), over100=" + over.length + " [" + over.join(" ") + "]",
+  );
+}
+
+// ── VER-1: Kampagnen-Modal blockiert Tag 1 nicht mehr ──
+{
+  let ok96 = false;
+  const detail96: Record<string, unknown> = {};
+  try {
+    const read96 = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
+    const km96 = read96("src/components/Kronmark.tsx");
+    const modal96 = read96("src/components/CampaignModal.tsx");
+    const hud96 = read96("src/components/OverworldHud.tsx");
+    const css96 = read96("src/styles.css");
+    const helperPath96 = "../src/components/campaignAutoOpen.ts";
+    const helper96 = existsSync(join(process.cwd(), "src/components/campaignAutoOpen.ts"))
+      ? await import(helperPath96)
+      : null;
+    const start96 = km96.indexOf("// P1.1:");
+    const end96 = km96.indexOf("// Seltenes Easter-Egg", start96);
+    if (start96 < 0 || end96 < 0) throw new Error("P1.1 effect not found");
+    const ts96 = (await import("typescript")).default;
+    const js96 = ts96.transpileModule(km96.slice(start96, end96), {
+      compilerOptions: { target: ts96.ScriptTarget.ES2022 },
+    }).outputText;
+    const run96 = new Function("ctx", "with (ctx) {\n" + js96 + "\n}");
+    const game96 = startMapGame(3);
+    const pending96 = getCampaignState(game96).pendingAct;
+    const last96 = { current: null as string | null };
+    const hint96 = { current: null as string | null };
+    const timer96 = { current: null as number | null };
+    let seen96 = false;
+    let opens96 = 0;
+    const toasts96: string[] = [];
+    const step96 = (day: number, extra: Record<string, unknown> = {}, pending: number | null = pending96) => {
+      const state96: Record<string, unknown> = { ...game96, day, mode: "map", winner: null, event: null, activeMapEvent: null, activeCrisisEvent: null, offer: null, lastCombatSummary: null };
+      const ui96: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(extra)) {
+        if (k.startsWith("state.")) state96[k.slice(6)] = v;
+        else ui96[k] = v;
+      }
+      const ctx96 = {
+        introOpen: false, showMainMenu: false, prologueOpen: false,
+        showSet: false, showTechTree: false, showCouncil: false, showEco: false,
+        showReliquary: false, showHeroSheet: false, showWorldIntel: false,
+        ...ui96,
+        state: state96,
+        window: { localStorage: {}, setTimeout: () => 1, clearTimeout: () => {} },
+        isAct1PrologueSeen: () => seen96,
+        getCampaignState: () => ({ pendingAct: pending }),
+        lastPromptedCampaignKeyRef: last96,
+        campaignHintKeyRef: hint96,
+        reachToastTimerRef: timer96,
+        CAMPAIGN_DAY1_HINT: helper96?.CAMPAIGN_DAY1_HINT,
+        shouldAutoOpenCampaign: helper96?.shouldAutoOpenCampaign,
+        setShowCampaign: (v: boolean) => { if (v) opens96++; },
+        setReachToast: (v: string | null) => { if (v) toasts96.push(v); },
+        useEffect: (fn: () => void) => fn(),
+      };
+      run96(ctx96);
+    };
+    step96(1);
+    const beforePrologue96 = opens96 === 0 && toasts96.length === 0;
+    seen96 = true;
+    step96(1, { prologueOpen: true });
+    const duringPrologue96 = opens96 === 0 && toasts96.length === 0;
+    step96(1);
+    step96(1);
+    const day1Opens96 = opens96;
+    const day1Hint96 = toasts96.length === 1 && toasts96[0] === "Akt I wartet – deine Wahl liegt in der Chronik." && last96.current === null;
+    const blockers96: Record<string, unknown>[] = [
+      { introOpen: true }, { showMainMenu: true }, { prologueOpen: true },
+      { showSet: true }, { showTechTree: true }, { showCouncil: true }, { showEco: true },
+      { showReliquary: true }, { showHeroSheet: true }, { showWorldIntel: true },
+      { "state.event": {} }, { "state.activeMapEvent": {} }, { "state.activeCrisisEvent": {} },
+      { "state.offer": {} }, { "state.lastCombatSummary": {} },
+      { "state.mode": "town" }, { "state.winner": 0 },
+    ];
+    for (const b of blockers96) step96(2, b);
+    const blockedOpens96 = opens96 - day1Opens96;
+    step96(2);
+    step96(2);
+    step96(3);
+    const day2Opens96 = opens96 - day1Opens96 - blockedOpens96;
+    step96(11, {}, null);
+    const noPending96 = opens96;
+    step96(11, {}, 2);
+    step96(11, {}, 2);
+    const nextAct96 = opens96 - noPending96;
+    const h96 = helper96?.shouldAutoOpenCampaign;
+    const base96 = { day: 2, pendingAct: 1, blocked: false, lastKey: null, key: "3:1" };
+    const helperOk96 = typeof h96 === "function" &&
+      !h96({ ...base96, day: 1 }) && h96(base96) &&
+      !h96({ ...base96, blocked: true }) && !h96({ ...base96, pendingAct: null }) &&
+      !h96({ ...base96, lastKey: "3:1" });
+    const frames96 = css96.match(/@keyframes kmCampaignPulse\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    const props96 = [...frames96.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+    const uiOk96 =
+      modal96.includes('data-testid="campaign-modal"') &&
+      /onClick=\{onClose\}/.test(modal96) &&
+      /if \(m\.showCampaign\) \{ setShowCampaign\(false\); return; \}/.test(km96) &&
+      !/backdrop-/.test(modal96) &&
+      hud96.includes('data-testid={id === "quest" && pendingAct != null ? "hud-campaign-pulse" : undefined}') &&
+      hud96.includes('id === "quest" && pendingAct != null ? " km-campaign-pulse" : ""') &&
+      hud96.includes('data-campaign-badge="pending"') &&
+      props96.length > 0 && props96.every((p) => p === "opacity" || p === "transform") &&
+      /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.km-campaign-pulse::before\s*\{\s*animation: none !important;/.test(css96);
+    Object.assign(detail96, { beforePrologue96, duringPrologue96, day1Opens96, day1Hint96, blockedOpens96, day2Opens96, nextAct96, helperOk96, uiOk96 });
+    ok96 = pending96 === 1 && beforePrologue96 && duringPrologue96 && day1Opens96 === 0 && day1Hint96 &&
+      blockedOpens96 === 0 && day2Opens96 === 1 && noPending96 === day1Opens96 + blockedOpens96 + day2Opens96 &&
+      nextAct96 === 1 && helperOk96 && uiOk96;
+  } catch (err) {
+    detail96.error = String(err);
+  }
+  check(
+    "VER1 Kampagnen-Modal Tag 1: nach dem Prolog kein Auto-Öffnen, Hinweis einmal; ab Tag 2 genau einmal und nur bei freier Karte",
+    ok96,
+    JSON.stringify(detail96),
+  );
+}
+
+// Nash Profil: Calder-Gelaendekosten (lordField) wurden erst beim ersten Tageswechsel gebaut
+// (getLordTerrainCosts, WeakMap-Cache pro terrain-Array). Arbeitszaehler statt Wanduhr:
+// nach newGame bzw. deserializeSave darf der erste Tageswechsel den Cache nicht mehr bauen.
+{
+  const G: any = globalThis;
+  let freshBuilds = 0;
+  let firstTurnBuilds = 0;
+  let loadBuilds = 0;
+  let loadTurnBuilds = 0;
+  let cases = 0;
+  for (const size of [84, 256]) {
+    for (const diff of ["relaxed", "kronmark", "iron"] as const) {
+      takeLordTerrainCostBuildsForTest();
+      let g: any = newGame(3, "foe", size, diff, { gameMode: "solo", faction: "crown", origin: "warlord" });
+      freshBuilds += takeLordTerrainCostBuildsForTest();
+      g = startGame(g);
+      takeLordTerrainCostBuildsForTest();
+      const next: any = endTurn(g);
+      firstTurnBuilds += takeLordTerrainCostBuildsForTest();
+      const saved = serializeSave(next);
+      takeLordTerrainCostBuildsForTest();
+      const loaded: any = deserializeSave(saved);
+      loadBuilds += takeLordTerrainCostBuildsForTest();
+      takeLordTerrainCostBuildsForTest();
+      if (loaded) endTurn(loaded);
+      loadTurnBuilds += takeLordTerrainCostBuildsForTest();
+      cases++;
+    }
+  }
+  check(
+    "Nash Profil: Calder-Gelaendekosten vor dem ersten Tageswechsel vorberechnet (newGame und deserializeSave), 84/256 x 3 Profile",
+    cases === 6 && freshBuilds === cases && firstTurnBuilds === 0 && loadBuilds === cases && loadTurnBuilds === 0,
+    "cases=" + cases + ", buildsInNewGame=" + freshBuilds + ", buildsInFirstEndTurn=" + firstTurnBuilds + ", buildsInLoad=" + loadBuilds + ", buildsInFirstEndTurnAfterLoad=" + loadTurnBuilds,
+  );
+}
+
+// Nash Profil + ALB-Fund: KI-Tie-Breaks muessen locale-unabhaengig sein (kein localeCompare,
+// das von Browsersprache/ICU abhaengt und beim ersten Aufruf ~6 ms ICU-Init im ersten Tageswechsel kostet).
+{
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/game/engine.ts", import.meta.url), "utf8");
+  const lc = (src.match(/\.localeCompare\(/g) ?? []).length;
+  const intentOk = src.includes("cmpIdCodepoint(a.targetId, b.targetId)");
+  const propOk = src.includes("cmpIdCodepoint(a.propId, b.propId)");
+  check(
+    "Nash Profil: KI-Tie-Breaks (Commander-Intent, Arena-Prop) codepoint-deterministisch, kein localeCompare in engine.ts",
+    lc === 0 && intentOk && propOk,
+    "localeCompare=" + lc + ", intent=" + intentOk + ", prop=" + propOk,
+  );
+}
+
+// Nash Profil + ALB-Fund (MER-Entscheidung): Spiellogik-Tie-Breaks muessen locale-unabhaengig sein.
+// localeCompare haengt von Browsersprache/ICU ab (z. B. 'de'-Chrome vs Node) und initialisiert beim
+// ersten Aufruf die ICU-Kollation (~6 ms im ersten Tageswechsel). Laufzeit-Spion: localeCompare wird
+// unter 'de' umgebogen und gezaehlt; newGame + 6 Tageswechsel (3 Seeds) duerfen es nie aufrufen.
+// Zusaetzlich Quelltext-Scan src/game/** (deckt nicht durchlaufene Pfade wie economySim ab).
+{
+  const { readFileSync, readdirSync, statSync } = await import("node:fs");
+  const { join: pj } = await import("node:path");
+  const E: any = await import("../src/game/engine.ts");
+  const orig = String.prototype.localeCompare;
+  let calls = 0;
+  (String.prototype as any).localeCompare = function (this: string, b: string) {
+    calls++;
+    return orig.call(String(this), b, "de");
+  };
+  try {
+    for (const seed of [3, 11, 77]) {
+      let g: any = E.startGame(E.newGame(seed, "foe", 84, "kronmark", { gameMode: "solo", faction: "crown" } as any));
+      for (let d = 0; d < 6 && g.winner == null && g.mode === "map"; d++) {
+        if (g.event || g.activeMapEvent || g.activeCrisisEvent) break;
+        g = E.endTurn(g);
+      }
+    }
+  } finally {
+    (String.prototype as any).localeCompare = orig;
+  }
+  const hits: string[] = [];
+  const walk = (dir: string) => {
+    for (const f of readdirSync(dir)) {
+      const fp = pj(dir, f);
+      if (statSync(fp).isDirectory()) walk(fp);
+      else if (/\.tsx?$/.test(f)) {
+        readFileSync(fp, "utf8").split("\n").forEach((l, i) => {
+          if (/\.localeCompare\(/.test(l) && !/^\s*\/\//.test(l)) hits.push(fp.slice(process.cwd().length + 1) + ":" + (i + 1));
+        });
+      }
+    }
+  };
+  walk(pj(process.cwd(), "src/game"));
+  check(
+    "Nash Profil: Spiellogik-Tie-Breaks locale-unabhaengig (kein localeCompare zur Laufzeit unter 'de' und in src/game)",
+    calls === 0 && hits.length === 0,
+    "runtimeCalls=" + calls + ", srcHits=" + hits.join(","),
+  );
+}
+
+// Nash Profil: lordFieldScratch (7 TypedArrays fuer Calder-Distanzfeld) darf nicht erst
+// im ersten Tageswechsel alloziert werden, sondern deterministisch in newGame und deserializeSave.
+{
+  const G: any = globalThis;
+  let freshBuilds = 0;
+  let firstTurnBuilds = 0;
+  let loadBuilds = 0;
+  let loadTurnBuilds = 0;
+  let cases = 0;
+  for (const size of [84, 256]) {
+    resetLordFieldScratchForTest();
+    takeLordFieldScratchBuildsForTest();
+    let g: any = newGame(3, "foe", size, "kronmark", { gameMode: "solo", faction: "crown", origin: "warlord" });
+    freshBuilds += takeLordFieldScratchBuildsForTest();
+    g = startGame(g);
+    takeLordFieldScratchBuildsForTest();
+    const next: any = endTurn(g);
+    firstTurnBuilds += takeLordFieldScratchBuildsForTest();
+    const saved = serializeSave(next);
+    resetLordFieldScratchForTest();
+    takeLordFieldScratchBuildsForTest();
+    const loaded: any = deserializeSave(saved);
+    loadBuilds += takeLordFieldScratchBuildsForTest();
+    takeLordFieldScratchBuildsForTest();
+    if (loaded) endTurn(loaded);
+    loadTurnBuilds += takeLordFieldScratchBuildsForTest();
+    cases++;
+  }
+  check(
+    "Nash Profil: lordFieldScratch vor dem ersten Tageswechsel alloziert (newGame und deserializeSave), 84/256",
+    cases === 2 && freshBuilds === cases && firstTurnBuilds === 0 && loadBuilds === cases && loadTurnBuilds === 0,
+    "cases=" + cases + ", buildsInNewGame=" + freshBuilds + ", buildsInFirstEndTurn=" + firstTurnBuilds + ", buildsInLoad=" + loadBuilds + ", buildsInFirstEndTurnAfterLoad=" + loadTurnBuilds,
+  );
+}
+
+// Nash Profil: Tages-KI-Pfad (actLord/lordField/evaluateCommanderIntent/Tages-Ticks) muss
+// einmal pro Prozess deterministisch auf einem Klon in newGame/deserializeSave vorgewaermt
+// werden (V8 Lazy-Bytecode + Ignition/IC-Kaltstart), seiteneffektfrei und ohne Timer.
+{
+  resetDailyAiWarmForTest();
+  const g1: any = newGame(3, "foe", 84, "kronmark", { gameMode: "solo", faction: "crown", origin: "warlord" });
+  const runsAfterFirstNew = dailyAiWarmRunsForTest();
+  const g2: any = newGame(3, "foe", 84, "kronmark", { gameMode: "solo", faction: "crown", origin: "warlord" });
+  const runsAfterSecondNew = dailyAiWarmRunsForTest();
+  const newGameIdentical = serializeSave(g1) === serializeSave(g2) && g1.day === 1 && g1.aiTelemetry == null;
+
+  const saved = serializeSave(startGame(g1));
+  resetDailyAiWarmForTest();
+  const loaded1: any = deserializeSave(saved);
+  const runsAfterFirstLoad = dailyAiWarmRunsForTest();
+  const loaded2: any = deserializeSave(saved);
+  const runsAfterSecondLoad = dailyAiWarmRunsForTest();
+  const loadIdentical = loaded1 != null && loaded2 != null && serializeSave(loaded1) === serializeSave(loaded2);
+
+  check(
+    "Nash Profil: Tages-KI-Pfad einmalig pro Isolat in newGame/deserializeSave auf Klon vorgewaermt (seiteneffektfrei, bit-identisch)",
+    runsAfterFirstNew === 1 && runsAfterSecondNew === 1 && newGameIdentical && runsAfterFirstLoad === 1 && runsAfterSecondLoad === 1 && loadIdentical,
+    "new=" + runsAfterFirstNew + "/" + runsAfterSecondNew + ", newId=" + newGameIdentical + ", load=" + runsAfterFirstLoad + "/" + runsAfterSecondLoad + ", loadId=" + loadIdentical,
+  );
+}
+
+
+// Nash Profil (ALB-FIND Klon-Isolation): cloneGame teilt terrain und seen per Referenz.
+// Die Vorwaermung darf weder terrain noch seen[0]/seen[1] noch den restlichen Spielstand veraendern.
+{
+  const h = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
+  let cases = 0;
+  let ok = 0;
+  const bad: string[] = [];
+  for (const size of [84, 256]) {
+    for (const seed of [3, 11, 29]) {
+      let g: any = startGame(newGame(seed, "foe", size, "kronmark", { gameMode: "solo", faction: "crown", origin: "warlord" }));
+      for (let d = 0; d < 3; d++) g = endTurn(g);
+      const terrainRef = g.terrain;
+      const seen0Ref = g.seen[0];
+      const seen1Ref = g.seen[1];
+      const before = h([g.terrain, g.seen[0], g.seen[1]]);
+      const saveBefore = serializeSave(g);
+      const runs0 = dailyAiWarmRunsForTest();
+      warmDailyAiPathForTest(g);
+      const ran = dailyAiWarmRunsForTest() === runs0 + 1;
+      const after = h([g.terrain, g.seen[0], g.seen[1]]);
+      const same = before === after && serializeSave(g) === saveBefore && g.terrain === terrainRef && g.seen[0] === seen0Ref && g.seen[1] === seen1Ref;
+      cases++;
+      if (ran && same) ok++;
+      else bad.push(size + "/" + seed + ":ran=" + ran + ",tsHash=" + (before === after) + ",save=" + (serializeSave(g) === saveBefore));
+    }
+  }
+  check(
+    "Nash Profil: Tages-KI-Vorwaermung veraendert terrain/seen[0]/seen[1]/Spielstand nicht (84/256 x 3 Seeds, Tag 4)",
+    cases === 6 && ok === cases,
+    "cases=" + cases + ", ok=" + ok + (bad.length ? ", bad=" + bad.join(";") : ""),
   );
 }
 

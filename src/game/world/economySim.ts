@@ -1118,7 +1118,8 @@ export function computeBottlenecks(state: EconomyState): EconomyBottleneck[] {
     }
   }
 
-  list.sort((a, b) => b.score - a.score || a.targetId.localeCompare(b.targetId));
+  // Nash Profil + ALB-Fund: Codepoint statt localeCompare (locale-unabhaengig, deterministisch).
+  list.sort((a, b) => b.score - a.score || (a.targetId < b.targetId ? -1 : a.targetId > b.targetId ? 1 : 0));
   return list;
 }
 

@@ -3923,7 +3923,7 @@ export function aiChooseProp(g: Game): AiPropChoice | null {
     });
   }
   if (!out.length) return null;
-  out.sort((a, b) => b.score - a.score || a.propId.localeCompare(b.propId));
+  out.sort((a, b) => b.score - a.score || cmpIdCodepoint(a.propId, b.propId));
   return out[0];
 }
 
@@ -8798,24 +8798,50 @@ function computeSupplyPath(g: Game, sx: number, sy: number, tx: number, ty: numb
   const dist = new Map<number, number>([[start, 0]]);
   const prev = new Map<number, number>();
   const closed = new Set<number>();
-  const open: number[] = [start];
+  // Nash C0: Binaer-Heap statt linearer Minimum-Suche ueber 'open' (O(n^2) -> O(n log n)).
+  // Gleiche Ordnung: kleinste Distanz, bei Gleichstand kleinster Feldindex. Wird die Distanz eines
+  // offenen Feldes gesenkt, kommt ein neuer Eintrag dazu; der alte wird beim Entnehmen uebersprungen.
+  const heapK: number[] = [start];
+  const heapD: number[] = [0];
+  const heapPush = (k: number, d: number) => {
+    let i = heapK.length;
+    heapK.push(k);
+    heapD.push(d);
+    while (i > 0) {
+      const par = (i - 1) >> 1;
+      const pd = heapD[par];
+      if (pd < d || (pd === d && heapK[par] <= k)) break;
+      heapK[i] = heapK[par];
+      heapD[i] = heapD[par];
+      i = par;
+    }
+    heapK[i] = k;
+    heapD[i] = d;
+  };
   let expanded = 0;
 
-  while (open.length > 0 && expanded < MAX_SUPPLY_SEARCH_NODES) {
-    let bestI = 0;
-    let bestKey = open[0];
-    let bestD = dist.get(bestKey)!;
-    for (let i = 1; i < open.length; i++) {
-      const k = open[i];
-      const d = dist.get(k)!;
-      if (d < bestD || (d === bestD && k < bestKey)) {
-        bestD = d;
-        bestKey = k;
-        bestI = i;
+  while (heapK.length > 0 && expanded < MAX_SUPPLY_SEARCH_NODES) {
+    const bestKey = heapK[0];
+    const bestD = heapD[0];
+    const lastK = heapK.pop()!;
+    const lastD = heapD.pop()!;
+    if (heapK.length > 0) {
+      let i = 0;
+      const n = heapK.length;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= n) break;
+        const rc = c + 1;
+        if (rc < n && (heapD[rc] < heapD[c] || (heapD[rc] === heapD[c] && heapK[rc] < heapK[c]))) c = rc;
+        if (lastD < heapD[c] || (lastD === heapD[c] && lastK <= heapK[c])) break;
+        heapK[i] = heapK[c];
+        heapD[i] = heapD[c];
+        i = c;
       }
+      heapK[i] = lastK;
+      heapD[i] = lastD;
     }
-    open.splice(bestI, 1);
-    if (closed.has(bestKey)) continue;
+    if (closed.has(bestKey) || bestD !== dist.get(bestKey)) continue;
     closed.add(bestKey);
     expanded += 1;
     if (bestKey === goal) {
@@ -8845,7 +8871,7 @@ function computeSupplyPath(g: Game, sx: number, sy: number, tx: number, ty: numb
       if (old === undefined || nd < old) {
         dist.set(nk, nd);
         prev.set(nk, bestKey);
-        if (old === undefined) open.push(nk);
+        heapPush(nk, nd);
       }
     }
   }
@@ -9584,6 +9610,13 @@ function thin(army: Stack[], keep: number): Stack[] {
 
 
 
+// Nash Profil + ALB-Fund: KI-Tie-Break per Codepoint statt localeCompare. localeCompare haengt von
+// Browsersprache/ICU-Version ab (Determinismus) und initialisiert beim ersten Aufruf die ICU-Kollation
+// (~6 ms CPU im ersten Tageswechsel). Fuer die IDs (a-z, 0-9, ":", ",", "-") gleiche Reihenfolge.
+function cmpIdCodepoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 const lordTerrainCostCache = new WeakMap<Terrain[], Uint8Array>();
 
 function getLordTerrainCosts(terrain: Terrain[]): Uint8Array {
@@ -9598,7 +9631,17 @@ function getLordTerrainCosts(terrain: Terrain[]): Uint8Array {
     else costs[i] = 1;
   }
   lordTerrainCostCache.set(terrain, costs);
+  lordTerrainCostBuilds++;
   return costs;
+}
+
+let lordTerrainCostBuilds = 0;
+
+/** Nur fuer Tests: liefert die Anzahl der Terrain-Kostentabellen-Builds seit dem letzten Aufruf und setzt sie auf 0. */
+export function takeLordTerrainCostBuildsForTest(): number {
+  const n = lordTerrainCostBuilds;
+  lordTerrainCostBuilds = 0;
+  return n;
 }
 
 interface LordFieldScratch {
@@ -9613,6 +9656,19 @@ interface LordFieldScratch {
 }
 
 let lordFieldScratch: LordFieldScratch | null = null;
+let lordFieldScratchBuilds = 0;
+
+/** Nur fuer Tests: verwirft den lordField-Scratch, damit der naechste Aufruf neu alloziert. */
+export function resetLordFieldScratchForTest(): void {
+  lordFieldScratch = null;
+}
+
+/** Nur fuer Tests: liefert die Anzahl der Scratch-Allokationen seit dem letzten Aufruf und setzt sie auf 0. */
+export function takeLordFieldScratchBuildsForTest(): number {
+  const n = lordFieldScratchBuilds;
+  lordFieldScratchBuilds = 0;
+  return n;
+}
 
 function ensureLordFieldScratch(n: number): LordFieldScratch {
   if (!lordFieldScratch || lordFieldScratch.cap < n) {
@@ -9626,8 +9682,47 @@ function ensureLordFieldScratch(n: number): LordFieldScratch {
       b1: new Int32Array(n),
       b2: new Int32Array(n),
     };
+    lordFieldScratchBuilds++;
   }
   return lordFieldScratch;
+}
+
+let dailyAiPathWarmed = false;
+let dailyAiPathWarmRuns = 0;
+
+/** Nur fuer Tests: setzt die einmalige Klon-Vorwaermung zurueck und liefert die bisherige Laufzahl. */
+export function resetDailyAiWarmForTest(): void {
+  dailyAiPathWarmed = false;
+  dailyAiPathWarmRuns = 0;
+}
+
+/** Nur fuer Tests: Anzahl der Klon-Vorwaermungen seit dem letzten Reset. */
+export function dailyAiWarmRunsForTest(): number {
+  return dailyAiPathWarmRuns;
+}
+
+/** Nur fuer Tests: erzwingt eine Klon-Vorwaermung auf genau diesem Spielstand (Isolationspruefung). */
+export function warmDailyAiPathForTest(game: Game): void {
+  dailyAiPathWarmed = false;
+  warmDailyAiPathOnce(game);
+}
+
+// Nash Profil: Einmalige, deterministische, seiteneffektfreie Klon-Vorwaermung des Tages-KI-Pfads
+// (actLord/lordField/evaluateCommanderIntent/Tages-Ticks) bei newGame/deserializeSave, damit V8
+// Lazy-Bytecode + Ignition/IC-Kaltstart (~4 ms) nicht im ersten Tageswechsel liegen.
+function warmDailyAiPathOnce(game: Game): void {
+  if (dailyAiPathWarmed) return;
+  dailyAiPathWarmed = true;
+  const probe = cloneGame(game);
+  probe.terrain = game.terrain;
+  actLord(probe);
+  syncCoopCapitalCountdown(probe, true);
+  evaluateRoamerBehavior(probe);
+  tickWorldBoss(probe);
+  tickSevenSeals(probe);
+  tickCampaignChapter(probe);
+  emitDailyWorldRumors(probe);
+  dailyAiPathWarmRuns++;
 }
 
 function lordField(g: Game, lord: Lord, _stub: Hero) {
@@ -11596,6 +11691,10 @@ export function newGame(
   }
   reveal(game, 0);
   reveal(game, 1);
+  // Nash Profil: Calder-Gelaendekosten + lordField-Scratch + KI-Pfad einmal bei Spielerstellung statt im ersten Tageswechsel.
+  getLordTerrainCosts(game.terrain);
+  ensureLordFieldScratch(game.w * game.h);
+  warmDailyAiPathOnce(game);
   return game;
 }
 
@@ -11853,7 +11952,14 @@ export function serializeSave(g: Game): string {
 
 export function deserializeSave(raw: string): Game | null {
   try {
-    return normalizeLoadedGame(JSON.parse(raw));
+    const loaded = normalizeLoadedGame(JSON.parse(raw));
+    // Nash Profil: gleicher Cache + Scratch + KI-Pfad wie bei newGame, damit der erste Tageswechsel nach dem Laden sie nicht baut.
+    if (loaded) {
+      getLordTerrainCosts(loaded.terrain);
+      ensureLordFieldScratch(loaded.w * loaded.h);
+      warmDailyAiPathOnce(loaded);
+    }
+    return loaded;
   } catch {
     return null;
   }
@@ -17476,7 +17582,7 @@ export function evaluateCommanderIntent(
       b.score - a.score ||
       INTENT_TIE_PRIO[a.intent] - INTENT_TIE_PRIO[b.intent] ||
       a.dist - b.dist ||
-      a.targetId.localeCompare(b.targetId)
+      cmpIdCodepoint(a.targetId, b.targetId)
   );
   const top = candidates.slice(0, PASS17_AI_LIMITS.MAX_CANDIDATES);
 
