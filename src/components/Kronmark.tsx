@@ -2382,7 +2382,11 @@ export function Kronmark() {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       className="btn btn-tiny"
-                                onClick={() => {
+                                disabled={state.mode === "title"}
+                      title={state.mode === "title" ? "Auf dem Titelbildschirm gibt es keine laufende Partie zum Speichern." : undefined}
+                      onClick={() => {
+                        // LOK-1: Titelzustand nie ueber die laufende Partie schreiben.
+                        if (state.mode === "title") return;
                         const saved = saveGame(state);
                         if (!saved.ok) {
                           reportSaveFailure(saved.errorDe ?? SAVE_FAILED_DE);
@@ -2460,7 +2464,11 @@ export function Kronmark() {
                           <div className="flex gap-1">
                             <button
                               className="btn btn-tiny"
-                                                onClick={() => {
+                                                disabled={state.mode === "title"}
+                              onClick={() => {
+                                // LOK-1: kein Titelzustand in Speicherplaetze; belegte Plaetze nur nach Rueckfrage.
+                                if (state.mode === "title") return;
+                                if (meta && !window.confirm("Speicherplatz " + slot + " (Tag " + meta.day + ") überschreiben?")) return;
                                 const metaSaved = saveToSlot(state, slot);
                                 refreshSlots();
                                 if (!metaSaved) {

@@ -14894,6 +14894,19 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+// ── VER-LOK: Speicher- und Spielfluss (LOK Praxistest 9c6d017, Befunde 1, 2, 3, 5) ──
+{
+  const kmL1 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const mainBtnL1 = /disabled=\{state\.mode === "title"\}\s*title=\{state\.mode === "title"[^}]*\}\s*onClick=\{\(\) => \{\s*\/\/ LOK-1:[^\n]*\n\s*if \(state\.mode === "title"\) return;\s*const saved = saveGame\(state\);/.test(kmL1);
+  const slotBtnL1 = /disabled=\{state\.mode === "title"\}\s*onClick=\{\(\) => \{\s*\/\/ LOK-1:[^\n]*\n\s*if \(state\.mode === "title"\) return;\s*if \(meta && !window\.confirm\(/.test(kmL1);
+  const slotSaveCallsL1 = (kmL1.match(/saveToSlot\(state, slot\)/g) ?? []).length;
+  check(
+    "VER-LOK-1 Speichern auf dem Titelbildschirm: Menue-Speichern und Speicherplatz-Speichern sind bei mode title gesperrt und brechen vor saveGame/saveToSlot ab; belegter Speicherplatz nur nach Rueckfrage",
+    mainBtnL1 && slotBtnL1 && slotSaveCallsL1 === 1,
+    JSON.stringify({ mainBtnL1, slotBtnL1, slotSaveCallsL1 }),
+  );
+}
+
 // ── VER-1: Kampagnen-Modal blockiert Tag 1 nicht mehr ──
 {
   let ok96 = false;
