@@ -1634,11 +1634,8 @@ function renderWorldLayers(
                 if (nt === "mountain") nearRock = true;
               }
             }
-            // Sparse organic edge trees or mossy boulders — zero repetitive neon bushes!
-            if (!nearRoadOrTown && nearRock && n % 3 === 0) {
-              const rock = sheet("/game/rock.png");
-              if (rock) blit(ctx, rock, cx + ((n % 9) - 4) * zoom * 2, foot, th() * 0.72);
-            } else if (!nearRoadOrTown && nearForest && n % 5 === 0) {
+            // Sparse organic edge trees — zero repetitive neon bushes!
+            if (!nearRoadOrTown && !(nearRock && n % 3 === 0) && nearForest && n % 5 === 0) {
               const edgeTree = sheet(n % 2 === 0 ? "/game/pine-painterly.webp" : "/game/oak-painterly.webp");
               if (edgeTree) {
                 blit(ctx, edgeTree, cx + ((n % 9) - 4) * zoom * 2.2, foot, th() * 1.42, {

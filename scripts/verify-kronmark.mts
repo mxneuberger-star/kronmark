@@ -15578,6 +15578,65 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   );
 }
 
+// ── DUR-ABR5: Kein deckendes Texturquadrat als freigestelltes Karten-Sprite ──
+{
+  const res: Record<string, unknown> = {};
+  let ok = true, edgeTrees = 0;
+  const seenSprites = new Set<string>();
+  const opaque: string[] = [];
+  try {
+    const { inflateSync } = await import("node:zlib");
+    const cornersTransparent = (file: string) => {
+      const b = readFileSync(file);
+      const w = b.readUInt32BE(16), h = b.readUInt32BE(20), depth = b[24], type = b[25];
+      if (depth !== 8 || b[28] !== 0) throw new Error("unsupported png " + file);
+      const idat: Buffer[] = [];
+      let trns: Buffer | null = null;
+      for (let o = 8; o < b.length;) {
+        const len = b.readUInt32BE(o), kind = b.toString("ascii", o + 4, o + 8), data = b.subarray(o + 8, o + 8 + len);
+        if (kind === "IDAT") idat.push(data); else if (kind === "tRNS") trns = data;
+        o += len + 12;
+      }
+      const bpp = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[type];
+      const raw = inflateSync(Buffer.concat(idat));
+      const stride = w * bpp;
+      let prev = new Uint8Array(stride), row = new Uint8Array(stride);
+      const alpha = (r: Uint8Array, x: number) => type === 6 ? r[x * 4 + 3] : type === 4 ? r[x * 2 + 1] : type === 3 ? (trns && r[x] < trns.length ? trns[r[x]] : 255) : 255;
+      for (let y = 0; y < h; y++) {
+        const f = raw[y * (stride + 1)];
+        for (let i = 0; i < stride; i++) {
+          const v = raw[y * (stride + 1) + 1 + i];
+          const l = i >= bpp ? row[i - bpp] : 0, u = prev[i], ul = i >= bpp ? prev[i - bpp] : 0;
+          let add = 0;
+          if (f === 1) add = l; else if (f === 2) add = u; else if (f === 3) add = (l + u) >> 1;
+          else if (f === 4) { const p = l + u - ul, pa = Math.abs(p - l), pb = Math.abs(p - u), pc = Math.abs(p - ul); add = pa <= pb && pa <= pc ? l : pb <= pc ? u : ul; }
+          row[i] = (v + add) & 255;
+        }
+        if ((y === 0 || y === h - 1) && (alpha(row, 0) > 18 || alpha(row, w - 1) > 18)) return false;
+        [prev, row] = [row, prev];
+      }
+      return true;
+    };
+    const g: Game = structuredClone(abrGames[0]);
+    g.seen[0] = Array(g.w * g.h).fill(true);
+    const { sprites } = await abrRender(g, 42, 42, 6000);
+    for (const s of sprites) {
+      const name = s.src.replace(/^.*\/game\//, "");
+      if (/painterly/.test(name) && Math.abs(s.h - 56 * 1.42) < 0.5) edgeTrees++;
+      if (/^[a-z0-9-]+\.png$/.test(name) && !name.startsWith("art-")) seenSprites.add(name);
+    }
+    for (const n of seenSprites) if (!cornersTransparent(join(process.cwd(), "public/game", n))) opaque.push(n);
+  } catch (error) {
+    ok = false;
+    res.error = String(error);
+  }
+  check(
+    "DUR-ABR5 Karten-Deko: jedes gezeichnete Karten-Sprite hat transparente Ecken, Randbaeume bleiben erhalten",
+    ok && seenSprites.size >= 6 && seenSprites.has("peak.png") && opaque.length === 0 && edgeTrees > 0,
+    JSON.stringify({ ...res, sprites: [...seenSprites], opaque, edgeTrees }),
+  );
+}
+
 // ── GB92f: Kontaktschatten unter jeder Burg in ALLEN Grafikprofilen (auch perf) ──
 {
   const ts92f = (await import("typescript")).default;
