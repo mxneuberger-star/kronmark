@@ -2385,7 +2385,7 @@ function xpNeed(level: number) {
 }
 
 function tryLevel(g: Game) {
-  if (g.winner || g.offer != null) return;
+  if (g.winner != null || g.offer != null) return;
   const h = g.players[g.turn].hero;
   const need = xpNeed(h.level);
   if (h.xp < need) return;
@@ -2920,7 +2920,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     g.combat = null;
     g.mode = "map";
     checkWinner(g);
-    if (!g.winner) tryLevel(g);
+    if (g.winner == null) tryLevel(g);
     settleQuests(g);
     g.lastCombatSummary = {
       battleId: nextBattleId(g),
@@ -6267,7 +6267,7 @@ function beginCombat(
 }
 
 export function tryMove(state: Game, tx: number, ty: number): Game {
-  if (state.mode !== "map" || state.winner) return state;
+  if (state.mode !== "map" || state.winner != null) return state;
   if (state.offer != null || state.event) {
     const g = cloneGame(state);
     g.note = state.event ? "Erst die Begegnung." : "Erst die Stufe wählen.";
@@ -7543,7 +7543,7 @@ export const FORGE_COST: Partial<Record<ResKey, number>> = {
 };
 
 export function setHeroStance(state: Game, stance: HeroStance): Game {
-  if (state.mode !== "map" || state.winner) return state;
+  if (state.mode !== "map" || state.winner != null) return state;
   const g = cloneGame(state);
   const h = g.players[g.turn].hero;
   const oldMax = moveOf(h);
@@ -7556,7 +7556,7 @@ export function setHeroStance(state: Game, stance: HeroStance): Game {
 }
 
 export function setCrownDecree(state: Game, decree: CrownDecree): Game {
-  if ((state.mode !== "map" && state.mode !== "town") || state.winner) return state;
+  if ((state.mode !== "map" && state.mode !== "town") || state.winner != null) return state;
   const week = Math.floor((state.day - 1) / 7) + 1;
   const p0 = state.players[state.turn];
   if (p0.decreeWeek === week && p0.decree && p0.decree !== "none") {
@@ -7581,7 +7581,7 @@ export function canEnactCouncilTech(g: Game, techId: CouncilTechId): boolean {
 }
 
 export function enactCouncilTech(state: Game, techId: CouncilTechId): Game {
-  if ((state.mode !== "map" && state.mode !== "town") || state.winner) return state;
+  if ((state.mode !== "map" && state.mode !== "town") || state.winner != null) return state;
   const def = COUNCIL_TECHS.find((t) => t.id === techId);
   if (!def) return state;
   const p0 = state.players[state.turn];
@@ -10446,7 +10446,7 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
 }
 
 export function endTurn(state: Game): Game {
-  if (state.mode !== "map" || state.winner) return state;
+  if (state.mode !== "map" || state.winner != null) return state;
   if (state.offer != null || state.event) {
     const held = cloneGame(state);
     held.note = state.event ? "Erst die Begegnung." : "Erst die Stufe wählen.";
@@ -12102,6 +12102,11 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   }
   g.offer ??= null;
   g.deals ||= [];
+  // Nach Spielende darf keine haengende Stufenwahl das Siegbild verdecken.
+  if (g.winner != null && g.offer != null) {
+    g.offer = null;
+    g.deals = [];
+  }
   g.sites ||= [];
   g.quests ||= [];
   g.chronicle ||= [...(g.log ?? [])];

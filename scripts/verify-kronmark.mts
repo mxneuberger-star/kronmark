@@ -6251,6 +6251,49 @@ function totalHp(u: Combatant) {
   );
 }
 
+// ── NAS Batch 1: Sieger-Nullpruefung, Ruestungsbruch-Reload, Solo-Verteidiger, Mana-Auffuellung ──
+{
+  const gWin0 = startGame(newGame(3, "off", 36, "kronmark", { gameMode: "solo" }));
+  gWin0.seen[0].fill(true);
+  const foeTown = gWin0.towns[1];
+  const hero0 = gWin0.players[0].hero;
+  const spot = ([[0, 1], [1, 0], [-1, 0], [0, -1]] as const)
+    .map(([dx, dy]) => ({ x: foeTown.x + dx, y: foeTown.y + dy }))
+    .find((p) => { const t = gWin0.terrain[p.y * gWin0.w + p.x]; return t !== "water" && t !== "mountain"; })!;
+  gWin0.monsters = [];
+  gWin0.sites = [];
+  hero0.x = spot.x; hero0.y = spot.y; hero0.mp = 20;
+  hero0.army = [{ unitId: "rider", count: 60 }];
+  hero0.xp = 200;
+  gWin0.players[1].hero.army = [{ unitId: "pike", count: 1 }];
+  const cWin0 = tryMove(gWin0, foeTown.x, foeTown.y);
+  const rWin0 = autoResolveCombat(cWin0);
+  check(
+    "NAS Sieger 0: Siegeskampf mit genug EP oeffnet keine Stufenwahl ueber dem Siegbild",
+    cWin0.combat?.kind === "hero" && rWin0.winner === 0 && rWin0.mode === "victory" && rWin0.offer === null && rWin0.deals.length === 0 && rWin0.players[0].hero.level === 1,
+    `kind=${cWin0.combat?.kind}, winner=${rWin0.winner}, mode=${rWin0.mode}, offer=${rWin0.offer}, lvl=${rWin0.players[0].hero.level}`,
+  );
+
+  const gStuck = structuredClone(rWin0);
+  gStuck.winner = 0; gStuck.mode = "victory"; gStuck.offer = 0; gStuck.deals = ["scouting", "estates", "luck"];
+  const lStuck = deserializeSave(serializeSave(gStuck));
+  check(
+    "NAS Sieger 0: geladener Siegstand mit haengender Stufenwahl wird bereinigt",
+    !!lStuck && lStuck.winner === 0 && lStuck.offer === null && lStuck.deals.length === 0,
+    `offer=${lStuck?.offer}, deals=${lStuck?.deals.join(",")}`,
+  );
+
+  const gAfter = startMapGame(3, "off");
+  gAfter.players[0].resources = { gold: 2000, wood: 10, ore: 10, crystal: 10, gems: 10 };
+  gAfter.winner = 0;
+  const h0 = gAfter.players[0].hero;
+  check(
+    "NAS Sieger 0: Tageswechsel, Zug, Haltung, Erlass und Kronrat sind nach Sieg von Spieler 0 gesperrt",
+    endTurn(gAfter) === gAfter && tryMove(gAfter, h0.x, h0.y) === gAfter && setHeroStance(gAfter, "camp") === gAfter &&
+      setCrownDecree(gAfter, "tax") === gAfter && enactCouncilTech(gAfter, "war1") === gAfter,
+  );
+}
+
 // ── Taktische 9×5-Kampf-KI: aiEvaluateTarget, Rückstoß-/Gefahren-Bewertung & Erreichbarkeit ──
 {
   const mkGrid = () =>
