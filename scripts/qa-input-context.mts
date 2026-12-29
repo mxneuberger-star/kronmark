@@ -149,6 +149,50 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   await p3.waitForTimeout(250);
   check(`${tag} Kampfauswertung: Esc öffnet nicht zusätzlich das Hauptmenü`, (await p3.getByTestId("kronmark-main-menu").count()) === 0);
   await p3.close();
+
+  // B3: Umschalt+Pfeil bewegt den Helden nicht.
+  const p4 = await open(baseGame());
+  const b3 = await read(p4);
+  for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft"]) await p4.keyboard.press("Shift+" + k);
+  check(`${tag} Umschalt+Pfeil schwenkt nur die Kamera`, (await read(p4)).pos === b3.pos);
+  await p4.close();
+
+  // B5: Rekrutieren neben der Stadt mit einem Klick, aus der Ferne mit sichtbarem Grund gesperrt.
+  const nearGame = baseGame();
+  const town = nearGame.towns.find((t) => t.owner === 0)!;
+  town.buildings = [...new Set([...town.buildings, "barracks" as const])];
+  town.pool.pike = 12;
+  nearGame.players[0].hero.x = town.x;
+  nearGame.players[0].hero.y = town.y;
+  nearGame.players[0].resources = { ...nearGame.players[0].resources, gold: 20000, wood: 50, ore: 50 };
+  const openArmy = async (g: Game) => {
+    const p = await open(g);
+    await p.getByRole("button", { name: "Stadt", exact: true }).first().click();
+    await p.getByRole("button", { name: /Heer|Armee|Truppen/ }).first().click();
+    await p.getByTestId("hire-pike").waitFor();
+    return p;
+  };
+  const p5 = await openArmy(nearGame);
+  if (SHOTS) await p5.screenshot({ path: join(SHOTS, `rekrutieren-${tag}.png`) });
+  const pikes = async (p: Page) => {
+    await p.waitForTimeout(250);
+    const g = deserializeSave((await p.evaluate(() => localStorage.getItem("kronmark-v2"))) ?? "") as unknown as Game & { game?: Game };
+    return ((g?.game ?? g) as Game).players[0].hero.army.filter((s) => s.unitId === "pike").reduce((n, s) => n + s.count, 0);
+  };
+  const n0 = await pikes(p5);
+  await p5.getByTestId("hire-all-pike").click();
+  const n1 = await pikes(p5);
+  check(`${tag} Alle Piken mit einem Klick rekrutiert`, n1 === n0 + 12, JSON.stringify([n0, n1]));
+  await p5.close();
+  const farGame = baseGame();
+  const farTown = farGame.towns.find((t) => t.owner === 0)!;
+  farTown.buildings = [...new Set([...farTown.buildings, "barracks" as const])];
+  farTown.pool.pike = 12;
+  const p6 = await openArmy(farGame);
+  check(`${tag} Held weit weg: Rekrutieren gesperrt und Grund sichtbar`,
+    (await p6.getByTestId("hire-pike").isDisabled()) && (await p6.getByText("Der Held muss neben der Stadt stehen.").count()) > 0);
+  if (SHOTS) await p6.screenshot({ path: join(SHOTS, `rekrutieren-fern-${tag}.png`) });
+  await p6.close();
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
 }
 await browser.close();

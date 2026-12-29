@@ -26,6 +26,7 @@ import {
   GEAR_RUNES,
   GEAR_UPGRADE_COSTS,
   MAX_GEAR_TIER,
+  recruitPreview,
   townMerchantOffer,
   upgradeCost,
   type Game,
@@ -36,6 +37,10 @@ import {
 const SH_ASSET_BASE = (((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ?? "/").replace(/\/?$/, "/");
 function shAsset(rel: string): string {
   return SH_ASSET_BASE + rel.replace(/^\/+/, "");
+}
+
+function costDe(cost: Partial<Record<ResKey, number>>): string {
+  return RES_KEYS.filter((k) => (cost[k] ?? 0) > 0).map((k) => `${cost[k]} ${RES_LABEL[k]}`).join(", ");
 }
 
 function computeStrongholdTier(town: Town): 1 | 2 | 3 {
@@ -582,7 +587,16 @@ export default function Stronghold3D({
                   const pool = town.pool[id] ?? 0;
                   const house = BUILDINGS.find((b) => b.recruits === id);
                   const open = !!house && town.buildings.includes(house.id);
-                  const qty = hire[id] ?? 1;
+                  const qty = Math.min(Math.max(1, pool), hire[id] ?? 1);
+                  // B5: Preis, Grenze und Sperrgrund kommen aus der Engine-Vorschau (Vorschau = Ergebnis).
+                  const pv = recruitPreview(state, id, qty);
+                  const allCount = Math.min(pool, pv?.maxAffordableCount ?? 0);
+                  const pvAll = allCount > 0 ? recruitPreview(state, id, allCount) : null;
+                  const blockedDe = !open
+                    ? `Braucht: ${house?.name ?? "Gebäude"}`
+                    : !pv
+                      ? "Der Held muss neben der Stadt stehen."
+                      : pv.allowed ? null : pv.reasonDe;
                   return (
                     <div
                       key={id}
@@ -617,25 +631,28 @@ export default function Stronghold3D({
                           >
                             +
                           </button>
-                          {pool > 1 && (
+                        </div>
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            data-testid={"hire-" + id}
+                            className="border border-amber-400/70 bg-amber-500/20 px-2.5 py-1 text-[12px] font-semibold text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
+                            disabled={!!blockedDe}
+                            onClick={() => onDispatch({ type: "hire", id, count: qty })}
+                          >
+                            Heuern · {costDe(pv?.totalCost ?? u.cost)}
+                          </button>
+                          {allCount > 1 && pvAll?.allowed && open && (
                             <button
-                              className="border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-300"
-                              onClick={() => setHire((h) => ({ ...h, [id]: pool }))}
+                              data-testid={"hire-all-" + id}
+                              className="border border-amber-400/70 bg-amber-500/35 px-2.5 py-1 text-[12px] font-semibold text-amber-50 hover:bg-amber-500/50"
+                              onClick={() => onDispatch({ type: "hire", id, count: allCount })}
                             >
-                              Max
+                              {allCount === pool ? "Alle" : "Bezahlbar"} {allCount} · {costDe(pvAll.totalCost)}
                             </button>
                           )}
                         </div>
-                        <button
-                          className="border border-amber-400/70 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
-                          disabled={!open || pool <= 0}
-                          onClick={() => {
-                            onDispatch({ type: "hire", id, count: qty });
-                          }}
-                        >
-                          Heuern ({(u.cost.gold ?? 0) * qty}G)
-                        </button>
                       </div>
+                      {blockedDe && <p className="mt-1.5 text-[12px] text-amber-200/90">{blockedDe}</p>}
                     </div>
                   );
                 })}
