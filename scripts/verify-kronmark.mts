@@ -16203,6 +16203,31 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   );
 }
 
+// VER Solo-Niederlage-UI: HUD-Countdown, Niederlage-Endscreen, Klick auf besetzte eigene Festung zieht hin statt zu oeffnen.
+{
+  const hud = readFileSync(join(process.cwd(), "src/components/OverworldHud.tsx"), "utf8");
+  const km = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const hudOk = hud.includes('data-testid="solo-recapture-countdown"') && hud.includes("state.solo && !state.coop && state.winner == null && !!state.coopCapitalCountdown?.daysLeft") && hud.includes('daysLeft === 1 ? "Tag" : "Tage"');
+  const endOk = km.includes('data-testid="solo-defeat-title"') && km.includes("Deine Festung ist gefallen. Fürst Calder herrscht über die Mark.") && km.includes("state.solo && !state.coop && state.winner !== 0 && state.coopCapitalCountdown?.daysLeft === 0");
+  const clickAt = km.indexOf("clickedOwnTown.lordHold && cur.solo && !cur.coop");
+  const townAt2 = km.indexOf('dispatch({ type: "town", townId: clickedOwnTown.id });');
+  const clickOk = clickAt > 0 && clickAt < townAt2 && km.includes('dispatch({ type: "move", x: gx, y: gy });', clickAt);
+  const chronOk = km.includes('state.winner === 0 ? "victory" : "defeat"');
+  // Engine: Hinziehen von nebenan befreit die besetzte eigene Festung und beendet den Countdown.
+  const g = startGame(newGame(3, "off", 36, "kronmark", { gameMode: "solo" }));
+  g.day = 20; g.monsters = []; g.sites = []; g.seen[0].fill(true);
+  const tw = g.towns[0];
+  const spot = ([[0, 1], [1, 0], [-1, 0], [0, -1]] as const).map(([dx, dy]) => ({ x: tw.x + dx, y: tw.y + dy }))
+    .find((q) => { const t = g.terrain[q.y * g.w + q.x]; return t !== "water" && t !== "mountain"; })!;
+  g.players[0].hero.x = spot.x; g.players[0].hero.y = spot.y; g.players[0].hero.mp = 20;
+  tw.lordHold = true;
+  g.coopCapitalCountdown = { playerId: 0, townId: tw.id, daysLeft: 5 };
+  const freed = tryMove(g, tw.x, tw.y);
+  const engineOk = !freed.towns[0].lordHold && !freed.coopCapitalCountdown && freed.mode !== "town";
+  check("VER Solo-Niederlage-UI: Countdown im HUD, Niederlage-Endscreen, Chronik Niederlage, Klick auf besetzte Festung zieht hin",
+    hudOk && endOk && clickOk && chronOk && engineOk, JSON.stringify({ hudOk, endOk, clickOk, chronOk, engineOk }));
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

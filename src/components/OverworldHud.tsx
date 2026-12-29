@@ -122,6 +122,15 @@ export const OverworldHud = memo(function OverworldHud({
 
   return (
     <div data-overworld-hud="aaa" className="pointer-events-none fixed inset-0 z-30 select-none">
+      {state.solo && !state.coop && state.winner == null && !!state.coopCapitalCountdown?.daysLeft && (
+        <div
+          data-testid="solo-recapture-countdown"
+          role="status"
+          className="absolute left-1/2 top-14 -translate-x-1/2 rounded border border-red-400/70 bg-ink/85 px-3 py-1 text-center text-[13px] font-semibold text-red-200 shadow"
+        >
+          Erobere deine Festung zurück: noch {state.coopCapitalCountdown.daysLeft} {state.coopCapitalCountdown.daysLeft === 1 ? "Tag" : "Tage"}
+        </div>
+      )}
       {/* ANCHOR 1: Slim 44px Top Bar */}
       <header
         data-hud-anchor="top"

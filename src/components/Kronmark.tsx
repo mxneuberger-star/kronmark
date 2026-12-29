@@ -1648,6 +1648,18 @@ export function Kronmark() {
                   if (cur.mode !== "map") return;
                   const hero = cur.players[cur.turn].hero;
                   const clickedOwnTown = cur.towns.find((t) => t.owner === cur.turn && t.x === gx && t.y === gy);
+                  // Solo: besetzte eigene Festung (lordHold) wird per Hinziehen befreit, nicht geoeffnet.
+                  if (clickedOwnTown && clickedOwnTown.lordHold && cur.solo && !cur.coop) {
+                    if (hero.x !== gx || hero.y !== gy) {
+                      sfx("step");
+                      dispatch({ type: "move", x: gx, y: gy });
+                    } else {
+                      setReachToast("Besetzt: Verlasse die Festung und zieh erneut hinein, um sie zu befreien.");
+                      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
+                      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                    }
+                    return;
+                  }
                   if (clickedOwnTown) {
                     dispatch({ type: "town", townId: clickedOwnTown.id });
                     return;
@@ -2931,8 +2943,17 @@ export function Kronmark() {
                   </>
                 ) : (
                   <>
-                    <h2 className="font-display text-3xl text-gold">Die Mark gehört {state.players[state.winner].name}</h2>
-                    <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
+                    {state.solo && !state.coop && state.winner !== 0 && state.coopCapitalCountdown?.daysLeft === 0 ? (
+                      <>
+                        <h2 data-testid="solo-defeat-title" className="font-display text-3xl text-red-400">Die Mark ist gefallen</h2>
+                        <p className="mt-2 text-muted">Deine Festung ist gefallen. Fürst Calder herrscht über die Mark.</p>
+                      </>
+                    ) : (
+                      <>
+                        <h2 className="font-display text-3xl text-gold">Die Mark gehört {state.players[state.winner].name}</h2>
+                        <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
+                      </>
+                    )}
                     <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize })}>
                       Neuer Feldzug
                     </button>
