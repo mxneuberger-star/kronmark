@@ -14907,6 +14907,30 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+{
+  const kmL2 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const startL2 = /setCanLoad\(loadNewestSave\(window\.localStorage\)\.ok\)/.test(kmL2);
+  const afterSaveL2 = /autoSaveFailedRef\.current = false;\s*\/\/ LOK-2:[^\n]*\n\s*setCanLoad\(true\);/.test(kmL2);
+  // Engine-Beleg: beschaedigter Hauptstand + gueltiger Autosave -> loadNewestSave ok, loadGame null
+  const memL2 = new Map<string, string>();
+  (globalThis as unknown as { localStorage: unknown }).localStorage = {
+    getItem: (k: string) => memL2.get(k) ?? null,
+    setItem: (k: string, v: string) => { memL2.set(k, v); },
+    removeItem: (k: string) => { memL2.delete(k); },
+  };
+  const gL2 = endTurn(startGame(newGame(31, "foe", 24, "kronmark", { gameMode: "solo" })));
+  saveAutosaveRotated(globalThis.localStorage as never, gL2, 1000);
+  saveGame(gL2);
+  memL2.set("kronmark-v2", "{kaputt");
+  const newestL2 = loadNewestSave(globalThis.localStorage as never).ok;
+  const mainL2 = loadGame() === null;
+  check(
+    "VER-LOK-2 Fortsetzen in der ersten Sitzung: Start prueft loadNewestSave statt loadGame; erfolgreiches automatisches Speichern setzt canLoad; beschaedigter Hauptstand mit gueltigem Autosave gilt als fortsetzbar",
+    startL2 && afterSaveL2 && newestL2 && mainL2,
+    JSON.stringify({ startL2, afterSaveL2, newestL2, mainL2 }),
+  );
+}
+
 // ── VER-1: Kampagnen-Modal blockiert Tag 1 nicht mehr ──
 {
   let ok96 = false;

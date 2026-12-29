@@ -1088,7 +1088,8 @@ export function Kronmark() {
   reachRef.current = reachSet;
 
   useEffect(() => {
-    setCanLoad(!!loadGame());
+    // LOK-2: Fortsetzen nutzt den neuesten gueltigen Stand (auch Autosave, wenn der Hauptstand beschaedigt ist).
+    try { setCanLoad(loadNewestSave(window.localStorage).ok); } catch { setCanLoad(!!loadGame()); }
     try {
       const raw = localStorage.getItem("kronmark-ui");
       if (!raw) return;
@@ -1291,6 +1292,8 @@ export function Kronmark() {
       autoSaveFailedRef.current = true;
     } else {
       autoSaveFailedRef.current = false;
+      // LOK-2: Nach dem ersten Speichern in dieser Sitzung ist Fortsetzen verfuegbar.
+      setCanLoad(true);
     }
   }, [state]);
 
