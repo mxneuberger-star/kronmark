@@ -12125,7 +12125,9 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       : [];
     if (h.maxMana > 0 && h.spells.length > 0) {
       if (!h.spells.includes("ward")) h.spells = [...h.spells, "ward"];
-      if (!h.spells.includes("shatter")) h.spells = [...h.spells, "shatter"];
+      // Pass 5c: nur Alt-Zauberbuecher vor den Tag-1-Startzaubern nachruesten.
+      const book = h.spells;
+      if (!book.includes("shatter") && HERO_BASE_START_SPELLS.some((s, i) => book[i] !== s)) h.spells = [...book, "shatter"];
     }
     if (p.research) {
       if (!Array.isArray(p.research.completed)) p.research.completed = [];

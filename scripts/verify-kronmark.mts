@@ -6294,6 +6294,26 @@ function totalHp(u: Combatant) {
   );
 }
 
+{
+  const books: string[] = [];
+  let same = 0;
+  const origins = Object.keys(HERO_ORIGINS) as Array<keyof typeof HERO_ORIGINS>;
+  for (const faction of PLAYABLE_FACTION_IDS) {
+    for (const origin of origins) {
+      const g = startGame(newGame(7, "foe", 36, "kronmark", { faction, origin, gameMode: "solo" }));
+      const raw = serializeSave(g);
+      const back = [deserializeSave(raw), importSaveJson(raw)];
+      const ok = back.every((b) => !!b && b.players.every((p, i) => p.hero.spells.join(",") === g.players[i].hero.spells.join(",")));
+      if (ok) same++; else books.push(faction + "/" + origin + ":" + back[0]?.players[0].hero.spells.join(","));
+    }
+  }
+  check(
+    "NAS Ruestungsbruch: aktuelle Spielstaende behalten beim Laden ihr Zauberbuch (16 Fraktion×Herkunft)",
+    same === 16,
+    books.join(";"),
+  );
+}
+
 // ── Taktische 9×5-Kampf-KI: aiEvaluateTarget, Rückstoß-/Gefahren-Bewertung & Erreichbarkeit ──
 {
   const mkGrid = () =>
