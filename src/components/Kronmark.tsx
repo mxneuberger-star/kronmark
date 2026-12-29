@@ -263,6 +263,7 @@ import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
 import { CampaignModal } from "@/components/CampaignModal";
 import { CAMPAIGN_DAY1_HINT, shouldAutoOpenCampaign } from "@/components/campaignAutoOpen";
+import { currentInputContext, gameOwnsKey, guardWindowFocus, isEditable } from "@/game/inputContext";
 import { CombatSummaryModal } from "@/components/CombatSummaryModal";
 const Stronghold3D = lazy(() => import("@/components/Stronghold3D"));
 
@@ -829,7 +830,7 @@ export function Kronmark() {
   }, [mapLens]);
   useEffect(() => {
     const onLensKey = (e: KeyboardEvent) => {
-      if (stateRef.current.mode !== "map") return;
+      if (stateRef.current.mode !== "map" || !gameOwnsKey(e, currentInputContext())) return;
       if (e.key === "F1") { e.preventDefault(); setMapLensState("normal"); }
       else if (e.key === "F2") { e.preventDefault(); setMapLensState("trade"); }
       else if (e.key === "F3") { e.preventDefault(); setMapLensState("order"); }
@@ -1405,27 +1406,38 @@ export function Kronmark() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Entscheidungs-Overlays (Krise / Karten-Event) sind modal: Karten-Hotkeys (Enter = Tagesende, Pfeile, Tab) blockieren, 1–3 wählt die Krisen-Option
+      // 1–3 wählt die Krisen-Option
       const stK = stateRef.current;
-      if (stK.mode === "map" && stK.winner == null && (stK.activeCrisisEvent || stK.activeMapEvent)) {
-        const tagK = document.activeElement?.tagName;
-        if (tagK !== "INPUT" && tagK !== "TEXTAREA") {
-          const pick = e.key === "1" ? 0 : e.key === "2" ? 1 : e.key === "3" ? 2 : -1;
-          if (pick >= 0 && stK.activeCrisisEvent && !e.repeat) {
-            e.preventDefault();
-            const pvK = crisisEventPreview(stK, pick);
-            if (pvK && pvK.allowed) {
-              sfx(pick === 0 ? "warhorn" : "altar");
-              dispatch({ type: "resolveCrisisEvent", choice: pick });
-            }
-            return;
+      if (stK.mode === "map" && stK.winner == null && stK.activeCrisisEvent && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const pick = e.key === "1" ? 0 : e.key === "2" ? 1 : e.key === "3" ? 2 : -1;
+        if (pick >= 0 && !isEditable(document.activeElement as HTMLElement | null)) {
+          e.preventDefault();
+          const pvK = crisisEventPreview(stK, pick);
+          if (pvK && pvK.allowed) {
+            sfx(pick === 0 ? "warhorn" : "altar");
+            dispatch({ type: "resolveCrisisEvent", choice: pick });
           }
-          if (e.key === "Enter" || e.key === " " || e.key === "Tab" || e.key.startsWith("Arrow")) {
-            e.preventDefault();
-            return;
-          }
+          return;
         }
       }
+      // Paket B1/B2: Eine Taste gehört dem Textfeld, dem offenen Fenster oder der Karte, nie mehreren zugleich.
+      const mEnter = modalStackRef.current;
+      const summaryOpen = stK.mode === "map" && !!stK.lastCombatSummary;
+      // Diese Fenster verlangen eine Entscheidung: kein Wechsel in ein anderes Fenster per Buchstabentaste.
+      const blocking =
+        showMainMenuRef.current || mEnter.introOpen || mEnter.prologueOpen || summaryOpen ||
+        (stK.mode !== "handoff" &&
+          (!!stK.activeCrisisEvent || !!stK.activeMapEvent || !!stK.event || stK.offer === stK.turn || !!stK.activeMerchantId));
+      const panelOpen =
+        mEnter.showSet || mEnter.showTechTree || mEnter.showCouncil || mEnter.showEco || mEnter.showReliquary || mEnter.showHeroSheet || mEnter.showWorldIntel || mEnter.showCampaign;
+      const ctx = currentInputContext(blocking || panelOpen);
+      if (ctx !== "welt") guardWindowFocus(e);
+      // Ein nach Mausklick noch fokussierter Knopf darf auf der Karte nicht zusätzlich zum Tagesende auslösen.
+      else if (e.key === "Enter" && stK.mode === "map") e.preventDefault();
+      if (!gameOwnsKey(e, ctx)) return;
+      if (blocking && e.key !== "Escape") return;
+      // Enter/Esc der Kampfauswertung behandelt CombatSummaryModal selbst.
+      if (e.key === "Escape" && summaryOpen && !showMainMenuRef.current) return;
       if (e.key === "Escape") {
         const m = modalStackRef.current;
         if (m.introOpen) {
@@ -1463,51 +1475,71 @@ export function Kronmark() {
         setShowMainMenu((v) => !v);
         return;
       }
-      if ((e.key === "y" || e.key === "Y") && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "y" || e.key === "Y") {
         setYieldLens((v) => !v);
       }
-      if ((e.key === "m" || e.key === "M") && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "m" || e.key === "M") {
         setMenu((v) => !v);
       }
-      if ((e.key === "c" || e.key === "C") && document.activeElement?.tagName !== "INPUT") {
-        if (stateRef.current.mode === "map" || stateRef.current.mode === "town") setShowCouncil((v) => !v);
+      if (e.key === "c" || e.key === "C") {
+        if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
+          setShowCouncil((v) => !v);
+          setShowEco(false);
+          setShowReliquary(false);
+          setShowHeroSheet(false);
+          setShowWorldIntel(false);
+          setShowTechTree(false);
+          setShowCampaign(false);
+        }
       }
-      if ((e.key === "w" || e.key === "W") && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "w" || e.key === "W") {
         // M5: W ist Reichsverwaltung — Kamera nicht gleichzeitig schwenken.
         e.preventDefault();
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
           setShowEco((v) => !v);
+          setShowHeroSheet(false);
+          setShowWorldIntel(false);
           setShowTechTree(false);
+          setShowCouncil(false);
+          setShowCampaign(false);
           setShowReliquary(false);
         }
       }
-      if ((e.key === "h" || e.key === "H") && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "h" || e.key === "H") {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
           setHeroSheetTab("tree");
           setShowHeroSheet((v) => !v);
           setShowTechTree(false);
+          setShowCouncil(false);
+          setShowCampaign(false);
           setShowEco(false);
           setShowReliquary(false);
           setShowWorldIntel(false);
         }
       }
-      if ((e.key === "e" || e.key === "E") && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "e" || e.key === "E") {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
           setShowReliquary((v) => !v);
+          setShowHeroSheet(false);
           setShowTechTree(false);
+          setShowCouncil(false);
+          setShowCampaign(false);
           setShowEco(false);
           setShowWorldIntel(false);
         }
       }
-      if ((e.key === "d" || e.key === "D") && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "d" || e.key === "D") {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
           setShowWorldIntel((v) => !v);
+          setShowHeroSheet(false);
           setShowTechTree(false);
+          setShowCouncil(false);
+          setShowCampaign(false);
           setShowEco(false);
           setShowReliquary(false);
         }
       }
-      if ((e.key === "t" || e.key === "T") && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "t" || e.key === "T") {
         const own = stateRef.current.towns.find((t) => t.owner === stateRef.current.turn);
         const el = wrapRef.current;
         if (own && el) {
@@ -1515,26 +1547,22 @@ export function Kronmark() {
           focus3dTile(own.x, own.y);
         }
       }
-      if ((e.key === "+" || e.key === "=") && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "+" || e.key === "=") {
         const next = Math.min(1.75, Math.round((zoomRef.current + 0.1) * 100) / 100);
         zoomRef.current = next;
         setZoom(next);
         
       }
-      if (e.key === "-" && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "-") {
         const next = Math.max(0.35, Math.round((zoomRef.current - 0.1) * 100) / 100);
         zoomRef.current = next;
         setZoom(next);
         
       }
-      if (e.key === "0" && document.activeElement?.tagName !== "INPUT") {
+      if (e.key === "0") {
         zoomRef.current = 1;
         setZoom(1);
         
-      }
-      if (e.key === "F1") {
-        e.preventDefault();
-        dispatch({ type: "debug" });
       }
       if (e.key === "Home") {
         lookRef.current = false;
@@ -1545,47 +1573,28 @@ export function Kronmark() {
         focus3dTile(h.x, h.y);
       }
 
-      if (document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
-        if ((e.key === " " || e.key === "Enter") && stateRef.current.mode === "handoff") {
-          e.preventDefault();
-          dispatch({ type: "seat" });
-          return;
-        }
-        if (e.key === "Tab" && stateRef.current.mode === "map") {
-          e.preventDefault();
-          const el = wrapRef.current;
-          if (el) {
-            const r = el.getBoundingClientRect();
-            const st = stateRef.current;
-            const ownTown = st.towns.find((t) => t.owner === st.turn);
-            const focusTown = tabFocusRef.current === "hero" && ownTown;
-            tabFocusRef.current = focusTown ? "town" : "hero";
-            if (focusTown && ownTown) focus3dTile(ownTown.x, ownTown.y); else focus3dTile(st.players[st.turn].hero.x, st.players[st.turn].hero.y); 
-          }
-          return;
-        }
-        if (e.key === "1") setFastAnim(false);
-        if (e.key === "2") setFastAnim(true);
+      if ((e.key === " " || e.key === "Enter") && stateRef.current.mode === "handoff") {
+        e.preventDefault();
+        dispatch({ type: "seat" });
+        return;
       }
+      if (e.key === "Tab" && stateRef.current.mode === "map") {
+        e.preventDefault();
+        const el = wrapRef.current;
+        if (el) {
+          const r = el.getBoundingClientRect();
+          const st = stateRef.current;
+          const ownTown = st.towns.find((t) => t.owner === st.turn);
+          const focusTown = tabFocusRef.current === "hero" && ownTown;
+          tabFocusRef.current = focusTown ? "town" : "hero";
+          if (focusTown && ownTown) focus3dTile(ownTown.x, ownTown.y); else focus3dTile(st.players[st.turn].hero.x, st.players[st.turn].hero.y); 
+        }
+        return;
+      }
+      if (e.key === "1") setFastAnim(false);
+      if (e.key === "2") setFastAnim(true);
       if (e.key === "Enter" && stateRef.current.mode === "map") {
-        const mEnter = modalStackRef.current;
-        const modalOpen =
-          showMainMenuRef.current ||
-          mEnter.introOpen ||
-          mEnter.prologueOpen ||
-          mEnter.showSet ||
-          mEnter.showTechTree ||
-          mEnter.showCouncil ||
-          mEnter.showEco ||
-          mEnter.showReliquary ||
-          mEnter.showHeroSheet ||
-          mEnter.showWorldIntel ||
-          mEnter.showCampaign ||
-          !!stateRef.current.activeCrisisEvent ||
-          !!stateRef.current.activeMapEvent ||
-          !!stateRef.current.event ||
-          !!stateRef.current.offer;
-        if (!modalOpen) dispatch({ type: "end" });
+        dispatch({ type: "end" });
       }
       const dir =
         e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : e.key === "ArrowDown" ? [0, 1] : null;
@@ -1758,7 +1767,7 @@ export function Kronmark() {
           </>
         ) : null}
         {state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
+          <div role="dialog" aria-modal="true" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
             <div className="frame w-full max-w-md p-6">
               <p className="text-xs tracking-[0.18em] text-gold uppercase">Stufe {player.hero.level}</p>
               <h2 className="mt-2 font-display text-3xl">{player.hero.name}</h2>
@@ -1779,7 +1788,7 @@ export function Kronmark() {
           </div>
         )}
         {state.event && state.mode !== "combat" && state.mode !== "handoff" && state.mode !== "title" && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
+          <div role="dialog" aria-modal="true" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
             <div className="frame w-full max-w-md p-6">
               {(() => {
                 const site = state.sites.find((s) => s.id === state.event);
@@ -1879,6 +1888,8 @@ export function Kronmark() {
           };
           return (
             <div
+              role="dialog"
+              aria-modal="true"
               className="fixed inset-0 z-[120] flex flex-col justify-between overflow-hidden bg-black p-6 sm:p-10"
               onClick={nextScene}
             >
@@ -2200,7 +2211,7 @@ export function Kronmark() {
           const partnerRs = isCoop(state) ? getResearchState(state, state.turn === 0 ? 1 : 0) : null;
           const branches: TechBranch[] = ["economy", "warfare", "elemental"];
           return (
-            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3">
+            <div role="dialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3">
               <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
                   <div>
@@ -2306,7 +2317,7 @@ export function Kronmark() {
           );
         })()}
         {showCouncil && (state.mode === "map" || state.mode === "town") && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 p-4">
+          <div role="dialog" aria-modal="true" className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 p-4">
             <div className="frame max-h-[90vh] w-full max-w-3xl overflow-auto p-5">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -2378,6 +2389,8 @@ export function Kronmark() {
         {showMainMenu && (
           <div
             data-testid="kronmark-main-menu"
+            role="dialog"
+            aria-modal="true"
             className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/85 p-4"
             onClick={() => setShowMainMenu(false)}
           >
@@ -3104,7 +3117,7 @@ export function Kronmark() {
           );
         })()}
         {state.activeMapEvent && MAP_EVENTS[state.activeMapEvent] && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
+          <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
             <div className="frame w-full max-w-lg p-5">
               <p className="text-xs uppercase tracking-[0.2em] text-gold">Ereignis unterwegs</p>
               <h2 className="mt-1 font-display text-2xl text-parchment">
@@ -3134,7 +3147,7 @@ export function Kronmark() {
           const merch = state.merchants?.find((m) => m.id === state.activeMerchantId);
           if (!merch) return null;
           return (
-            <div className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
+            <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
               <div className="frame max-h-full w-full max-w-xl overflow-auto p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">

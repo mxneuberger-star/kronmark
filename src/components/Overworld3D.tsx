@@ -1,3 +1,4 @@
+import { currentInputContext, gameOwnsKey } from "@/game/inputContext";
 import { memo, useEffect, useRef } from "react";
 import {
   cameraOn,
@@ -380,7 +381,7 @@ const Overworld3D = memo(function Overworld3D({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
+      if (!gameOwnsKey(e, currentInputContext())) return;
       const k = e.key.toLowerCase();
       // M5: W öffnet die Reichsverwaltung, D die Weltlage — beide schwenken die Kamera nicht mehr.
       if (k === "a" || k === "s" || k.startsWith("arrow")) {

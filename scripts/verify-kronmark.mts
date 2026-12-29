@@ -1,3 +1,4 @@
+import { gameOwnsKey, nextFocusIndex, resolveInputContext } from "../src/game/inputContext";
 import {
   newGame,
   takeSeat,
@@ -16226,6 +16227,34 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   const engineOk = !freed.towns[0].lordHold && !freed.coopCapitalCountdown && freed.mode !== "town";
   check("VER Solo-Niederlage-UI: Countdown im HUD, Niederlage-Endscreen, Chronik Niederlage, Klick auf besetzte Festung zieht hin",
     hudOk && endOk && clickOk && chronOk && engineOk, JSON.stringify({ hudOk, endOk, clickOk, chronOk, engineOk }));
+}
+
+// Paket B1/B2: zentrale Eingabe-Kontextprüfung (Textfeld, Fenster, Karte).
+{
+  const INPUT = { tagName: "INPUT" };
+  const BUTTON = { tagName: "BUTTON" };
+  const ctxOk =
+    resolveInputContext(INPUT, true) === "eingabe" && resolveInputContext({ tagName: "SELECT" }, false) === "eingabe" &&
+    resolveInputContext({ tagName: "DIV", isContentEditable: true }, false) === "eingabe" &&
+    resolveInputContext(BUTTON, true) === "fenster" && resolveInputContext(BUTTON, false) === "welt" && resolveInputContext(null, false) === "welt";
+  const worldKeys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", " ", "Tab", "F1", "t", "Home", "1", "+"];
+  const worldOk = worldKeys.every((key) => gameOwnsKey({ key }, "welt") && !gameOwnsKey({ key }, "fenster") && !gameOwnsKey({ key }, "eingabe"));
+  const closeOk = gameOwnsKey({ key: "Escape" }, "fenster") && gameOwnsKey({ key: "Escape" }, "eingabe") && gameOwnsKey({ key: "H" }, "fenster") && !gameOwnsKey({ key: "h" }, "eingabe");
+  const modOk = !gameOwnsKey({ key: "c", ctrlKey: true }, "welt") && !gameOwnsKey({ key: "w", metaKey: true }, "welt") && !gameOwnsKey({ key: "ArrowLeft", altKey: true }, "welt");
+  const repeatOk = !gameOwnsKey({ key: "Enter", repeat: true }, "welt") && !gameOwnsKey({ key: "h", repeat: true }, "welt") && gameOwnsKey({ key: "ArrowLeft", repeat: true }, "welt");
+  const focusOk = nextFocusIndex(-1, 3, false) === 0 && nextFocusIndex(-1, 3, true) === 2 && nextFocusIndex(2, 3, false) === 0 && nextFocusIndex(0, 3, true) === 2 && nextFocusIndex(0, 0, false) === -1;
+  check("B1 Eingabe-Kontext: jede Taste gehört genau Textfeld, Fenster oder Karte; Strg/Alt/Meta und Tastenwiederholung geschützt",
+    ctxOk && worldOk && closeOk && modOk && repeatOk && focusOk, JSON.stringify({ ctxOk, worldOk, closeOk, modOk, repeatOk, focusOk }));
+
+  // Jedes bildschirmfüllende Fenster muss als aria-modal markiert sein, sonst greift die Prüfung dort nicht.
+  const readUi = (f: string) => readFileSync(join(process.cwd(), "src/components", f), "utf8");
+  const missing = ["Kronmark.tsx", "CampaignModal.tsx", "CombatSummaryModal.tsx", "HeroSheetModal.tsx", "RealmModal.tsx", "ReliquaryModal.tsx", "WorldIntelModal.tsx"]
+    .flatMap((f) => [...readUi(f).matchAll(/<div\b(?:[^<>]|=>)*?\binset-0 z-(?:\[(?:60|115|120)\]|20|40|50)(?:[^<>]|=>)*>/g)]
+      .filter((m) => !m[0].includes('aria-modal="true"')).map((m) => f + ": " + m[0].slice(0, 90)));
+  const kmCtx = readUi("Kronmark.tsx");
+  const wired = kmCtx.includes("if (!gameOwnsKey(e, ctx)) return;") && kmCtx.includes("guardWindowFocus(e)") && !kmCtx.includes('dispatch({ type: "debug" })')
+    && readUi("Overworld3D.tsx").includes("if (!gameOwnsKey(e, currentInputContext())) return;");
+  check("B2 Fenster: alle Dialoge als aria-modal markiert, Tastatur-Handler verdrahtet, F1 ohne Entwicklermodus", missing.length === 0 && wired, JSON.stringify({ missing, wired }));
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

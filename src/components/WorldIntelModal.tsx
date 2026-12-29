@@ -67,6 +67,8 @@ export const WorldIntelModal = memo(function WorldIntelModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-3"
       onClick={onClose}
     >

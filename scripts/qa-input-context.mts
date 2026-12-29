@@ -1,0 +1,157 @@
+// Paket B1/B2: echter Browser-Test der Tastatursteuerung gegen den Pages-Build (dist-pages).
+// Aufruf: npx vite build --config vite.pages.config.ts && npx tsx scripts/qa-input-context.mts [Screenshot-Ordner]
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import { chromium, type Page } from "playwright";
+import { deserializeSave, newGame, serializeSave, startGame, type CombatSummary, type Game } from "../src/game/engine";
+
+const DIST = join(process.cwd(), "dist-pages");
+const SHOTS = process.argv[2] ?? "";
+const TYPES: Record<string, string> = {
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".bin": "application/octet-stream", ".glb": "model/gltf-binary",
+};
+const server = createServer((req, res) => {
+  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^\/kronmark\/?/, "/"));
+  const file = join(DIST, rel === "/" ? "pages.html" : rel);
+  if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+});
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+const addr = server.address();
+const base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/kronmark/`;
+
+function baseGame(): Game {
+  const g = startGame(newGame(3, "off", 36, "kronmark", { gameMode: "solo" }));
+  g.monsters = [];
+  g.sites = [];
+  g.seen[0].fill(true);
+  // Freies Feld abseits der Stadt, damit jede Pfeiltaste ein echter Marsch wäre.
+  const free = (x: number, y: number) => x > 0 && y > 0 && x < g.w - 1 && y < g.h - 1 && !["water", "mountain"].includes(g.terrain[y * g.w + x])
+    && !g.towns.some((t) => Math.abs(t.x - x) + Math.abs(t.y - y) < 4) && !g.mines.some((m) => Math.abs(m.x - x) + Math.abs(m.y - y) < 3);
+  const h = g.players[0].hero;
+  const spots = g.terrain.map((_, i) => ({ x: i % g.w, y: Math.floor(i / g.w) }))
+    .filter((q) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => free(q.x + dx, q.y + dy)))
+    .sort((a, b) => Math.abs(a.x - h.x) + Math.abs(a.y - h.y) - Math.abs(b.x - h.x) - Math.abs(b.y - h.y));
+  h.x = spots[0].x;
+  h.y = spots[0].y;
+  if (g.campaign) g.campaign.pendingAct = null;
+  return g;
+}
+const summary: CombatSummary = {
+  battleId: "qa", victor: "player", enemyName: "Wegelagerer", playerLosses: [], enemyLosses: [],
+  xpGained: 10, leveledUp: false, loot: { gold: 100 }, turnCount: 2,
+};
+
+let passed = 0;
+let failed = 0;
+function check(name: string, ok: boolean, detail = "") {
+  if (ok) passed++; else failed++;
+  console.log(`${ok ? "PASS" : "FAIL"}: ${name}${ok ? "" : " " + detail}`);
+}
+
+const executablePath = process.env.KM_CHROME ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const browser = await chromium.launch({ executablePath, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+const read = async (p: Page) => {
+  await p.waitForTimeout(250);
+  const raw = await p.evaluate(() => localStorage.getItem("kronmark-v2"));
+  const g = deserializeSave(raw ?? "") as unknown as Game & { game?: Game };
+  const s = (g?.game ?? g) as Game;
+  const h = s.players[0].hero;
+  return { day: s.day, pos: `${h.x},${h.y}`, debug: s.debug, mode: s.mode };
+};
+
+for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+  const tag = `${viewport.width}x${viewport.height}`;
+  const errors: string[] = [];
+  const open = async (g: Game) => {
+    const page = await browser.newPage({ viewport });
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("response", (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+    await page.addInitScript((save) => {
+      if (sessionStorage.getItem("qa")) return;
+      sessionStorage.setItem("qa", "1");
+      localStorage.setItem("kronmark-v2", save);
+      localStorage.setItem("kronmark-intro-seen", "1");
+      localStorage.setItem("kronmark-gfx", "low");
+    }, serializeSave(g));
+    await page.goto(base);
+    await page.getByTestId("kronmark-continue-btn").click();
+    await page.getByTestId("hud-hero-sheet-btn").waitFor();
+    await page.waitForTimeout(700);
+    const skip = page.getByTestId("act1-prologue-skip");
+    if (await skip.isVisible().catch(() => false)) await skip.click();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    return page;
+  };
+  const sheet = (p: Page) => p.getByTestId("hero-sheet-modal");
+
+  const page = await open(baseGame());
+  const press = (k: string) => page.keyboard.press(k);
+  const start = await read(page);
+
+  await press("h");
+  await sheet(page).waitFor();
+  for (const k of ["ArrowRight", "ArrowRight", "ArrowDown"]) await press(k);
+  const afterArrows = await read(page);
+  check(`${tag} Heldenbogen offen: Pfeiltasten bewegen den Helden nicht`, afterArrows.pos === start.pos && afterArrows.mode === "map", JSON.stringify([start, afterArrows]));
+
+  const inside = async () => page.evaluate(() => !!document.querySelector('[data-testid="hero-sheet-modal"]')?.contains(document.activeElement));
+  let trapped = true;
+  for (let i = 0; i < 60; i++) { await press("Tab"); if (!(await inside())) { trapped = false; break; } }
+  await press("Shift+Tab");
+  check(`${tag} Heldenbogen offen: Tab und Umschalt+Tab bleiben im Fenster`, trapped && (await inside()));
+  if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `fokus-${tag}.png`) }); }
+  await press("h");
+  check(`${tag} H schließt den Heldenbogen wieder`, (await sheet(page).count()) === 0);
+
+  await press("Control+c");
+  await page.waitForTimeout(200);
+  check(`${tag} Strg+C öffnet nicht den Kronrat`, (await page.getByText("3×3-Kronrat ·").count()) === 0);
+  if (await page.getByText("3×3-Kronrat ·").count()) await press("c");
+
+  const dbg = (await read(page)).debug;
+  await press("F1");
+  check(`${tag} F1 schaltet keinen Entwicklermodus um`, (await read(page)).debug === dbg);
+
+  const day0 = (await read(page)).day;
+  await page.evaluate(() => {
+    for (let i = 0; i < 4; i++) window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true }));
+  });
+  check(`${tag} Gehaltene Enter-Taste beendet keine weiteren Tage`, (await read(page)).day === day0, String((await read(page)).day));
+
+  const before = await read(page);
+  let moved = false;
+  for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await press(k); if ((await read(page)).pos !== before.pos) { moved = true; break; } }
+  check(`${tag} Auf der Karte bewegen Pfeiltasten den Helden weiterhin`, moved);
+  // Knopf nach Mausklick noch fokussiert: Enter beendet genau den Tag und öffnet nicht erneut das Fenster.
+  await page.getByTestId("hud-hero-sheet-btn").click();
+  await sheet(page).waitFor();
+  await press("Escape");
+  const d1 = (await read(page)).day;
+  await press("Enter");
+  const d2 = (await read(page)).day;
+  check(`${tag} Enter nach geschlossenem Fenster: genau ein Tag, Fenster bleibt zu`, d2 === d1 + 1 && (await sheet(page).count()) === 0, JSON.stringify([d1, d2, await sheet(page).count()]));
+  await page.close();
+
+  const withSummary = baseGame();
+  withSummary.lastCombatSummary = summary;
+  const p2 = await open(withSummary);
+  const s0 = await read(p2);
+  await p2.keyboard.press("Enter");
+  const s1 = await read(p2);
+  check(`${tag} Kampfauswertung: Enter schließt nur die Auswertung, der Tag läuft weiter`, s1.day === s0.day, JSON.stringify([s0, s1]));
+  await p2.close();
+  const p3 = await open(withSummary);
+  await p3.keyboard.press("Escape");
+  await p3.waitForTimeout(250);
+  check(`${tag} Kampfauswertung: Esc öffnet nicht zusätzlich das Hauptmenü`, (await p3.getByTestId("kronmark-main-menu").count()) === 0);
+  await p3.close();
+  check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
+}
+await browser.close();
+server.close();
+console.log(`\nBrowser-Summary: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
