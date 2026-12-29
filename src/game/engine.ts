@@ -218,6 +218,7 @@ export const COOP_CALDER_MAX_STACK_GROWTH = 250;
 export const COOP_FLANKING_MAX_DIST = 3;
 export const COOP_FLANKING_MORALE_BONUS = 1;
 export const COOP_CAPITAL_RECAPTURE_DAYS = 3;
+const SOLO_RECAPTURE_DAYS = 7;
 export const PATH_DIAGNOSE_MAX_MP = 500;
 
 export type TileReachReason = "ok" | "low_mp" | "blocked" | "water" | "oob" | "same_tile";
@@ -2683,6 +2684,30 @@ function playerHoldsCapital(g: Game, playerId: 0 | 1): boolean {
 }
 
 export function syncCoopCapitalCountdown(g: Game, advanceDay: boolean): void {
+  if (g.solo && !g.coop && g.winner == null) {
+    const cd = g.coopCapitalCountdown;
+    if (playerHoldsCapital(g, 0)) {
+      if (cd) {
+        g.coopCapitalCountdown = null;
+        pushLog(g, "Festung zurückerobert! Der Rückeroberungs-Countdown ist abgewendet.");
+      }
+      return;
+    }
+    if (!advanceDay) return;
+    const left = cd ? Math.max(0, cd.daysLeft - 1) : SOLO_RECAPTURE_DAYS;
+    g.coopCapitalCountdown = { playerId: 0, townId: cd?.townId ?? (ownTown(g, 0) ?? g.towns[0]).id, daysLeft: left };
+    const line = left > 0
+      ? `Keine eigene Festung! Rückeroberung: noch ${left} ${left === 1 ? "Tag" : "Tage"}, sonst ist der Feldzug verloren.`
+      : "Niederlage! Die Frist zur Rückeroberung einer Festung ist abgelaufen.";
+    pushLog(g, line);
+    pushWorldTicker(g, { day: g.day, category: "calder", speaker: g.lord?.name ?? "Kronmark", text: line });
+    if (left === 0) {
+      g.winner = 1;
+      g.mode = "victory";
+      g.combat = null;
+    }
+    return;
+  }
   if (!g.coop || g.winner != null) return;
   const p0Held = playerHoldsCapital(g, 0);
   const p1Held = playerHoldsCapital(g, 1);
@@ -2763,6 +2788,7 @@ function checkWinner(g: Game) {
     }
     return;
   }
+  if (g.solo) syncCoopCapitalCountdown(g, false);
   const owners = new Set(g.towns.map((t) => t.owner));
   if (owners.size === 1) {
     g.winner = g.towns[0].owner;
@@ -10626,7 +10652,7 @@ export function endTurn(state: Game): Game {
     g.mode = "map";
     reveal(g, 0);
     settleQuests(g);
-    g.note = `Tag ${g.day} bricht an.`;
+    g.note = `Tag ${g.day} bricht an.` + (g.coopCapitalCountdown ? ` Rückeroberung: noch ${g.coopCapitalCountdown.daysLeft} Tage.` : "");
     if (engage && g.lord?.alive && !g.event && g.offer == null) {
       const dh = g.players[0].hero;
       beginCombat(g, "lord", g.lord.army, null, dh.x, dh.y, dh.x, dh.y);
@@ -12248,7 +12274,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       g.coopCapitalCountdown = {
         playerId: cc.playerId,
         townId: typeof cc.townId === "number" ? cc.townId : cc.playerId,
-        daysLeft: clamp0(cc.daysLeft, COOP_CAPITAL_RECAPTURE_DAYS),
+        daysLeft: clamp0(cc.daysLeft, g.solo ? SOLO_RECAPTURE_DAYS : COOP_CAPITAL_RECAPTURE_DAYS),
       };
     }
   }

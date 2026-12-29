@@ -5218,6 +5218,70 @@ function totalHp(u: Combatant) {
   );
 }
 
+{
+  const lostHome = (): Game => {
+    const g = startGame(newGame(3, "off", 36, "kronmark", { gameMode: "solo" }));
+    g.day = 20;
+    g.monsters = [];
+    g.sites = [];
+    g.seen[0].fill(true);
+    const tw = g.towns[0];
+    const spot = ([[0, 1], [1, 0], [-1, 0], [0, -1]] as const)
+      .map(([dx, dy]) => ({ x: tw.x + dx, y: tw.y + dy }))
+      .find((p) => { const t = g.terrain[p.y * g.w + p.x]; return t !== "water" && t !== "mountain"; })!;
+    g.players[0].hero.x = spot.x; g.players[0].hero.y = spot.y;
+    tw.lordHold = true;
+    return g;
+  };
+  const step = (g: Game) => { const n = endTurn(g); n.activeCrisisEvent = null; return n; };
+  let gL = step(lostHome());
+  const started = gL.coopCapitalCountdown?.daysLeft === 7 && gL.winner == null && gL.mode === "map" && /7 Tage/.test(gL.note ?? "") && (gL.chronicle ?? []).some((l) => l.includes("Rückeroberung"));
+  const loaded = deserializeSave(serializeSave(gL));
+  const loadOk = loaded?.coopCapitalCountdown?.daysLeft === 7;
+  const old = lostHome();
+  delete old.coopCapitalCountdown;
+  const oldLoaded = deserializeSave(serializeSave(old));
+  const oldOk = !!oldLoaded && !oldLoaded.coopCapitalCountdown && step(oldLoaded).coopCapitalCountdown?.daysLeft === 7;
+  const seq: number[] = [];
+  gL = loaded ?? gL;
+  for (let i = 0; i < 7; i++) {
+    const pv = endTurnPreview(gL);
+    gL = step(gL);
+    if (pv?.nextMode !== gL.mode) seq.push(-9);
+    seq.push(gL.coopCapitalCountdown?.daysLeft ?? -1);
+  }
+  const endLoaded = deserializeSave(serializeSave(gL));
+  check(
+    "NAS LOK4: ohne eigene Festung startet im Solo ein 7-Tage-Countdown, uebersteht Speichern/Laden und endet in der Niederlage",
+    started && loadOk && oldOk && seq.join(",") === "6,5,4,3,2,1,0" && gL.winner === 1 && gL.mode === "victory" && !gL.combat &&
+      endLoaded?.winner === 1 && endLoaded.mode === "victory",
+    `started=${started}, load=${loadOk}, old=${oldOk}, seq=${seq}, winner=${gL.winner}, mode=${gL.mode}`,
+  );
+
+  let gR = step(step(lostHome()));
+  const hadCd = gR.coopCapitalCountdown?.daysLeft === 6;
+  gR = tryMove(gR, gR.towns[0].x, gR.towns[0].y);
+  const cancelled = hadCd && !gR.towns[0].lordHold && !gR.coopCapitalCountdown && step(gR).winner == null;
+  // Keine eigene Festung mehr, aber eine zweite gegnerische: Eroberung beendet den Countdown.
+  const gN = lostHome();
+  gN.towns[0].lordHold = false;
+  gN.towns[0].owner = 1;
+  gN.towns.push({ ...structuredClone(gN.towns[1]), id: 2, name: "Drittfeste" });
+  gN.players[1].hero.x = gN.towns[1].x; gN.players[1].hero.y = gN.towns[1].y;
+  let gT = step(gN);
+  const noneCd = gT.coopCapitalCountdown?.daysLeft === 7;
+  gT = tryMove(gT, gT.towns[0].x, gT.towns[0].y);
+  let gH = startGame(newGame(3, "off", 36, "kronmark"));
+  if (gH.mode === "handoff") gH = takeSeat(gH);
+  gH.towns[0].lordHold = true; gH.towns[1].lordHold = true;
+  gH = endTurn(takeSeat(endTurn(gH)));
+  check(
+    "NAS LOK4: Rueckeroberung oder Eroberung bricht den Countdown ab; Hotseat bleibt ohne Countdown",
+    cancelled && noneCd && gT.towns[0].owner === 0 && !gT.coopCapitalCountdown && gT.winner == null && gH.mode === "handoff" && !gH.coopCapitalCountdown && gH.winner == null,
+    `cancel=${cancelled}, none=${noneCd}, owner=${gT.towns[0].owner}, hot=${gH.mode}`,
+  );
+}
+
 // ── NAS Batch 2 Ende ──
 
 // ── Pass 20: Phase 3 — Taktische Belagerungskämpfe (9×5) & 3-Akt-Kampagne ──
