@@ -261,6 +261,7 @@ import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
 import { CampaignModal } from "@/components/CampaignModal";
+import { CAMPAIGN_DAY1_HINT, shouldAutoOpenCampaign } from "@/components/campaignAutoOpen";
 import { CombatSummaryModal } from "@/components/CombatSummaryModal";
 const Stronghold3D = lazy(() => import("@/components/Stronghold3D"));
 
@@ -614,6 +615,7 @@ export function Kronmark() {
   const [showWorldIntel, setShowWorldIntel] = useState(false);
   const [showCampaign, setShowCampaign] = useState(false);
   const lastPromptedCampaignKeyRef = useRef<string | null>(null);
+  const campaignHintKeyRef = useRef<string | null>(null);
   const [relTab, setRelTab] = useState<"evo" | "forge">("evo");
   const [transTarget, setTransTarget] = useState<ArtId | "">("");
   const [transSac, setTransSac] = useState<ArtId | "">("");
@@ -1156,14 +1158,27 @@ export function Kronmark() {
     // GB-71: Solange der Tag-1-Prolog noch aussteht oder offen ist, bleibt die Kampagnen-Chronik zu.
     let prologuePending = false;
     try { prologuePending = state.day === 1 && !isAct1PrologueSeen(window.localStorage); } catch {}
-    if (introOpen || showMainMenu || prologueOpen || prologuePending || state.event || state.activeMapEvent || state.activeCrisisEvent || state.offer || state.lastCombatSummary) return;
+    const blocked = Boolean(introOpen || showMainMenu || prologueOpen || prologuePending || state.event || state.activeMapEvent || state.activeCrisisEvent || state.offer || state.lastCombatSummary ||
+      showSet || showTechTree || showCouncil || showEco || showReliquary || showHeroSheet || showWorldIntel);
+    if (blocked) return;
     const pendingAct = getCampaignState(state).pendingAct;
     if (pendingAct == null) return;
     const key = `${state.seed}:${pendingAct}`;
-    if (lastPromptedCampaignKeyRef.current === key) return;
+    // VER-1: Tag 1 nur nicht-blockierender Hinweis; automatisches Öffnen erst ab Tag 2.
+    if (state.day === 1) {
+      if (campaignHintKeyRef.current !== key) {
+        campaignHintKeyRef.current = key;
+        setReachToast(CAMPAIGN_DAY1_HINT);
+        if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
+        reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+      }
+      return;
+    }
+    if (!shouldAutoOpenCampaign({ day: state.day, pendingAct, blocked, lastKey: lastPromptedCampaignKeyRef.current, key })) return;
     lastPromptedCampaignKeyRef.current = key;
     setShowCampaign(true);
-  }, [state.mode, state.winner, state.seed, state.day, state.campaign?.pendingAct, state.event, state.activeMapEvent, state.activeCrisisEvent, state.offer, state.lastCombatSummary, introOpen, showMainMenu, prologueOpen]);
+  }, [state.mode, state.winner, state.seed, state.day, state.campaign?.pendingAct, state.event, state.activeMapEvent, state.activeCrisisEvent, state.offer, state.lastCombatSummary, introOpen, showMainMenu, prologueOpen,
+    showSet, showTechTree, showCouncil, showEco, showReliquary, showHeroSheet, showWorldIntel]);
 
   // Seltenes Easter-Egg („Die Stimme aus dem Äther“ — langer Cooldown: >= 20 Tage & >= 15 Min)
   const [aetherWhisper, setAetherWhisper] = useState<string | null>(null);

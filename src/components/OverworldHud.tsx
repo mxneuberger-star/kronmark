@@ -338,7 +338,8 @@ export const OverworldHud = memo(function OverworldHud({
               key={id}
               type="button"
               onClick={onClick}
-              className="relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[12px] font-medium text-parchment/90 transition hover:bg-white/8 hover:text-gold"
+              data-testid={id === "quest" && pendingAct != null ? "hud-campaign-pulse" : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[12px] font-medium text-parchment/90 transition hover:bg-white/8 hover:text-gold${id === "quest" && pendingAct != null ? " km-campaign-pulse" : ""}`}
             >
               {pendingAct != null ? (
                 <span

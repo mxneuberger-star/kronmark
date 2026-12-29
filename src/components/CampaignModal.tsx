@@ -51,6 +51,7 @@ export const CampaignModal = memo(function CampaignModal({
       onClick={onClose}
     >
       <div
+        data-testid="campaign-modal"
         className="frame max-h-[90vh] w-full max-w-3xl overflow-y-auto p-5"
         onClick={(e) => e.stopPropagation()}
       >

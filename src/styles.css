@@ -637,3 +637,24 @@
   .km-creator [data-testid="kronmark-start-btn"] { min-height: 2.6rem; }
   .km-creator .pt-2\.5 { padding-top: 0.4rem; }
 }
+
+/* VER-1: Kampagnen-Knopf pulsiert nur ueber opacity, bis der Akt gewaehlt ist */
+@keyframes kmCampaignPulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+.km-campaign-pulse::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid #fbbf24;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: kmCampaignPulse 1600ms ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-campaign-pulse::before {
+    animation: none !important;
+    opacity: 1;
+  }
+}
