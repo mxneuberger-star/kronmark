@@ -1,4 +1,10 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Paket B1/B2: Eingabe-Kontext (lokal, nicht veröffentlicht)
+- Jede Taste gehört genau einem Bereich: Textfeld, Fenster oder Karte (`src/game/inputContext.ts`).
+- Offenes Fenster: Pfeiltasten bewegen den Helden nicht mehr und öffnen keine Stadt im Hintergrund. Tab bleibt im Fenster.
+- Kampfauswertung: Enter schließt nur die Auswertung, Esc öffnet nicht zusätzlich das Hauptmenü.
+- Strg+C öffnet nicht mehr den Kronrat, gehaltenes Enter beendet nicht mehr mehrere Tage, F1 schaltet keinen Entwicklermodus mehr um.
+- Übersichtsfenster per Buchstabentaste: immer nur eines offen.
 ## 2026-12-28 — GB-91: Fern-Stadtbau, Nebelstreifen, deterministische km-texts.bin
 - **Fern-Stadtbau (`ebcf8b9`):** Eigene Stadt laesst sich oeffnen und bebauen, auch wenn der Held nicht daneben steht. Fremde Staedte bleiben gesperrt, Rekrutierung bleibt an Heldennaehe gebunden.
 - **Nebelstreifen (`9d5b743`):** Nach dem Heldenzug lag deckender schwarzer Nebel diagonal ueber erkundetem Boden. Ursache: Schleier-Ellipsen (Alpha 0.42) in `drawSeamlessFogPass` ueberlappten und summierten die Deckkraft; der Boost machte sie deckend. Der Schleier wird jetzt getrennt gezeichnet und erst danach mit 0.42 aufgelegt.
