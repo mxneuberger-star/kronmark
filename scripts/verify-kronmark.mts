@@ -6314,6 +6314,42 @@ function totalHp(u: Combatant) {
   );
 }
 
+{
+  const armyOf1 = (g: Game) => g.players[1].hero.army.map((s) => s.unitId + ":" + s.count).join(",");
+  const want = { relaxed: "pike:22,bow:10,rider:3", kronmark: "pike:28,bow:12,rider:4", iron: "pike:35,bow:15,rider:5" } as const;
+  const bad: string[] = [];
+  let rushWins = 0;
+  let rushes = 0;
+  for (const d of ["relaxed", "kronmark", "iron"] as const) {
+    for (const seed of [3, 11, 27]) {
+      const g = startGame(newGame(seed, "foe", 36, d, { gameMode: "solo", faction: "crown", origin: "warlord", classId: "commander", attrs: { might: 4, fortitude: 2, arcana: 0, knowledge: 1, command: 3 } }));
+      if (armyOf1(g) !== want[d]) bad.push(d + "=" + armyOf1(g));
+      const t = g.towns[1];
+      const spot = ([[0, 1], [1, 0], [-1, 0], [0, -1]] as const)
+        .map(([dx, dy]) => ({ x: t.x + dx, y: t.y + dy }))
+        .find((p) => { const tt = g.terrain[p.y * g.w + p.x]; return tt !== "water" && tt !== "mountain"; })!;
+      g.seen[0].fill(true); g.monsters = []; g.sites = [];
+      g.players[0].hero.x = spot.x; g.players[0].hero.y = spot.y; g.players[0].hero.mp = 20;
+      const c = tryMove(g, t.x, t.y);
+      if (c.combat?.kind === "hero") {
+        rushes++;
+        if (autoResolveCombat(c).winner === 0) rushWins++;
+      }
+    }
+  }
+  const others = [
+    newGame(3, "foe", 36, "iron", { gameMode: "hotseat", faction: "crown" }),
+    newGame(3, "foe", 36, "iron", { gameMode: "coop", faction: "crown" }, true),
+    newGame(3, "foe", 36, "iron"),
+    newGame(3, "foe", 36, "iron", { gameMode: "solo", faction: "crown" }, false, { name: "P2" }),
+  ].map(armyOf1);
+  check(
+    "NAS Solo-Verteidiger: Nebelwehr haelt je Schwierigkeit gegen Direktmarsch; Hotseat, Koop und cfgP2 unveraendert",
+    bad.length === 0 && rushes === 9 && rushWins === 0 && others.every((x) => x === "pike:14"),
+    bad.join(";") + " rushes=" + rushes + " wins=" + rushWins + " others=" + others.join(";"),
+  );
+}
+
 // ── Taktische 9×5-Kampf-KI: aiEvaluateTarget, Rückstoß-/Gefahren-Bewertung & Erreichbarkeit ──
 {
   const mkGrid = () =>

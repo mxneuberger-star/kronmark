@@ -11683,6 +11683,15 @@ export function newGame(
     game.log = ["Koop-Feldzug: Rotsiegel & Blaupakt vereint gegen Fürst Calder!"];
   } else if (isSoloMode) {
     game.solo = true;
+    if (!cfgP2) {
+      // Solo-Verteidiger von Nebelwehr: haelt einem Direktmarsch der Startarmee stand.
+      const k = difficulty === "relaxed" ? 0.8 : difficulty === "iron" ? 1.25 : 1;
+      game.players[1].hero.army = [
+        { unitId: "pike", count: Math.round(28 * k) },
+        { unitId: "bow", count: Math.round(12 * k) },
+        { unitId: "rider", count: Math.round(4 * k) },
+      ];
+    }
     game.log = ["Solo-Feldzug: Rotsiegel zieht allein in die Kronmark."];
   }
   if (biome !== "kronmark") {
