@@ -5096,6 +5096,103 @@ function totalHp(u: Combatant) {
 }
 
 
+// ── NAS Batch 2: Calder-Kampf, Calder-Wachstum, Solo-Niederlage ──
+
+{
+  const soloClash = (day: number, atTown = false): Game => {
+    const g = startGame(newGame(3, "foe", 36, "kronmark", { gameMode: "solo" }));
+    g.day = day;
+    g.monsters = [];
+    g.sites = [];
+    const h = g.players[0].hero;
+    const tw = g.towns[0];
+    const open = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+      .map(([dx, dy]) => ({ x: tw.x + dx, y: tw.y + dy }))
+      .filter((p) => { const t = g.terrain[p.y * g.w + p.x]; return t !== "water" && t !== "mountain"; });
+    if (atTown) { h.x = tw.x; h.y = tw.y; } else { h.x = open[0].x; h.y = open[0].y; }
+    const spot = atTown ? open[0] : { x: tw.x + (h.x - tw.x) * 2, y: tw.y + (h.y - tw.y) * 2 };
+    g.lord!.x = spot.x; g.lord!.y = spot.y;
+    h.army = [{ unitId: "pike", count: 10 }];
+    g.lord!.army = [{ unitId: "wolf", count: 30 }, { unitId: "bandit", count: 10 }];
+    g.lord!.initialPower = power(g.lord!.army);
+    return g;
+  };
+  const gC = soloClash(15);
+  const hx = gC.players[0].hero.x, hy = gC.players[0].hero.y;
+  const before = serializeSave(gC);
+  warmDailyAiPathForTest(gC);
+  const warmClean = serializeSave(gC) === before;
+  const pvC = endTurnPreview(gC);
+  const nC = endTurn(gC);
+  const cC = nC.combat;
+  check(
+    "NAS 2a: Calders Angriff startet nach vollstaendigem Tageswechsel einen echten Kampf mit Spielerseite 0",
+    warmClean && nC.mode === "combat" && nC.turn === 0 && nC.day === 16 && cC?.kind === "lord" &&
+      cC.units.some((u) => u.side === 0 && u.unitId === "pike") && cC.units.some((u) => u.side === 1 && u.unitId === "wolf") &&
+      nC.players[0].hero.army[0]?.count === 10 && nC.players[0].hero.x === hx && nC.players[0].hero.y === hy &&
+      nC.aiTelemetry?.day === 16 && !nC.activeCrisisEvent && pvC?.nextMode === "combat",
+    `mode=${nC.mode}, kind=${cC?.kind}, pv=${pvC?.nextMode}, crisis=${nC.activeCrisisEvent}`,
+  );
+  const lC = deserializeSave(serializeSave(nC));
+  let sameC = !!lC && lC.mode === "combat" && lC.combat?.kind === "lord" && lC.turn === 0;
+  if (sameC && lC && cC) {
+    let a = nC, b = lC;
+    for (let i = 0; i < 12 && a.combat && activeUnit(a.combat)?.side === 1; i++) { a = aiStrike(a); b = aiStrike(b); }
+    const pvA = autoResolvePreview(a);
+    const rA = autoResolveCombat(a);
+    const rB = autoResolveCombat(b);
+    const fl = fleeCombat(a);
+    sameC = (!a.combat || activeUnit(a.combat)?.side === 0) && JSON.stringify(a.combat) === JSON.stringify(b.combat) &&
+      rA.lastCombatSummary?.victor === rB.lastCombatSummary?.victor && (!a.combat || pvA?.victor === rA.lastCombatSummary?.victor) &&
+      (!a.combat || (fl.mode === "map" && fl.players[0].hero.x === hx && fl.players[0].hero.y === hy && !!fl.lord?.alive));
+  }
+  check("NAS 2a: Calder-Kampf uebersteht Speichern/Laden, Auto-Vorschau und Rueckzug", sameC);
+
+  const early = endTurn(soloClash(9));
+  const townC = endTurn(soloClash(19, true));
+  const guard = soloClash(19);
+  const gt = guard.towns[0];
+  const across = ([[-1, 0], [1, 0], [0, -1], [0, 1]] as const)
+    .map(([dx, dy]) => ({ x: gt.x + dx, y: gt.y + dy }))
+    .find((p) => Math.abs(p.x - guard.players[0].hero.x) + Math.abs(p.y - guard.players[0].hero.y) === 2)!;
+  guard.lord!.x = across.x; guard.lord!.y = across.y;
+  const guardC = endTurn(guard);
+  const busy = triggerCrisisEvent(soloClash(19), CRISIS_EVENT_IDS[0]);
+  const busyC = endTurn(busy);
+  let hot = startGame(newGame(3, "foe", 36, "kronmark"));
+  if (hot.mode === "handoff") hot = takeSeat(hot);
+  hot = takeSeat(endTurn(hot));
+  hot.day = 19;
+  hot.lord!.x = hx; hot.lord!.y = hy + 1;
+  hot.players[0].hero.x = hx; hot.players[0].hero.y = hy;
+  hot.players[0].hero.army = [{ unitId: "pike", count: 10 }];
+  hot.lord!.army = [{ unitId: "wolf", count: 40 }];
+  hot.lord!.initialPower = power(hot.lord!.army);
+  const hotC = endTurn(hot);
+  const beat = structuredClone(townC);
+  if (beat.combat) for (const u of beat.combat.units) if (u.side === 1) u.count *= 4;
+  const lostC = autoResolveCombat(beat);
+  const restC = deserializeSave(serializeSave(lostC));
+  let restOk = !!restC && lostC.lastCombatSummary?.victor === "enemy" && restC.lord?.reprieveUntil === lostC.day + 3;
+  if (restC && restOk) {
+    restC.lord!.x = townC.lord!.x; restC.lord!.y = townC.lord!.y;
+    const nx = endTurn(restC);
+    const late = structuredClone(restC); late.day += 3;
+    restOk = nx.mode === "map" && endTurn(late).combat?.kind === "lord";
+  }
+  check(
+    "NAS 2a: vor Tag 12 kein Angriff; Stadtverteidigung kaempft mit 3 Tagen Schonfrist nach Niederlage; offenes Ereignis kollidiert nicht; Hotseat unveraendert",
+    restOk &&
+    early.mode === "map" && early.players[0].hero.army[0]?.count === 10 &&
+      townC.combat?.kind === "lord" && !townC.towns[0].lordHold && guardC.combat?.kind === "lord" &&
+      busyC.mode === "map" && !!busyC.activeCrisisEvent && busyC.players[0].hero.army[0]?.count === 10 &&
+      hotC.mode === "handoff" && !hotC.combat && hotC.players[0].hero.army[0]?.count === 8,
+    `early=${early.mode}, town=${townC.mode}, guard=${guardC.mode}, busy=${busyC.mode}, hot=${hotC.mode}/${hotC.players[0].hero.army[0]?.count}`,
+  );
+}
+
+// ── NAS Batch 2 Ende ──
+
 // ── Pass 20: Phase 3 — Taktische Belagerungskämpfe (9×5) & 3-Akt-Kampagne ──
 {
   function setupSiegeCombat(seed: number, bastionTier: 0 | 1 | 2 | 3, attackerArmy: Array<{ unitId: "pike" | "bow" | "rider" | "ogre" | "automaton"; count: number }>) {

@@ -423,6 +423,7 @@ export interface Lord {
   aiState?: CommanderAiState;
   gold?: number;
   initialPower?: number;
+  reprieveUntil?: number;
   lastSeenHeroPos?: [{ x: number; y: number; day: number } | null, { x: number; y: number; day: number } | null];
 }
 
@@ -2948,6 +2949,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     const survivingLordArmy = armyOf(c.units, 1);
     g.lord.army = survivingLordArmy.length > 0 ? survivingLordArmy : [{ unitId: "pike", count: 1 }];
     if (result === "lose") {
+      if (g.solo && !g.coop) g.lord.reprieveUntil = g.day + 3;
       pushLog(g, `${g.lord.name} wirft ${g.players[me].hero.name} zurück.`);
     }
   }
@@ -9715,7 +9717,7 @@ function warmDailyAiPathOnce(game: Game): void {
   dailyAiPathWarmed = true;
   const probe = cloneGame(game);
   probe.terrain = game.terrain;
-  actLord(probe);
+  actLord(probe, [false]);
   syncCoopCapitalCountdown(probe, true);
   evaluateRoamerBehavior(probe);
   tickWorldBoss(probe);
@@ -9990,7 +9992,7 @@ function tuneCalderActivity(g: Game, lord: Lord, field: ReturnType<typeof lordFi
   }
 }
 
-function actLord(g: Game): number {
+function actLord(g: Game, clash: [boolean]): number {
   const lord = g.lord;
   if (!lord) return 0;
   if (lord.gold == null) lord.gold = 400;
@@ -10094,7 +10096,15 @@ function actLord(g: Game): number {
     const distFoe = manhattan(lord, foe);
     const truceActive = preyIdx === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
     const earlyContactBlocked = !g.coop && g.day < CALDER_CONTACT_OPEN_DAY && preyIdx === 0;
-    if (!earlyContactBlocked && !truceActive && distFoe === 1 && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 1.05) {
+    // NAS 2a: Solo-Held kaempft selbst; auch wenn er eine belagerte eigene Festung von der Nachbarseite deckt.
+    const realClash = preyIdx === 0 && !!g.solo && !g.coop && foe.army.some((st) => st.count > 0);
+    const guardedSiege = realClash && g.towns.some((tw) => tw.owner === 0 && !tw.lordHold && manhattan(lord, tw) <= 1 && manhattan(foe, tw) <= 1);
+    const reprieved = realClash && g.day <= (lord.reprieveUntil ?? 0);
+    if (!reprieved && !earlyContactBlocked && !truceActive && (distFoe === 1 || guardedSiege) && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 1.05) {
+      if (realClash) {
+        clash[0] = true;
+        return 1;
+      }
       const ap = Math.max(1, power(lord.army));
       const dp = Math.max(1, power(foe.army));
       if (ap >= dp) {
@@ -10586,14 +10596,16 @@ export function endTurn(state: Game): Game {
   if (g.day > 1 && (g.day - 1) % 7 === 0) {
     tickFactionMemoryWeekly(g);
   }
-  const fieldsComputed = actLord(g);
+  const clash: [boolean] = [false];
+  const fieldsComputed = actLord(g, clash);
+  const engage = clash[0] && !g.activeCrisisEvent && !g.activeMapEvent;
   syncCoopCapitalCountdown(g, true);
   const roamersMoved = evaluateRoamerBehavior(g);
   tickWorldBoss(g);
   tickSevenSeals(g);
   tickCampaignChapter(g);
   emitDailyWorldRumors(g);
-  if (g.day >= 4 && g.day % 4 === 0 && g.winner == null && !g.event && !g.activeMapEvent && g.offer == null) {
+  if (!engage && g.day >= 4 && g.day % 4 === 0 && g.winner == null && !g.event && !g.activeMapEvent && g.offer == null) {
     maybeTriggerDailyCrisis(g);
   }
   const aiElapsed = Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - aiT0);
@@ -10613,6 +10625,11 @@ export function endTurn(state: Game): Game {
     reveal(g, 0);
     settleQuests(g);
     g.note = `Tag ${g.day} bricht an.`;
+    if (engage && g.lord?.alive && !g.event && g.offer == null) {
+      const dh = g.players[0].hero;
+      beginCombat(g, "lord", g.lord.army, null, dh.x, dh.y, dh.x, dh.y);
+      pushLog(g, `${g.lord.name} greift ${dh.name} an!`);
+    }
   } else {
     g.mode = "handoff";
   }
