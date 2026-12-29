@@ -15530,6 +15530,54 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   );
 }
 
+// ── DUR-ABR2: Gegnergruppe zeigt auf der Karte eine Einheit aus ihrer Armee ──
+{
+  const res: Record<string, unknown> = {};
+  let ok = true, total = 0, wrong = 0, fallbackOk = false;
+  const zoom0 = abrDraw.getViewZoom();
+  try {
+    const beastIds = ["wolf", "bandit", "ogre", "wyrm"];
+    for (const src of abrGames) {
+      // Eine leere Arena: alle Gruppen dieser Karte in Sichtweite vor dem Helden aufstellen.
+      const groups = src.monsters;
+      for (let start = 0; start < groups.length; start += 25) {
+        const g: Game = structuredClone(src);
+        g.monsters = groups.slice(start, start + 25).map((m, i) => ({ ...m, x: 40 + (i % 5), y: 40 + Math.floor(i / 5) }));
+        g.terrain.fill("grass");
+        g.seen[0] = Array(g.w * g.h).fill(true);
+        g.players[0].hero.x = 42; g.players[0].hero.y = 42;
+        g.chests = []; g.mines = []; g.sites = []; g.eventSites = []; g.merchants = [];
+        if (g.lord) g.lord.alive = false;
+        const { sprites, cam } = await abrRender(g, 42, 42, 1600);
+        abrDraw.setViewZoom(1);
+        for (const m of g.monsters) {
+          total++;
+          const f = abrFoot(g, m.x, m.y, cam);
+          const sp = sprites.find((s) => beastIds.some((b) => s.src.endsWith(`/game/${b}.png`)) && Math.abs(s.x - f.x) < 0.5 && Math.abs(s.y - (f.y - s.h * 0.44)) < 1);
+          const shown = sp ? sp.src.slice(sp.src.lastIndexOf("/") + 1, -4) : "";
+          if (!m.army.some((a) => a.unitId === shown)) { wrong++; res.example ??= m.name + "->" + shown; }
+        }
+        if (src === abrGames[0] && start === 0) {
+          const e: Game = structuredClone(g);
+          e.monsters = [{ x: 41, y: 41, name: "Wyrmprobe", army: [] }];
+          const r = await abrRender(e, 42, 42, 1600);
+          fallbackOk = r.sprites.some((s) => s.src.endsWith("/game/wolf.png")) && !r.sprites.some((s) => s.src.endsWith("/game/wyrm.png"));
+        }
+      }
+    }
+  } catch (error) {
+    ok = false;
+    res.error = String(error);
+  } finally {
+    abrDraw.setViewZoom(zoom0);
+  }
+  check(
+    "DUR-ABR2 Gegnerbild aus der Armee: jede Gruppe (5 Seeds) zeigt auf der Karte eine Einheit, die in ihr steckt",
+    ok && total >= 300 && wrong === 0 && fallbackOk,
+    JSON.stringify({ ...res, total, wrong, fallbackOk }),
+  );
+}
+
 // ── GB92f: Kontaktschatten unter jeder Burg in ALLEN Grafikprofilen (auch perf) ──
 {
   const ts92f = (await import("typescript")).default;

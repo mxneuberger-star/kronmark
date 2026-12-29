@@ -517,10 +517,20 @@ function blit(
 }
 
 
-function beastSheetId(name: string): string {
-  if (name.includes("Wyrm")) return "wyrm";
-  if (name.includes("Oger")) return "ogre";
-  if (name.includes("Wegelager") || name.includes("Dieb")) return "bandit";
+function beastSheetId(army: Game["monsters"][number]["army"]): string {
+  // Staerkster Stapel der Gruppe bestimmt das Kartenbild.
+  let id = "";
+  let best = 0;
+  for (let i = 0; i < army.length; i++) {
+    const s = army[i];
+    const u = s.unitId;
+    if (u !== "wolf" && u !== "bandit" && u !== "ogre" && u !== "wyrm") continue;
+    const p = s.count * UNITS[u].health;
+    if (p > best) { best = p; id = u; }
+  }
+  if (id === "wyrm") return "wyrm";
+  if (id === "ogre") return "ogre";
+  if (id === "bandit") return "bandit";
   return "wolf";
 }
 
@@ -1777,7 +1787,7 @@ function renderWorldLayers(
           ctx.beginPath();
           ctx.ellipse(cx, foot + 1, tw() * 0.2, th() * 0.15, 0, 0, Math.PI * 2);
           ctx.fill();
-          const mSheetId = beastSheetId(monster.name);
+          const mSheetId = beastSheetId(monster.army);
           // M5: malerische 2.5D-Kreaturen statt pixeliger Animations-Sheets (Stilbruch hinter der Burg).
           const beastImg = sheet(`/game/${mSheetId}.png`);
           const beastH = th() * (mSheetId === "wolf" ? 1.05 : 1.35);
