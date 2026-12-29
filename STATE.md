@@ -20,7 +20,6 @@ Gold, Kontakt und Rundenzahl hängen von der Spielweise des Mess-Bots ab.
 ## Offen
 1. Paket B3 (Kamera und Marsch trennen), B4 (Schrift: 238 Stellen unter 12 px), B5 (Rekrutieren mit 1–2 Klicks)
 2. Paket C (Schlachtdauer gegen Calder zuerst)
-3. `npm ci` schlägt fehl: `package-lock.json` passt nicht zu `package.json` (fehlt: `lru-cache@11.6.8`)
 
 ---
 # Archiv (Stand bis 2026-12-28)
