@@ -6350,6 +6350,24 @@ function totalHp(u: Combatant) {
   );
 }
 
+{
+  const gFar = startGame(newGame(3, "off", 36, "kronmark", { gameMode: "solo" }));
+  const own = gFar.towns[0];
+  const h = gFar.players[0].hero;
+  h.mana = 0;
+  const cap = maxManaOf(h);
+  const gNear = structuredClone(gFar);
+  gNear.players[0].hero.x = own.x + 1;
+  h.x = own.x + 2;
+  const farOpen = openTown(gFar, own.id);
+  const nearOpen = openTown(gNear);
+  check(
+    "NAS Mana: Festung aus der Ferne oeffnen fuellt kein Mana auf, neben der Festung weiter voll",
+    farOpen.mode === "town" && farOpen.players[0].hero.mana === 0 && nearOpen.mode === "town" && cap > 0 && nearOpen.players[0].hero.mana === cap,
+    `far=${farOpen.players[0].hero.mana}, near=${nearOpen.players[0].hero.mana}, cap=${cap}`,
+  );
+}
+
 // ── Taktische 9×5-Kampf-KI: aiEvaluateTarget, Rückstoß-/Gefahren-Bewertung & Erreichbarkeit ──
 {
   const mkGrid = () =>

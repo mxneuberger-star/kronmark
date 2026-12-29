@@ -7190,7 +7190,7 @@ export function openTown(state: Game, townId?: number): Game {
   }
   g.mode = "town";
   g.focusTown = town.id;
-  refillMana(g, g.turn);
+  if (nearTown(g, town)) refillMana(g, g.turn);
   return g;
 }
 
