@@ -10001,12 +10001,14 @@ function actLord(g: Game, clash: [boolean]): number {
 
   // Transparentes Einkommen (kein Offscreen-Cheating): Basis-Lager + gehaltene Minen
   const heldMines = g.mines.filter((m) => m.lordHold).length;
-  lord.gold += 80 + heldMines * 60;
+  // NAS 2b: Solo-Wachstum skaliert Einkommen und Wochen-Rekrutierung mit dem Tag (gedeckelt ab Tag 35).
+  const grow = g.solo && !g.coop ? Math.min(g.day, 35) * (g.difficulty === "relaxed" ? 0.9 : g.difficulty === "iron" ? 1.55 : 1.3) : 0;
+  lord.gold += 80 + heldMines * 60 + Math.round(grow * 85);
 
   if (!lord.alive) {
     if (!g.coop && g.day % 7 === 0 && lord.gold >= 300) {
-      const wolves = Math.min(8, Math.floor((lord.gold * 0.6) / 60));
-      const bandits = Math.min(4, Math.floor((lord.gold - wolves * 60) / 90));
+      const wolves = Math.min(grow ? Math.round(grow * 4) : 8, Math.floor((lord.gold * 0.6) / 60));
+      const bandits = Math.min(grow ? Math.round(grow * 0.8) : 4, Math.floor((lord.gold - wolves * 60) / 90));
       const spent = wolves * 60 + bandits * 90;
       if (wolves + bandits > 0) {
         lord.gold = Math.max(0, lord.gold - spent);
@@ -10043,9 +10045,9 @@ function actLord(g: Game, clash: [boolean]): number {
   if (!g.coop && g.day > 1 && (g.day - 1) % 7 === 0 && lord.gold >= 180) {
     const wolfCost = atCamp || hasOutpost ? 60 : 75;
     const banditCost = atCamp || hasOutpost ? 90 : 110;
-    const buyBandits = Math.min(2, Math.floor((lord.gold * 0.45) / banditCost));
+    const buyBandits = Math.min(grow ? Math.round(grow * 1.2) : 2, Math.floor((lord.gold * (grow ? 0.35 : 0.45)) / banditCost));
     const remGold = lord.gold - buyBandits * banditCost;
-    const buyWolves = Math.min(5, Math.floor((remGold * 0.75) / wolfCost));
+    const buyWolves = Math.min(grow ? Math.round(grow * 6) : 5, Math.floor((remGold * (grow ? 1 : 0.75)) / wolfCost));
     const spent = buyBandits * banditCost + buyWolves * wolfCost;
     if (buyWolves + buyBandits > 0 && spent <= lord.gold) {
       lord.gold -= spent;

@@ -5191,6 +5191,33 @@ function totalHp(u: Combatant) {
   );
 }
 
+{
+  const growthOf = (difficulty: "relaxed" | "kronmark" | "iron", day: number, solo = true) => {
+    let g = startGame(newGame(3, "foe", 36, difficulty, solo ? { gameMode: "solo" } : undefined));
+    if (g.mode === "handoff") g = takeSeat(g);
+    if (!g.solo) g = takeSeat(endTurn(g));
+    g.day = day - 1;
+    g.monsters = [];
+    g.lord!.gold = 4000;
+    g.lord!.army = [{ unitId: "wolf", count: 4 }, { unitId: "bandit", count: 2 }];
+    g.lord!.initialPower = power(g.lord!.army);
+    g.players[0].hero.army = [{ unitId: "rider", count: 200 }];
+    return endTurn(g);
+  };
+  const n = (g: Game) => { const line = g.log.find((l) => l.includes("verstärkt sich")) ?? ""; return [...line.matchAll(/\+(\d+)/g)].reduce((s, m) => s + Number(m[1]), 0); };
+  const r22 = n(growthOf("relaxed", 22)), k15 = growthOf("kronmark", 15), k22 = growthOf("kronmark", 22), k29 = n(growthOf("kronmark", 29)), i22 = n(growthOf("iron", 22));
+  const hot22 = n(growthOf("kronmark", 22, false));
+  const dead = startGame(newGame(3, "foe", 36, "kronmark", { gameMode: "solo" }));
+  dead.day = 20; dead.lord!.alive = false; dead.lord!.army = []; dead.lord!.gold = 4000;
+  const back = endTurn(dead).lord!;
+  check(
+    "NAS 2b: Calders Solo-Rekrutierung und Neuanfang wachsen mit dem Tag, folgt relaxed < kronmark < iron und kostet Gold",
+    back.alive && back.army.reduce((s, u) => s + u.count, 0) > 12 && n(k15) > 7 && n(k22) > n(k15) && k29 > n(k22) && r22 < n(k22) && n(k22) < i22 && hot22 <= 7 &&
+      (k22.lord!.gold ?? Infinity) < 4000,
+    `r22=${r22}, k15=${n(k15)}, k22=${n(k22)}, k29=${k29}, i22=${i22}, hot=${hot22}, gold=${k22.lord!.gold}`,
+  );
+}
+
 // ── NAS Batch 2 Ende ──
 
 // ── Pass 20: Phase 3 — Taktische Belagerungskämpfe (9×5) & 3-Akt-Kampagne ──
@@ -13057,6 +13084,8 @@ function makeCombatFixture(
 // ── Phase 2 M2: Dynamische Krisen-Ereignisse & Kriegskasse (Late-Game Goldsinks) ──
 {
   let gCr = startGame(newGame(17, "foe", 84, "kronmark", { solo: true }));
+  // NAS Batch 2: Calder eroeffnet im Solo jetzt echte Kaempfe; der Krisen-Lauf haelt ihn ruhig, damit nur Krisen zaehlen.
+  gCr.truceUntilDay = 99;
   gCr.players[0].resources.gold = 25000;
   let crisisFired = 0;
   let previewParityOk = true;
