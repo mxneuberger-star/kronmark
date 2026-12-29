@@ -815,7 +815,9 @@ export function Kronmark() {
     if (chronicleSavedRef.current === key) return;
     chronicleSavedRef.current = key;
     const seals = getSevenSealsSummary(state);
-    const outcome = seals.sealedCount >= 7 ? "sealed" : state.winner === 0 || state.coop ? "victory" : "defeat";
+    // LOK-5: Koop-Niederlage nicht als Sieg werten.
+    const coopOutcome = state.coop ? coopSummary(state).outcome : null;
+    const outcome = seals.sealedCount >= 7 ? "sealed" : state.coop ? (coopOutcome === "victory" ? "victory" : "defeat") : state.winner === 0 ? "victory" : "defeat";
     try {
       recordExpeditionChronicle(state, outcome);
     } catch {

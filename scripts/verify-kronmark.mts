@@ -14960,6 +14960,32 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+{
+  const kmL5 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
+  const fixedL5 = /state\.coop \? \(coopOutcome === "victory" \? "victory" : "defeat"\) : state\.winner === 0 \? "victory" : "defeat"/.test(kmL5);
+  const oldL5 = /state\.winner === 0 \|\| state\.coop \? "victory"/.test(kmL5);
+  // Engine-Beleg: Koop-Niederlage hat winner 1 und coopOutcome "defeat"; Koop-Sieg coopOutcome "victory"
+  const loseL5: any = startGame(newGame(77, "foe", 36, "kronmark", { gameMode: "coop" }));
+  loseL5.towns[0].lordHold = true;
+  loseL5.towns[1].lordHold = true;
+  syncCoopCapitalCountdown(loseL5, false);
+  const winL5: any = startGame(newGame(77, "foe", 36, "kronmark", { gameMode: "coop" }));
+  winL5.seen = winL5.seen.map((s: any) => s.map(() => 2));
+  winL5.monsters = [];
+  winL5.lord.army = [{ unitId: "pike", count: 1 }];
+  const heroL5 = winL5.players[0].hero;
+  heroL5.army = [{ unitId: "pike", count: 300 }];
+  heroL5.x = winL5.lord.x - 1; heroL5.y = winL5.lord.y; heroL5.mp = 99;
+  let winEndL5: any = tryMove(winL5, winL5.lord.x, winL5.lord.y);
+  if (winEndL5.combat) winEndL5 = autoResolveCombat(winEndL5);
+  const engineL5 = loseL5.winner === 1 && coopSummary(loseL5).outcome === "defeat" && winEndL5.winner === 0 && coopSummary(winEndL5).outcome === "victory";
+  check(
+    "VER-LOK-5 Koop-Niederlage in der Chronik: Ergebnis kommt aus coopSummary(state).outcome statt aus state.coop; Koop-Niederlage (beide Hauptstaedte gefallen) ist defeat, Koop-Sieg bleibt victory",
+    fixedL5 && !oldL5 && engineL5,
+    JSON.stringify({ fixedL5, oldL5, engineL5, loseWinner: loseL5.winner, loseOutcome: coopSummary(loseL5).outcome, winOutcome: coopSummary(winEndL5).outcome }),
+  );
+}
+
 // ── VER-1: Kampagnen-Modal blockiert Tag 1 nicht mehr ──
 {
   let ok96 = false;
