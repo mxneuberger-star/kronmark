@@ -128,9 +128,48 @@ function pointInDiamond(sx: number, sy: number, topX: number, topY: number) {
   return dx / (tw() / 2) + dy / (th() / 2) <= 1.02;
 }
 
+// M4B: Minen direkt hinter einer Burg seitlich/nach hinten versetzen, damit die Burg-Silhouette frei steht
+function mineShiftSide(game: Game, x: number, y: number): number {
+  const towns = game.towns;
+  for (let i = 0; i < towns.length; i++) {
+    const tn = towns[i];
+    const ddx = x - tn.x;
+    const ddy = y - tn.y;
+    if (ddx + ddy < 0 && Math.abs(ddx) <= 4 && Math.abs(ddy) <= 4 && explored(game, tn.x, tn.y)) {
+      return ddx === ddy ? (hash(x, y) % 2 === 0 ? 1 : -1) : Math.sign(ddx - ddy);
+    }
+  }
+  return 0;
+}
+/** Seite des versetzt gezeichneten Minenbilds auf diesem Feld, sonst 0. */
+export function mineShift(game: Game, x: number, y: number): number {
+  return getEntityIndex(game).mineMap.has(y * game.w + x) && inSight(game, x, y) ? mineShiftSide(game, x, y) : 0;
+}
+function mineHeight(game: Game, x: number, y: number): number {
+  const towns = game.towns;
+  for (let i = 0; i < towns.length; i++) if (Math.abs(towns[i].x - x) <= 3 && Math.abs(towns[i].y - y) <= 3) return th() * 1.05;
+  return th() * 1.4;
+}
+
 export function pickTile(sx: number, sy: number, cam: { x: number; y: number }, game: Game) {
   const W = game.w;
   const H = game.h;
+  // Versetzt gezeichnetes Minenbild waehlt das echte Minenfeld; vorderstes Bild gewinnt.
+  let hit: { x: number; y: number } | null = null;
+  const mines = game.mines;
+  for (let i = 0; i < mines.length; i++) {
+    const m = mines[i];
+    if (hit && m.x + m.y <= hit.x + hit.y) continue;
+    const side = mineShiftSide(game, m.x, m.y);
+    if (!side || !explored(game, m.x, m.y) || !inSight(game, m.x, m.y)) continue;
+    const mx = cam.x + (m.x - m.y) * (tw() / 2) + side * tw() * 0.95;
+    const up = cam.y + (m.x + m.y) * (th() / 2) - liftOf(terrainAt(game, m.x, m.y)) + th() * 0.15 + 2 - sy;
+    const mh = mineHeight(game, m.x, m.y);
+    if (up < 0 || up > mh) continue;
+    const img = sheet(`/game/mine-${m.resource}.png`);
+    if (Math.abs(sx - mx) <= mh * (img ? img.naturalWidth / (2 * img.naturalHeight) : 0.65)) hit = { x: m.x, y: m.y };
+  }
+  if (hit) return hit;
   const center = fromIso(sx, sy, cam);
   const minX = Math.max(0, center.x - 4);
   const maxX = Math.min(W - 1, center.x + 4);
@@ -1513,8 +1552,9 @@ function renderWorldLayers(
         }
         if (hover && hover.x === x && hover.y === y) {
           const hp = 0.65 + 0.35 * Math.sin(time / 220);
-          const hcx = p.x;
-          const hcy = p.y + th() / 2;
+          const hs = mineShift(game, x, y);
+          const hcx = p.x + hs * tw() * 0.95;
+          const hcy = p.y + th() / 2 - (hs ? th() * 0.35 : 0);
           ctx.fillStyle = `rgba(246, 224, 160, ${(0.13 * hp).toFixed(2)})`;
           ctx.beginPath();
           ctx.ellipse(hcx, hcy, tw() * 0.36, th() * 0.36, 0, 0, Math.PI * 2);
@@ -1675,23 +1715,12 @@ function renderWorldLayers(
         const mine = mineMap.get(tileKey);
         if (mine && live) {
           const icon = sheet(`/game/mine-${mine.resource}.png`);
-          const nearTown = game.towns.some((tn) => Math.abs(tn.x - x) <= 3 && Math.abs(tn.y - y) <= 3);
-          // M4B: Minen direkt hinter einer Burg seitlich/nach hinten versetzen, damit die Burg-Silhouette frei steht
-          let mcx = cx;
-          let mfoot = foot;
-          for (const tn of game.towns) {
-            const ddx = x - tn.x;
-            const ddy = y - tn.y;
-            if (ddx + ddy >= 0 || Math.abs(ddx) > 4 || Math.abs(ddy) > 4) continue;
-            if (!explored(game, tn.x, tn.y)) continue;
-            const side = ddx - ddy === 0 ? (hash(x, y) % 2 === 0 ? 1 : -1) : Math.sign(ddx - ddy);
-            mcx += side * tw() * 0.95;
-            mfoot -= th() * 0.35;
-            break;
-          }
-          if (icon) blit(ctx, icon, mcx, mfoot, th() * (nearTown ? 1.05 : 1.4));
-          const px = cx + tw() * 0.24;
-          const py = foot - th() * 0.22;
+          const side = mineShiftSide(game, x, y);
+          const mcx = cx + side * tw() * 0.95;
+          const mfoot = foot - (side ? th() * 0.35 : 0);
+          if (icon) blit(ctx, icon, mcx, mfoot, mineHeight(game, x, y));
+          const px = mcx + tw() * 0.24;
+          const py = mfoot - th() * 0.22;
           if (mine.owner != null || mine.lordHold) {
             const wave = Math.sin(time / 220 + x * 0.7 + y) * 2.2;
             const flagColor = mine.lordHold ? "#d97706" : mine.owner === 0 ? "#d9483b" : "#4a89d6";

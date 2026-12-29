@@ -4,6 +4,7 @@ import {
   fromIso,
   getViewZoom,
   iso,
+  mineShift,
   pickTile,
   renderWorld,
   setGfxQuality,
@@ -45,7 +46,8 @@ function tileCenter(x: number, y: number, cam: { x: number; y: number }, g: Game
   const t = terrainAt(g, x, y);
   const lift = t === "water" ? 0 : t === "mountain" ? 36 * zoom : 10 * zoom;
   const p = iso(x, y, cam);
-  return { x: p.x, y: p.y - lift + 28 * zoom, rx: 56 * zoom, ry: 28 * zoom };
+  const s = mineShift(g, x, y);
+  return { x: p.x + s * 106.4 * zoom, y: p.y - lift + 28 * zoom - (s ? 19.6 * zoom : 0), rx: 56 * zoom, ry: 28 * zoom };
 }
 
 /** GB-70: farbiger Zielring je Absicht + expandierender Klick-Ripple (deterministisch über den Render-Tick). */

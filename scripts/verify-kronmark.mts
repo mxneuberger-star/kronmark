@@ -15357,6 +15357,124 @@ function decodeKmTexts(buf: Buffer): Buffer {
 }
 
 
+// ── DUR-ABR: Kartenlesbarkeit. Gemeinsamer Zeichen-Pruefstand fuer renderWorld mit Ersatz-Canvas ──
+const abrDraw = await import("../src/game/draw.ts");
+const abrEngine = await import("../src/game/engine.ts");
+const abrGames = [3, 11, 27, 42, 77].map((s) => startGame(newGame(s, "foe", 84, "kronmark", { gameMode: "solo" } as NonNullable<Parameters<typeof newGame>[4]>)));
+type AbrSprite = { src: string; x: number; y: number; w: number; h: number };
+async function abrRender(game: Game, cx: number, cy: number, view = 2400, hover: { x: number; y: number } | null = null) {
+  const glob = globalThis as unknown as Record<string, unknown>;
+  const saved = { Image: glob.Image, document: glob.document, fetch: glob.fetch };
+  const zoom0 = abrDraw.getViewZoom();
+  const sprites: AbrSprite[] = [];
+  const marks: { x: number; y: number }[] = [];
+  const grad = { addColorStop() {}, setTransform() {} };
+  let tx = 0, ty = 0;
+  const stack: [number, number][] = [];
+  const mkCtx = (record: boolean): Record<string, unknown> => {
+    const t: Record<string, unknown> = { canvas: { width: 10, height: 10 } };
+    return new Proxy(t, {
+      get(o, p: string) {
+        if (p in o) return o[p];
+        if (p === "createLinearGradient" || p === "createRadialGradient" || p === "createPattern") return () => grad;
+        if (p === "getTransform") return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+        if (p === "measureText") return () => ({ width: 10 });
+        if (p === "getImageData" || p === "createImageData") return (...a: number[]) => ({ data: new Uint8ClampedArray(Math.max(4, (a[a.length - 2] | 0) * (a[a.length - 1] | 0) * 4)) });
+        if (record) {
+          if (p === "save") return () => { stack.push([tx, ty]); };
+          if (p === "restore") return () => { [tx, ty] = stack.pop() ?? [0, 0]; };
+          if (p === "translate") return (x: number, y: number) => { tx += x; ty += y; };
+          if (p === "setTransform") return () => { tx = 0; ty = 0; };
+          if (p === "drawImage") return (img: { src?: string }, ...a: number[]) => {
+            if (img && typeof img.src === "string" && a.length >= 4) {
+              const [x, y, w, h] = a.slice(-4);
+              sprites.push({ src: img.src, x: tx + x + w / 2, y: ty + y + h / 2, w, h });
+            }
+          };
+          if (p === "arc") return (x: number, y: number, r: number) => { if (r === 4.5) marks.push({ x: tx + x, y: ty + y }); };
+        }
+        return () => {};
+      },
+      set(o, p: string, v: unknown) { o[p] = v; return true; },
+    });
+  };
+  class FakeImage {
+    naturalWidth = 130; naturalHeight = 100; width = 130; height = 100; complete = true;
+    onload: (() => void) | null = null; onerror: (() => void) | null = null;
+    dataset: Record<string, string> = {};
+    private s = "";
+    set src(v: string) { this.s = v; this.onload?.(); }
+    get src() { return this.s; }
+  }
+  const off = mkCtx(false);
+  glob.Image = FakeImage;
+  glob.document = { createElement: () => ({ width: 10, height: 10, style: {}, getContext: () => off }) };
+  glob.fetch = async () => ({ ok: true, json: async () => ({ "/game/oak-painterly.webp": "/game/oak-painterly.webp", "/game/pine-painterly.webp": "/game/pine-painterly.webp" }) });
+  const cam = { x: 0, y: 0 };
+  try {
+    abrDraw.setViewZoom(1);
+    Object.assign(cam, abrDraw.cameraOn(cx, cy, view, view));
+    const ctx = mkCtx(true) as unknown as CanvasRenderingContext2D;
+    abrDraw.renderWorld(ctx, view, view, game, cam, hover, new Set<string>(), [], 1000);
+    await new Promise((r) => setTimeout(r, 0));
+    sprites.length = 0; marks.length = 0; tx = 0; ty = 0; stack.length = 0;
+    abrDraw.renderWorld(ctx, view, view, game, cam, hover, new Set<string>(), [], 1000);
+  } finally {
+    abrDraw.setViewZoom(zoom0);
+    for (const k of ["Image", "document", "fetch"] as const) { if (saved[k] === undefined) delete glob[k]; else glob[k] = saved[k]; }
+  }
+  return { sprites, marks, cam };
+}
+const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) => {
+  const t = abrEngine.terrainAt(g, x, y);
+  const p = abrDraw.iso(x, y, cam);
+  return { x: p.x, y: p.y - (t === "water" ? 0 : t === "mountain" ? 36 : 10) + 30 };
+};
+
+// ── DUR-ABR1: Versetztes Minenbild = Klickfeld und Marker ──
+{
+  const res: Record<string, unknown> = {};
+  let ok = true, shifted = 0, picked = 0, marked = 0, others = 0;
+  const zoom0 = abrDraw.getViewZoom();
+  try {
+    for (const g of abrGames) {
+      const town = g.towns[0];
+      const { sprites, marks, cam } = await abrRender(g, town.x, town.y);
+      abrDraw.setViewZoom(1);
+      for (const m of g.mines) {
+        const dx = m.x - town.x, dy = m.y - town.y;
+        if (dx + dy >= 0 || Math.abs(dx) > 4 || Math.abs(dy) > 4 || !inSight(g, m.x, m.y)) continue;
+        const side = dx === dy ? (((m.x * 73856093) ^ (m.y * 19349663)) >>> 0) % 2 === 0 ? 1 : -1 : Math.sign(dx - dy);
+        const f = abrFoot(g, m.x, m.y, cam);
+        const ex = f.x + side * 112 * 0.95, ey = f.y - 56 * 0.35;
+        shifted++;
+        const sp = sprites.find((s) => s.src.endsWith(`/mine-${m.resource}.png`) && Math.abs(s.x - ex) < 1);
+        if (!sp) { ok = false; continue; }
+        const tile = abrDraw.pickTile(sp.x, sp.y, cam, g);
+        if (tile && tile.x === m.x && tile.y === m.y) picked++;
+        if (marks.some((k) => Math.abs(k.x - (ex + 112 * 0.24)) < 1 && Math.abs(k.y - (ey - 56 * 0.22)) < 1)) marked++;
+        // Andere Felder bleiben unveraendert: Burgfeld und ein Feld weit weg.
+        const tp = abrFoot(g, town.x, town.y + 3, cam);
+        const other = abrDraw.pickTile(tp.x, tp.y - 2, cam, g);
+        if (other && other.x === town.x && other.y === town.y + 3) others++;
+      }
+      abrDraw.setViewZoom(zoom0);
+    }
+  } catch (error) {
+    ok = false;
+    res.error = String(error);
+  } finally {
+    abrDraw.setViewZoom(zoom0);
+  }
+  const owSrc = readFileSync(join(process.cwd(), "src/components/Overworld3D.tsx"), "utf8");
+  const ring = owSrc.includes("const s = mineShift(g, x, y);");
+  check(
+    "DUR-ABR1 Start-Minen: Klick auf die versetzte Bildmitte waehlt das Minenfeld, Marker und Zielring sitzen am Bild",
+    ok && shifted === 10 && picked === shifted && marked === shifted && others === shifted && ring,
+    JSON.stringify({ ...res, shifted, picked, marked, others, ring }),
+  );
+}
+
 // ── GB92f: Kontaktschatten unter jeder Burg in ALLEN Grafikprofilen (auch perf) ──
 {
   const ts92f = (await import("typescript")).default;
