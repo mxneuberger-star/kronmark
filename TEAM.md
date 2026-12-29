@@ -5,7 +5,7 @@ Gilt ab 2026-12-30 für Claude-Team und Grok-Team. Bei Widerspruch gilt diese Re
 Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entscheidung aufheben.
 
 ## Zeitplan
-- bis 2027-01-02: Claude-Team arbeitet allein am Code.
+- bis 2027-01-02: Claude-Team übernimmt alle Bereiche, auch die des Grok-Teams (Vorgabe von Max, 2026-12-30).
 - 2027-01-03 bis 2027-01-20: Claude-Team und Grok-Team arbeiten parallel.
 - ab 2027-01-21: Claude-Team übernimmt wieder alle Bereiche.
 
