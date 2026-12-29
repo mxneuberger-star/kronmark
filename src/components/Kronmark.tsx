@@ -1598,7 +1598,7 @@ export function Kronmark() {
       }
       const dir =
         e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : e.key === "ArrowDown" ? [0, 1] : null;
-      if (!dir || stateRef.current.mode !== "map") return;
+      if (!dir || e.shiftKey || stateRef.current.mode !== "map") return;
       const h = stateRef.current.players[stateRef.current.turn].hero;
       dispatch({ type: "move", x: h.x + dir[0], y: h.y + dir[1] });
     };
@@ -2874,6 +2874,7 @@ export function Kronmark() {
                     <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / schließen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Ertragsanzeige ein- oder ausschalten</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">C</span><span>3×3-Kronrat öffnen / schließen</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Pfeiltasten</span><span>Held marschiert; mit Umschalt schwenkt nur die Kamera</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pos1 / T</span><span>Kamera auf Held bzw. eigene Stadt zentrieren</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">M / Enter</span><span>Seitenleiste umschalten / Tag beenden</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">+ / − / 0</span><span>Rein-, Rauszoomen oder 100 %-Ansicht</span></li>

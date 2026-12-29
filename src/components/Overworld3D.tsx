@@ -384,7 +384,8 @@ const Overworld3D = memo(function Overworld3D({
       if (!gameOwnsKey(e, currentInputContext())) return;
       const k = e.key.toLowerCase();
       // M5: W öffnet die Reichsverwaltung, D die Weltlage — beide schwenken die Kamera nicht mehr.
-      if (k === "a" || k === "s" || k.startsWith("arrow")) {
+      // B3: Pfeiltasten marschieren (Kronmark.tsx), Umschalt+Pfeil schwenkt nur die Kamera.
+      if (k === "a" || k === "s" || (e.shiftKey && k.startsWith("arrow"))) {
         keysRef.current.add(k);
       }
     };
