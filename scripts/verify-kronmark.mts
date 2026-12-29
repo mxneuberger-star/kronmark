@@ -15357,6 +15357,85 @@ function decodeKmTexts(buf: Buffer): Buffer {
 }
 
 
+// ── GB92f: Kontaktschatten unter jeder Burg in ALLEN Grafikprofilen (auch perf) ──
+{
+  const ts92f = (await import("typescript")).default;
+  const src92f = readFileSync(join(process.cwd(), "src/game/draw.ts"), "utf8");
+  const results92f: Record<string, unknown> = {};
+  let ok92f = true;
+  try {
+    const sf = ts92f.createSourceFile("draw.ts", src92f, ts92f.ScriptTarget.Latest, true);
+    let townIf: import("typescript").IfStatement | undefined;
+    const visit = (n: import("typescript").Node): void => {
+      if (!townIf && ts92f.isIfStatement(n) && n.expression.getText(sf) === "town") townIf = n;
+      ts92f.forEachChild(n, visit);
+    };
+    visit(sf);
+    if (!townIf || !townIf.thenStatement.getText(sf).includes("castle-medieval-red.webp")) throw new Error("town block not found");
+    const js = ts92f.transpileModule("function run(env: any) {\nwith (env) {\n" + townIf.thenStatement.getText(sf) + "\n}\n}\nreturn run;", {
+      compilerOptions: { target: ts92f.ScriptTarget.ES2022, module: ts92f.ModuleKind.ESNext },
+    }).outputText;
+    const run = new Function(js)() as (env: Record<string, unknown>) => void;
+    // Gleiche Erkennung wie studio-tools/calibrate/run.mjs (nur gelesen, nicht veraendert): dunkle Ellipse nahe am Fuss.
+    const darkRe = [/^rgba\(3, 2, 5/, /^rgba\(4, 3, 6/, /^rgba\(8, 10, 14/, /^rgba\(12, 9, 6/, /^rgba\(14, 10, 6/, /^rgba\(10, 8, 6/];
+    for (const quality of ["perf", "high", "ultra"] as const) {
+      for (const owner of [0, 1]) {
+        for (const zoom of [0.6, 1, 1.4]) {
+          const tw = 112 * zoom, th = 56 * zoom;
+          const cx = 400, foot = 300;
+          const ops: { kind: string; fill?: string; x?: number; y?: number; rx?: number; ry?: number; name?: string }[] = [];
+          let pending: { x: number; y: number; rx: number; ry: number } | null = null;
+          const state: Record<string, unknown> = {};
+          const ctx = new Proxy(state, {
+            get(t, p: string) {
+              if (p in t) return t[p];
+              if (p === "ellipse") return (x: number, y: number, rx: number, ry: number) => { pending = { x, y, rx, ry }; };
+              if (p === "fill") return () => { if (pending) ops.push({ kind: "ell", fill: String(t.fillStyle), ...pending }); pending = null; };
+              if (p === "createRadialGradient") return () => ({ addColorStop() {} });
+              return () => {};
+            },
+            set(t, p: string, v) { t[p] = v; return true; },
+          });
+          run({
+            ctx, cx, foot, x: 17, y: 11, time: 1000, zoom,
+            currentGfxQuality: quality,
+            game: { coop: false, turn: 0 },
+            town: { owner },
+            tw: () => tw, th: () => th,
+            sheet: (name: string) => ({ name, naturalWidth: 369, naturalHeight: 420 }),
+            blit: (_c: unknown, img: { name: string }) => { ops.push({ kind: "blit", name: img.name }); },
+          });
+          const blitAt = ops.findIndex((o) => o.kind === "blit" && (o.name ?? "").includes("castle-medieval"));
+          const blitFoot = foot + th * 0.18;
+          const spriteFoot = blitFoot - th * 4.35 * (1 - 0.9952);
+          const dw = 369 * ((th * 4.35) / 420);
+          const shadows = ops.filter((o, i) => {
+            if (o.kind !== "ell" || blitAt < 0 || i > blitAt) return false;
+            if (!darkRe.some((re) => re.test(o.fill ?? ""))) return false;
+            const rx = o.rx!, ry = o.ry!;
+            if (rx > Math.max(60, dw * 0.9)) return false;
+            const ddx = Math.abs(o.x! - cx), ddy = o.y! - spriteFoot;
+            if (Math.abs(ddy) > Math.max(10, ry * 1.6)) return false;
+            if (ddx > Math.max(24, rx * 0.9) || ddy < -Math.max(12, th * 4.35 * 0.25) || ddy > Math.max(30, th * 4.35 * 0.35)) return false;
+            return true;
+          });
+          const caseOk = blitAt >= 0 && shadows.length >= 1;
+          results92f[`${quality}/owner${owner}/z${zoom}`] = { blit: blitAt >= 0, shadows: shadows.length, ok: caseOk };
+          if (!caseOk) ok92f = false;
+        }
+      }
+    }
+  } catch (error) {
+    ok92f = false;
+    results92f.error = String(error);
+  }
+  check(
+    "GB92f Burg-Kontaktschatten: dunkle Ellipse unter jeder Burg in perf, high und ultra (vor dem Burg-Sprite)",
+    ok92f,
+    JSON.stringify(results92f),
+  );
+}
+
 // ── GB92e: Held wird nach jeder Diagonale gezeichnet, auch wenn das Endfeld uebersprungen wird ──
 {
   const ts92e = (await import("typescript")).default;

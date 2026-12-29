@@ -1629,7 +1629,13 @@ function renderWorldLayers(
           }
           const castle = sheet(town.owner === 0 ? "/game/castle-medieval-red.webp" : "/game/castle-medieval-blue.webp");
           if (castle) {
-            if (currentGfxQuality !== "perf") {
+            if (currentGfxQuality === "perf") {
+              // Perf: ein guenstiger Kontaktschatten entlang des Felssockels, keine Allokation
+              ctx.fillStyle = "rgba(10, 8, 6, 0.28)";
+              ctx.beginPath();
+              ctx.ellipse(cx, foot - th() * 0.46, tw() * 0.84, th() * 0.7, 0, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
               // Grounded castle shadow on rocky hill
               ctx.fillStyle = "rgba(14, 10, 6, 0.28)";
               ctx.beginPath();
