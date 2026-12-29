@@ -737,9 +737,18 @@ interface EntityIndex {
   eventSiteMap: Map<number, NonNullable<Game["eventSites"]>[number]>;
   merchantMap: Map<number, NonNullable<Game["merchants"]>[number]>;
   scarMap: Map<number, NonNullable<Game["scars"]>[number]>;
+  clearing: Uint8Array;
 }
 
 const indexCache = new WeakMap<Game, EntityIndex>();
+// Lichtung vor Kartenobjekten: Objektfeld und die davor liegenden Felder bleiben baumfrei.
+const CLEARING_TILES = [0, 0, 1, 0, 0, 1, 1, 1, 2, 1, 1, 2];
+function markClearing(game: Game, mask: Uint8Array, x: number, y: number) {
+  for (let i = 0; i < CLEARING_TILES.length; i += 2) {
+    const cx = x + CLEARING_TILES[i], cy = y + CLEARING_TILES[i + 1];
+    if (cx >= 0 && cy >= 0 && cx < game.w && cy < game.h) mask[cy * game.w + cx] = 1;
+  }
+}
 
 function getEntityIndex(game: Game): EntityIndex {
   const hit = indexCache.get(game);
@@ -765,7 +774,16 @@ function getEntityIndex(game: Game): EntityIndex {
   for (const sc of game.scars ?? []) scarMap.set(sc.y * W + sc.x, sc);
   const merchantMap = new Map<number, NonNullable<Game["merchants"]>[number]>();
   for (const m of game.merchants ?? []) merchantMap.set(m.y * W + m.x, m);
-  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap };
+  const clearing = new Uint8Array(W * game.h);
+  for (const m of game.mines) {
+    const s = inSight(game, m.x, m.y) ? mineShiftSide(game, m.x, m.y) : 0;
+    markClearing(game, clearing, m.x + s, m.y - s);
+  }
+  for (const m of game.monsters) if (inSight(game, m.x, m.y)) markClearing(game, clearing, m.x, m.y);
+  for (const ch of game.chests) if (inSight(game, ch.x, ch.y)) markClearing(game, clearing, ch.x, ch.y);
+  if (game.sites) for (const s of game.sites) if (!s.used) markClearing(game, clearing, s.x, s.y);
+  if (game.eventSites) for (const ev of game.eventSites) if (!ev.visited) markClearing(game, clearing, ev.x, ev.y);
+  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap, clearing };
   indexCache.set(game, idx);
   return idx;
 }
@@ -1445,7 +1463,7 @@ function renderWorldLayers(
   const dt = lastLerpTime > 0 ? Math.min(0.08, Math.max(0.004, (time - lastLerpTime) / 1000)) : 0.016;
   lastLerpTime = time;
 
-  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap } = getEntityIndex(game);
+  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap, clearing } = getEntityIndex(game);
 
   const cullPad = worldLayer === "static" ? STATIC_PAD : 0;
   const cTL = fromIso(-180 - cullPad, -260 - cullPad, cam);
@@ -1570,25 +1588,27 @@ function renderWorldLayers(
         const cx = p.x;
         const foot = p.y + th() / 2 + 2;
         if (t === "forest") {
-          const h1 = hash(x, y);
-          const h2 = hash(x + 7, y + 3);
-          const backTree = sheet(h2 % 2 === 0 ? "/game/pine-painterly.webp" : "/game/oak-painterly.webp");
-          if (backTree) {
-            const sc2 = 1.65 + (h2 % 5) * 0.12;
-            blit(ctx, backTree, cx + ((h2 % 11) - 5) * zoom * 2.4, foot - th() * 0.24, th() * sc2, {
-              flipX: h2 % 2 === 0 ? 1 : -1,
-            });
-          }
-          const mainTree = sheet(h1 % 3 === 0 ? "/game/pine-painterly.webp" : "/game/oak-painterly.webp");
-          if (mainTree) {
-            const sc1 = 2.05 + (h1 % 4) * 0.14;
-            blit(ctx, mainTree, cx + ((h1 % 9) - 4) * zoom * 1.6, foot + ((h1 >> 3) % 5) - 2, th() * sc1, {
-              flipX: (h1 >> 2) % 2 === 0 ? 1 : -1,
-            });
+          if (!clearing[y * W + x]) {
+            const h1 = hash(x, y);
+            const h2 = hash(x + 7, y + 3);
+            const backTree = sheet(h2 % 2 === 0 ? "/game/pine-painterly.webp" : "/game/oak-painterly.webp");
+            if (backTree) {
+              const sc2 = 1.65 + (h2 % 5) * 0.12;
+              blit(ctx, backTree, cx + ((h2 % 11) - 5) * zoom * 2.4, foot - th() * 0.24, th() * sc2, {
+                flipX: h2 % 2 === 0 ? 1 : -1,
+              });
+            }
+            const mainTree = sheet(h1 % 3 === 0 ? "/game/pine-painterly.webp" : "/game/oak-painterly.webp");
+            if (mainTree) {
+              const sc1 = 2.05 + (h1 % 4) * 0.14;
+              blit(ctx, mainTree, cx + ((h1 % 9) - 4) * zoom * 1.6, foot + ((h1 >> 3) % 5) - 2, th() * sc1, {
+                flipX: (h1 >> 2) % 2 === 0 ? 1 : -1,
+              });
+            }
           }
         } else if ((t === "grass" || t === "sand") && zoom >= 0.6) {
           const n = hash(x, y);
-          const hasObj = townMap.has(y * W + x) || mineMap.has(y * W + x) || siteMap.has(y * W + x) || eventSiteMap.has(y * W + x);
+          const hasObj = clearing[y * W + x] === 1 || townMap.has(y * W + x) || mineMap.has(y * W + x) || siteMap.has(y * W + x) || eventSiteMap.has(y * W + x);
           if (!hasObj) {
             let nearForest = false;
             let nearRock = false;

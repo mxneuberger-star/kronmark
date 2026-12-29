@@ -15475,6 +15475,61 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   );
 }
 
+// ── DUR-ABR3: Lichtung vor Kartenobjekten im Wald ──
+{
+  const res: Record<string, unknown> = {};
+  let ok = true, cleared = 0, leaked = 0, forestNear = 0, forestDrawn = 0;
+  const zoom0 = abrDraw.getViewZoom();
+  try {
+    const base3 = abrGames[0];
+    const g: Game = structuredClone(base3);
+    const h = g.players[0].hero;
+    h.x = 14; h.y = 62;
+    g.seen[0] = Array(g.w * g.h).fill(true);
+    const isForest = (x: number, y: number) => x >= 0 && y >= 0 && x < g.w && y < g.h && abrEngine.terrainAt(g, x, y) === "forest";
+    const { sprites, cam } = await abrRender(g, h.x, h.y, 2600);
+    abrDraw.setViewZoom(1);
+    const hsh = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
+    const trees = sprites.filter((s) => /(oak|pine)-painterly/.test(s.src));
+    const hasTree = (x: number, y: number) => {
+      const f = abrFoot(g, x, y, cam);
+      const a = hsh(x, y), b = hsh(x + 7, y + 3);
+      const ex = f.x + ((a % 9) - 4) * 1.6, eh = 56 * (2.05 + (a % 4) * 0.14);
+      const bx = f.x + ((b % 11) - 5) * 2.4, bh = 56 * (1.65 + (b % 5) * 0.12);
+      const near = (s: AbrSprite, sx: number, sy: number, sh: number) => Math.abs(s.x - sx) < 0.5 && Math.abs(s.h - sh) < 0.5 && Math.abs(s.y - (sy - sh * 0.44)) < 1;
+      return trees.some((s) => near(s, ex, f.y + ((a >> 3) % 5) - 2, eh) || near(s, bx, f.y - 56 * 0.24, bh));
+    };
+    const objs = [...g.monsters.filter((m) => inSight(g, m.x, m.y)), ...g.chests.filter((c) => inSight(g, c.x, c.y)), ...(g.sites ?? []).filter((s) => !s.used)];
+    const zone = new Set<number>();
+    for (const o of objs) {
+      if (Math.abs(o.x - o.y - (h.x - h.y)) > 8 || Math.abs(o.x + o.y - (h.x + h.y)) > 12) continue;
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [2, 1], [1, 2]]) {
+        const x = o.x + dx, y = o.y + dy;
+        if (!isForest(x, y) || zone.has(y * g.w + x)) continue;
+        zone.add(y * g.w + x);
+        if (hasTree(x, y)) leaked++; else cleared++;
+      }
+    }
+    for (let d = -10; d <= 10; d++) for (let e = -10; e <= 10; e++) {
+      const x = h.x + d, y = h.y + e;
+      if (isForest(x, y) && Math.abs(d - e) <= 10 && Math.abs(d + e) <= 14 && !zone.has(y * g.w + x)) {
+        forestNear++;
+        if (hasTree(x, y)) forestDrawn++;
+      }
+    }
+  } catch (error) {
+    ok = false;
+    res.error = String(error);
+  } finally {
+    abrDraw.setViewZoom(zoom0);
+  }
+  check(
+    "DUR-ABR3 Waldlichtung: keine Baeume auf und direkt vor Kartenobjekten, der uebrige Wald bleibt stehen",
+    ok && cleared >= 10 && leaked === 0 && forestNear > 0 && forestDrawn >= forestNear * 0.7,
+    JSON.stringify({ ...res, cleared, leaked, forestNear, forestDrawn }),
+  );
+}
+
 // ── GB92f: Kontaktschatten unter jeder Burg in ALLEN Grafikprofilen (auch perf) ──
 {
   const ts92f = (await import("typescript")).default;
