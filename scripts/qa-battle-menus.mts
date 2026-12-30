@@ -1,0 +1,127 @@
+// Browser-Test für Kampfleiste, Siegbericht und Menüs gegen den Pages-Build (dist-pages).
+// Aufruf: npx vite build --config vite.pages.config.ts && npx tsx scripts/qa-battle-menus.mts [Screenshot-Ordner]
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import { chromium, type Page } from "playwright";
+import { deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+
+const DIST = join(process.cwd(), "dist-pages");
+const SHOTS = process.argv[2] ?? "";
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const TYPES: Record<string, string> = {
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".bin": "application/octet-stream", ".glb": "model/gltf-binary",
+};
+const server = createServer((req, res) => {
+  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^\/kronmark\/?/, "/"));
+  const file = join(DIST, rel === "/" ? "pages.html" : rel);
+  if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+});
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+const addr = server.address();
+const base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/kronmark/`;
+
+function baseGame(): Game {
+  const g = startGame(newGame(3, "off", 36, "kronmark", { gameMode: "solo" }));
+  g.monsters = [];
+  g.sites = [];
+  g.seen[0].fill(true);
+  if (g.campaign) g.campaign.pendingAct = null;
+  return g;
+}
+
+/** Kampf neben dem Helden: Pikenwache am Zug, Gegner noch nicht gezogen. */
+function combatGame(tune: (g: Game) => void = () => {}): Game {
+  const g = baseGame();
+  const h = g.players[0].hero;
+  const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: h.x + dx, y: h.y + dy }))
+    .find((q) => !["water", "mountain"].includes(g.terrain[q.y * g.w + q.x]))!;
+  g.chests = g.chests.filter((c) => c.x !== spot.x || c.y !== spot.y);
+  g.mines = g.mines.filter((m) => m.x !== spot.x || m.y !== spot.y);
+  g.monsters = [{ x: spot.x, y: spot.y, name: "Plünderer-Bande", army: [{ unitId: "bandit", count: 40 }] }] as Game["monsters"];
+  h.army = [{ unitId: "pike", count: 30 }, { unitId: "bow", count: 12 }];
+  h.mp = 20;
+  tune(g);
+  const c = tryMove(g, spot.x, spot.y);
+  if (c.mode !== "combat" || !c.combat) throw new Error("Kampf startet nicht: " + c.note);
+  const units = c.combat.units;
+  c.combat.order = units.map((_, i) => i).sort((a, b) => units[a].side - units[b].side || a - b);
+  c.combat.cursor = 0;
+  return c;
+}
+
+let passed = 0;
+let failed = 0;
+function check(name: string, ok: boolean, detail = "") {
+  if (ok) passed++; else failed++;
+  console.log(`${ok ? "PASS" : "FAIL"}: ${name}${ok ? "" : " " + detail}`);
+}
+
+const executablePath = process.env.KM_CHROME ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const browser = await chromium.launch({ executablePath, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+const read = async (p: Page): Promise<Game> => {
+  await p.waitForTimeout(250);
+  const g = deserializeSave((await p.evaluate(() => localStorage.getItem("kronmark-v2"))) ?? "") as unknown as Game & { game?: Game };
+  return (g?.game ?? g) as Game;
+};
+
+for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+  const tag = `${viewport.width}x${viewport.height}`;
+  const errors: string[] = [];
+  const shot = async (p: Page, name: string) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, `${name}-${tag}.png`) }); };
+  const open = async (g: Game, ready: string) => {
+    const page = await browser.newPage({ viewport });
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("response", (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+    await page.addInitScript((save) => {
+      if (sessionStorage.getItem("qa")) return;
+      sessionStorage.setItem("qa", "1");
+      localStorage.setItem("kronmark-v2", save);
+      localStorage.setItem("kronmark-intro-seen", "1");
+      localStorage.setItem("kronmark-gfx", "low");
+    }, serializeSave(g));
+    await page.goto(base);
+    await page.getByTestId("kronmark-continue-btn").click();
+    await page.getByTestId(ready).first().waitFor();
+    await page.waitForTimeout(700);
+    const skip = page.getByTestId("act1-prologue-skip");
+    if (await skip.isVisible().catch(() => false)) await skip.click();
+    return page;
+  };
+
+  // 1. Verteidigen: gesperrt mit sichtbarem Grund, mit Schild und Harnisch wirksam.
+  {
+    const p = await open(combatGame(), "combat-command-bar");
+    const btn = p.getByRole("button", { name: "Verteidigen", exact: true });
+    const before = await read(p);
+    await btn.focus();
+    await p.keyboard.press("Enter");
+    const after = await read(p);
+    const tip = p.getByTestId("combat-order-tip");
+    const text = (await tip.count()) ? await tip.innerText() : "";
+    check(`${tag} Verteidigen ohne Schild: gesperrt, Grund sichtbar, Zug bleibt`,
+      (await btn.getAttribute("aria-disabled")) === "true" && /Schild/.test(text) && after.combat!.cursor === before.combat!.cursor, text);
+    await shot(p, "verteidigen-gesperrt");
+    await p.close();
+    const p2 = await open(combatGame((g) => {
+      g.players[0].hero.worn.shield = "shield";
+      g.players[0].hero.skills = { ...g.players[0].hero.skills, armorer: 1 };
+    }), "combat-command-bar");
+    await p2.getByRole("button", { name: "Verteidigen", exact: true }).click();
+    const done = (await read(p2)).combat!;
+    check(`${tag} Verteidigen mit Schild und Harnisch: Trupp in Schutzstellung, Zug wechselt, Eintrag im Kampflog`,
+      !!done.units[0].guard && done.guardUsed && done.cursor !== 0 && done.log.some((l) => l.includes("Schutzstellung")), JSON.stringify(done.log.slice(0, 2)));
+    await shot(p2, "verteidigen-wirksam");
+    await p2.close();
+  }
+
+  // --- weitere Punkte ---
+  check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
+}
+await browser.close();
+server.close();
+console.log(`\nBrowser-Summary: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

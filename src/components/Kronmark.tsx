@@ -177,8 +177,11 @@ import {
   unlockKeystone,
   unequipItem,
   waitTurn,
+  waitPreview,
   brace,
+  bracePreview,
   invokeRelic,
+  relicPreview,
   isCoop,
   getGameMode,
   activeCoopPlayer,
@@ -687,6 +690,12 @@ export function Kronmark() {
   const [yieldLens, setYieldLens] = useState(true);
   const [hoverUnitIdx, setHoverUnitIdx] = useState<number | null>(null);
   const [hoverPropId, setHoverPropId] = useState<string | null>(null);
+  const [orderTip, setOrderTip] = useState<"wait" | "brace" | "relic" | null>(null);
+  // Vorschau der drei Kampfbefehle: sperrt den Knopf und nennt den Grund, statt den Klick stumm zu verwerfen.
+  const orders = useMemo(
+    () => (state.mode === "combat" ? { wait: waitPreview(state), brace: bracePreview(state), relic: relicPreview(state) } : null),
+    [state],
+  );
   const [flashUnit, setFlashUnit] = useState<{ idx: number; kind: "hit" | "spell" } | null>(null);
   const [soundOn, setSoundOn] = useState(true);
   const [volume, setVolume] = useState(0.7);
@@ -3367,6 +3376,11 @@ export function Kronmark() {
                       );
                     })}
                   </ol>
+                  {orderTip && isPlayerTurn && orders?.[orderTip] && (
+                    <div id="combat-order-tip" role="status" data-testid="combat-order-tip" className="km-init-strip px-3 py-1 text-sm text-parchment">
+                      {orders[orderTip]!.reasonDe ?? orders[orderTip]!.summaryDe}
+                    </div>
+                  )}
                   {!(activeAnim && combat.units[activeAnim.actorIdx]?.side === 1) && (hovLook || hovAbLook || hovSpLook) && hovUnit && (
                     <div
                       data-testid="combat-hover-preview"
@@ -3777,17 +3791,32 @@ export function Kronmark() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-parchment" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { if (combatAnimating()) return; dispatch({ type: "wait" }); }}>
-                      Warten
-                    </button>
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-parchment" disabled={!isPlayerTurn || combat.guardUsed} onClick={() => { if (combatAnimating()) return; dispatch({ type: "brace" }); }}>
-                      Verteidigen
-                    </button>
-                    {!combat.relicUsed && (
-                      <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-gold" disabled={!isPlayerTurn} onClick={() => { if (combatAnimating()) return; dispatch({ type: "relic" }); }}>
-                        Reliquie
-                      </button>
-                    )}
+                    {(["wait", "brace", "relic"] as const).map((id) => {
+                      if (id === "relic" && combat.relicUsed) return null;
+                      const off = !isPlayerTurn || !orders?.[id]?.allowed;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          data-testid={"combat-order-" + id}
+                          aria-disabled={off}
+                          aria-describedby={orderTip === id ? "combat-order-tip" : undefined}
+                          className={"km-plaque px-2.5 py-2 text-[12px] font-semibold " + (id === "relic" ? "text-gold" : "text-parchment")}
+                          onMouseEnter={() => setOrderTip(id)}
+                          onMouseLeave={() => setOrderTip(null)}
+                          onFocus={() => setOrderTip(id)}
+                          onBlur={() => setOrderTip(null)}
+                          onClick={() => {
+                            if (off) { setOrderTip(id); sfx("error"); return; }
+                            if (combatAnimating()) return;
+                            setOrderTip(null);
+                            dispatch({ type: id });
+                          }}
+                        >
+                          {id === "wait" ? "Warten" : id === "brace" ? "Verteidigen" : "Reliquie"}
+                        </button>
+                      );
+                    })}
                     <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-amber-200" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
                       Schnellkampf
                     </button>

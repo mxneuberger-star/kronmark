@@ -5375,20 +5375,20 @@ export interface BracePreviewResult {
 export function brace(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const h0 = state.players[state.turn].hero;
-  if (h0.worn?.shield !== "shield") return noted(state, "Kein Schild.");
-  if (rank(h0, "armorer") < 1) return noted(state, "Halten braucht Harnisch.");
-  if (state.combat.guardUsed) return noted(state, "Der Wall stand in dieser Schlacht schon.");
+  if (h0.worn?.shield !== "shield") return noted(state, "Verteidigen braucht einen Schild in der Ausrüstung.");
+  if (rank(h0, "armorer") < 1) return noted(state, "Verteidigen braucht die Fähigkeit Harnisch.");
+  if (state.combat.guardUsed) return noted(state, "Verteidigen geht nur einmal je Schlacht.");
   const att0 = activeUnit(state.combat);
   if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
-  if (UNITS[att0.unitId].ranged) return noted(state, "Fernkampf hält nicht die Linie.");
-  if (!state.combat.units.some((u) => u.side === 1 && u.count > 0 && !u.acted)) return noted(state, "Niemand schlägt mehr in dieser Runde.");
+  if (UNITS[att0.unitId].ranged) return noted(state, "Fernkämpfer können sich nicht verteidigen.");
+  if (!state.combat.units.some((u) => u.side === 1 && u.count > 0 && !u.acted)) return noted(state, "In dieser Runde schlägt kein Gegner mehr zu.");
   const g = cloneGame(state);
   const c = g.combat!;
   const att = activeUnit(c)!;
   att.guard = true;
   att.acted = true;
   c.guardUsed = true;
-  pushCombatLog(c, `${UNITS[att.unitId].name} hält.` );
+  pushCombatLog(c, `${UNITS[att.unitId].name} geht in Schutzstellung.`);
   advance(c, g.seed, g);
   return g;
 }
