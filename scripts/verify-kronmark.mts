@@ -1,3 +1,5 @@
+import { fromIso, getViewZoom, setViewZoom } from "../src/game/draw";
+import { zoomCameraAt } from "../src/game/cameraPan";
 import { gameOwnsKey, nextFocusIndex, resolveInputContext } from "../src/game/inputContext";
 import {
   newGame,
@@ -16371,6 +16373,22 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   const max = maxAffordableRecruitCount(tight, "pike");
   check("Edikt Industrie-Schmiede: Rekrutieren kostet 10 % weniger, Vorschau = Ergebnis, Höchstmenge stimmt",
     ok && max === 10 && recruitPreview(tight, "pike", 10)!.allowed && !recruitPreview(tight, "pike", 11)!.allowed, JSON.stringify({ seen, max }));
+}
+
+// Mausrad-Zoom: Der Kartenpunkt unter dem Zeiger bleibt stehen (früher sprang die Karte weg).
+{
+  const before = getViewZoom();
+  setViewZoom(1);
+  const cam = { x: -320, y: -140 };
+  const fixed = [[200, 150], [900, 420], [640, 700]].every(([mx, my]) => {
+    setViewZoom(1);
+    const tile = fromIso(mx, my, cam);
+    setViewZoom(1.3);
+    const after = fromIso(mx, my, zoomCameraAt(cam, mx, my, 1.3));
+    return tile.x === after.x && tile.y === after.y;
+  });
+  setViewZoom(before);
+  check("Mausrad-Zoom hält den Kartenpunkt unter dem Zeiger fest", fixed);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

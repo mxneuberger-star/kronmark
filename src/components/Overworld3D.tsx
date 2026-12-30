@@ -13,7 +13,7 @@ import {
   stepHeroWalkTracks,
   type GfxQuality,
 } from "@/game/draw";
-import { applyCameraDrag, applyCameraPan, clampCameraToMap } from "@/game/cameraPan";
+import { applyCameraDrag, applyCameraPan, clampCameraToMap, zoomCameraAt } from "@/game/cameraPan";
 // GB-83 A2: gleiche Rand-Begrenzung fuer die Kamerafolge.
 const clampFollowCamera = clampCameraToMap;
 import { explored, findPath, reachable, terrainAt, type Game, type PathNode } from "@/game/engine";
@@ -379,8 +379,9 @@ const Overworld3D = memo(function Overworld3D({
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
       const ratio = next / cur;
-      camRef.current.x = (camRef.current.x + mx) * ratio - mx;
-      camRef.current.y = (camRef.current.y + my) * ratio - my;
+      const zoomed = zoomCameraAt(camRef.current, mx, my, ratio);
+      camRef.current.x = zoomed.x;
+      camRef.current.y = zoomed.y;
       targetCamRef.current = null;
       setViewZoom(next);
     };

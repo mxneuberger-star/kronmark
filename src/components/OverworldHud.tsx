@@ -144,7 +144,7 @@ export const OverworldHud = memo(function OverworldHud({
           </div>
           <span className="h-3.5 w-px bg-gold/25" aria-hidden />
           <div className="flex items-center gap-2 text-[13px] font-medium text-parchment/90">
-            <span>Monat {cal.month} · Woche {cal.week} · Tag {cal.day}</span>
+            <span title={`Monat ${cal.month} · Woche ${cal.week} · Wochentag ${cal.day}`}>Tag {state.day} · Woche {cal.week}, Monat {cal.month}</span>
             <span className="km-medieval-inset inline-flex items-center gap-1 rounded px-2 py-0.5 text-[12px] text-amber-100/95" title={season.name}>
               <SeasonIcon className="size-3 text-gold" aria-hidden />
               <span>{season.name}</span>

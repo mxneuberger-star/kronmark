@@ -329,7 +329,7 @@ export default function Stronghold3D({
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-[12px] uppercase tracking-[0.18em] text-amber-300/80">
-              {hoveredId ? "3D-Bauplatz" : "Ausgewählt"} ·{" "}
+              {hoveredId ? "Bauplatz" : "Ausgewählt"} ·{" "}
               {activeVisualTier === 0 ? "Unbebaut" : "Stufe " + activeVisualTier + "/3"}
             </p>
             <h2 className="font-display text-base text-amber-50">{activeBuilding.name}</h2>
@@ -503,7 +503,7 @@ export default function Stronghold3D({
                                   onDispatch({ type: "trade", resource: key, dir: "buy" });
                                 }}
                               >
-                                +{rate.buyQty} ({rate.buyGold}G)
+                                +{rate.buyQty} ({rate.buyGold} Gold)
                               </button>
                               <button
                                 className="border border-slate-600 px-1.5 py-0.5 text-[12px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
@@ -513,7 +513,7 @@ export default function Stronghold3D({
                                   onDispatch({ type: "trade", resource: key, dir: "sell" });
                                 }}
                               >
-                                -{rate.sellQty} (+{rate.sellGold}G)
+                                -{rate.sellQty} (+{rate.sellGold} Gold)
                               </button>
                             </div>
                           </div>
@@ -559,6 +559,8 @@ export default function Stronghold3D({
                   Aushebung
                 </p>
                 {(["pike", "bow", "rider"] as const).map((id) => {
+                  const heroPos = state.players[town.owner ?? state.turn].hero;
+                  const heroDist = Math.abs(heroPos.x - town.x) + Math.abs(heroPos.y - town.y);
                   const u = UNITS[id];
                   const pool = town.pool[id] ?? 0;
                   const house = BUILDINGS.find((b) => b.recruits === id);
@@ -571,7 +573,7 @@ export default function Stronghold3D({
                   const blockedDe = !open
                     ? `Braucht: ${house?.name ?? "Gebäude"}`
                     : !pv
-                      ? "Der Held muss neben der Stadt stehen."
+                      ? `Der Held muss neben der Stadt stehen. Noch ${Math.max(1, heroDist - 1)} ${heroDist - 1 > 1 ? "Felder" : "Feld"} entfernt.`
                       : pv.allowed ? null : pv.reasonDe;
                   return (
                     <div
@@ -671,7 +673,7 @@ export default function Stronghold3D({
                           >
                             {st.upgraded
                               ? unitLabel(st.unitId, true) + " (Elite)"
-                              : UNITS[st.unitId].name + " -> Elite (" + (cost.gold ?? 0) + "G)"}
+                              : UNITS[st.unitId].name + " zur Elite (" + (cost.gold ?? 0) + " Gold)"}
                           </button>
                         );
                       })}
@@ -797,7 +799,7 @@ export default function Stronghold3D({
                                       onDispatch({ type: "upgradeGear", artId });
                                     }}
                                   >
-                                    +{tier + 1} ({goldCost}G)
+                                    +{tier + 1} ({goldCost} Gold)
                                   </button>
                                 )}
                                 {inBag && (
