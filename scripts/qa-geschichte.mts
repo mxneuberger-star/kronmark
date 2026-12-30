@@ -87,7 +87,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   type P = Awaited<ReturnType<typeof open>>;
   const shot = async (page: P, name: string) => {
     await page.waitForTimeout(400);
-    const bad = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-testid=story-dialog] *, [data-testid=hud-goal] *, [data-testid=epilogue] *")]
+    const bad = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-testid=story-dialog] *, [data-testid=hud-goal] *, [data-testid=epilogue] *, [data-testid=run-score] *")]
       .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()) && el.checkVisibility())
       .filter((el) => { const r = el.getBoundingClientRect(); return Number.parseFloat(getComputedStyle(el).fontSize) < 12 || r.right > innerWidth + 1; })
       .map((el) => el.textContent?.slice(0, 40)));
@@ -240,11 +240,36 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await page.context().close();
 
   // 4. Nachwort im Siegbild.
-  page = await open(saveAt(38, "", { winner: 0, mode: "victory" } as Partial<Game>));
+  page = await open(saveAt(38, "", { winner: 0, mode: "victory", difficulty: "iron", oaths: ["burning_march", "iron_tithe", "archon_silence"] } as Partial<Game>));
   await resume(page);
   const text = await page.getByTestId("epilogue").innerText();
   check("Nachwort erzählt die eigenen Entscheidungen", text.includes("Bergleute grüßen") && text.includes("Späher"), text);
+  // Wertung: Zeilen ergeben die Summe, Karte lässt sich mit denselben Einstellungen und per Code neu starten.
+  const num = (t: string) => Number(t.replace(/\./g, "").replace("−", "-"));
+  const rows = (await page.getByTestId("run-score").locator("dd").allInnerTexts()).map(num);
+  const total = rows.pop();
+  check("Wertung: gezeigte Zeilen ergeben die Summe, erste Partie ist Bestmarke", rows.reduce((a, b) => a + b, 0) === total && (await page.getByTestId("run-score-best").innerText()).includes("Bestmarke"), [rows, total]);
+  await page.getByTestId("run-score").scrollIntoViewIfNeeded();
   await shot(page, "nachwort");
+  const fits = await page.getByTestId("replay-map-btn").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  check("Spielende: Knöpfe liegen im Bild", fits);
+  const code = await page.getByTestId("run-score").locator("code").innerText();
+  await page.getByTestId("replay-map-btn").click();
+  await page.getByTestId("kronmark-start-btn").click();
+  await page.getByTestId("game-confirm-yes").click();
+  await page.getByTestId("hud-hero-sheet-btn").waitFor();
+  const codeInMenu = async () => {
+    for (let i = 0; i < 6 && await page.getByTestId("kronmark-main-menu").count() === 0; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(250); }
+    if (!(await page.getByTestId("menu-chronicle").isVisible())) await page.getByTestId("menu-saves").click();
+    await page.getByTestId("menu-chronicle").click();
+    return page.getByTestId("kronmark-main-menu").locator("code").innerText();
+  };
+  check("Gleiche Karte noch einmal: derselbe Karten-Code", (await codeInMenu()) === code, code);
+  await page.getByLabel("Karten-Code eingeben").fill("KM2-36-15-I-S-5-F");
+  await page.getByRole("button", { name: "Starten", exact: true }).click();
+  await page.getByTestId("game-confirm-yes").click();
+  await page.getByTestId("kronmark-main-menu").waitFor({ state: "detached" });
+  check("Karten-Code startet mit Grad, Schwüren und Landschaft", (await codeInMenu()) === "KM2-36-15-I-S-5-F", await codeInMenu());
   await page.context().close();
   check("Keine Fehler im Browser", errors.length === 0, errors);
 }));

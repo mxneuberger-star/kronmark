@@ -10,6 +10,14 @@
 - **Musik:** Acht eigene Stücke für Startbild, Karte, Stadt, Kampf, die Schlacht gegen Calder, Blutmond, Gespräche und den Dom-Bunker. Sie teilen ein Motiv, blenden beim Ortswechsel über und setzen später fort, statt neu zu beginnen.
 - **Vorher:** ein leises Brummen aus zwei Tönen, ab Werk aus. In Kämpfen auf besonderem Boden lief immer derselbe Takt. Beides bleibt unter „Ton & Musik“ wählbar und ersetzt dort die Musik.
 - **Einstellungen:** Musik hat Schalter und Lautstärke für sich, unabhängig von den Effekten. Ab Werk an. Im verdeckten Fenster schweigt sie, unter der Erzählerstimme wird sie leiser.
+## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)
+- **Verknüpfung:** Läuft eine eigene Minenroute seit mindestens zwei Tagen ungestört, kämpft jedes eigene Heer im Umkreis von 3 Feldern mit +1 Moral. Lagebericht und Kampfchronik nennen den Bonus. Blockierte und geplünderte Routen geben nichts.
+- **Fehler:** Der Kampf zeigte als Moral nur den Anteil aus der Truppenmischung, gerechnet wurde mit Führung, Provinz, Kronrat, Marsch und mehr. Jetzt stehen der wirkliche Wert und seine Gründe da (`combatMoraleParts`).
+- **Schmiede:** Der Ausbau nennt alle Kosten und bei einem gesperrten Knopf, was fehlt.
+- **Ansagen vor der Entscheidung:** Das Urteil „leicht“ bis „übermächtig“ folgt dem Lagebericht, wenn der Gegner in Reichweite ist, auch im Zielhinweis (P-27). Fässer, Säulen und Pylone zeigen vor dem Klick Ziel, Schaden und dass sie den Zug kosten (P-28). Die Zauber-Vorschau nennt „Brennend“ (P-29).
+- **Kettenreaktionen:** Die Vorschau eines Fasses nennt jeden getroffenen Haufen mit seinen eigenen Verlusten, eigene Truppen rot umrandet. Vorher stand die Summe beim ersten Ziel. Telekinese verspricht „Brennend“ nur noch, wenn das Ziel danach brennt.
+- **Nachschub erklärt:** Die Mine zeigt unter dem Zeiger, ob ihr Weg versorgt, blockiert oder geplündert ist; die Kampfchronik nennt die Bedingung. Außer Reichweite heißt das Urteil „(geschätzt)“.
+- **Spielstände:** Ein unlesbarer Rufwert fällt auf den Startwert zurück statt auf 0.
 ## 2026-12-30 — Weltkarte neu gemalt, Kartenanimationen
 - **Boden:** Wasser war durch einen Maskenfehler unsichtbar und ist jetzt zu sehen. Ufer, Wald, Sand und Fels haben glatte Umrisse statt Rautenkanten; vier Landschaften mit eigenen Farben (`src/game/worldArt.ts`).
 - **Tiefe:** Bäume, Berge und Gebäude werfen Schatten; Bäume vor dem Helden werden durchscheinend.
@@ -21,6 +29,10 @@
 - **Verschieben:** Der fertige Kartengrund wird weiterverwendet, nur die neuen Ränder werden gemalt (`staticPatches` in `draw.ts`). Messen mit `npx tsx scripts/measure-map-fps.mts`.
 - **Effekte:** Einsammeln, Erobern, Sieg und Tagesanbruch sind auf der Karte zu sehen (`src/game/mapFx.ts`); aus bei reduzierter Bewegung.
 - **Prüfung:** M4A.2 liest jetzt den neuen Bodenaufbau statt der alten Funktionsnamen.
+## 2026-12-30 — Schwüre, Wertung und Bestmarke (nicht veröffentlicht)
+- **Schwüre:** Beim Vorbereiten eines Feldzugs (Solo, Koop) lassen sich bis zu drei freiwillige Bürden wählen. Sie wirkten seit Dezember in der Engine, kein Bildschirm bot sie an. Der Text zur Brennenden Mark nannte falsche Zahlen und sagt jetzt, was passiert.
+- **Spielende:** Die Wertung steht Zeile für Zeile da, dazu die eigene Bestmarke, der Code der Karte und „Gleiche Karte noch einmal“. Schwierigkeit zählt mit (−25 % / 0 / +40 %), Tempo nur noch bei Siegen; früher brachte eine schnelle Niederlage mehr Punkte als eine späte.
+- **Karten-Code:** Trägt Größe, Schwierigkeit, Koop, Schwüre und Landschaft. Alte Codes gelten weiter.
 ## 2026-12-30 — Die Welt handelt nach „Zug beenden“ (nicht veröffentlicht)
 - **Händler** reisen bis zu 3 Felder am Tag von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer 80 Gold Marktgeld. Vorher liefen sie ziellos ein Feld.
 - **Streifzüge:** Ab Tag 9 (Entspannt: Tag 18, seltener) ziehen höchstens 1 / 2 / 3 Rudel je Grad zugleich gegen Minen der Spieler. Die Meldung „Späher melden“ steht mindestens eine Nacht vorher auf der Karte, mit Ziel, Frist und Sprung zur Mine. Nach dem Überfall kehrt das Rudel in sein Lager zurück, jeder weitere braucht eine neue Warnung. Ein Held auf der Mine hält sie, Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern. Es brechen nur Rudel bis 80 % der Heldenmacht auf. Zu zweit erfährt nur der Betroffene davon.

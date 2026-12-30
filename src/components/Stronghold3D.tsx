@@ -776,6 +776,16 @@ export default function Stronghold3D({
                           player.resources.gold >= nextCost.gold &&
                           player.resources.ore >= nextCost.ore &&
                           player.resources.crystal >= nextCost.crystal;
+                        const missing = nextCost
+                          ? [
+                              [nextCost.gold - player.resources.gold, "Gold"] as const,
+                              [nextCost.ore - player.resources.ore, "Erz"] as const,
+                              [nextCost.crystal - player.resources.crystal, "Kristall"] as const,
+                            ]
+                              .filter(([n]) => n > 0)
+                              .map(([n, name]) => `${n} ${name}`)
+                              .join(", ")
+                          : "";
                         const inBag = player.hero.bag.includes(artId);
                         const sellVal = gearSellValue(player.hero, artId);
                         return (
@@ -794,7 +804,13 @@ export default function Stronghold3D({
                                       onDispatch({ type: "upgradeGear", artId });
                                     }}
                                   >
-                                    +{tier + 1} ({nextCost.gold} Gold)
+                                    +{tier + 1} ({[
+                                      `${nextCost.gold} Gold`,
+                                      nextCost.ore && `${nextCost.ore} Erz`,
+                                      nextCost.crystal && `${nextCost.crystal} Kristall`,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(", ")})
                                   </button>
                                 )}
                                 {inBag && (
@@ -811,6 +827,11 @@ export default function Stronghold3D({
                                 )}
                               </div>
                             </div>
+                            {missing && (
+                              <p className="mt-1 text-[12px] text-amber-200/80" data-testid={`forge-missing-${artId}`}>
+                                Zum Ausbau fehlen: {missing}
+                              </p>
+                            )}
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {GEAR_RUNE_IDS.map((rid) => {
                                 const r = GEAR_RUNES[rid];
