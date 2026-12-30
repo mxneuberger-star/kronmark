@@ -1,6 +1,10 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Vorlesestimme ab Werk aus (nicht veröffentlicht)
 - **Stimme:** Die Computerstimme liest nichts mehr vor, solange man sie nicht selbst einschaltet, auch bei bestehenden Einstellungen. Der Schalter bleibt oben rechts und unter „Stimmen“.
+## 2026-12-30 — Kein Gold mehr aus dem Nichts am Markt (P-37, nicht veröffentlicht)
+- **Behoben:** Waren vom Regionalmarkt oder von der Karawane ließen sich im Marktplatz der Festung sofort teurer verkaufen, Kristall etwa für 220 Gold gekauft und für 400 verkauft, ohne Tageslimit.
+- **Marktplatz:** Er kauft jetzt zum Kurs des Regionalmarkts an (bei üblichem Kurs 2 Holz für 100 statt 250 Gold, 1 Kristall für 129 statt 400) und auf dieselbe Tagesmenge von 10 je Ware. Einkaufen bleibt unverändert: Festpreis ohne Tageslimit. Die Zeile nennt den günstigeren Preis des Regionalmarkts.
+- **Karawane:** Rohstoffpakete kosten immer etwas mehr, als der Markt für die Ware zahlt, auch wenn man den Kurs vorher selbst gedrückt hat. Die Erz-Fuhre bleibt bei üblichem Kurs bei 600 Gold, die Kristall-Truhe kostet dann 850 statt 750. Der Knopf nennt den Preis.
 ## 2026-12-30 — Platz im Spiel geschaffen (nicht veröffentlicht)
 - **Größe:** Aus Three.js fallen der Teil für VR-Brillen und die Shader nie benutzter Materialien weg, rund 6.000 Byte gzip. Das Titelbild bleibt gleich. Benutzt später jemand ein gestrichenes Material, bricht der Bau mit Hinweis ab (`scripts/three-diet-plugin.mjs`).
 ## 2026-12-30 — Überfälle zeigen Ort und Folge

@@ -248,6 +248,7 @@ import {
   getWorldTicker,
   getFactionMemory,
   getFactionTradeBonusPct,
+  merchantBundlePay,
   merchantGearPrice,
   buildExpeditionChronicleEntry,
   encodeShareSeed,
@@ -3411,7 +3412,7 @@ export function Kronmark() {
                 </p>
                 <p className="mt-1 text-xs text-muted" data-testid="guild-standing">
                   Ruf bei der Hanse: <strong className="text-parchment">{DIPLOMACY_STANCE_LABELS_DE[guild.stance].name} ({guild.attitude > 0 ? "+" : ""}{guild.attitude})</strong>
-                  {state.solo && !state.coop ? "" : ", er gilt für beide Spieler"}. {guildPct ? `Ausrüstung ist dadurch ${Math.abs(guildPct)} % ${guildPct > 0 ? "günstiger" : "teurer"}.` : `Ab +${DIPLOMACY_STANCE_LABELS_DE.favorable.min} wird Ausrüstung 10 % günstiger.`} Jeder Handel hebt ihn um {MEMORY_REASON_SPEC.caravan_trade.delta}. Tauschpakete kosten immer gleich viel.
+                  {state.solo && !state.coop ? "" : ", er gilt für beide Spieler"}. {guildPct ? `Ausrüstung ist dadurch ${Math.abs(guildPct)} % ${guildPct > 0 ? "günstiger" : "teurer"}.` : `Ab +${DIPLOMACY_STANCE_LABELS_DE.favorable.min} wird Ausrüstung 10 % günstiger.`} Jeder Handel hebt ihn um {MEMORY_REASON_SPEC.caravan_trade.delta}. Tauschpakete richten sich nach dem Marktkurs, nicht nach dem Ruf.
                 </p>
                 <div className="mt-3 grid gap-2">
                   {merch.stock.length === 0 ? (
@@ -3448,7 +3449,8 @@ export function Kronmark() {
                   <div className="mt-2 grid gap-1.5">
                     {(Object.keys(MERCHANT_BUNDLES) as MerchantBundleId[]).map((bid) => {
                       const b = MERCHANT_BUNDLES[bid];
-                      const canB = (Object.entries(b.pay) as Array<[keyof typeof player.resources, number]>).every(
+                      const pay = merchantBundlePay(state, bid);
+                      const canB = (Object.entries(pay) as Array<[keyof typeof player.resources, number]>).every(
                         ([k, v]) => player.resources[k] >= v,
                       );
                       return (
@@ -3458,11 +3460,11 @@ export function Kronmark() {
                             <span className="ml-2 text-muted">{b.blurb}</span>
                           </div>
                           <button
-                            className="btn btn-tiny"
+                            className="btn btn-tiny ml-auto"
                             disabled={!canB || (merch.tradesLeft ?? 3) <= 0}
                             onClick={() => { sfx("gold"); dispatch({ type: "tradeMerchantBundle", merchantId: merch.id, bundleId: bid }); }}
                           >
-                            Tauschen
+                            Tauschen{pay.gold ? ` (${pay.gold} Gold)` : ""}
                           </button>
                         </div>
                       );
