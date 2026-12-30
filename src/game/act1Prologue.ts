@@ -59,14 +59,17 @@ export function nextVoiceToggle(enabled: boolean): { enabled: boolean; stopPlayi
   return { enabled: !enabled, stopPlaying: enabled };
 }
 
-/** Liest die gespeicherte Stimmen-Einstellung aus dem bestehenden UI-Einstellungsschluessel. */
+/**
+ * Die Erzählerstimme ist ab Werk aus (Wunsch von Max). Alte Stände speicherten „an“, ohne dass jemand es gewählt hatte,
+ * deshalb zählt „an“ nur zusammen mit `voicePicked`.
+ */
 export function readStoredVoiceEnabled(storage: StorageLike): boolean {
   try {
     const raw = storage?.getItem(UI_SETTINGS_KEY);
-    if (!raw) return true;
-    const parsed = JSON.parse(raw) as { voiceOn?: unknown };
-    return parsed.voiceOn == null ? true : Boolean(parsed.voiceOn);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { voiceOn?: unknown; voicePicked?: unknown };
+    return parsed.voicePicked === true && parsed.voiceOn === true;
   } catch {
-    return true;
+    return false;
   }
 }
