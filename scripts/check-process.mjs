@@ -125,7 +125,7 @@ export function removedValues(baseRoot, headRoot) {
 
 function assetFiles(root, dir = "public/game") {
   if (!existsSync(join(root, dir))) return [];
-  return readdirSync(join(root, dir)).flatMap((n) => (statSync(join(root, dir, n)).isDirectory() ? assetFiles(root, `${dir}/${n}`) : [`${dir}/${n}`]));
+  return readdirSync(join(root, dir)).flatMap((n) => (statSync(join(root, dir, n)).isDirectory() ? assetFiles(root, `${dir}/${n}`) : [`${dir}/${n}`])).filter((f) => !f.endsWith("/km-texts.bin")); // entsteht beim Build
 }
 
 /** Dateien ab 200 Zeilen, von denen über 60 % der alten Zeilen nicht mehr vorkommen. Gelöschte Dateien zählen mit. */

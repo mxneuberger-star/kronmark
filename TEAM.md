@@ -59,6 +59,16 @@ Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; g
 | K4 | Max | Gefällt es, darf es live? | Pull Request; in der Tagesrunde Bericht nach dem Veröffentlichen, missfällt es ihm, zurücknehmen |
 | K5 | captain | Arbeiten wir gut? | Funk-Zeile `RETRO` mit Zahlen |
 
+**Prüftiefe nach Risiko**, damit K2 nicht zum Stau wird. Ein Urteil gibt es immer:
+| Änderung | K2 | K3 |
+|---|---|---|
+| Regeln, Kampf, KI, Spielstand, Karte, Grundlagen der Bedienung | volle Prüfung mit Gegenprobe | Nachspielen im Browser |
+| Aussehen, Menüs, Texte im Spiel | nur Diff und Bilder, kleines Modell | betroffene Bildschirme |
+| Dokumente, Werkzeuge ohne Spielcode | nur Diff | entfällt |
+
+Reines Nachziehen von main braucht kein neues Urteil, wenn höchstens der Changelog in Konflikt stand; grünes GitHub genügt. Fertige Pakete werden sofort zusammengeführt, nicht gesammelt, und dann gemeinsam veröffentlicht.
+Nach jedem Veröffentlichen prüft GitHub die echte Seite („Live-Seite startet“): Dateien gleich, Spiel startet bis zur Karte. Wird das rot, geht der letzte gute Stand sofort wieder live.
+
 Bei CONCERNS oder REJECT geht der Punkt einmal zurück. Scheitert er wieder, wird er aus dem Lauf genommen und mit Grund in `team/befunde.md` vermerkt.
 
 **K5 verbessert die Arbeitsweise:** Jeder Lauf schreibt `befunde`, `behoben`, `zurueck` (von K2 oder K3 abgelehnt), `durchgerutscht` (Fehler, die erst Max oder ein späterer Lauf fand). Sonntags vergleicht der captain die letzten 7 Zeilen und ändert höchstens **eine** Sache am Ablauf. Eintrag in `decisions.md`: was, welche Zahl sich verbessern soll, Prüfdatum. Hat sie sich bis dahin nicht verbessert, wird die Änderung zurückgenommen.

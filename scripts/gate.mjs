@@ -6,6 +6,7 @@
 // Exit 0 = alles grün, 1 = mindestens ein Schritt rot, 2 = falscher Aufruf.
 // Altlasten stehen in team/bekannt.json. Dort nichts ergänzen, um grün zu werden: Die Liste darf nur kürzer werden.
 import { spawn, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -73,6 +74,8 @@ const step = (name, cmd, read = plain) => ({ name, cmd, read });
 
 // Phase 1 läuft allein: verify enthält Zeitmessungen, die unter Rechnerlast fälschlich rot werden.
 // Phase 2 parallel; die Builds bleiben in einer Kette, weil beide public/game/km-texts.bin schreiben.
+const tableHash = () => createHash("sha256").update(readFileSync("public/game/km-texts.bin")).digest("hex");
+let firstTable = "";
 const phases = [
   [[step("verify", "npx tsx scripts/verify-kronmark.mts"), step("verify-economy", "npx tsx scripts/verify-economy.mts")]],
   [
@@ -83,7 +86,7 @@ const phases = [
       step("build", "npm run build"),
       step("pages", "npx vite build --config vite.pages.config.ts"),
       step("budgets", "node scripts/check-budgets.mjs", ({ code, out }) => ({ ok: code === 0, info: out.match(/^FAIL.*$/gm)?.join("; ") ?? `Gzip ${out.match(/Gzip\w*: (\d+ <= \d+ \([\d.]+ ?%)/)?.[1] ?? "?"})` })),
-      step("texttabelle", "git diff --exit-code --stat -- public/game/km-texts.bin", ({ code }) => ({ ok: code === 0, info: code ? "km-texts.bin ist veraltet, neue Fassung mit einchecken" : "" })),
+      step("texttabelle", "true", () => ({ ok: tableHash() === firstTable, info: tableHash() === firstTable ? "" : "zwei Builds desselben Stands erzeugen verschiedene Texttabellen" })),
     ],
   ],
 ];
@@ -109,11 +112,14 @@ if (!existsSync("node_modules/.bin/tsx")) {
   console.log("Pakete fehlen, installiere mit npm ci ...");
   execFileSync("npm", ["ci", "--no-audit", "--no-fund"], { stdio: "inherit" });
 }
-const needsPages = plan.flat(2).some((s) => s.name.startsWith("qa-")) && !plan.flat(2).some((s) => s.name === "pages");
+// verify liest die Texttabelle, sie ist nicht eingecheckt und muss zum aktuellen Code passen.
+const planned = plan.flat(2).map((s) => s.name);
+const needsPages = planned.some((n) => ["verify", "texttabelle"].includes(n)) || (planned.some((n) => n.startsWith("qa-")) && !planned.includes("pages"));
 if (needsPages && (await exec("pages", "npx vite build --config vite.pages.config.ts")).code) {
-  console.error("ROT  pages, Browser-Prüfungen nicht möglich");
+  console.error("ROT  pages, der Build schlägt fehl. Protokoll: artifacts/gate/pages.log");
   process.exit(1);
 }
+if (needsPages) firstTable = tableHash();
 
 const results = [];
 const began = Date.now();

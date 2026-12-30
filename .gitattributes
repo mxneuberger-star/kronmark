@@ -1,4 +1,3 @@
 # Nur der Changelog ist eine reine Anhängeliste. Entscheidungen und Lehren werden auch geändert,
 # dort würde "union" alte und neue Fassung still nebeneinander stehen lassen.
 CHANGELOG.md merge=union
-public/game/km-texts.bin binary
