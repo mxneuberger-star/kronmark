@@ -1,4 +1,4 @@
-import { AI_INTENT_LABELS_DE, UNITS } from "./content";
+import { AI_INTENT_LABELS_DE, RUNE_SMITH, UNITS } from "./content";
 import { artifactIconSrc } from "./artifactIcons";
 import {
   HERO_WALK_DT_CAP,
@@ -29,6 +29,8 @@ import {
   windSway,
 } from "./worldArt";
 import { drawMapFx, trackMapFx } from "./mapFx";
+import { cartsByTile, drawCart, drawSupplyGround, drawSupplySigns } from "./supplyArt";
+import { drawNpcMarks, npcActorsAt, npcGroundOf, npcShowActive, npcSpotlight, type NpcActor } from "./npcShow";
 import { drawAnimatedSheet, preloadAllSpriteSheets } from "./spriteSheet";
 export { getSpriteFootAnchorY };
 import {
@@ -236,7 +238,9 @@ function pickFigure(sx: number, sy: number, cam: { x: number; y: number }, game:
   }
   for (const m of game.merchants ?? []) {
     const at = visualLerp.get(`merch-${m.id}`) ?? m;
-    if (near(m.x, m.y, T * 1.44, at.x, at.y)) test(m.x, m.y, T * 1.44, "/game/merchant-caravan.png", 1, 0, at.x, at.y);
+    const smith = m.name === RUNE_SMITH.name;
+    const mh = T * (smith ? 1.9 : 1.44);
+    if (near(m.x, m.y, mh, at.x, at.y)) test(m.x, m.y, mh, smith ? RUNE_SMITH.figure : "/game/merchant-caravan.png", 1, 0, at.x, at.y);
   }
   const lord = game.lord;
   if (lord?.alive && near(lord.x, lord.y, T * 1.7) && (lord.stance !== "foe" || inSight(game, lord.x, lord.y))) {
@@ -319,7 +323,7 @@ function resolveAssetUrl(src: string): string {
 let packedState = 0; // 0=idle, 1=loading, 2=done
 let sheetEpoch = 0;
 function sheet(src: string): HTMLImageElement | null {
-  if (src.endsWith(".webp") && !src.includes("/pbr/") && !src.includes("/sheets/") && !src.includes("/fx/")) {
+  if (src.endsWith(".webp") && !src.includes("/pbr/") && !src.includes("/sheets/") && !src.includes("/fx/") && !src.includes("/figuren/")) {
     if (typeof Image === "undefined") return null;
     if (packedState === 0 && typeof fetch !== "undefined") {
       packedState = 1;
@@ -624,6 +628,45 @@ function drawCastShadows(ctx: CanvasRenderingContext2D, game: Game, cam: { x: nu
   }
 }
 
+/** Figuren, die nach "Zug beenden" gerade ziehen. */
+let npcActors: NpcActor[] = [];
+function drawNpcActor(ctx: CanvasRenderingContext2D, game: Game, a: NpcActor, cam: { x: number; y: number }, time: number) {
+  const p = iso(a.x, a.y, cam);
+  const foot = p.y - liftOf(terrainAt(game, Math.round(a.x), Math.round(a.y))) + th() / 2 + 2;
+  const { kind, id, name } = a.move;
+  if (kind === "worldBoss") {
+    ctx.fillStyle = "rgba(168, 85, 247, 0.22)";
+    ctx.strokeStyle = "#a855f7";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 4, 42, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    return;
+  }
+  let src = "/game/bandit.png";
+  let h = th() * (kind === "lord" ? 1.7 : 1.35);
+  if (kind === "merchant") {
+    // Der Haendler gleitet nach dem Tageswechsel nicht noch einmal los.
+    visualLerp.set(`merch-${id}`, { x: a.x, y: a.y });
+    const smith = name === RUNE_SMITH.name;
+    const img = sheet("/game/merchant-caravan.png");
+    src = smith ? RUNE_SMITH.figure : "/game/merchant-caravan.png";
+    h = smith ? th() * 1.9 : img ? (tw() * 0.72 * img.naturalHeight) / Math.max(1, img.naturalWidth) : th();
+  } else if (kind === "roamer") {
+    const beast = beastSheetId(a.army ?? []);
+    src = `/game/${beast}.png`;
+    if (beast === "wolf") h = th() * 1.05;
+  }
+  const img = sheet(src);
+  if (!img) return;
+  const gait = a.walking ? time / 95 : 0;
+  blit(ctx, img, p.x, foot, h, {
+    flipX: a.dir < 0 ? -1 : 1,
+    stepLift: a.walking ? Math.abs(Math.sin(gait)) * 4 * zoom : 0,
+    sway: a.walking ? Math.sin(gait) * 0.05 : 0,
+  });
+}
 /** Bildflaeche einer Figur; Baeume davor werden nur in diesem Ausschnitt noch einmal gemalt. */
 interface Cover { x0: number; x1: number; y0: number; y1: number; sum: number; x: number }
 const covers: Cover[] = [];
@@ -640,6 +683,7 @@ function collectCovers(game: Game, idx: EntityIndex, cam: { x: number; y: number
   };
   for (const t of game.towns) add(t.x, t.y, 4.6);
   for (const list of [game.mines, game.monsters, game.chests, game.sites, game.eventSites, game.merchants, game.scars]) for (const o of list ?? []) if (explored(game, o.x, o.y)) add(o.x, o.y, 2.9);
+  for (const a of npcActors) add(a.x, a.y, 2.9, 1e9);
   if (game.lord?.alive) add(game.lord.x, game.lord.y, 2.9);
   if (game.worldBoss?.alive) add(game.worldBoss.x, game.worldBoss.y, 4.6);
   for (let i = 0; i < game.players.length; i++) {
@@ -1356,6 +1400,11 @@ function renderWorldLayers(
   const entities = getEntityIndex(game);
   const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap } = entities;
   const still = prefersReducedMotion();
+  const carts = worldLayer === "static" || game.mode === "title" ? null : cartsByTile(game, time, still);
+  const groundAt = (x: number, y: number) => {
+    const p = iso(x, y, cam);
+    return { x: p.x, y: p.y - liftOf(terrainAt(game, Math.round(x), Math.round(y))) + th() / 2 };
+  };
 
   const cullPad = worldLayer === "static" ? STATIC_PAD : 0;
   const cTL = fromIso(-180 - cullPad, -260 - cullPad, cam);
@@ -1754,6 +1803,10 @@ function renderWorldLayers(
             ctx.fill();
           }
         }
+        for (const cart of carts?.get(tileKey) ?? []) {
+          if (cart.haul.own || live) drawCart(ctx, cart, time, th() / 46, still, groundAt);
+        }
+        for (const a of npcActors) if (Math.round(a.x) === x && Math.round(a.y) === y) drawNpcActor(ctx, game, a, cam, time);
         const merch = merchantMap.get(tileKey);
         if (merch) {
           const mp = smoothPos(`merch-${merch.id}`, x, y, dt);
@@ -1765,8 +1818,11 @@ function renderWorldLayers(
           ctx.beginPath();
           ctx.ellipse(mcx, mfoot, tw() * 0.26, th() * 0.16, 0, 0, Math.PI * 2);
           ctx.fill();
+          const smithImg = merch.name === RUNE_SMITH.name ? sheet(RUNE_SMITH.figure) : null;
           const caravanImg = sheet("/game/merchant-caravan.png");
-          if (caravanImg) {
+          if (smithImg) {
+            blit(ctx, smithImg, mcx, mfoot, th() * 1.9, { breath: still ? 0 : Math.sin(time / 620) * 0.012 });
+          } else if (caravanImg) {
             const cw = tw() * 0.72;
             const ch = cw * (caravanImg.naturalHeight / Math.max(1, caravanImg.naturalWidth));
             blit(ctx, caravanImg, mcx, mfoot, ch);
@@ -2176,10 +2232,9 @@ function renderWorldLayers(
     ctx.restore();
   }
   drawBirds(ctx, viewW, viewH, time);
-  drawMapFx(ctx, time, viewW, viewH, zoom, getHeroDisplayPos()?.moving ?? false, (x, y) => {
-    const p = iso(x, y, cam);
-    return { x: p.x, y: p.y - liftOf(terrainAt(game, x, y)) + th() / 2 };
-  });
+  drawNpcMarks("ring", ctx, time, th() / 46, groundAt);
+  drawMapFx(ctx, time, viewW, viewH, zoom, getHeroDisplayPos()?.moving ?? false, groundAt);
+  if (carts) drawSupplySigns(ctx, game, carts, time, th() / 46, still, groundAt);
 }
 
 // Vorgezeichnete Lichthoefe fuer Burgen, Schreine, Risse und Helden
@@ -2633,7 +2688,7 @@ export function renderWorld(
   bakedFlora = currentGfxQuality === "perf";
   const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.day}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
   const viewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
-  const contentDirty = !staticCache || staticGame !== game || staticKey !== key;
+  const contentDirty = !staticCache || (staticGame !== game && staticGame !== npcGroundOf(game)) || staticKey !== key;
   const viewChanged = !staticCache || staticViewKey !== viewKey;
   if (contentDirty && viewChanged) {
     rebuildStaticFull(viewW, viewH, game, cam, dpr, key, options);
@@ -2674,9 +2729,21 @@ export function renderWorld(
   lay(staticCache);
   drawGroundMotion(ctx, game, cam, viewW, viewH, time);
   drawFogOverlay(ctx, viewW, viewH, ox, oy, dpr, game.biome, time);
+  if (game.mode !== "title") {
+    drawSupplyGround(ctx, game, time, viewW, viewH, th() / 46, prefersReducedMotion(), (x, y) => {
+      const p = iso(x, y, cam);
+      return { x: p.x, y: p.y - liftOf(terrainAt(game, Math.round(x), Math.round(y))) + th() / 2 };
+    });
+  }
   drawPathRibbon(ctx, game, cam, reach, path, time);
-  trackMapFx(game, time, prefersReducedMotion());
-  const veil = getHeroDisplayPos() ?? game.players[game.turn].hero;
+  const showing = npcShowActive();
+  if (!showing) trackMapFx(game, time, prefersReducedMotion());
+  npcActors = showing ? npcActorsAt(time) : [];
+  if (showing) drawNpcMarks("trail", ctx, time, th() / 46, (x, y) => {
+    const p = iso(x, y, cam);
+    return { x: p.x, y: p.y - liftOf(terrainAt(game, Math.round(x), Math.round(y))) + th() / 2 };
+  });
+  const veil = npcSpotlight(time) ?? getHeroDisplayPos() ?? game.players[game.turn].hero;
   veilX = (veil.x - veil.y) * (tw() / 2);
   veilY = (veil.x + veil.y) * (th() / 2) + th() / 2 - 10 * zoom;
   veilCam = cam;

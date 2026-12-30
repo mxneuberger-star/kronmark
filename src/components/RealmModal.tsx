@@ -93,7 +93,7 @@ export const RealmModal = memo(function RealmModal({
           return (
             <div role="dialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-3" onClick={() => { onClose(); setEcoPickSlot(null); }}>
               <div
-                className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]"
+                className="max-h-[90vh] w-full max-w-5xl overflow-y-auto frame p-4"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
