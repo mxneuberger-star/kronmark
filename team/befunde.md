@@ -59,6 +59,11 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-52 | 2026-12-30 | playtester | S3 | Fehler | Ist heute nichts mehr zu tun, sagt der Hinweis nicht, welcher Schritt wartet und was fehlt. | Tag 5 und 6 dem Rat folgen | lorekeeper | gewählt |
 | P-53 | 2026-12-30 | integrator | S3 | Fehler | Mit „reduzierter Bewegung“ steht die Figur im Titelbild mit ausgebreiteten Armen in der Grundpose. | Im System reduzierte Bewegung einschalten, Spiel mit hoher Grafik öffnen | pixel-smith | neu |
 | P-54 | 2026-12-30 | auditor | S3 | Fehler | Der Wächter übersieht `sudo -n git push origin main` und `main&>log` ohne Leerzeichen; „Max: keine Freigabe“ zählt in der Prozess-Prüfung als Ja. | `blocked()` in `.claude/hooks/waechter.mjs`, `scripts/check-process.mjs:173` | engine-smith | neu |
+| P-55 | 2026-12-30 | Max | S1 | Fehler | Bewegungen auf der Karte ruckeln deutlich, im Kampf weniger; alles wirkt hölzern. | Karte schieben, Held laufen lassen, auf Max’ Gerät | pixel-smith | neu |
+| P-56 | 2026-12-30 | Max | S2 | Eindruck | Minen und andere Orte sind mit der Maus schlecht zu treffen und zu erkennen. Wunsch: schönere Hinweise beim Zeigen, dazu Flagge oder Zeichen, welchem Lager ein Ort gehört. | Auf Minen zeigen und klicken, vor und nach dem Einnehmen | pixel-smith | neu |
+| P-57 | 2026-12-30 | Max | S2 | Eindruck | Kämpfe sind viel zu schnell vorbei, „noch kein ordentliches Kampfsystem“. Fässer und Ähnliches stehen willkürlich auf freier Fläche. | Mehrere Kämpfe von Hand | mechanicus | neu |
+| P-58 | 2026-12-30 | Max | S2 | Eindruck | Menüs wirken schäbig, hohl und „glatt darüber gelegt“. Wunsch: organischer, mehr Rückmeldung beim Klicken. | Menüs, Stadt und Karte durchklicken | herald | neu |
+| P-59 | 2026-12-30 | Max | S3 | Eindruck | Die Computerstimme, die Texte vorliest, kann weg. Lieber wenige gut betonte Sprüche für Figuren, gerade nicht viel Aufwand. | Szenen mit Ton | bard | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).
