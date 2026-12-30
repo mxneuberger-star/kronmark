@@ -21,11 +21,26 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 |---|---|
 | Regeln, KI, Spielstand, Leistung | engine-smith |
 | Animation, Spielgefühl, Karte, Einheiten | pixel-smith |
-| Menüs, Lesbarkeit, Bedienung | herald |
+| Menüs, Lesbarkeit, Bedienung, Smartphone und Finger | herald |
 | Schwierigkeit, Wirtschaft, Kampfwerte | mechanicus |
+| Langzeitmotivation, Spielziele, Belohnungen | spieldesigner |
+| Bibliotheken, Quellen, Lizenzen, Werkzeuge | kundschafter |
 | Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
-Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Höchstens drei Agenten arbeiten gleichzeitig, Entwickler nie an derselben Datei.
+Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Höchstens zwei Agenten arbeiten gleichzeitig, Entwickler nie an derselben Datei.
+`tester-handy` spielt statt eines der drei anderen, wenn sich Bedienung oder Bildschirmaufbau geändert haben, sonst sonntags.
+
+## Sparsam arbeiten
+Am 2026-12-30 stand die Arbeit zweimal still, zusammen rund siebeneinhalb Stunden, weil fünf große Agenten zugleich das Nutzungslimit von Max aufbrauchten.
+- **Enger Auftrag:** ein Ziel, die Dateien, das Kriterium, höchstens fünf Prüffragen. Kein „prüfe alles“.
+- **Frisch statt fortgesetzt:** Einen Agenten nur für eine kurze Rückfrage wieder aufwecken. Neue Arbeit bekommt ein neuer Agent mit knappem Auftrag.
+- **Kleineres Modell** für Spielen, Suchen und mechanisches Prüfen; steht in den Rollendateien. Das große für Regeln, Ursachen und Urteile mit Folgen.
+- **Bilder kosten am meisten:** einfache Auflösung, nur der nötige Ausschnitt, nur ansehen, was der Befund braucht.
+- **Bündeln:** Kleinigkeiten derselben Datei in einen Pull Request, nach kleinen Nachbesserungen prüft der Auditor nur den Unterschied.
+- **Nichts doppelt:** Ein grüner Lauf für denselben Stand gilt, auch der von GitHub. Lange Ausgaben mit `tail` oder `grep` kürzen.
+- **Höchstens vier offene Pull Requests.** Darüber beginnt nichts Neues, erst wird geprüft, gespielt und übernommen. `npm run -s tempo` zeigt Zahl, Dauer und Nacharbeit je Paket.
+- **Sammeln statt nachziehen:** Stoßen mehrere freigegebene Pakete aneinander, führt der integrator sie auf einem Sammelzweig zusammen. Der Auditor liest dort die von Hand gelösten Stellen und gibt genau diesen Stand frei, die Tester spielen einmal den gemeinsamen Stand.
+- **Reihenfolge bei Knappheit:** Fertiges prüfen und ausliefern, dann S1, dann Neues.
 
 ## Kreislauf: spielen, auswerten, verbessern
 1. **Spielen.** Drei Tester mit getrennten Blickwinkeln im Browser, ohne Projektwissen. Dazu 25 Partien der Bot-Spieler (`npm run playtest`).
@@ -45,6 +60,16 @@ Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; g
 | K3 | meldender Tester | Merkt der Spieler es? | Nachspiel mit Screenshot |
 | K4 | Max | Gefällt es, darf es live? | Pull Request; in der Tagesrunde Bericht nach dem Veröffentlichen, missfällt es ihm, zurücknehmen |
 | K5 | captain | Arbeiten wir gut? | Funk-Zeile `RETRO` mit Zahlen |
+
+**Prüftiefe nach Risiko**, damit K2 nicht zum Stau wird. Ein Urteil gibt es immer:
+| Änderung | K2 | K3 |
+|---|---|---|
+| Regeln, Kampf, KI, Spielstand, Karte, Grundlagen der Bedienung | volle Prüfung mit Gegenprobe | Nachspielen im Browser |
+| Aussehen, Menüs, Texte im Spiel | nur Diff und Bilder, kleines Modell | betroffene Bildschirme |
+| Dokumente, Werkzeuge ohne Spielcode | nur Diff | entfällt |
+
+Reines Nachziehen von main braucht kein neues Urteil, wenn höchstens der Changelog in Konflikt stand; grünes GitHub genügt. Fertige Pakete werden sofort zusammengeführt, nicht aufgehoben, und dann gemeinsam veröffentlicht. Nur wenn freigegebene Pakete aneinanderstoßen, kommt vorher der Sammelzweig: Das Urteil je Paket gilt weiter, der Auditor gibt den gemeinsamen Stand nach Ansicht der gelösten Stellen frei.
+Nach jedem Veröffentlichen prüft GitHub die echte Seite („Live-Seite startet“): Dateien gleich, Spiel startet bis zur Karte. Wird das rot, geht der letzte gute Stand sofort wieder live.
 
 Bei CONCERNS oder REJECT geht der Punkt einmal zurück. Scheitert er wieder, wird er aus dem Lauf genommen und mit Grund in `team/befunde.md` vermerkt.
 
@@ -80,6 +105,7 @@ Entscheidung von Max, 2026-12-30: Das Grok-Team bekommt abgeschlossene Aufträge
 |---|---|
 | `CLAUDE.md` | Leitanweisung, liest jeder Agent automatisch |
 | `STATE.md` | aktueller Stand, wird ersetzt statt oben ergänzt |
+| `team/werkzeuge.md` | Bibliotheken, Quellen und Lizenzen mit Urteil |
 | `team/befunde.md` | Befunde der Tester mit Status |
 | `playtest-report.md` | letzter Lauf der Bot-Spieler, automatisch erzeugt |
 | `lessons-kronmark.md` / `game-dev-playbook.md` | Fehler und Regeln / Methoden |

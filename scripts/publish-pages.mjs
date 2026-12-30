@@ -20,7 +20,7 @@ if (git(["status", "--porcelain"])) fail("Arbeitsverzeichnis ist nicht sauber.")
 if (!dryRun && git(["rev-parse", "HEAD"]) !== git(["rev-parse", "origin/main"])) fail("HEAD ist nicht origin/main. Erst main zusammenführen, dann veröffentlichen.");
 
 execFileSync("npx", ["vite", "build", "--config", "vite.pages.config.ts"], { stdio: "inherit" });
-if (git(["status", "--porcelain"])) fail("Der Build hat Dateien geändert (Texttabelle km-texts.bin?). Erst committen.");
+if (git(["status", "--porcelain"])) fail("Der Build hat eingecheckte Dateien geändert. Ursache klären, dann committen.");
 renameSync("dist-pages/pages.html", "dist-pages/index.html");
 for (const copy of ["404.html", "pages.html"]) cpSync("dist-pages/index.html", join("dist-pages", copy));
 writeFileSync("dist-pages/.nojekyll", "");
