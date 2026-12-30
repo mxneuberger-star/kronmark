@@ -193,5 +193,5 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
 }));
 await browser.close();
 server.close();
-console.log(`\n${passed} bestanden, ${failed} fehlgeschlagen`);
+console.log(`\nBrowser-Summary: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
