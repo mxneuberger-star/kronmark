@@ -16341,6 +16341,38 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     JSON.stringify({ gain, loot, victor: won.lastCombatSummary?.victor }));
 }
 
+// Edikt Industrie-Schmiede: 10 % Rabatt, Vorschau = Rekrutierung auf den Rohstoff genau, bezahlbare Menge ausgereizt.
+{
+  const make = (edict: "none" | "foundry_quota", gold: number): Game => {
+    const g = startMapGame();
+    const t = g.towns.find((x) => x.owner === 0)!;
+    t.buildings = [...new Set([...t.buildings, "barracks" as const])];
+    t.pool.pike = 40;
+    g.mode = "town";
+    g.focusTown = t.id;
+    g.players[0].hero.x = t.x;
+    g.players[0].hero.y = t.y;
+    g.players[0].resources = { gold, wood: 50, ore: 50, crystal: 50, gems: 50 };
+    return edict === "none" ? g : { ...setProvinceEdict(g, t.id, edict) };
+  };
+  const full = effectiveRecruitCost("pike", 1).gold!;
+  let ok = true;
+  const seen: unknown[] = [];
+  for (const n of [1, 3, 7, 10, 40]) {
+    const g = make("foundry_quota", 20000);
+    const pv = recruitPreview(g, "pike", n)!;
+    const paid = g.players[0].resources.gold - recruit(g, "pike", n).players[0].resources.gold;
+    const plain = make("none", 20000);
+    const paidPlain = plain.players[0].resources.gold - recruit(plain, "pike", n).players[0].resources.gold;
+    ok &&= pv.totalCost.gold === paid && paid === Math.floor(full * n * 0.9 + 1e-9) && paidPlain === full * n && pv.resourcesAfter.gold === 20000 - paid;
+    seen.push([n, pv.totalCost.gold, paid, paidPlain]);
+  }
+  const tight = make("foundry_quota", Math.floor(full * 9));
+  const max = maxAffordableRecruitCount(tight, "pike");
+  check("Edikt Industrie-Schmiede: Rekrutieren kostet 10 % weniger, Vorschau = Ergebnis, Höchstmenge stimmt",
+    ok && max === 10 && recruitPreview(tight, "pike", 10)!.allowed && !recruitPreview(tight, "pike", 11)!.allowed, JSON.stringify({ seen, max }));
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

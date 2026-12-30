@@ -8570,10 +8570,16 @@ export interface RecruitPreviewResult {
   summaryDe: string;
 }
 
-/** Single Source of Truth für Rekrutierungskosten einer Einheit (genutzt von recruit, maxAffordableRecruitCount und recruitPreview). */
+/** Rekrutierungsrabatt der Stadt in Prozent (Edikt Industrie-Schmiede). */
+export function recruitDiscountOf(town: Town | undefined): number {
+  return PROVINCE_EDICTS[town?.economy?.edict ?? "none"]?.recruitDiscountPct ?? 0;
+}
+
+/** Single Source of Truth für Rekrutierungskosten einer Einheit (genutzt von recruit, maxAffordableRecruitCount und recruitPreview). Rabatt gilt auf die Gesamtsumme, mindestens 1 je Rohstoff. */
 export function effectiveRecruitCost(
   unitId: UnitId,
   count: number,
+  discountPct = 0,
 ): Partial<Record<ResKey, number>> {
   const def = UNITS[unitId];
   const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
@@ -8581,7 +8587,7 @@ export function effectiveRecruitCost(
   if (!def || n <= 0) return out;
   for (const k of Object.keys(def.cost) as ResKey[]) {
     const unitAmt = def.cost[k] ?? 0;
-    if (unitAmt > 0) out[k] = unitAmt * n;
+    if (unitAmt > 0) out[k] = Math.max(1, Math.floor((unitAmt * n * (100 - discountPct)) / 100));
   }
   return out;
 }
@@ -8597,14 +8603,10 @@ export function maxAffordableRecruitCount(state: Game, unitId: UnitId): number {
   const pool = Math.max(0, Math.floor(town.pool[unitId] ?? 0));
   if (pool <= 0) return 0;
   const res = state.players[state.turn].resources;
+  const discount = recruitDiscountOf(town);
   let limit = pool;
-  for (const k of Object.keys(def.cost) as ResKey[]) {
-    const unitAmt = def.cost[k] ?? 0;
-    if (unitAmt > 0) {
-      limit = Math.min(limit, Math.floor((res[k] ?? 0) / unitAmt));
-    }
-  }
-  return Math.max(0, limit);
+  while (limit > 0 && !canPay(res, effectiveRecruitCost(unitId, limit, discount))) limit--;
+  return limit;
 }
 
 /** Deterministische, pure Vorschau für recruit(state, unitId, count) in der 3D-Festung. Single Source of Truth: simuliert recruit() auf einer Kopie und garantiert 100 % Parität (recruitPreview() === recruit()). */
@@ -8638,13 +8640,14 @@ export function recruitPreview(
   const requiredSpecialSlot = unlock ? { chain: unlock.chain, minTier: unlock.minTier } : null;
 
   const poolBefore = Math.max(0, Math.floor(town.pool[unitId] ?? 0));
-  const unitCost = effectiveRecruitCost(unitId, 1);
+  const discount = recruitDiscountOf(town);
+  const unitCost = effectiveRecruitCost(unitId, 1, discount);
   const canRecruit = townCanRecruitUnit(town, unitId);
   const actualCount = canRecruit ? Math.min(req, poolBefore) : 0;
   const clampedToPool = canRecruit && poolBefore > 0 && req > poolBefore;
   const maxAffordableCount = maxAffordableRecruitCount(state, unitId);
   const costCount = actualCount > 0 ? actualCount : req;
-  const totalCost = effectiveRecruitCost(unitId, costCount);
+  const totalCost = effectiveRecruitCost(unitId, costCount, discount);
 
   const missingResources: Partial<Record<ResKey, number>> = {};
   if (canRecruit && actualCount > 0) {
@@ -8812,7 +8815,7 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
     g.note = "Keine Rekruten diese Woche.";
     return g;
   }
-  const cost = effectiveRecruitCost(unitId, n);
+  const cost = effectiveRecruitCost(unitId, n, recruitDiscountOf(town));
   const res = g.players[g.turn].resources;
   if (!canPay(res, cost)) {
     g.note = "Zu teuer.";
