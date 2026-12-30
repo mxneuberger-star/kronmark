@@ -1,7 +1,7 @@
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
-import { rememberHeroWalk } from "@/game/heroWalk";
+import { approachRoute, endHeroApproach, getHeroDisplayPos, rememberHeroWalk, startHeroApproach, walkDurationMs } from "@/game/heroWalk";
 const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";
 /** GB-83 A5: Fallback-Obergrenze fuer den Gegnerzug, falls kein Animationsende gemeldet wird. */
 const COMBAT_AI_FALLBACK_MS = 4200;
@@ -655,7 +655,58 @@ export function Kronmark() {
       alive = false;
     };
   }, []);
-  const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  const [state, commit] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  // Oeffnet ein Zug Kampf, Stadt, Ort oder Haendler, laeuft der Held erst hin. Jede Eingabe unterwegs kuerzt ab.
+  const latestRef = useRef(state);
+  latestRef.current = state;
+  const marchRef = useRef<{ arrive: () => void; drop: () => void } | null>(null);
+  // Solange der Held laeuft, faengt eine unsichtbare Flaeche alle Eingaben ab: Der erste Klick oder Tastendruck beendet nur den Lauf.
+  // So kann keine Tafel mit dem alten Stand weiterrechnen und den Zug verschlucken.
+  const [marching, setMarching] = useState(false);
+  const [dispatch] = useState(() => (action: Action) => {
+    const march = marchRef.current;
+    if (march) {
+      if (action.type === "replace" || action.type === "fresh") march.drop();
+      else {
+        march.arrive();
+        if (action.type === "move") return;
+      }
+    }
+    const cur = latestRef.current;
+    if (action.type !== "move" || cur.mode !== "map" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return commit(action);
+    const hero = cur.players[cur.turn].hero;
+    const next = tryMove(cur, action.x, action.y);
+    const route = approachRoute(cur, next, hero, findPath(cur, action.x, action.y), next.players[cur.turn].hero);
+    if (!route) return commit(action);
+    startHeroApproach(cur.turn, route);
+    const goal = route[route.length - 1];
+    const poll = window.setInterval(() => {
+      const at = getHeroDisplayPos();
+      if (at && !at.moving && at.x === goal.x && at.y === goal.y) marchRef.current?.arrive();
+    }, 40);
+    // Im Hintergrund-Tab ruht die Karte; der Zug darf trotzdem nicht haengen bleiben.
+    const late = window.setTimeout(() => marchRef.current?.arrive(), walkDurationMs(route) * 2 + 1500);
+    const drop = () => {
+      window.clearInterval(poll);
+      window.clearTimeout(late);
+      marchRef.current = null;
+      endHeroApproach();
+      setMarching(false);
+    };
+    marchRef.current = { drop, arrive: () => { drop(); commit(action); } };
+    setMarching(true);
+  });
+  useEffect(() => () => marchRef.current?.drop(), []);
+  useEffect(() => {
+    if (!marching) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) marchRef.current?.arrive();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [marching]);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [canLoad, setCanLoad] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -1811,6 +1862,7 @@ export function Kronmark() {
                 dispatch({ type: "end" });
               }}
             />
+            {marching && <div data-testid="hero-march" className="fixed inset-0 z-[90] cursor-pointer" onClick={() => marchRef.current?.arrive()} />}
           </>
         ) : null}
         {!storyOpen && state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (

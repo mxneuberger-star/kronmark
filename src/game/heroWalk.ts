@@ -43,6 +43,42 @@ export function clearHeroWalk(): void {
   stored = null;
 }
 
+// ── Anmarsch: der Held laeuft erst hin, dann oeffnet sich Kampf, Stadt, Ort oder Haendler ──
+let approach: { side: 0 | 1; points: WalkPoint[] } | null = null;
+
+/** Laesst den Helden zum Halteplatz laufen, obwohl der Spielstand noch der alte ist. */
+export function startHeroApproach(side: 0 | 1, points: WalkPoint[]): void {
+  approach = { side, points };
+}
+export function heroApproachFor(side: number): WalkPoint[] | null {
+  return approach && approach.side === side ? approach.points : null;
+}
+export function endHeroApproach(): void {
+  approach = null;
+}
+/** Geplante Laufzeit in Millisekunden. */
+export function walkDurationMs(points: WalkPoint[]): number {
+  return Math.max(HERO_WALK_MIN_DUR, routeLength(points) / HERO_WALK_SPEED) * 1000;
+}
+
+/**
+ * Weg bis zum Halteplatz, wenn der Zug etwas oeffnet, das die Karte verdeckt; sonst null.
+ * Steht der Held schon davor, gibt es nichts zu laufen.
+ */
+export function approachRoute(
+  before: { mode: string; event?: unknown; activeMapEvent?: unknown; activeMerchantId?: unknown },
+  after: { mode: string; event?: unknown; activeMapEvent?: unknown; activeMerchantId?: unknown },
+  from: WalkPoint,
+  path: ReadonlyArray<WalkPoint> | null,
+  stop: WalkPoint,
+): WalkPoint[] | null {
+  if (before.mode !== "map" || !path || (from.x === stop.x && from.y === stop.y)) return null;
+  const opens = after.mode !== "map" || (after.event && !before.event) || (after.activeMapEvent && !before.activeMapEvent) || (after.activeMerchantId && after.activeMerchantId !== before.activeMerchantId);
+  if (!opens) return null;
+  const end = path.findIndex((p) => p.x === stop.x && p.y === stop.y);
+  return end < 0 ? null : [{ x: from.x, y: from.y }, ...path.slice(0, end + 1).map((p) => ({ x: p.x, y: p.y }))];
+}
+
 export interface WalkTrack {
   /** aktuell angezeigte Position */
   x: number;
