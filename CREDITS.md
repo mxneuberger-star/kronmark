@@ -100,3 +100,7 @@ All 12 animated unit and hero spritesheets in `public/game/sheets/*.webp` (`idle
 ## Titelbild
 
 - `public/og.jpg` und die unveränderte Kopie `fortschritt/titel.jpg` (Fortschrittsseite) — seit dem ersten Commit `69df7b7` im Repository. **Herkunft und Lizenz sind nicht dokumentiert** und müssen vor einer kommerziellen Veröffentlichung geklärt werden.
+
+## Runenschmied
+
+- `public/game/figuren/runenschmied.webp` und `public/game/figuren/runenschmied-portrait.webp` — eigens für Kronmark gezeichnet (Projekt-Eigentum).

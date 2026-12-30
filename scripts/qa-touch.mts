@@ -236,7 +236,33 @@ await Promise.all([{ tag: "hoch", width: 412, height: 839 }, { tag: "quer", widt
     await page.context().close();
   };
 
-  await Promise.all(Object.entries({ karte, fenster, kampf }).map(([name, part]) => part().catch((e) => check(`${tag} ${name} läuft durch`, false, String(e).slice(0, 300)))));
+  // Nach „Zug beenden“ ziehen die anderen: Ein Tipp überspringt das und löst darunter nichts aus.
+  const zugende = async () => {
+    const start = baseGame();
+    const h = start.players[0].hero;
+    start.merchants = [{ ...newGame(3, "off", 84, "kronmark", { gameMode: "solo" }).merchants![0], x: h.x + 2, y: h.y + 1 }];
+    const { page } = await open(start);
+    await mapReady(page);
+    setViewZoom((await stats(page)).zoom);
+    const near = [...reachable(start).keys()].map((k) => k.split(",").map(Number)).filter(([x, y]) => Math.max(Math.abs(x - h.x), Math.abs(y - h.y)) === 1 && !start.towns.some((t) => t.x === x && t.y === y))
+      .map(([x, y]) => iso(x, y, cameraOn(h.x, h.y, width, height))).sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y))[0];
+    await page.getByRole("button", { name: /Zug beenden/i }).first().tap();
+    await page.getByTestId("npc-show").waitFor();
+    await page.waitForTimeout(450);
+    await shot(page, "zugende");
+    const running = await page.getByTestId("npc-show").count();
+    await page.touchscreen.tap(near.x, near.y + 14);
+    await page.getByTestId("npc-show").waitFor({ state: "detached", timeout: 700 }).catch(() => {});
+    const gone = (await page.getByTestId("npc-show").count()) === 0;
+    await page.waitForTimeout(700);
+    const g = await read(page);
+    const at = g.players[0].hero;
+    check(`${tag} Zugende: Ein Tipp überspringt die Züge, wählt und bewegt darunter nichts`,
+      running === 1 && gone && g.day === start.day + 1 && at.x === h.x && at.y === h.y && !(await page.getByText("Noch einmal antippen").count()), JSON.stringify([running, gone, g.day, at.x - h.x, at.y - h.y]));
+    await page.context().close();
+  };
+
+  await Promise.all(Object.entries({ karte, fenster, kampf, zugende }).map(([name, part]) => part().catch((e) => check(`${tag} ${name} läuft durch`, false, String(e).slice(0, 300)))));
   check(`${tag} keine Fehler in der Konsole`, errors.length === 0, errors.slice(0, 3).join("; "));
 }));
 

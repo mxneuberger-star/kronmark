@@ -23,6 +23,7 @@ import {
   ARENA_MODIFIERS,
   ARENA_MOD_IDS,
   MERCHANT_BUNDLES,
+  RUNE_SMITH,
   PLAYABLE_FACTIONS,
   type GearRuneId,
   COMBAT_PROPS,
@@ -12192,7 +12193,7 @@ export function newGame(
       const s2 = allArts[(seed + i * 3 + 8) % allArts.length];
       merchants.push({
         id: `merchant-${i + 1}`,
-        name: mNames[i % mNames.length],
+        name: i === 0 ? RUNE_SMITH.name : mNames[i % mNames.length],
         x: p.x,
         y: p.y,
         stock: Array.from(new Set([s0, s1, s2])),

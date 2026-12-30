@@ -1,8 +1,12 @@
 // Weltkarte: Karteneffekte und Anmarsch.
-import { newGame, startGame } from "../../src/game/engine";
+import { existsSync } from "node:fs";
+import { RUNE_SMITH } from "../../src/game/content";
+import { evaluateSupplyRouteStatus, getSupplyConvoyPos, newGame, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
+import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
 import { staticPatches } from "../../src/game/draw";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
 import { approachRoute } from "../../src/game/heroWalk";
+import { endNpcShow, npcActorsAt, npcSpotlight, planNpcSteps, startNpcShow } from "../../src/game/npcShow";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -32,6 +36,82 @@ export default function (check: Check) {
       approachRoute(map, map, from, path, path[2]) === null && approachRoute(map, { mode: "combat" }, from, path, from) === null,
     JSON.stringify({ fight, event, trade }));
 
+  // Versorgung auf der Karte: Der Wagen steht dort, wo die Regeln ihn führen, gleitet nach dem Tageswechsel weiter und nennt Ursache und Ertrag.
+  {
+    const base = startGame(newGame(3, "off", 84, "kronmark", { gameMode: "solo" }));
+    base.monsters = [];
+    base.lord = null as never;
+    const home = base.towns.find((t) => t.owner === 0)!;
+    const mine = base.mines.filter((m) => Math.abs(m.x - home.x) + Math.abs(m.y - home.y) > 8)
+      .sort((a, b) => Math.abs(a.x - home.x) + Math.abs(a.y - home.y) - Math.abs(b.x - home.x) - Math.abs(b.y - home.y))[0];
+    for (const m of base.mines) m.owner = null;
+    mine.owner = 0;
+    mine.lordHold = false;
+    const route = syncSupplyRoutes(base)[0];
+    route.progress = 50;
+    const at = getSupplyConvoyPos(route)!;
+    const cartOf = (g: Game, t: number) => [...cartsByTile(g, t, false).values()].flat()[0];
+    const parked = cartOf(base, 0);
+    const near = Math.abs(parked.x - at.x) + Math.abs(parked.y - at.y) <= 1 && !parked.rolling;
+    const moved = { ...base, supplyRoutes: [{ ...route, progress: 70 }] } as Game;
+    const start = cartOf(moved, 1000);
+    const middle = cartOf(moved, 2200);
+    const end = cartOf(moved, 9000);
+    const gliding = start.rolling && middle.rolling && !end.rolling && Math.abs(start.x - parked.x) + Math.abs(start.y - parked.y) < 0.01;
+    const calm = supplyNote(evaluateSupplyRouteStatus(base, route.id)!) === "";
+    const beast = newGame(3, "off", 84, "kronmark", { gameMode: "solo" }).monsters[0];
+    const stuck = { ...base, monsters: [{ ...beast, x: at.x, y: at.y }], supplyRoutes: [{ ...route, status: "blockaded" as const, blockaded: true }] } as Game;
+    const rep = supplyAt(stuck, mine.x, mine.y)!;
+    const note = supplyNote(rep);
+    check("Versorgung auf der Karte: Wagenplatz, Gleiten und Hinweis stimmen mit den Regeln überein",
+      near && gliding && calm && note.includes("Ungeheuer") && note.includes(`+${rep.effectiveYield} statt +${rep.potentialYield}`) && rep.effectiveYield < rep.potentialYield,
+      JSON.stringify({ near, gliding, calm, note, at, parked: [parked.x, parked.y, parked.rolling], path: route.path.length }));
+  }
+
+  // Runenschmied: genau einer je Karte, sonst ein normaler Händler; seine Bilder liegen im Spiel.
+  {
+    const maps = [3, 11, 27].map((seed) => newGame(seed, "off", 256, "kronmark", { gameMode: "solo" }).merchants ?? []);
+    const single = maps.every((ms) => ms.filter((m) => m.name === RUNE_SMITH.name).length === 1 && ms.every((m) => m.stock.length > 0 && m.discountPct >= 10 && m.discountPct <= 20));
+    const files = [RUNE_SMITH.figure, RUNE_SMITH.portrait].every((f) => existsSync("public" + f));
+    check("Runenschmied: genau einer je Karte, normale Händlerregeln, Bilder vorhanden", single && files, JSON.stringify({ single, files }));
+  }
+
+  // Züge der Figuren: vorher am alten Platz, danach am neuen, nie doppelt; was aus dem Nebel kommt, steht vorher nicht da.
+  {
+    const old = newGame(3, "off", 84, "kronmark", { gameMode: "solo" });
+    const pack = old.monsters[0], trader = old.merchants![0];
+    const before = JSON.stringify(old);
+    const line = (p: { x: number; y: number }, n: number) => Array.from({ length: n }, (_, i) => ({ x: p.x + i, y: p.y }));
+    const full: NpcMove[] = [
+      { kind: "merchant", id: trader.id, name: trader.name, path: line(trader, 4) },
+      { kind: "roamer", name: pack.name, path: line(pack, 3), effect: { type: "captureMine", x: pack.x + 3, y: pack.y, textDe: "Mine verloren." } },
+      { kind: "lord", id: "lord", name: "Calder", path: line({ x: 5, y: 5 }, 4), effect: { type: "clearCamp", x: 9, y: 5, textDe: "a" } },
+      { kind: "lord", id: "lord", name: "Calder", path: line({ x: 8, y: 5 }, 2), effect: { type: "attack", x: 9, y: 5, textDe: "b" } },
+      { kind: "convoy", name: "Wagen", path: line({ x: 1, y: 1 }, 2) },
+    ];
+    // Calder tritt erst auf dem zweiten Feld aus dem Nebel.
+    const seen = full.map((m, i) => (i === 2 ? { ...m, path: m.path.slice(1) } : m));
+    const show = startNpcShow(old, seen, full, 1000)!;
+    const first = npcActorsAt(1000), last = npcActorsAt(1000 + show.total), all = [0, 0.2, 0.4, 0.6, 0.8, 1].map((u) => npcActorsAt(1000 + show.total * u));
+    const where = (list: typeof first, kind: string) => list.filter((a) => a.move.kind === kind).map((a) => `${a.x},${a.y}`).join();
+    check("Züge der Figuren: Start am alten, Ende am neuen Platz, jede Figur einmal, Spielstand unberührt",
+      where(first, "roamer") === `${pack.x},${pack.y}` && where(first, "merchant") === `${trader.x},${trader.y}` && where(first, "lord") === "" &&
+        where(last, "roamer") === `${pack.x + 2},${pack.y}` && where(last, "merchant") === `${trader.x + 3},${trader.y}` && where(last, "lord") === "9,5" &&
+        all.every((l) => new Set(l.map((a) => a.key)).size === l.length && !l.some((a) => a.move.kind === "convoy")) &&
+        !show.stage.monsters.includes(pack) && !show.stage.merchants!.some((m) => m.id === trader.id) && JSON.stringify(old) === before && show.total < 12000,
+      JSON.stringify({ first: first.map((a) => [a.move.kind, a.x, a.y]), last: last.map((a) => [a.move.kind, a.x, a.y]), total: show.total }));
+    endNpcShow();
+    const lordStep = show.steps.find((x) => x.move.effect?.type === "attack")!;
+    startNpcShow(old, seen, full, 1000);
+    const spot = npcSpotlight(1000 + lordStep.at + lordStep.walk + 100);
+    check("Züge der Figuren: Bei einer Bedrohung wird die Sicht auf ihren Urheber freigehalten, sonst auf den Helden", spot?.move.kind === "lord" && npcSpotlight(1000 + show.steps[0].at + 50) === undefined, JSON.stringify([spot?.move.kind]));
+    endNpcShow();
+    const trade: NpcMove = { ...full[0], effect: { type: "trade", x: trader.x + 3, y: trader.y, textDe: "Der Händler handelt in Dornwacht: +80 Gold Marktgeld für Rotsiegel." } };
+    const took: NpcMove = { ...trade, effect: { ...trade.effect!, type: "captureMine" } };
+    const calm = Math.max(...planNpcSteps([trade]).map((x) => x.end)), threat = Math.max(...planNpcSteps([took]).map((x) => x.end));
+    check("Züge der Figuren: Ein harmloser Handel hält das Zugende höchstens gut zwei Sekunden auf, eine Bedrohung länger", calm <= 2200 && threat > calm, `${calm} ${threat}`);
+    check("Züge der Figuren: ohne sichtbaren Zug keine Vorführung", startNpcShow(old, [], full, 0) === null && npcActorsAt(0).length === 0);
+  }
   // Nachmalen nach dem Verschieben: Die Stücke decken genau die frei gewordenen Ränder ab, ohne Überlappung.
   const area = (shift: { x: number; y: number } | null) => staticPatches(1366, 768, 1, shift).reduce((n, r) => n + (r.x1 - r.x0) * (r.y1 - r.y0), 0);
   const w = 1366 + 960, hh = 768 + 960;

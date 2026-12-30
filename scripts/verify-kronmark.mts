@@ -14186,6 +14186,30 @@ function decodeKmTexts(buf: Buffer): Buffer {
   );
 }
 
+// Einschlag: die Arena meldet einen Schuss erst, wenn der Pfeil ankommt, genau einmal; Moral-Ansagen folgen der Engine.
+{
+  const { CombatArena25D } = await import("../src/game/combat25d.ts");
+  const { hasExtraTurn, moraleNews } = await import("../src/game/combatBeat.ts");
+  type Arena = InstanceType<typeof CombatArena25D>;
+  const landed: { seq: number; at: number }[] = [];
+  let clock = 0;
+  const arena = Object.create(CombatArena25D.prototype) as Arena & Record<string, unknown> & { update(dt: number): void };
+  Object.assign(arena, {
+    width: 1366, height: 768, reducedMotion: false, quality: "perf", unitAnims: new Map(), dyingUnits: [], dustPuffs: [], projectiles: [], bursts: [], goreFx: [], goreDecals: [], floaters: [],
+    shakeT: 0, shakeAmp: 0, hitstopT: 0, hitstopDelay: 0, hitstopPending: 0, heroCastT: 0, enemyHeroCastT: 0, impact: null, presentationWasBusy: false,
+    units: [{ key: "u-0", unitId: "bow", side: 0, col: 1, row: 2, alive: true }, { key: "u-1", unitId: "wolf", side: 1, col: 7, row: 2, alive: true }],
+    onImpact: (seq: number) => landed.push({ seq, at: clock }),
+  });
+  arena.triggerCombatAction({ seq: 7, actorKey: "u-0", targetKey: "u-1", kind: "ranged", ranged: true, actorUnitId: "bow", dmg: 30, killed: 2 });
+  const calmAtShot = arena.shakeT === 0 && (arena.floaters as unknown[]).length === 0;
+  for (; clock < 1.5; clock += 1 / 60) arena.update(1 / 60);
+  const once = landed.length === 1 && landed[0].seq === 7 && landed[0].at > 0.3 && landed[0].at < 0.5;
+  const u = (over: object) => ({ side: 0, unitId: "bow", count: 5, topHp: 8, acted: false, moraleDone: false, ...over }) as never;
+  const news = moraleNews([u({}), u({}), u({ moraleDone: true, acted: true })], [u({ moraleDone: true }), u({ moraleDone: true, acted: true }), u({ moraleDone: true, acted: true })]);
+  const moral = JSON.stringify(news) === '[{"idx":0,"high":true},{"idx":1,"high":false}]' && hasExtraTurn(u({ moraleDone: true })) && !hasExtraTurn(u({}));
+  check("Kampf: Treffer meldet sich erst beim Einschlag und nur einmal, Bild bebt nicht schon beim Schuss, Moral-Ansage stimmt", calmAtShot && once && moral, JSON.stringify({ calmAtShot, landed, news }));
+}
+
 // ── GB-77 Kampf-HUD & Treffer-Feedback: Zugfolge lesbar, LP-Badges, Schadenszahl/Treffer-Blitz sichtbar, deutsche Beschriftung ──
 {
   const readOpt77 = (p: string) => { try { return readFileSync(join(process.cwd(), p), "utf8"); } catch { return ""; } };

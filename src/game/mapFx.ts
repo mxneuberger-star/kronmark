@@ -29,7 +29,8 @@ export function trackMapFx(game: Game, time: number, still: boolean) {
     return a.filter((o) => !keep.has(o.y * game.w + o.x));
   };
   for (const c of gone(old.chests, game.chests)) add("loot", c.x, c.y, "255, 212, 112");
-  for (const m of gone(old.monsters, game.monsters)) add("slain", m.x, m.y, "196, 176, 150");
+  // Über Nacht ziehen Rudel weiter; ein leeres Feld ist dann kein Sieg.
+  if (game.day === old.day) for (const m of gone(old.monsters, game.monsters)) add("slain", m.x, m.y, "196, 176, 150");
   for (const s of gone(old.sites?.filter((o) => !o.used), game.sites?.filter((o) => !o.used))) add("loot", s.x, s.y, "164, 224, 255");
   for (const e of gone(old.eventSites?.filter((o) => !o.visited), game.eventSites?.filter((o) => !o.visited))) add("loot", e.x, e.y, "212, 168, 255");
   const claims = <T extends { x: number; y: number; owner?: number | null }>(a: readonly T[], b: readonly T[], big: boolean) => {

@@ -1,6 +1,7 @@
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
-import { BLURB_ROOTS as CONTENT_BLURB_ROOTS } from "@/game/content";
+import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
+import { endNpcShow, npcThreat, startNpcShow } from "@/game/npcShow";
 import { approachRoute, endHeroApproach, getHeroDisplayPos, rememberHeroWalk, startHeroApproach, walkDurationMs } from "@/game/heroWalk";
 const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";
 /** GB-83 A5: Fallback-Obergrenze fuer den Gegnerzug, falls kein Animationsende gemeldet wird. */
@@ -182,6 +183,7 @@ import {
   toggleDebug,
   trade,
   tryMove,
+  npcMovesFor,
   victoryOrderPreview,
   turnQueue,
   spendAttributePoint,
@@ -272,6 +274,7 @@ import {
   type PathNode,
   type Stance,
 } from "@/game/engine";
+import { supplyAt, supplyNote } from "@/game/supplyArt";
 import { setShowGrid, type GfxQuality, type MapLens } from "@/game/draw";
 import { artifactIconSrc } from "@/game/artifactIcons";
 import { gfxQualityToPreset, loadSavedQuality, presetToGfxQuality, saveQuality, type QualityPreset } from "@/game/three/quality";
@@ -529,9 +532,13 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
     : diagnoseTileReach(state, hover.x, hover.y).labelDe;
   // Ohne Lagebericht (außer Reichweite) beruht das Urteil nur auf der Macht.
   const rough = outlook ? "" : " (geschätzt)";
+  const supply = supplyAt(state, hover.x, hover.y);
+  const note = supply && supplyNote(supply);
   const mine = state.mines.find((m) => m.x === hover.x && m.y === hover.y);
   if (mine) {
     const who = mine.lordHold ? "vom Fürsten besetzt" : mine.owner == null ? "frei" : mine.owner === turn ? "dein Anspruch" : "gegnerisch";
+    // Nur bedroht heißt: Der Weg versorgt noch, also bleibt die Moral genannt.
+    if (note) return `${RES_LABEL[mine.resource]} · ${note}${note.startsWith("bedroht") ? supplyDe(state, turn, mine) : ""} · ${march}`;
     return `${terrain} ${hover.x},${hover.y} · ${RES_LABEL[mine.resource]} +${mine.yield}/Tag · ${who}${mine.owner === turn && !mine.lordHold ? supplyDe(state, turn, mine) : ""} · ${march}`;
   }
   // Im Nebel wird nur beschrieben, was die Karte auch zeichnet.
@@ -562,6 +569,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   if (state.lord?.alive && (live || state.lord.stance !== "foe") && state.lord.x === hover.x && state.lord.y === hover.y) {
     return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army, outlook)}${rough} · ${march}`;
   }
+  if (supply) return `Wagen mit ${RES_LABEL[supply.resource]} · ${note || "unterwegs"} · ${march}`;
   return `${terrain} ${hover.x},${hover.y} · ${march}`;
 }
 
@@ -667,6 +675,9 @@ export function Kronmark() {
   const latestRef = useRef(state);
   latestRef.current = state;
   const marchRef = useRef<{ arrive: () => void; drop: () => void } | null>(null);
+  // Nach "Zug beenden" laufen die anderen Figuren ueber dem alten Stand, danach gilt der neue.
+  const [npcNews, setNpcNews] = useState<{ stage: Game; text: string } | null>(null);
+  const paceRef = useRef(1);
   // Solange der Held laeuft, faengt eine unsichtbare Flaeche alle Eingaben ab: Der erste Klick oder Tastendruck beendet nur den Lauf.
   // So kann keine Tafel mit dem alten Stand weiterrechnen und den Zug verschlucken.
   const [marching, setMarching] = useState(false);
@@ -680,6 +691,29 @@ export function Kronmark() {
       }
     }
     const cur = latestRef.current;
+    if (action.type === "end" && !march && cur.mode === "map" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      const next = endTurn(cur);
+      const show = next.day > cur.day ? startNpcShow(cur, npcMovesFor(next, cur.turn), next.dayMoves ?? [], performance.now(), paceRef.current) : null;
+      if (!show) return commit(action);
+      const timers = show.steps.filter((s) => s.move.effect).map((s) => window.setTimeout(() => {
+        const e = s.move.effect!;
+        const near = s.move.path[0];
+        if (npcThreat(s.move)) setFocus3dTarget((prev) => ({ x: near.x, y: near.y, seq: (prev?.seq ?? 0) + 1, follow: false }));
+        setNpcNews({ stage: show.stage, text: e.textDe });
+      }, s.at));
+      timers.push(window.setTimeout(() => marchRef.current?.arrive(), show.total));
+      const drop = () => {
+        timers.forEach((t) => window.clearTimeout(t));
+        marchRef.current = null;
+        endNpcShow();
+        setNpcNews(null);
+        const home = cur.players[cur.turn].hero;
+        if (show.steps.some((s) => npcThreat(s.move))) setFocus3dTarget((prev) => ({ x: home.x, y: home.y, seq: (prev?.seq ?? 0) + 1, follow: false }));
+      };
+      setNpcNews({ stage: show.stage, text: "" });
+      marchRef.current = { drop, arrive: () => { drop(); commit(action); } };
+      return;
+    }
     if (action.type !== "move" || cur.mode !== "map" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return commit(action);
     const hero = cur.players[cur.turn].hero;
     const next = tryMove(cur, action.x, action.y);
@@ -704,6 +738,23 @@ export function Kronmark() {
     setMarching(true);
   });
   useEffect(() => () => marchRef.current?.drop(), []);
+  // Klick oder Taste ueberspringt die Zuege der anderen; ein versehentlicher Doppelklick auf "Zug beenden" nicht.
+  const showingNpcs = npcNews !== null;
+  const npcShownAtRef = useRef(0);
+  const skipNpcShow = () => {
+    if (performance.now() - npcShownAtRef.current > 350) marchRef.current?.arrive();
+  };
+  useEffect(() => {
+    if (!showingNpcs) return;
+    npcShownAtRef.current = performance.now();
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) skipNpcShow();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [showingNpcs]);
   useEffect(() => {
     if (!marching) return;
     const onKey = (e: KeyboardEvent) => {
@@ -995,6 +1046,7 @@ export function Kronmark() {
   prologueOpenRef.current = prologueOpen;
   const [introIdx, setIntroIdx] = useState(0);
   const [fastAnim, setFastAnim] = useState(false);
+  paceRef.current = fastAnim ? 0.55 : 1;
   const [mapLens, setMapLensState] = useState<MapLens>("normal");
   const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() => presetToGfxQuality("low"));
   useEffect(() => {
@@ -1196,21 +1248,26 @@ export function Kronmark() {
     };
   }, [closingCombat?.battleId, fastAnim]);
 
+  const pendingStrikeRef = useRef<{ seq: number; strike: () => void } | null>(null);
   useEffect(() => {
     const la = activeCombat?.lastAction;
     if (!la || la.seq === lastSeqRef.current) return;
     lastSeqRef.current = la.seq;
     setActiveAnim(la);
-    if (la.kind !== "wait" && soundOn) {
-      sfx("e33Windup");
-      const heavy = la.kind === "prop" || la.kind === "spell" || la.kind === "ability" || Boolean(la.flanking) || la.killedAll;
-      const delayMs = fastAnim ? 75 : 120;
-      window.setTimeout(() => sfx(heavy ? "e33HeavyImpact" : "e33Impact"), delayMs);
-      if ((la.synergyIds?.length ?? 0) > 0 || Boolean(la.comboId)) {
-        window.setTimeout(() => sfx("synergy"), delayMs + 45);
+    const idle = window.setTimeout(() => setActiveAnim((cur) => (cur?.seq === la.seq ? null : cur)), (activeCombat?.units[la.actorIdx]?.side ?? 0) === 1 ? 840 : 540);
+    if (la.kind === "wait") return () => window.clearTimeout(idle);
+    if (soundOn) sfx("e33Windup");
+    // Zahl, Blitz und Aufprall gehoeren zum Einschlag, nicht zum Klick: die Arena meldet ihn ueber onImpact.
+    let flashTimer = 0;
+    const strike = () => {
+      if (pendingStrikeRef.current?.seq !== la.seq) return;
+      pendingStrikeRef.current = null;
+      if (soundOn) {
+        const heavy = la.kind === "prop" || la.kind === "spell" || la.kind === "ability" || Boolean(la.flanking) || la.killedAll;
+        sfx(heavy ? "e33HeavyImpact" : "e33Impact");
+        if ((la.synergyIds?.length ?? 0) > 0 || Boolean(la.comboId)) window.setTimeout(() => sfx("synergy"), 45);
       }
-    }
-    if (la.targetIdx != null) {
+      if (la.targetIdx == null) return;
       const tone: "hit" | "spell" = la.kind === "spell" || la.kind === "ability" ? "spell" : "hit";
       setFlashUnit({ idx: la.targetIdx, kind: tone });
       const killSuffix = la.killedAll ? " · VERNICHTET!" : la.killed > 0 ? ` · ${la.killed} gefallen` : "";
@@ -1229,16 +1286,19 @@ export function Kronmark() {
                       : la.statusTag === "psy_precognition"
                         ? "Präkognition"
                         : la.dmg > 0 ? `−${la.dmg} LP${killSuffix}` : "Zauber")
-            : `${la.flanking ? "Flanke " : ""}−${la.dmg} LP${killSuffix}`;
+            : `${la.crit ? "KRIT! " : ""}${la.flanking ? "Flanke " : ""}−${la.dmg} LP${killSuffix}`;
       pushPopup(la.targetIdx, tag, tone);
-    }
-    const actorSide = activeCombat?.units[la.actorIdx]?.side ?? 0;
-    const animHoldMs = actorSide === 1 ? 840 : 540;
-    const tid = window.setTimeout(() => {
-      setActiveAnim((cur) => (cur?.seq === la.seq ? null : cur));
+      flashTimer = window.setTimeout(() => setFlashUnit(null), 540);
+    };
+    pendingStrikeRef.current = { seq: la.seq, strike };
+    const fallback = window.setTimeout(strike, 2600);
+    return () => {
+      strike();
+      window.clearTimeout(idle);
+      window.clearTimeout(fallback);
+      window.clearTimeout(flashTimer);
       setFlashUnit(null);
-    }, animHoldMs);
-    return () => window.clearTimeout(tid);
+    };
   }, [activeCombat?.lastAction?.seq]);
 
   useEffect(() => {
@@ -1813,7 +1873,7 @@ export function Kronmark() {
             <Suspense fallback={<div className="fixed inset-0 bg-[#0d1320]" />}>
               <LazyOverworld3D
                 key={gfxQuality}
-                state={state}
+                state={npcNews?.stage ?? state}
                 zoneId={activeZoneId}
                 quality={gfxQuality}
                 focusTarget={focus3dTarget}
@@ -1947,6 +2007,14 @@ export function Kronmark() {
                 dispatch({ type: "end" });
               }}
             />
+            {npcNews && (
+              <div data-testid="npc-show" className="fixed inset-0 z-[90] cursor-pointer" onClick={skipNpcShow}>
+                <div role="status" className="frame pointer-events-none absolute top-16 left-1/2 max-w-[min(92vw,560px)] -translate-x-1/2 px-5 py-2.5 text-center">
+                  <p className="text-[15px] font-semibold text-parchment">{npcNews.text || "Die Mark regt sich …"}</p>
+                  <p className="mt-0.5 text-xs text-parchment/70">Klick oder Taste überspringt</p>
+                </div>
+              </div>
+            )}
             {marching && <div data-testid="hero-march" className="fixed inset-0 z-[90] cursor-pointer" onClick={() => marchRef.current?.arrive()} />}
           </>
         ) : null}
@@ -3260,6 +3328,7 @@ export function Kronmark() {
         {state.activeMerchantId && (() => {
           const merch = state.merchants?.find((m) => m.id === state.activeMerchantId);
           if (!merch) return null;
+          const smith = merch.name === RUNE_SMITH.name;
           const guild = getFactionMemory(state).guild;
           const guildPct = getFactionTradeBonusPct(state, "guild");
           return (
@@ -3268,13 +3337,15 @@ export function Kronmark() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <img
-                      src="/game/merchant-caravan.png"
+                      src={smith ? RUNE_SMITH.portrait : "/game/merchant-caravan.png"}
                       alt={merch.name}
-                      className="size-16 shrink-0 rounded-xs border border-gold/60 bg-ink/80 object-contain p-1 shadow-[0_0_16px_rgba(251,191,36,0.28)]"
+                      className={(smith ? "h-36 w-[7.5rem]" : "size-16") + " shrink-0 rounded-xs border border-gold/60 bg-ink/80 object-contain p-1 shadow-[0_0_16px_rgba(251,191,36,0.28)]"}
                     />
                     <div>
+                      <p className="text-xs uppercase tracking-[0.2em] text-gold">{smith ? "Wandernder Runenschmied" : "Wandernde Karawane"} · -{merch.discountPct}% Rabatt</p>
                       <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · {discountDe(merch.discountPct)}</p>
                       <h2 className="mt-1 font-display text-2xl text-parchment">{merch.name}</h2>
+                      {smith && <p data-testid="smith-quote" className="mt-2 text-sm italic text-parchment">„{RUNE_SMITH.quotes[state.day % RUNE_SMITH.quotes.length]}“</p>}
                     </div>
                   </div>
                   <button className="btn btn-tiny" onClick={() => dispatch({ type: "closeMerchant" })}>
@@ -3597,6 +3668,8 @@ export function Kronmark() {
                     activeAnim={activeAnim}
                     fastAnim={fastAnim}
                     hitFlash={flashUnit}
+                    onImpact={(seq) => { if (pendingStrikeRef.current?.seq === seq) pendingStrikeRef.current.strike(); }}
+                    onMorale={(high) => { if (soundOn) sfx(high ? "warhorn" : "irongong"); }}
                     damagePopups={combatPopups}
                     hoverPreview={
                       hovUnit && hoverUnitIdx != null
