@@ -103,6 +103,7 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **[BALANCE]** Keine Balance-Änderung ohne Seed-Messung vorher/nachher (F-12).
 - **[BALANCE]** Ein Schwierigkeitsgrad muss alle Gegner erfassen, nicht nur Calder: Lager und Nebelwehr waren auf jedem Grad gleich stark. Neue Gegnerwerte gehören in `DIFFICULTY_RULES` · Status: durch Test abgesichert · 2026-12-30
 - **[UX]** Warnung vor einem nächtlichen Abzug fehlte Spieler 1 zu zweit → die Zugvorschau meldet nur beim Tageswechsel, den löst Spieler 2 aus → jede Vorschau in Solo, Koop und zu zweit je Spieler testen · Status: durch Test abgesichert · 2026-12-30
+- **[QA]** Konfliktmarken landeten beim Einmischen im Prüfskript → `git add -A` nach nur einem gelösten Konflikt, die Ausgabe war gekürzt → vor dem Commit `git diff --name-only --diff-filter=U` lesen und jede Datei einzeln lösen · Status: aktiv · 2026-12-30
 - **[QA]** Kernkritik nie als Kosmetik behandeln (F-14); nie den Memory-Loop überspringen.
 
 ---

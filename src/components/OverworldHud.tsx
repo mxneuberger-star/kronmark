@@ -27,6 +27,7 @@ import { calendar, courtLevyWarning, current, incomeOf, moveOf, seasonOfWeek, ty
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { goalHint } from "@/game/goal";
+import { firstSteps } from "@/game/firstSteps";
 import { voiceToggleLabel } from "@/game/act1Prologue";
 
 const RES_ICONS: Record<ResKey, typeof Coins> = {
@@ -103,7 +104,10 @@ export const OverworldHud = memo(function OverworldHud({
   const mpCap = Math.max(hero.maxMp, moveOf(hero));
   const mpPct = mpCap > 0 ? Math.max(0, Math.min(100, (hero.mp / mpCap) * 100)) : 0;
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
-  const hint = useMemo(() => goalHint(state), [state]);
+  const [stepsOff, setStepsOff] = useState(() => { try { return localStorage.getItem("kronmark-steps-off") === "1"; } catch { return false; } });
+  const lesson = useMemo(() => (stepsOff ? null : firstSteps(state)), [state, stepsOff]);
+  const goal = useMemo(() => goalHint(state), [state]);
+  const hint = lesson ? { goal: goal.goal, step: lesson.title, at: lesson.at, ride: lesson.ride } : goal;
   const [goalOpen, setGoalOpen] = useState(() => {
     try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
   });
@@ -288,7 +292,17 @@ export const OverworldHud = memo(function OverworldHud({
       >
         <summary className="cursor-pointer font-serif text-sm font-semibold text-gold">Dein Ziel</summary>
         <p className="mt-1">{hint.goal}.</p>
+        {lesson && (
+          <p data-testid="first-steps" className="mt-2 flex items-center gap-2 border-t border-gold/25 pt-2 text-[12px] text-parchment/75">
+            Erste Schritte
+            <span className="flex gap-1" aria-hidden="true">
+              {Array.from({ length: lesson.total }, (_, i) => <i key={i} className={`h-1.5 w-3 rounded-sm ${i < lesson.done ? "bg-amber-400" : "bg-parchment/20"}`} />)}
+            </span>
+            {lesson.done} von {lesson.total}
+          </p>
+        )}
         <p className="mt-1.5 text-amber-100">Nächster Schritt: {hint.step}.</p>
+        {lesson && <p className="mt-1 leading-snug text-parchment/85">{lesson.how}</p>}
         {hint.at && (
           <button
             type="button"
@@ -306,6 +320,15 @@ export const OverworldHud = memo(function OverworldHud({
             onClick={() => onRide(hint.ride!.x, hint.ride!.y)}
           >
             Hinreiten
+          </button>
+        )}
+        {lesson && (
+          <button
+            type="button"
+            className="ml-auto mt-1.5 block text-[12px] text-parchment/65 underline underline-offset-2 hover:text-parchment"
+            onClick={() => { setStepsOff(true); try { localStorage.setItem("kronmark-steps-off", "1"); } catch { /* gilt dann nur bis zum nächsten Laden */ } }}
+          >
+            Hilfe ausblenden
           </button>
         )}
       </details>
@@ -392,8 +415,9 @@ export const OverworldHud = memo(function OverworldHud({
               key={id}
               type="button"
               onClick={onClick}
+              aria-current={lesson?.button === id ? "step" : undefined}
               data-testid={id === "quest" && pendingAct != null ? "hud-campaign-pulse" : undefined}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[12px] font-medium text-parchment/90 transition hover:bg-white/8 hover:text-gold${id === "quest" && pendingAct != null ? " km-campaign-pulse" : ""}`}
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[12px] font-medium text-parchment/90 transition hover:bg-white/8 hover:text-gold${lesson ? (lesson.button === id ? " km-campaign-pulse" : "") : id === "quest" && pendingAct != null ? " km-campaign-pulse" : ""}`}
             >
               {pendingAct != null ? (
                 <span
@@ -418,7 +442,8 @@ export const OverworldHud = memo(function OverworldHud({
         <button
           type="button"
           onClick={onEndTurn}
-          className="km-endturn-btn flex h-12 items-center gap-2 rounded-md px-4 font-serif text-xs font-bold tracking-wider text-amber-100 uppercase transition active:scale-[0.98]"
+          aria-current={lesson?.button === "end" ? "step" : undefined}
+          className={`km-endturn-btn relative flex h-12 items-center gap-2 rounded-md px-4 font-serif text-xs font-bold tracking-wider text-amber-100 uppercase transition active:scale-[0.98]${lesson?.button === "end" ? " km-campaign-pulse" : ""}`}
         >
           <span className="text-left">
             Zug beenden
