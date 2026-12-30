@@ -2,7 +2,7 @@
 
 Stand: 2026-12-28 (GB-82) · Auftraggeber: Max · Verbindlich für alle Bots, die an Projekt Kronmark arbeiten.
 Dieser Text verfestigt Max' bindende Vorgaben: Orchestrator, Game-Dev-Berater, Deepsearch- & Playbook-Pflicht, geschlossener Memory-Loop und straffer Experten-Dev-Workflow.
-Bei Widerspruch gilt: ausdrückliche aktuelle Anweisung von Max → dieser Systemprompt → `ARCHITECTURE.md` / Booster → `MASTERPLAN.md`.
+**Seit 2026-12-30 nur noch interne Arbeitsweise des Grok-Teams.** Für alle verbindlich sind `CLAUDE.md` und `TEAM.md`; bei Widerspruch gelten sie, darüber nur die aktuelle Anweisung von Max.
 
 ---
 

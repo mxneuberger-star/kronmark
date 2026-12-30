@@ -1,7 +1,7 @@
 # Lore-Bibel — Projekt Kronmark
 Verantwortlich: Neuer Bothbt (Experten-Rat Lore) · Freigabe: Chef Grok Bot · Status: Entwurf (Befehl D Punkt 2)
-Quellenstand: `origin/main` Commit `03721d5` (`src/game/content.ts`, `src/game/engine.ts`, `src/components/Kronmark.tsx`, `MASTERPLAN.md`, `STATE.md`, `ARCHITECTURE.md`)
-Regel: Nur aus realem Spieltext & `MASTERPLAN.md` abgeleitet. Jede eigene Ergänzung ist als **`[Vorschlag]`** markiert und wird erst durch Freigabe von Chef Grok Bot Kanon.
+Quellenstand: `origin/main` Commit `03721d5` (`src/game/content.ts`, `src/game/engine.ts`, `src/components/Kronmark.tsx`, `docs/archiv/MASTERPLAN.md`, `STATE.md`, `ARCHITECTURE.md`)
+Regel: Nur aus realem Spieltext & `docs/archiv/MASTERPLAN.md` abgeleitet. Jede eigene Ergänzung ist als **`[Vorschlag]`** markiert und wird erst durch Freigabe von Chef Grok Bot Kanon.
 
 ---
 
@@ -31,7 +31,7 @@ Regel: Nur aus realem Spieltext & `MASTERPLAN.md` abgeleitet. Jede eigene Ergän
   - **Gegenhaus der Mark** — rivalisierendes bzw. verbündetes Haus (Koop).
   - **Hanse der Dampfkarawanen** (*Gilde*) — Handelsnetz, Eskorten, dynamischer Markt.
   - **Zirkel der Siegelwächter** (*Orden*) — Hüter der hermetischen Archive und Siegel-Sicherung.
-- **`[Vorschlag]` 6-Großfraktionen-Vision (`MASTERPLAN.md` Säule 29, Max 20.12.2026 — noch kein Umsetzungsauftrag):**
+- **`[Vorschlag]` 6-Großfraktionen-Vision (`docs/archiv/MASTERPLAN.md` Säule 29, Max 20.12.2026 — noch kein Umsetzungsauftrag):**
   1. KI-übernommene Menschen (Borg-artige Verschmelzung)
   2. Geflüchtete Menschen (spirituelle Kraft × Technik für Einheiten, Energien & Basen)
   3. Kalte technologische Alien-Art
@@ -181,7 +181,7 @@ Diese Fragen bleiben absichtlich unbeantwortet, um Mysterium und späteren Desig
 - **Wahre Natur des Stummen Demiurgen:** Ist die Archonten-Maschine ein uralter Terraformer, ein gestürztes Götterkonstrukt oder ein verlassenes Gefängnis?
 - **Herkunft der toten Orbitalschalen:** Welche Zivilisation sie erbaute und wann genau der Kontakt abbrach.
 - **Calders letzter Antrieb:** Ob Fürst Calder aus kalter Machtgier handelt oder etwas noch Schlimmeres unter dem Kesselthron zurückhält.
-- **Kanon-Einbindung der 6 Großfraktionen (`MASTERPLAN.md` Säule 29):** Wie die 4 aktuellen Start-Fraktionen (*Eisenkrone, Aschezirkel, Blutrudel, Eisenpakt*) und die 6 geplanten Großfraktionen konkret verschmelzen — bleibt offen bis zu Max' Freigabe.
+- **Kanon-Einbindung der 6 Großfraktionen (`docs/archiv/MASTERPLAN.md` Säule 29):** Wie die 4 aktuellen Start-Fraktionen (*Eisenkrone, Aschezirkel, Blutrudel, Eisenpakt*) und die 6 geplanten Großfraktionen konkret verschmelzen — bleibt offen bis zu Max' Freigabe.
 - **Was hinter dem Pleroma liegt:** Das weiße Licht jenseits der Risse wird nie als „guter Himmel“ erklärt; es bleibt fremd, kalt und gefährlich.
 
 ---
@@ -224,10 +224,10 @@ Die Akte I–III spiegeln den bestehenden Stand in `CAMPAIGN_CHAPTERS_DE` (`cont
 
 ## 8. Gefundene Widersprüche & Altlasten im Bestandstext (für Chef-Prüfung)
 
-1. **Dreifache Fraktions-Benennung:** `engine.ts` nutzt `Rotsiegel`/`Blaupakt` als Start-Seiten, `PLAYABLE_FACTIONS` (`content.ts`) nutzt `Eisenkrone`/`Aschezirkel`/`Blutrudel`/`Eisenpakt`, und `defaultFactionName` (`engine.ts`) nutzt `Fürst Calder (Eisenmark)`/`Gegenhaus der Mark`/`Hanse der Dampfkarawanen`/`Zirkel der Siegelwächter` — dazu kommt `MASTERPLAN.md` Säule 29 (6 Großfraktionen). Empfehlung: Klar trennen in *Spieler-Banner*, *Start-Doktrin/Haus* und *Welt-Fraktionen* (oder bei Refactor zusammenführen).
+1. **Dreifache Fraktions-Benennung:** `engine.ts` nutzt `Rotsiegel`/`Blaupakt` als Start-Seiten, `PLAYABLE_FACTIONS` (`content.ts`) nutzt `Eisenkrone`/`Aschezirkel`/`Blutrudel`/`Eisenpakt`, und `defaultFactionName` (`engine.ts`) nutzt `Fürst Calder (Eisenmark)`/`Gegenhaus der Mark`/`Hanse der Dampfkarawanen`/`Zirkel der Siegelwächter` — dazu kommt `docs/archiv/MASTERPLAN.md` Säule 29 (6 Großfraktionen). Empfehlung: Klar trennen in *Spieler-Banner*, *Start-Doktrin/Haus* und *Welt-Fraktionen* (oder bei Refactor zusammenführen).
 2. **Doppelte Herkunfts-Listen in `content.ts`:** Sowohl `HERO_ORIGINS` (*Kriegsherr, Runenmagier, Schatzmeister, Späher*) als auch `ORIGIN_DOCTRINES` (*Asche-Inquisitor, Eisen-Technokrat, Blut-Söldner, Runen-Korsar*) existieren parallel.
 3. **Schreibweisen-Drift `Blut-Sigil` vs. `Blut-Sigille`:** `GNOSIS_CORES.blood_sigil` heißt `"Blut-Sigil"`, alle übrigen Texte nutzen `"Blut-Sigille(n)"`.
-4. **Alt-Fantasy-Reste vs. Grimdark-Kanon:** Einzelne alte Bezeichner in `content.ts`/`MASTERPLAN.md` (*Glücksklee* `clover`, *Weltenbaum*, *Sonnenspitze*, *Segen*, *Woche der Ernte*) beißen sich mit dem gnostisch-hermetischen Ton.
+4. **Alt-Fantasy-Reste vs. Grimdark-Kanon:** Einzelne alte Bezeichner in `content.ts`/`docs/archiv/MASTERPLAN.md` (*Glücksklee* `clover`, *Weltenbaum*, *Sonnenspitze*, *Segen*, *Woche der Ernte*) beißen sich mit dem gnostisch-hermetischen Ton.
 5. **Weltboss-Konstante fehlt noch im Code:** `WorldBossState` (`engine.ts`) und `WORLD_RUMORS_DE` (`content.ts`: *Chrom-Wyrm*, *Asche-Juggernaut*) sind vorhanden, aber keine zentrale `WORLD_BOSSES`-Tabelle in `content.ts`.
 
 ---

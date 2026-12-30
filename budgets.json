@@ -11,7 +11,7 @@
       "unit": "bytes",
       "headroomPct": 10,
       "status": "measured",
-      "command": "npm run build -> .vercel/output/static/assets/*",
+      "command": "npx vite build --config vite.pages.config.ts -> dist-pages/assets/*",
       "breakdown": {
         "indexJsRawBytes": 441359,
         "routesJsRawBytes": 487798,
@@ -25,7 +25,7 @@
       "unit": "bytes",
       "headroomPct": 10,
       "status": "measured",
-      "command": "gzip -c .vercel/output/static/assets/* | wc -c",
+      "command": "gzip -c dist-pages/assets/*.{js,css} | wc -c",
       "breakdown": {
         "indexJsGzipBytes": 137824,
         "routesJsGzipBytes": 148435,
@@ -177,7 +177,7 @@
       "unit": "bytes",
       "headroomPct": 10,
       "status": "measured",
-      "command": "largest *.js + *.css in .vercel/output/static/assets",
+      "command": "largest *.js + *.css in dist-pages/assets",
       "breakdown": {
         "largestEntryJsRawBytes": 526618,
         "stylesCssRawBytes": 79046
@@ -189,7 +189,7 @@
       "limit": 720000,
       "unit": "bytes",
       "status": "ready",
-      "command": "lazy 3D JS chunk(s) matching /(three|CombatScene3D|WorldScene3D|combatScene3d)/i",
+      "command": "lazy 3D JS chunk(s) matching /(three|TitleStage3D|CombatScene3D|WorldScene3D|combatScene3d)/i",
       "note": "Lazy-loaded Three.js 3D chunk inkl. GLTFLoader, SkeletonUtils & AnimationMixer fuer echte CC0/MIT .glb-Modelle; Initial-Entry bleibt strikt unter 666 KB."
     }
   }
