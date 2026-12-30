@@ -55,5 +55,23 @@ export default function (check: Check) {
     const did = triggerArenaProp(f, "p").combat!.lastAction!;
     return { kind, side, same: says.dmg === did.dmg && says.killed === did.killed && says.targetIdx === did.targetIdx, dmg: says.dmg };
   }));
+  // Kettenreaktion über mehrere Haufen, auf beiden Seiten: je Haufen dieselben Verluste wie danach im Kampf.
+  const chains = ([0, 1] as const).flatMap((side) => (["crumbling_pillar", "oil_barrel", "rune_pylon", "water_cask"] as const).flatMap((first) => [1, 3, 40].map((small) => {
+    const g = scene(40, 40);
+    g.players[0].hero.army.push({ unitId: "bow", count: 30 });
+    g.monsters[0].army.push({ unitId: "wolf", count: 30 });
+    const f = tryMove(g, g.monsters[0].x, g.monsters[0].y);
+    const c = f.combat!;
+    c.props = [{ id: "a", kind: first, side, intact: true }, { id: "b", kind: "oil_barrel", side, intact: true }, { id: "c", kind: "crumbling_pillar", side, intact: true }];
+    // Vorderster Haufen klein, dahinter ein großer: Säule und Fass treffen dann verschiedene Haufen.
+    c.units.find((u) => u.side === side)!.count = small;
+    c.order = c.units.map((_, i) => i).sort((x, y) => c.units[x].side - c.units[y].side);
+    c.cursor = 0;
+    const says = propPreview(f, "a")!;
+    const after = triggerArenaProp(f, "a").combat!;
+    const did = c.units.flatMap((u, idx) => (after.units[idx].count < u.count ? [`${idx}:${u.count - after.units[idx].count}`] : []));
+    return { side, first, small, says: says.hits!.filter((x) => x.killed).map((x) => `${x.idx}:${x.killed}`).join(), did: did.join(), stacks: says.hits!.length };
+  })));
+  check("Arena-Objekte: Kettenreaktion nennt Verluste je Haufen, auch eigene", chains.every((x) => x.says === x.did) && chains.some((x) => x.stacks > 1 && x.side === 0) && chains.some((x) => x.stacks > 1 && x.side === 1), JSON.stringify(chains.some((x) => x.says !== x.did) ? chains.filter((x) => x.says !== x.did) : chains));
   check("Arena-Objekte: Vorschau = Wirkung, für beide Seiten", props.every((x) => x.same) && props.some((x) => x.dmg > 0), JSON.stringify(props));
 }

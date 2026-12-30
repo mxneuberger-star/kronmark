@@ -5753,9 +5753,19 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
   const tgt = c.units[targetIndex];
   const ashCloak = heroForSide(state, casterSide)?.worn?.armor === "ash_cloak" && !c.firstSpellCast?.[casterSide] && tgt.side !== casterSide;
   if (!ashCloak && !(spellId === "bolt" && (c.terrain === "sand" || c.terrain === "forest"))) return base;
-  const after = { ...tgt };
-  applyDamage(after, base.dmg ?? 0);
-  if (!igniteStack(after, 2)) return base;
+  let after = { ...tgt };
+  if (spellId === "psy_telekinesis") {
+    // Der Stoß kann Ketten auslösen, die löschen oder töten: denselben Ablauf an einer Kopie durchspielen.
+    const g = cloneCombatState(state);
+    after = g.combat!.units[targetIndex];
+    igniteStack(after, 2);
+    const from = activeUnit(g.combat!);
+    resolveTelekinesisPush(g, g.combat!, targetIndex, from?.x != null && from.y != null ? { x: from.x, y: from.y } : null, casterSide, Boolean(base.resonanceTriggered));
+    if (after.count <= 0 || !(after.burning ?? 0)) return base;
+  } else {
+    applyDamage(after, base.dmg ?? 0);
+    if (!igniteStack(after, 2)) return base;
+  }
   return { ...base, note: base.note === "Direktschaden" ? BURN_NOTE : `${base.note}, ${BURN_NOTE}` };
 }
 
@@ -6424,7 +6434,7 @@ function beginCombat(
         : "Das Feld ist offen.";
   const combatLog = [
     ...(coopFlankingBonus ? ["Flankierende Verbündete (+1 Moral): Partner steht in Gefechtsnähe."] : []),
-    ...(supplied[0] ? ["Nachschub (+1 Moral): Eine deiner Routen versorgt das Heer."] : []),
+    ...(supplied[0] ? [`Nachschub (+1 Moral): Eine deiner Minenrouten läuft seit mindestens ${SUPPLY_LINE_MIN_DAYS} Tagen ungestört und führt höchstens ${SUPPLY_LINE_RANGE} Felder entfernt vorbei.`] : []),
     ...(supplied[1] ? ["Der Gegner hat Nachschub (+1 Moral)."] : []),
     ...(fortressContext?.summaryLabels.length
       ? [`Festungs-Einfluss (${fortressContext.townName}): ${fortressContext.summaryLabels.join(" · ")}`]
@@ -14393,6 +14403,8 @@ export interface PropPreviewResult {
   knockback?: KnockbackResult;
   gateBreachedNow?: boolean;
   gateHpRemaining?: number;
+  /** Nur in der Vorschau: Wirkung je Haufen, die ganze Kettenreaktion eingerechnet. */
+  hits?: { idx: number; dmg: number; killed: number }[];
 }
 
 const MAX_PROP_CHAIN_STEPS = 3;
@@ -14613,7 +14625,15 @@ export function propPreview(state: Game, propId: string): PropPreviewResult | nu
   if (!att || att.side !== 0) return null;
   if (!state.combat.props?.some((p) => p.id === propId && p.intact)) return null;
   const g = cloneCombatState(state);
-  return resolveArenaProp(g, propId);
+  const res = resolveArenaProp(g, propId);
+  if (!res) return null;
+  const hp = (u: Combatant) => (u.count > 0 ? (u.count - 1) * unitMaxHp(u) + (u.topHp > 0 ? u.topHp : unitMaxHp(u)) : 0);
+  const hits = state.combat.units.flatMap((before, idx) => {
+    const after = g.combat!.units[idx];
+    const dmg = hp(before) - hp(after);
+    return dmg > 0 ? [{ idx, dmg, killed: before.count - after.count }] : [];
+  });
+  return { ...res, hits };
 }
 
 function applyOverchargeBurn(c: Combat, actor: Combatant | null, burn?: number) {

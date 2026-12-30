@@ -27,7 +27,7 @@ import {
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
 import { GameConfirm, type Question } from "@/components/GameConfirm";
-import { goalHint } from "@/game/goal";
+import { goalHint, outlookAt } from "@/game/goal";
 import { MenuTree, type MenuNode } from "@/components/MenuTree";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
@@ -104,7 +104,6 @@ import {
   activeUnit,
   maxManaOf,
   autoResolveCombat,
-  battleOutlookPreview,
   combatTerrainNote,
   currentWeekEvent,
   diplomacyAction,
@@ -146,6 +145,9 @@ import {
   loadGame,
   combatMoraleParts,
   isSuppliedAt,
+  getSupplyRoutes,
+  SUPPLY_LINE_MIN_DAYS,
+  SUPPLY_LINE_RANGE,
   moveOf,
   newGame,
   openTown,
@@ -493,39 +495,41 @@ const ICONS = {
   gems: Gem,
 } as const;
 
-// Große Heere kosten je Lagebericht bis zu 45 ms: jedes Ziel je Spielstand nur einmal rechnen.
-const outlooks = new WeakMap<Game, Map<number, ReturnType<typeof battleOutlookPreview>>>();
-function outlookAt(state: Game, x: number, y: number) {
-  const known = outlooks.get(state) ?? new Map<number, ReturnType<typeof battleOutlookPreview>>();
-  outlooks.set(state, known);
-  const key = y * state.w + x;
-  if (!known.has(key)) known.set(key, battleOutlookPreview(state, x, y));
-  return known.get(key) ?? null;
-}
-
 const discountDe = (pct: number) => (pct > 0 ? `${pct} % Rabatt` : "voller Preis");
 function guildPriceDe(state: Game) {
   const pct = getFactionTradeBonusPct(state, "guild");
   return pct ? `, durch deinen Ruf ${Math.abs(pct)} % ${pct > 0 ? "günstiger" : "teurer"}` : "";
 }
 
-function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1, outlook: ReturnType<typeof battleOutlookPreview>) {
+function supplyDe(state: Game, turn: 0 | 1, mine: { x: number; y: number }) {
+  const r = getSupplyRoutes(state).find((q) => q.owner === turn && q.mineX === mine.x && q.mineY === mine.y);
+  if (!r || !r.path.length) return "";
+  if (r.status === "plundered") return " · Nachschub geplündert";
+  if (r.status === "blockaded") return " · Nachschub blockiert";
+  return r.unbrokenDays >= SUPPLY_LINE_MIN_DAYS
+    ? ` · Nachschub: +1 Moral im Umkreis von ${SUPPLY_LINE_RANGE} Feldern um den Weg zur Festung`
+    : ` · Nachschub ab dem ${SUPPLY_LINE_MIN_DAYS}. ruhigen Tag`;
+}
+
+function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1, outlook: ReturnType<typeof outlookAt>) {
   const terrain = tileName(state.terrain[hover.y * state.w + hover.x]);
   const hero = state.players[turn].hero;
   const march = path.length ? `Marsch ${path[path.length - 1].cost}`
     : hero.x === hover.x && hero.y === hover.y ? `Hier steht dein Held, noch ${Math.max(0, Math.floor(hero.mp))} Marsch`
     : diagnoseTileReach(state, hover.x, hover.y).labelDe;
+  // Ohne Lagebericht (außer Reichweite) beruht das Urteil nur auf der Macht.
+  const rough = outlook ? "" : " (geschätzt)";
   const mine = state.mines.find((m) => m.x === hover.x && m.y === hover.y);
   if (mine) {
     const who = mine.lordHold ? "vom Fürsten besetzt" : mine.owner == null ? "frei" : mine.owner === turn ? "dein Anspruch" : "gegnerisch";
-    return `${terrain} ${hover.x},${hover.y} · ${RES_LABEL[mine.resource]} +${mine.yield}/Tag · ${who} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${RES_LABEL[mine.resource]} +${mine.yield}/Tag · ${who}${mine.owner === turn && !mine.lordHold ? supplyDe(state, turn, mine) : ""} · ${march}`;
   }
   // Im Nebel wird nur beschrieben, was die Karte auch zeichnet.
   const live = inSight(state, hover.x, hover.y);
   const monster = live && state.monsters.find((m) => m.x === hover.x && m.y === hover.y);
   if (monster) {
     const calm = victoryOrderPreview(state, monster.x, monster.y, turn);
-    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army, outlook)}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army, outlook)}${rough}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
   }
   const chest = live && state.chests.find((c) => c.x === hover.x && c.y === hover.y);
   if (chest) {
@@ -536,7 +540,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const town = state.towns.find((t) => t.x === hover.x && t.y === hover.y);
   if (town) {
     const foe = state.players[turn === 0 ? 1 : 0].hero;
-    const guard = live && !state.coop && foe.x === hover.x && foe.y === hover.y ? ` · ${threatDe(foe.army, hero.army, outlook)}` : "";
+    const guard = live && !state.coop && foe.x === hover.x && foe.y === hover.y ? ` · ${threatDe(foe.army, hero.army, outlook)}${rough}` : "";
     return `${terrain} ${hover.x},${hover.y} · ${town.name}${guard} · ${march}`;
   }
   const merch = state.merchants?.find((m) => m.x === hover.x && m.y === hover.y);
@@ -546,7 +550,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const site = state.sites.find((s) => s.x === hover.x && s.y === hover.y && !s.used);
   if (site) return `${terrain} ${hover.x},${hover.y} · ${site.title} · ${march}`;
   if (state.lord?.alive && (live || state.lord.stance !== "foe") && state.lord.x === hover.x && state.lord.y === hover.y) {
-    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army, outlook)} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army, outlook)}${rough} · ${march}`;
   }
   return `${terrain} ${hover.x},${hover.y} · ${march}`;
 }
@@ -3343,15 +3347,15 @@ export function Kronmark() {
                   {hovPropLook && (
                     <div data-testid="combat-prop-preview" role="status" className="km-init-strip flex flex-wrap items-center justify-center gap-2.5 px-3 py-1 text-xs font-semibold tabular-nums text-parchment">
                       <span className="font-display text-gold">{COMBAT_PROPS[hovPropLook.propKind].name}</span>
-                      {hovPropLook.targetIdx != null && (() => {
-                        const own = combat.units[hovPropLook.targetIdx].side === 0;
+                      {hovPropLook.hits?.map((hit) => {
+                        const u = combat.units[hit.idx];
                         return (
-                          <span className={own ? "text-red-300" : "text-amber-200"}>
-                            trifft {own ? "deine " : ""}{combat.units[hovPropLook.targetIdx].count}× {unitLabel(combat.units[hovPropLook.targetIdx].unitId, combat.units[hovPropLook.targetIdx].upgraded)}
-                            {hovPropLook.dmg > 0 ? ` · −${hovPropLook.dmg} LP · ${hovPropLook.killed > 0 ? `${hovPropLook.killed} TOT` : "0 Verluste"}` : " · kein Schaden"}
+                          <span key={hit.idx} data-testid={`prop-hit-${hit.idx}`} className={u.side === 0 ? "rounded border border-red-500/80 bg-red-950/70 px-1.5 py-0.5 text-red-200" : "text-amber-200"}>
+                            {u.side === 0 ? "Eigene Truppe: " : ""}{u.count}× {unitLabel(u.unitId, u.upgraded)} −{hit.dmg} LP · {hit.killed > 0 ? `${hit.killed} TOT` : "0 Verluste"}
                           </span>
                         );
-                      })()}
+                      })}
+                      {!hovPropLook.hits?.length && hovPropLook.gateHpRemaining == null && <span className="text-amber-200">Kein Schaden</span>}
                       {hovPropLook.note && <span className="text-sky-200">{hovPropLook.note}</span>}
                       <span className="text-muted">Kostet den Zug</span>
                     </div>

@@ -333,14 +333,21 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   if (run("13")) {
     // Fässer und Säulen: Der Zeiger nennt Schaden und Preis, bevor der Klick den Zug kostet.
     const fight = combatGame(() => {});
-    const prop = fight.combat!.props!.find((x) => x.intact)!;
+    // Säule löst das Fass aus: Zwei Haufen werden getroffen, jeder steht mit seinen eigenen Zahlen da.
+    fight.combat!.props = [{ id: "s", kind: "crumbling_pillar", side: 1, intact: true }, { id: "f", kind: "oil_barrel", side: 1, intact: true }];
+    fight.combat!.units.push({ ...structuredClone(fight.combat!.units.find((u) => u.side === 1)!), unitId: "wolf", count: 3, topHp: 0, y: 0 });
+    fight.combat!.order.push(fight.combat!.units.length - 1);
+    const prop = fight.combat!.props[0];
     const says = propPreview(fight, prop.id)!;
     const p = await open(fight, "combat-command-bar");
     await p.getByTestId(`combat-prop-${prop.kind}`).first().hover();
     const text = await p.getByTestId("combat-prop-preview").innerText();
     await shot(p, "fass");
     check(`${tag} Arena-Objekt: Vorschau vor dem Klick nennt Wirkung und Zugkosten`,
-      text.includes("Kostet den Zug") && text.includes(says.note) && (says.dmg > 0 ? text.includes(`−${says.dmg} LP`) : says.targetIdx == null || text.includes("kein Schaden")), text);
+      text.includes("Kostet den Zug") && text.includes(says.note) && says.hits!.length > 0, text);
+    const shown = await Promise.all(says.hits!.map((x) => p.getByTestId(`prop-hit-${x.idx}`).innerText()));
+    check(`${tag} Arena-Objekt: Jeder getroffene Haufen steht mit eigenen Verlusten da`,
+      says.hits!.length === 2 && says.hits!.every((x, i) => shown[i].includes(`−${x.dmg} LP`) && shown[i].includes(x.killed ? `${x.killed} TOT` : "0 Verluste")), shown.join(" | "));
     await p.close();
   }
 
