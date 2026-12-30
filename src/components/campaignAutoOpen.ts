@@ -1,4 +1,4 @@
-export const CAMPAIGN_DAY1_HINT = "Akt I wartet – deine Wahl liegt in der Chronik.";
+export const CAMPAIGN_DAY1_HINT = "Akt I wartet: Triff deine Wahl unten rechts unter „Kampagne“.";
 
 export function shouldAutoOpenCampaign({ day, pendingAct, blocked, lastKey, key }: {
   day: number;
