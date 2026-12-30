@@ -5,7 +5,8 @@
 - **Calder (nur Solo):** Schaden in der Schlacht ×0,45 (Spieler) und ×0,35 (Calder). Median 4 bis 5 statt 2 Runden beim vernünftigen Aufbau.
 - **Menüs:** unbezahlbare Knöpfe gesperrt mit Fehlbetrag; Heldenbogen und Händlerware vollständig lesbar; Krisen-Schilder wieder farbig; technische Wörter ersetzt.
 - **Wirtschaft:** Industrie-Edikt senkt Rekrutierungskosten wirklich um 10 %.
-- **Technik:** Veröffentlichung ohne Force-Push; Modelle 1,33 MB kleiner; Fraktionen mit je einem Namen.
+- **Zoom:** Tasten +, − und 0 wirken wieder.
+- **Technik:** Texttabelle wird nach Updates immer frisch geladen; Veröffentlichung ohne Force-Push; Modelle 1,33 MB kleiner; Fraktionen mit je einem Namen.
 ## 2026-12-30 — Paket B3–B5 und Befunde des Prüfers (lokal, nicht veröffentlicht)
 - **B3:** Pfeiltasten bewegen nur den Helden. Umschalt+Pfeil schwenkt nur die Kamera.
 - **B4:** Kein sichtbarer Text unter 12 px in 11 geprüften Ansichten (vorher bis zu 108 je Fenster). Heldenfeld und Heldenbogen angepasst, damit nichts abgeschnitten ist.

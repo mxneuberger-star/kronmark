@@ -370,25 +370,31 @@ const Overworld3D = memo(function Overworld3D({
       }
     };
 
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
+    const startZoom = 1.42;
+    /** Zoomt auf die Zielstufe; der Kartenpunkt bei (mx, my) bleibt stehen, die Karte bleibt im Bild. */
+    const zoomTo = (target: number, mx: number, my: number) => {
       const cur = getViewZoom();
-      const next = Math.max(0.65, Math.min(1.55, cur * (e.deltaY < 0 ? 1.09 : 0.92)));
+      const next = Math.max(0.65, Math.min(1.55, target));
       if (Math.abs(next - cur) < 0.001) return;
-      const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const ratio = next / cur;
-      const zoomed = zoomCameraAt(camRef.current, mx, my, ratio);
-      camRef.current.x = zoomed.x;
-      camRef.current.y = zoomed.y;
+      Object.assign(camRef.current, zoomCameraAt(camRef.current, mx, my, next / cur));
       targetCamRef.current = null;
       setViewZoom(next);
+      const g = stateRef.current;
+      clampFollowCamera(camRef.current, viewRef.current.w, viewRef.current.h, g.w, g.h);
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      zoomTo(getViewZoom() * (e.deltaY < 0 ? 1.09 : 0.92), e.clientX - rect.left, e.clientY - rect.top);
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (!gameOwnsKey(e, currentInputContext())) return;
       const k = e.key.toLowerCase();
+      if (k === "+" || k === "=" || k === "-" || k === "0") {
+        zoomTo(k === "0" ? startZoom : getViewZoom() * (k === "-" ? 0.92 : 1.09), canvas.clientWidth / 2, canvas.clientHeight / 2);
+        return;
+      }
       // M5: W öffnet die Reichsverwaltung, D die Weltlage — beide schwenken die Kamera nicht mehr.
       // B3: Pfeiltasten marschieren (Kronmark.tsx), Umschalt+Pfeil schwenkt nur die Kamera.
       if (k === "a" || k === "s" || (e.shiftKey && k.startsWith("arrow"))) {
