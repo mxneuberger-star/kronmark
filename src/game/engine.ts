@@ -13883,7 +13883,7 @@ export const CRISIS_EVENTS: Record<CrisisEventId, CrisisEventDef> = {
     tagline: "OKKULTES WAGNISSPIEL",
     text: "Unter einem geborstenen Schlachtfeld pulsiert ein lebender Okkult-Reaktor. Deine Psioniker knurren: „Wer hineingreift, wird zum Kriegsgott — oder verbrennt im eigenen Fleisch.“",
     choices: [
-      { label: "Mit bloßer Hand zugreifen (Wagnis)", hint: "Erfolg: +3 Ang, +2 Vert, +10 Mana, +350 EP · Fehlschlag: −25 % stärkster Trupp & −500 Gold, aber +2 Ang" },
+      { label: "Mit bloßer Hand zugreifen (Wagnis)", hint: "Ein Griff, zwei Ausgänge. Beide verändern dich." },
       { label: "Bann-Schmiede finanzieren", hint: "Sichere Bindung: +2 Angriff, +2 Verteidigung dauerhaft & +250 EP", baseGold: 650, goldPerDay: 55 },
       { label: "Reaktor sprengen & Schrott bergen", hint: "+450 Gold, +4 Erz & +120 EP, aber −4 Mana" },
     ],
@@ -13984,7 +13984,8 @@ function shiftPlayerOrder(g: Game, side: 0 | 1, delta: number): void {
   }
 }
 
-export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
+/** `forceWin` spielt beim Wagnis einen Ausgang durch, nur für die Vorschau. Im Spiel entscheidet der Seed. */
+export function resolveCrisisEvent(state: Game, choiceIndex: number, forceWin?: boolean): Game {
   const id = state.activeCrisisEvent;
   if (!id) return state;
   const def = CRISIS_EVENTS[id];
@@ -14004,6 +14005,7 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
     if (r.gold < goldCost) return noted(state, `Benötigt ${goldCost} Gold.`);
     r.gold -= goldCost;
   }
+  let outcome = "";
   if (id === "blood_tax_ultimatum") {
     if (choiceIndex === 0) { addArmy("rider", 4); h.attack += 2; h.xp += 180; }
     else if (choiceIndex === 1) { scaleArmyCounts(h.army, 0.15); r.gold += 650; h.attack += 1; h.xp += 280; }
@@ -14014,7 +14016,8 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
     else { h.mp += 4; h.mana = (h.mana ?? 0) + 8; h.defense += 1; }
   } else if (id === "cursed_archon_gamble") {
     if (choiceIndex === 0) {
-      const won = Math.abs(g.seed + g.day * 13 + h.x * 3 + h.y) % 2 === 0;
+      const won = forceWin ?? Math.abs(g.seed + g.day * 13 + h.x * 3 + h.y) % 2 === 0;
+      outcome = won ? " Es gelingt." : " Es misslingt.";
       if (won) { h.attack += 3; h.defense += 2; h.mana = (h.mana ?? 0) + 10; h.xp += 350; }
       else { scaleArmyCounts(h.army, 0.25); r.gold = Math.max(0, r.gold - 500); h.attack += 2; h.xp += 120; }
     } else if (choiceIndex === 1) { h.attack += 2; h.defense += 2; h.xp += 250; }
@@ -14045,7 +14048,7 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
   }
   g.activeCrisisEvent = null;
   g.resolvedCrisisEvents = [...(g.resolvedCrisisEvents ?? []), `${id}@${g.day}`].slice(-60);
-  pushLog(g, `${def.title}: ${def.choices[choiceIndex].label}.`);
+  pushLog(g, `${def.title}: ${def.choices[choiceIndex].label}.${outcome}`);
   return g;
 }
 
@@ -14124,11 +14127,20 @@ export interface CrisisEventPreviewResult {
   summaryDe: string;
 }
 
-export function crisisEventPreview(state: Game, choiceIndex: number): CrisisEventPreviewResult | null {
+/** Aussicht des Wagnisses: gerade Summe aus Seed, Tag und Ort, also jeder zweite Fall. */
+export const CRISIS_GAMBLE_PCT = 50;
+
+/** Beide Ausgänge eines Wagnisses, oder null, wenn der Ausgang feststeht. */
+export function crisisGamble(state: Game, choiceIndex: number): { win: CrisisEventPreviewResult; lose: CrisisEventPreviewResult } | null {
+  if (state.activeCrisisEvent !== "cursed_archon_gamble" || choiceIndex !== 0) return null;
+  return { win: crisisEventPreview(state, choiceIndex, true)!, lose: crisisEventPreview(state, choiceIndex, false)! };
+}
+
+export function crisisEventPreview(state: Game, choiceIndex: number, forceWin?: boolean): CrisisEventPreviewResult | null {
   const id = state.activeCrisisEvent;
   if (!id || !CRISIS_EVENTS[id]) return null;
   const goldCost = crisisEventCost(id, choiceIndex, state.day);
-  const after = resolveCrisisEvent(state, choiceIndex);
+  const after = resolveCrisisEvent(state, choiceIndex, forceWin);
   const allowed = after.activeCrisisEvent === null;
   const pb = state.players[state.turn];
   const pa = after.players[state.turn];

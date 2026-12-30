@@ -1,3 +1,6 @@
+import type { MusicTrack } from "./music";
+import { nowPlaying, playTrack } from "./musicPlayer";
+
 export interface SoundSettings {
   enabled: boolean;
   volume: number; // 0..1
@@ -1031,7 +1034,7 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
   }
 }
 
-// ── Prozedurale Dark-Ambient-Klangfläche (abschaltbar) ──
+// ── Früherer Klang: Hintergrundbrummen, wählbar in den Einstellungen ──
 let ambientNodes: { osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
 
 export function setAmbient(enabled: boolean, volume = 0.25, mode: "normal" | "bloodmoon" | "combat" = "normal") {
@@ -1042,7 +1045,7 @@ export function setAmbient(enabled: boolean, volume = 0.25, mode: "normal" | "bl
         ambientNodes.osc1.stop();
         ambientNodes.osc2.stop();
         ambientNodes.gain.disconnect();
-      } catch {}
+      } catch { /* Knoten schon beendet oder Ton gesperrt */ }
       ambientNodes = null;
     }
     return;
@@ -1072,7 +1075,34 @@ export function setAmbient(enabled: boolean, volume = 0.25, mode: "normal" | "bl
     osc1.start();
     osc2.start();
     ambientNodes = { osc1, osc2, gain };
-  } catch {}
+  } catch { /* Knoten schon beendet oder Ton gesperrt */ }
+}
+
+// ── Musik: läuft erst nach der ersten Eingabe, schweigt im verdeckten Fenster und weicht der Erzählerstimme ──
+let music: { track: MusicTrack | null; volume: number } = { track: null, volume: 0 };
+let musicWired = false;
+let narrating = false;
+
+function applyMusic(): void {
+  if (!navigator.userActivation?.hasBeenActive && !ctx) return;
+  const want = document.hidden ? null : music.track;
+  if (!want && !ctx) return;
+  const audio = getAudioContext();
+  if (!audio) return;
+  playTrack(audio, getBus(audio, "amb"), want, music.volume * (narrating ? 0.35 : 1));
+  // Für Prüfungen und Fehlersuche ablesbar, was gerade spielt.
+  document.documentElement.dataset.music = nowPlaying() ?? "";
+}
+
+export function setMusic(track: MusicTrack | null, volume = 0.6): void {
+  if (typeof window === "undefined") return;
+  music = { track: volume > 0 ? track : null, volume };
+  if (!musicWired) {
+    musicWired = true;
+    for (const ev of ["pointerup", "keydown"]) window.addEventListener(ev, applyMusic, { once: true });
+    document.addEventListener("visibilitychange", applyMusic);
+  }
+  applyMusic();
 }
 
 // ── 5 Kampfgebiet-Ambient-Drones (Fade-in 3 s, Crossfade 4 s, Fade-out 2 s) ──
@@ -1189,7 +1219,7 @@ interface ActiveDrone {
 }
 let activeDrone: ActiveDrone | null = null;
 
-export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void {
+export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25, classicBeat = false): void {
   if (typeof window === "undefined") return;
   const audio = getAudioContext();
   if (!audio) return;
@@ -1311,7 +1341,8 @@ export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void 
       stoppers.push(() => src.stop());
     }
 
-    // Chill Dark-Fantasy Lo-Fi Groove (warm Rhodes chords, vinyl texture, soft low-pass beat)
+    // Früherer Klang: gleichbleibender Kampftakt, wählbar in den Einstellungen
+    if (classicBeat) {
     const lofiChords = [
       [146.83, 174.61, 220.0, 261.63, 329.63], // Dm9
       [116.54, 174.61, 220.0, 293.66],         // Bbmaj7
@@ -1402,7 +1433,8 @@ export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void 
     };
     playLofiStep();
     const lofiTimer = window.setInterval(playLofiStep, stepMs);
-    stoppers.push(() => { window.clearInterval(lofiTimer); try { lofiGain.disconnect(); } catch {} });
+    stoppers.push(() => { window.clearInterval(lofiTimer); try { lofiGain.disconnect(); } catch { /* Knoten schon getrennt */ } });
+    }
 
     activeDrone = { zone: targetZone, gain: droneGain, stoppers };
   } catch {}
@@ -1462,6 +1494,7 @@ function getVoiceAudio(): HTMLAudioElement | null {
     if (!voiceAudio) {
       voiceAudio = new Audio();
       voiceAudio.preload = "auto";
+      for (const ev of ["play", "pause", "ended"]) voiceAudio.addEventListener?.(ev, () => { narrating = ev === "play"; applyMusic(); });
     }
     return voiceAudio;
   } catch {

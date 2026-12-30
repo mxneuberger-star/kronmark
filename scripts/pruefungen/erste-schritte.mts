@@ -58,6 +58,14 @@ export default function (check: Check) {
   }
   check("Erste Schritte: kein Ziel gilt als heute erreichbar, das es nicht ist", missed.length === 0 && hints > 300, JSON.stringify({ hints, missed: missed.slice(0, 5) }));
 
+  // Tag 2, Marsch verbraucht, Kampagnenwahl offen: Die Wahl geht noch heute, also nicht „Beende den Zug“.
+  const idle = Array.from({ length: 30 }, (_, i) => i + 1).filter((seed) => {
+    const s0 = startGame(newGame(seed, "foe", 84, "kronmark", { gameMode: "solo" }));
+    const g = { ...s0, day: 2, towns: s0.towns.map((t) => (t.owner === 0 ? { ...t, buildings: [...t.buildings, "watch"] } : t)), players: [{ ...s0.players[0], hero: { ...s0.players[0].hero, mp: 0 } }, s0.players[1]] } as Game;
+    return firstSteps(g)?.button !== "quest";
+  });
+  check("Erste Schritte: Zugende erst, wenn heute wirklich nichts mehr geht", idle.length === 0, `Karten ${idle.join()}`);
+
   // Zwölf Karten, zehn Tage: wörtlich tun, was der Hinweis sagt. Jeder Ritt muss heute gelingen, kein Rat darf sich festfahren.
   const broken: string[] = [];
   let rides = 0, reached = 0;
