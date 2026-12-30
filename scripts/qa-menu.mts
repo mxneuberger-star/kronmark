@@ -98,7 +98,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   }
   await id("kronmark-start-btn").click();
   await id("hud-hero-sheet-btn").waitFor();
-  check("Prolog nennt das Ziel", (await id("prologue-goal").innerText()).includes("Erobere Nebelwehr"));
+  check("Prolog nennt das Ziel", (await id("prologue-goal").innerText()).includes("Erobere die Festung Nebelwehr"));
   await page.waitForTimeout(700);
   const menu = id("kronmark-main-menu");
   // Prolog und Kampagnenfenster liegen beim ersten Start noch davor.
@@ -141,14 +141,34 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   await menu.waitFor({ state: "detached" }).catch(() => undefined);
   if (await menu.count()) await page.keyboard.press("Escape");
   await page.waitForTimeout(4000);
-  check("Karte: Ziel und nächster Schritt stehen dauerhaft", /Erobere Nebelwehr[\s\S]*Nächster Schritt/.test(await id("hud-goal").innerText()));
+  check("Karte: Ziel und nächster Schritt stehen dauerhaft", /Erobere die Festung Nebelwehr[\s\S]*Nächster Schritt/.test(await id("hud-goal").innerText()));
+  const goal = id("hud-goal").locator("summary");
+  const open = () => id("hud-goal").evaluate((el) => (el as HTMLDetailsElement).open);
+  const day = () => page.locator("[data-hud-anchor=top]").innerText();
+  const today = await day();
+  await goal.focus();
+  await page.keyboard.press("Enter");
+  check("Ziel: Enter klappt zu und beendet nicht den Tag", !(await open()) && (await day()) === today);
+  await page.locator("[data-hud-anchor=bottom-right] button", { hasText: "Reich" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").last().waitFor();
+  check("Karte: Enter auf einem gewählten Knopf öffnet sein Fenster, der Tag bleibt", (await day()) === today);
+  await page.keyboard.press("Escape");
+  if (!narrow) {
+    await page.locator("[data-hud-anchor=bottom-right] button", { hasText: "Stadt" }).click();
+    await id("hud-goal").waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    await id("hud-goal").waitFor();
+    check("Ziel: bleibt nach einem Stadtbesuch zugeklappt", !(await open()));
+  }
+  await goal.click();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `ziel-${tag}.png`) });
   if (!narrow) for (const [name, close] of [["Kampagne", "Schließen"], ["Reich", "Schließen"], ["Forschung", "Schließen"], ["Kronrat", "Schließen"]]) {
     await page.locator("[data-hud-anchor=bottom-right] button", { hasText: name }).click();
     const win = page.getByRole("dialog").last();
     await win.waitFor();
-    const low = await win.locator("button").evaluateAll((els) => els.filter((el) => el.checkVisibility() && (el as HTMLElement).offsetHeight < 30).map((el) => `${el.textContent?.slice(0, 20)} ${(el as HTMLElement).offsetHeight}`));
-    check(`${name}: Knöpfe mindestens 30 px hoch`, low.length === 0, low);
+    const low = await win.locator("button").evaluateAll((els) => els.filter((el) => el.checkVisibility() && (el as HTMLElement).offsetHeight < 32).map((el) => `${el.textContent?.slice(0, 20)} ${(el as HTMLElement).offsetHeight}`));
+    check(`${name}: Knöpfe mindestens 32 px hoch`, low.length === 0, low);
     if (SHOTS) await page.screenshot({ path: join(SHOTS, `fenster-${name}-${tag}.png`) });
     await win.getByRole("button", { name: close }).first().click();
   }
@@ -161,6 +181,8 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
     await act();
     const ask = await id("game-confirm").innerText();
     if (name === "Spielstand laden") await shot("rueckfrage");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    check(`${name}: Tab bleibt in der Rückfrage`, await id("game-confirm").evaluate((el) => el.contains(document.activeElement) && document.activeElement?.tagName === "BUTTON"));
     // Esc schließt nur die Rückfrage, nicht das Menü dahinter.
     await page.keyboard.press("Escape");
     await id("game-confirm").waitFor({ state: "detached" });

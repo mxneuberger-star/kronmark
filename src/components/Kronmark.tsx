@@ -794,7 +794,7 @@ export function Kronmark() {
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
   const [armedAbility, setArmedAbility] = useState(false);
   const [combatDrawerOpen, setCombatDrawerOpen] = useState(false);
-  const [focus3dTarget, setFocus3dTarget] = useState<{ x: number; y: number; seq: number } | null>(null);
+  const [focus3dTarget, setFocus3dTarget] = useState<{ x: number; y: number; seq: number; mark?: boolean } | null>(null);
   const [activeZoneId, setActiveZoneId] = useState<ZoneId>(DEFAULT_ZONE_ID);
   const focus3dTile = (x: number, y: number, follow = false) =>
     setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, follow }));
@@ -1488,6 +1488,8 @@ export function Kronmark() {
         }
       }
       const ctx = currentInputContext(blocking || panelOpen);
+      // Ein mit der Tastatur gewählter Knopf bekommt Enter und Leertaste selbst, der Tag läuft weiter.
+      if (ctx === "welt" && stK.mode === "map" && (e.key === "Enter" || e.key === " ") && document.activeElement?.closest("button, summary, a[href]")) return;
       if (ctx !== "welt") guardWindowFocus(e);
       // Ein nach Mausklick noch fokussierter Knopf darf auf der Karte nicht zusätzlich zum Tagesende auslösen.
       // Gehaltenes Tab darf den Fokus nicht unbemerkt auf „Zug beenden“ schieben.
@@ -1618,8 +1620,17 @@ export function Kronmark() {
       const h = stateRef.current.players[stateRef.current.turn].hero;
       dispatch({ type: "move", x: h.x + dir[0], y: h.y + dir[1] });
     };
+    // Nach einem Mausklick behält kein Knopf der Karte den Fokus, sonst träfe Enter ihn statt „Zug beenden“.
+    const releaseFocus = (e: MouseEvent) => {
+      const el = e.target instanceof Element ? e.target.closest<HTMLElement>("button, summary") : null;
+      if (e.detail > 0 && el && el === document.activeElement && !el.closest('[aria-modal="true"]')) el.blur();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("click", releaseFocus);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("click", releaseFocus);
+    };
   }, []);
 
 
@@ -1733,6 +1744,7 @@ export function Kronmark() {
               onChangeStance={(st) => {
                 dispatch({ type: "heroStance", stance: st });
               }}
+              onShowGoal={(x, y) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true }))}
               onMinimapSelect={(gx, gy) => {
                 focus3dTile(gx, gy);
               }}
@@ -2107,7 +2119,7 @@ export function Kronmark() {
           );
         })()}
         {hover && !reachToast && state.mode === "map" && explored(state, hover.x, hover.y) && (
-          <div data-testid="kronmark-hover-info" className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-gold-dim/70 bg-[#120c0e]/95 px-4 py-1.5 text-sm font-semibold text-parchment shadow-xl">
+          <div data-testid="kronmark-hover-info" className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-gold-dim/70 bg-[#120c0e]/95 px-4 py-1.5 text-sm font-semibold text-parchment shadow-xl">
             {describeTile(state, hover, path, state.turn)}
             {outlook && (
               <p data-testid="battle-outlook" className={`mt-0.5 text-center text-[13px] ${outlook.victor === "player" ? "text-emerald-300" : "text-red-300"}`}>
@@ -2117,7 +2129,7 @@ export function Kronmark() {
           </div>
         )}
         {reachToast && state.mode === "map" && (
-          <div className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
+          <div className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
             {reachToast}
           </div>
         )}

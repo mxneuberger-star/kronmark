@@ -17,7 +17,14 @@ export function GameConfirm({ q }: { q: Question }) {
       data-testid="game-confirm"
       className="frame m-auto w-full max-w-md p-6 text-parchment backdrop:bg-black/70"
       // Tasten gehören nur diesem Fenster, sonst schließt Esc zugleich das Menü dahinter.
-      onKeyDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key !== "Tab") return;
+        // Zwei Knöpfe: Tab wechselt nur zwischen ihnen und verlässt das Fenster nie.
+        e.preventDefault();
+        const [no, yes] = e.currentTarget.querySelectorAll("button");
+        (document.activeElement === no ? yes : no).focus();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         q.answer(false);

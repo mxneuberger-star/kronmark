@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { HeroPortrait } from "@/components/HeroPortrait";
 import {
   ArrowRight,
@@ -55,6 +55,7 @@ export interface OverworldHudProps {
   onToggleFullscreen: () => void;
   onOpenMainMenu: () => void;
   onChangeStance: (stance: HeroStance) => void;
+  onShowGoal: (gx: number, gy: number) => void;
   onMinimapSelect: (gx: number, gy: number) => void;
   onOpenTown: () => void;
   onOpenResearch: () => void;
@@ -81,6 +82,7 @@ export const OverworldHud = memo(function OverworldHud({
   onToggleFullscreen,
   onOpenMainMenu,
   onChangeStance,
+  onShowGoal,
   onMinimapSelect,
   onOpenTown,
   onOpenResearch,
@@ -104,6 +106,9 @@ export const OverworldHud = memo(function OverworldHud({
   const mpPct = mpCap > 0 ? Math.max(0, Math.min(100, (hero.mp / mpCap) * 100)) : 0;
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
   const hint = goalHint(state);
+  const [goalOpen, setGoalOpen] = useState(() => {
+    try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
+  });
   const curStance: HeroStance = hero.marchStance ?? "normal";
 
   const SeasonIcon =
@@ -275,7 +280,11 @@ export const OverworldHud = memo(function OverworldHud({
 
       {/* Ziel und nächster Schritt: bleiben stehen, bis man sie zuklappt */}
       <details
-        open
+        open={goalOpen}
+        onToggle={(e) => {
+          setGoalOpen(e.currentTarget.open);
+          try { localStorage.setItem("kronmark-goal-open", e.currentTarget.open ? "1" : "0"); } catch { /* Speicher gesperrt: gilt dann nur bis zum nächsten Laden */ }
+        }}
         data-testid="hud-goal"
         className="km-medieval-panel pointer-events-auto absolute top-14 left-3 w-[300px] rounded-md px-3 py-2 text-[13px] text-parchment"
       >
@@ -286,7 +295,7 @@ export const OverworldHud = memo(function OverworldHud({
           <button
             type="button"
             className="km-medieval-btn mt-1.5 rounded px-2.5 py-1 font-semibold text-amber-200"
-            onClick={() => onMinimapSelect(hint.at!.x, hint.at!.y)}
+            onClick={() => onShowGoal(hint.at!.x, hint.at!.y)}
           >
             Auf der Karte zeigen
           </button>
