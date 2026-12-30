@@ -25,7 +25,7 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 | Schwierigkeit, Wirtschaft, Kampfwerte | mechanicus |
 | Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
-Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, sobald K1 bis K3 belegt sind. Höchstens drei Agenten arbeiten gleichzeitig, Entwickler nie an derselben Datei.
+Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Höchstens drei Agenten arbeiten gleichzeitig, Entwickler nie an derselben Datei.
 
 ## Kreislauf: spielen, auswerten, verbessern
 1. **Spielen.** Drei Tester mit getrennten Blickwinkeln im Browser, ohne Projektwissen. Dazu 25 Partien der Bot-Spieler (`npm run playtest`).
