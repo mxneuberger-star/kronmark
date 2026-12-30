@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Knöpfe und Fenster aus Eisen, Messing und Stein
+- **Bedienung:** Karte, Menü, alle Fenster, Stadt und Kampf nutzen eine Bauart: gebürstetes Eisen mit Messingkante, roter Lack für das Wichtigste, blauer Lack für Zauber, Stein für Fenster. Die Kartenleiste trägt gegossene Messingzeichen. Alle Flächen rechnet `scripts/ui-metall.py`, fremde Bilder sind nicht dabei.
 ## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)
 - **Verknüpfung:** Läuft eine eigene Minenroute seit mindestens zwei Tagen ungestört, kämpft jedes eigene Heer im Umkreis von 3 Feldern mit +1 Moral. Lagebericht und Kampfchronik nennen den Bonus. Blockierte und geplünderte Routen geben nichts.
 - **Fehler:** Der Kampf zeigte als Moral nur den Anteil aus der Truppenmischung, gerechnet wurde mit Führung, Provinz, Kronrat, Marsch und mehr. Jetzt stehen der wirkliche Wert und seine Gründe da (`combatMoraleParts`).
@@ -7,6 +9,20 @@
 - **Kettenreaktionen:** Die Vorschau eines Fasses nennt jeden getroffenen Haufen mit seinen eigenen Verlusten, eigene Truppen rot umrandet. Vorher stand die Summe beim ersten Ziel. Telekinese verspricht „Brennend“ nur noch, wenn das Ziel danach brennt.
 - **Nachschub erklärt:** Die Mine zeigt unter dem Zeiger, ob ihr Weg versorgt, blockiert oder geplündert ist; die Kampfchronik nennt die Bedingung. Außer Reichweite heißt das Urteil „(geschätzt)“.
 - **Spielstände:** Ein unlesbarer Rufwert fällt auf den Startwert zurück statt auf 0.
+## 2026-12-30 — Züge der anderen nach „Zug beenden“ sichtbar
+- **Karte:** Calder, Händler, Rudel, Nebelwehrs Trupps und der Weltboss laufen ihren Weg vor den Augen des Spielers, mit goldener (Händler) oder roter Spur (Gegner). Was sie bewirken, steht oben im Bild. Danach beginnt der neue Tag.
+- **Tempo:** Nur Bedrohungen fahren die Kamera hin und halten das Zugende auf. Klick oder Taste überspringt alles; ein Doppelklick auf „Zug beenden“ zählt einmal. Bäume und Burg vor der ziehenden Bedrohung werden durchscheinend. „Schnell“ verkürzt, bei reduzierter Bewegung entfällt die Vorführung.
+- **Technik:** `src/game/npcShow.ts` spielt `npcMovesFor` über dem alten Spielstand ab, Regeln unverändert. Zu zweit sieht sie bisher nur, wer den Tag beendet.
+- **Prüfungen angepasst:** `qa-input-context` wartet das Ende der Züge ab; `qa-battle-menus` zählt Haufen ab dem Ausgangswert statt fest ab vier (Lager stehen jetzt in mehreren Haufen).
+## 2026-12-30 — Kampf: Treffer im richtigen Augenblick, Extrazug sichtbar
+- **Einschlag:** Schadenszahl, Lebenspunkte, Blitz, Klang und Erschütterung kommen erst, wenn Pfeil oder Klinge ankommt. Die Zahl erscheint einmal statt doppelt; ein vernichteter Haufen behält sein Schild bis zum Treffer.
+- **Moral:** „Gute Moral: zieht noch einmal“ mit Lichtwelle und Horn, Schild „Extrazug“ am Haufen; „Schlechte Moral: setzt aus“ ebenso. Regeln unverändert.
+## 2026-12-30 — Wandernder Runenschmied
+- **Neue Figur:** „Max der Coole“ zieht als erster Händler jeder neuen Karte umher, mit eigener Kartenfigur, gemaltem Porträt im Händlerfenster und einem Spruch je Tag. Ware, Preise und Rabatt folgen den bisherigen Händlerregeln; alte Spielstände behalten ihre Händler.
+## 2026-12-30 — Versorgungswege sichtbar
+- **Karte:** Eigene Versorgungswege haben Fahrspur, Träger und Planwagen mit der passenden Fracht. Der Wagen steht dort, wo ihn die Regeln führen, und fährt nach dem Tageswechsel weiter (`src/game/supplyArt.ts`).
+- **Blockade:** Blockierte und geplünderte Wege sind rot bzw. orange gestrichelt, der Wagen trägt ein Warnschild. Die Hinweiszeile nennt Ursache und Ertrag.
+- Regeln und Erträge sind unverändert.
 ## 2026-12-30 — Weltkarte neu gemalt, Kartenanimationen
 - **Boden:** Wasser war durch einen Maskenfehler unsichtbar und ist jetzt zu sehen. Ufer, Wald, Sand und Fels haben glatte Umrisse statt Rautenkanten; vier Landschaften mit eigenen Farben (`src/game/worldArt.ts`).
 - **Tiefe:** Bäume, Berge und Gebäude werfen Schatten; Bäume vor dem Helden werden durchscheinend.

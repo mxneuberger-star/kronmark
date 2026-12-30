@@ -1,6 +1,6 @@
 import { BUILDINGS, RES_LABEL, type BuildingId, type ResKey } from "./content";
 import {
-  battleOutlookPreview, buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, nearTown, recruitDiscountOf, threatWord, townCanRecruitUnit, type Game,
+  battleOutlookPreview, buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, nearestByMarch, nearTown, recruitDiscountOf, threatWord, townCanRecruitUnit, type Game,
 } from "./engine";
 
 export interface GoalHint {
@@ -39,7 +39,7 @@ export function goalHint(g: Game): GoalHint {
     const left = g.coopCapitalCountdown?.daysLeft;
     const until = left == null ? "" : `: noch ${left} ${left === 1 ? "Tag" : "Tage"}, sonst ist der Feldzug verloren`;
     // Drinnen befreit der Held nichts: Erst das Hineinziehen zählt.
-    const out = h.x === lost.x && h.y === lost.y ? ". Verlasse sie dafür und zieh wieder hinein" : "";
+    const out = h.x === lost.x && h.y === lost.y ? `. ${h.mp >= 1 ? "Verlasse" : "Beende den Zug und verlasse"} sie dafür${h.mp >= 1 ? "" : " morgen"} und zieh wieder hinein` : "";
     return { goal, step: `Erobere ${lost.name} zurück${until}${out}`, at: { x: lost.x, y: lost.y } };
   }
   if (getCampaignState(g).pendingAct != null) return { goal, step: "Triff deine Wahl unter „Kampagne“" };
@@ -83,11 +83,13 @@ export function goalHint(g: Game): GoalHint {
   // In Reichweite zählt der Lagebericht, damit Ziel und Kartenhinweis dasselbe sagen.
   const word = (m: Game["monsters"][number]) => threatWord(m.army, h.army, outlookAt(g, m.x, m.y));
   const beatable = (w: string) => w === "leicht" || w === "fordernd";
-  const camp = g.monsters
-    .filter((m) => inSight(g, m.x, m.y) && beatable(threatWord(m.army, h.army)))
-    .sort((a, b) => far(a) - far(b))
-    .slice(0, CAMPS_TO_CHECK)
-    .find((m) => marchStep(g, m.x, m.y) && beatable(word(m)));
+  let open = g.monsters.filter((m) => inSight(g, m.x, m.y) && beatable(threatWord(m.army, h.army)));
+  let camp = nearestByMarch(g, open);
+  for (let i = 1; camp && !beatable(word(camp)); i++) {
+    const tooStrong = camp;
+    open = open.filter((m) => m !== tooStrong);
+    camp = i < CAMPS_TO_CHECK ? nearestByMarch(g, open) : null;
+  }
   if (camp) return { goal, step: `Besiege „${camp.name}“ (${word(camp)}), das bringt Erfahrung`, at: { x: camp.x, y: camp.y } };
   return { goal, step: g.coop ? "Erkundet die Karte, sucht schlagbare Gegner und stellt dann Calder" : `Erkunde die Karte und suche Gegner, die dein Heer schlagen kann. Danach zieh gegen ${targets}` };
 }
