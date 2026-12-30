@@ -3,8 +3,8 @@
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
-import { chromium } from "playwright";
-import { deserializeSave, type Game } from "../src/game/engine";
+import { chromium, type Dialog } from "playwright";
+import { deserializeSave, exportSaveFileJson, exportSaveJson, type Game } from "../src/game/engine";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -102,6 +102,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   const menu = id("kronmark-main-menu");
   // Prolog und Kampagnenfenster liegen beim ersten Start noch davor.
   for (let i = 0; i < 5 && (await menu.count()) === 0; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(250); }
+  check("Hauptmenü: Tastaturfokus liegt beim Öffnen im Fenster", await menu.evaluate((el) => el.contains(document.activeElement)));
   check("Hauptmenü: öffnet als reines Verzeichnis ohne Seite", (await menu.locator("nav").count()) === 1 && (await menu.getByTestId("menu-page").count()) === 0);
   await shot("hauptmenue");
   await pick("saves");
@@ -133,6 +134,47 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   await id("kronmark-continue-btn").click();
   await id("hud-hero-sheet-btn").waitFor();
   check("Zum Titelbildschirm und Fortsetzen führt zurück ins Spiel", (await id("kronmark-title-screen").count()) === 0);
+  // Laden ersetzt den laufenden Stand: jeder Weg fragt nach, Nein lässt alles, wie es ist.
+  const other = { ...g, day: 5 } as Game;
+  const file = { name: "tag-5.json", mimeType: "application/json", buffer: Buffer.from(exportSaveFileJson(other)) };
+  const refuses = async (name: string, act: () => Promise<void>) => {
+    const stand = () => page.evaluate(() => localStorage.getItem("kronmark-v2"));
+    const old = await stand();
+    let ask = "";
+    const onAsk = (d: Dialog) => { ask = d.message(); void d.dismiss(); };
+    page.on("dialog", onAsk);
+    await act();
+    await page.waitForTimeout(400);
+    page.off("dialog", onAsk);
+    check(`${name} fragt nach und ändert bei Nein nichts`, ask.includes("überschrieben") && (await menu.count()) === 1 && (await stand()) === old, ask);
+  };
+  const openMenuAt = async (entry: string) => {
+    if ((await menu.count()) === 0) await page.keyboard.press("Escape");
+    await menu.waitFor();
+    if (narrow && await page.getByRole("button", { name: "Übersicht" }).isVisible()) await back();
+    if (!(await id("menu-" + entry).isVisible())) await pick("saves");
+    await pick(entry);
+  };
+  await openMenuAt("save");
+  await refuses("Spielstand laden", () => menu.getByRole("button", { name: "Spielstand laden" }).click());
+  await page.evaluate((raw) => localStorage.setItem("kronmark-v2-autosave", raw), exportSaveJson(other));
+  await openMenuAt("slots");
+  await menu.getByRole("button", { name: "Speichern", exact: true }).first().click();
+  await refuses("Speicherplatz laden", () => menu.getByRole("button", { name: "Laden", exact: true }).first().click());
+  await openMenuAt("save");
+  check("Automatische Sicherung: Beschriftung nennt ohne Neuladen den aktuellen Tag", (await menu.getByRole("button", { name: /^Automatische Sicherung laden/ }).innerText()).includes("Tag 5"));
+  await refuses("Automatische Sicherung laden", () => menu.getByRole("button", { name: /^Automatische Sicherung laden/ }).click());
+  await openMenuAt("file");
+  await refuses("Spielstand-Datei laden", () => menu.locator("input[type=file]").setInputFiles(file));
+  // Titelbild: Die Datei würde den gespeicherten Feldzug ersetzen. Bei Ja wird sie geladen.
+  await page.reload();
+  await page.getByRole("button", { name: "Einstellungen" }).click();
+  await openMenuAt("file");
+  await refuses("Titelbild: Spielstand-Datei laden", () => menu.locator("input[type=file]").setInputFiles(file));
+  page.once("dialog", (d) => void d.accept());
+  await menu.locator("input[type=file]").setInputFiles(file);
+  await id("hud-hero-sheet-btn").waitFor();
+  check("Titelbild: Bei Ja wird die Datei geladen", (await menu.count()) === 0);
   // Neuer Feldzug bei vorhandenem Spielstand: erst nach Rückfrage.
   const before = await page.evaluate(() => localStorage.getItem("kronmark-v2"));
   await page.reload();

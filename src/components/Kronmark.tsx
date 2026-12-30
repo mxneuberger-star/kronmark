@@ -604,6 +604,12 @@ const MENU_NODES: readonly MenuNode[] = [
   ["quit", "Partie verlassen"],
 ];
 
+/** Beim Öffnen springt der Tastaturfokus ins Fenster, im Menü auf den ersten Eintrag. */
+const focusDialog = (el: HTMLElement | null) => {
+  el?.focus();
+  el?.querySelector<HTMLElement>("nav button")?.focus();
+};
+
 export function Kronmark() {
   const [blurbsReady, setBlurbsReady] = useState(false);
   useEffect(() => {
@@ -642,12 +648,6 @@ export function Kronmark() {
   // Titelbildschirm: erst das Startmenü, die Heldenerstellung öffnet sich über "Neuer Feldzug".
   const [creating, setCreating] = useState(false);
   // Leere Seite = nur das Verzeichnis.
-  const openMenu = (page = "") => {
-    setMenuTab(page);
-    setSlotNotice(null);
-    setSeedMsg(null);
-    setShowMainMenu(true);
-  };
   const [slots, setSlots] = useState<(SaveSlotMeta | null)[]>(() => listSaveSlots());
   const [autoMeta, setAutoMeta] = useState<AutosaveMeta | null>(() => getAutosaveMeta());
   const [importText, setImportText] = useState("");
@@ -665,12 +665,21 @@ export function Kronmark() {
     setSaveToast(msg);
     window.setTimeout(() => setSaveToast((cur) => (cur === msg ? null : cur)), 6000);
   };
+  /** Ein geladener Stand ersetzt den laufenden oder zuletzt gespeicherten: nur nach Rückfrage. */
+  const replaceGame = (game: Game) => {
+    if ((state.mode !== "title" || canLoad) && !window.confirm(`Spielstand von Tag ${game.day} laden? Dein aktueller Spielstand wird überschrieben.`)) return false;
+    dispatch({ type: "replace", game });
+    setShowMainMenu(false);
+    return true;
+  };
   const loadBestSaveWithNotice = () => {
     if (typeof window === "undefined") return;
     // GB-86 B1/B2: neuester gueltiger Stand (aktueller Spielstand oder automatische Sicherung).
     const res = loadNewestSave(window.localStorage);
     if (res.ok) {
-      dispatch({ type: "replace", game: res.game });
+      // „Fortsetzen“ im Startmenü lädt genau den vorhandenen Stand, dort geht nichts verloren.
+      if (state.mode === "title") dispatch({ type: "replace", game: res.game });
+      else if (!replaceGame(res.game)) return;
       if (res.noticeDe) {
         setSlotNotice(res.noticeDe);
         showSaveToast(res.noticeDe);
@@ -685,10 +694,9 @@ export function Kronmark() {
     const res = importSaveFileJson(text.trim());
     const msg = res.ok ? (res.warning ?? "Spielstand importiert (Prüfsumme OK).") : res.errorDe;
     if (res.ok) {
+      if (!replaceGame(res.game)) return;
       sfx("gold");
-      dispatch({ type: "replace", game: res.game });
       setImportText("");
-      setShowMainMenu(false);
     }
     setSlotNotice(msg);
     showSaveToast(msg);
@@ -702,6 +710,14 @@ export function Kronmark() {
   const refreshSlots = () => {
     setSlots(listSaveSlots());
     setAutoMeta(getAutosaveMeta());
+  };
+  const openMenu = (page = "") => {
+    setMenuTab(page);
+    setSlotNotice(null);
+    setSeedMsg(null);
+    setConfirmDeleteSlot(null);
+    refreshSlots(); // Die automatische Sicherung ist seit dem letzten Öffnen weitergelaufen.
+    setShowMainMenu(true);
   };
   const [seedInput, setSeedInput] = useState("");
   // LOK-3: "Neu beginnen" / Karten-Code behalten Modus, Helden, Schwierigkeit und Biom der laufenden Partie.
@@ -2337,10 +2353,13 @@ export function Kronmark() {
         )}
         {showMainMenu && (
           <div
+            ref={focusDialog}
+            tabIndex={-1}
             data-testid="kronmark-main-menu"
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/85 p-4"
+            aria-label="Hauptmenü"
+            className="fixed inset-0 z-[120] outline-none flex items-center justify-center bg-ink/85 p-4"
             onClick={() => setShowMainMenu(false)}
           >
             <div
@@ -2400,8 +2419,7 @@ export function Kronmark() {
                           setSlotNotice("Die automatische Sicherung konnte nicht geladen werden.");
                           return;
                         }
-                        dispatch({ type: "replace", game: loaded });
-                        setShowMainMenu(false);
+                        replaceGame(loaded);
                       }}
                     >
                       {autoMeta ? `Automatische Sicherung laden (${autoMeta.label})` : "Automatische Sicherung (noch leer)"}
@@ -2478,10 +2496,7 @@ export function Kronmark() {
                               disabled={!meta}
                               onClick={() => {
                                 const loaded = loadFromSlot(slot);
-                                if (loaded) {
-                                  dispatch({ type: "replace", game: loaded });
-                                  setShowMainMenu(false);
-                                }
+                                if (loaded) replaceGame(loaded);
                               }}
                             >
                               Laden
@@ -2832,7 +2847,7 @@ export function Kronmark() {
           const summary = coop ? coopSummary(state) : null;
           const coopWon = summary?.outcome === "victory";
           return (
-            <div className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4">
+            <div ref={focusDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Spielende" className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4 outline-none">
               <div className={`frame w-full ${coop ? "max-w-lg border-sky-400/70" : "max-w-md"} p-6 text-center`}>
                 {coop && summary ? (
                   <>
