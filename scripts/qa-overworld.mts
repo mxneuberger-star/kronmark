@@ -1,0 +1,273 @@
+// Weltkarte im echten Browser: Kamera, Sektorknöpfe, Klickziele und Hinweise gegen den Pages-Build (dist-pages).
+// Aufruf: npx vite build --config vite.pages.config.ts && npx tsx scripts/qa-overworld.mts [Screenshot-Ordner]
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import { chromium, type Page } from "playwright";
+import { cameraOn, iso, setViewZoom } from "../src/game/draw";
+import { deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
+
+const DIST = process.env.KM_DIST ?? join(process.cwd(), "dist-pages");
+const SHOTS = process.argv[2] ?? "";
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const TYPES: Record<string, string> = {
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".bin": "application/octet-stream", ".glb": "model/gltf-binary",
+};
+const server = createServer((req, res) => {
+  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^\/kronmark\/?/, "/"));
+  const file = join(DIST, rel === "/" ? "pages.html" : rel);
+  if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+});
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+const addr = server.address();
+const base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/kronmark/`;
+
+/** Held auf freiem Grasland, ringsum (7×7) ebenfalls Gras und leer. */
+function baseGame(): Game {
+  const g = startGame(newGame(3, "off", 84, "kronmark", { gameMode: "solo" }));
+  g.monsters = [];
+  g.sites = [];
+  g.chests = [];
+  g.merchants = [];
+  g.eventSites = [];
+  g.seen[0].fill(true);
+  const h = g.players[0].hero;
+  const free = (x: number, y: number) => {
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      if (x + dx < 1 || y + dy < 1 || x + dx >= g.w - 1 || y + dy >= g.h - 1) return false;
+      if (!["grass", "road", "sand"].includes(terrainAt(g, x + dx, y + dy))) return false;
+    }
+    return !g.towns.some((t) => Math.abs(t.x - x) + Math.abs(t.y - y) < 14) && !g.mines.some((m) => Math.abs(m.x - x) + Math.abs(m.y - y) < 6);
+  };
+  const spots = g.terrain.map((_, i) => ({ x: i % g.w, y: Math.floor(i / g.w) })).filter((q) => free(q.x, q.y))
+    .sort((a, b) => Math.abs(a.x - h.x) + Math.abs(a.y - h.y) - Math.abs(b.x - h.x) - Math.abs(b.y - h.y));
+  h.x = spots[0].x;
+  h.y = spots[0].y;
+  if (g.campaign) g.campaign.pendingAct = null;
+  return g;
+}
+
+let passed = 0;
+let failed = 0;
+function check(name: string, ok: boolean, detail = "") {
+  if (ok) passed++; else failed++;
+  console.log(`${ok ? "PASS" : "FAIL"}: ${name}${ok ? "" : " " + detail}`);
+}
+
+const executablePath = process.env.KM_CHROME ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const browser = await chromium.launch({ executablePath, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+const read = async (p: Page) => {
+  await p.waitForTimeout(250);
+  const g = deserializeSave((await p.evaluate(() => localStorage.getItem("kronmark-v2"))) ?? "") as unknown as Game & { game?: Game };
+  return (g?.game ?? g) as Game;
+};
+const hoverText = async (p: Page) => {
+  const el = p.getByTestId("kronmark-hover-info");
+  return (await el.count()) ? ((await el.first().textContent()) ?? "") : "";
+};
+
+for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+  const tag = `${viewport.width}x${viewport.height}`;
+  const errors: string[] = [];
+  const open = async (g: Game) => {
+    const page = await browser.newPage({ viewport });
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("response", (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+    await page.addInitScript((save) => {
+      if (sessionStorage.getItem("qa")) return;
+      sessionStorage.setItem("qa", "1");
+      localStorage.setItem("kronmark-v2", save);
+      localStorage.setItem("kronmark-intro-seen", "1");
+      localStorage.setItem("kronmark-gfx", "low");
+    }, serializeSave(g));
+    await page.goto(base);
+    await page.getByTestId("kronmark-continue-btn").click();
+    await page.getByTestId("hud-hero-sheet-btn").waitFor();
+    await page.waitForTimeout(700);
+    const skip = page.getByTestId("act1-prologue-skip");
+    if (await skip.isVisible().catch(() => false)) await skip.click();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    await page.waitForTimeout(900);
+    return page;
+  };
+  /** Bildschirmpunkt über dem Fußpunkt eines Feldes, wenn die Kamera auf dem Helden steht (up/side in Feldhöhen/-breiten). */
+  const at = (g: Game, x: number, y: number, up = 0, side = 0, zoom = 1.42) => {
+    setViewZoom(zoom);
+    const h = g.players[0].hero;
+    const cam = cameraOn(h.x, h.y, viewport.width, viewport.height);
+    const p = iso(x, y, cam);
+    const lift = terrainAt(g, x, y) === "water" ? 0 : terrainAt(g, x, y) === "mountain" ? 36 : 10;
+    return { x: p.x + side * 112 * zoom, y: p.y - lift * zoom + 28 * zoom + 2 - up * 56 * zoom };
+  };
+  const hover = async (p: Page, q: { x: number; y: number }) => {
+    await p.mouse.move(q.x + 3, q.y);
+    await p.mouse.move(q.x, q.y);
+    await p.waitForTimeout(150);
+    // Eine eingeblendete Meldung verdeckt den Hinweis bis zu 3,2 s.
+    for (let i = 0; i < 14 && !(await hoverText(p)); i++) await p.waitForTimeout(250);
+    return hoverText(p);
+  };
+  /** Zeigt der Bildpunkt, an dem der zentrierte Held stehen muss, wirklich auf das Heldenfeld? */
+  const centered = async (p: Page, g: Game) => {
+    const h = g.players[0].hero;
+    const text = await hover(p, at(g, h.x, h.y));
+    return { ok: text.includes(` ${h.x},${h.y} `), text };
+  };
+  const pan = async (p: Page) => {
+    await p.mouse.move(viewport.width / 2, viewport.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(viewport.width / 2 + 260, viewport.height / 2 + 120, { steps: 5 });
+    await p.mouse.up();
+  };
+
+  // 1. Kamera-Knopf: Der Zeiger bleibt wie beim Spielen auf dem Knopf am oberen Rand liegen.
+  const g1 = baseGame();
+  const p1 = await open(g1);
+  await pan(p1);
+  check(`${tag} Vorprüfung: Ziehen schwenkt die Karte weg vom Helden`, !(await centered(p1, g1)).ok);
+  const cross = p1.getByTitle("Kamera auf Held zentrieren");
+  await cross.click();
+  await p1.waitForTimeout(1500);
+  if (SHOTS) await p1.screenshot({ path: join(SHOTS, `kamera-knopf-${tag}.png`) });
+  const c1 = await centered(p1, g1);
+  check(`${tag} Kamera-Knopf zentriert auf den Helden`, c1.ok, c1.text);
+  await cross.click();
+  await p1.waitForTimeout(1500);
+  const c2 = await centered(p1, g1);
+  check(`${tag} Zweiter Klick auf den Kamera-Knopf: Held bleibt in der Mitte`, c2.ok, c2.text);
+  await p1.mouse.move(viewport.width / 2, 2);
+  await p1.waitForTimeout(900);
+  check(`${tag} Rand-Scrollen am freien Kartenrand geht weiter`, !(await centered(p1, g1)).ok);
+  await p1.close();
+
+  // 2. Sektorknöpfe: gesperrte Sektoren lassen die Karte stehen und nennen den Grund, "Grenzland" führt zum Helden zurück.
+  const p2 = await open(g1);
+  const zone = (id: string) => p2.locator(`[data-zone-id="${id}"]`);
+  for (const id of ["sektor_muenster", "alien_frontier"]) {
+    // Gesperrter Knopf: echter Mausklick auf seine Mitte (locator.click() wartet sonst auf "enabled").
+    const box = (await zone(id).boundingBox())!;
+    await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await p2.waitForTimeout(1200);
+    const reason = await p2.getByText(/noch nicht bereisbar/).count();
+    if (SHOTS) await p2.screenshot({ path: join(SHOTS, `${id}-${tag}.png`) });
+    check(`${tag} ${id}: gesperrt mit sichtbarem Grund, Grenzland bleibt gewählt`,
+      reason > 0 && (await zone(id).getAttribute("aria-disabled")) === "true" && (await zone("kronmark_moor").getAttribute("aria-pressed")) === "true");
+    await p2.waitForTimeout(2300);
+    const c = await centered(p2, g1);
+    check(`${tag} ${id}: Karte bleibt beim Helden`, c.ok, c.text);
+  }
+  await pan(p2);
+  await zone("kronmark_moor").click();
+  await p2.waitForTimeout(1500);
+  const cz = await centered(p2, g1);
+  check(`${tag} Knopf "Grenzland" setzt die Kamera auf den Helden`, cz.ok, cz.text);
+  await p2.close();
+
+  // 3. Klickziele: Der sichtbare Körper wählt das Feld der Figur, nicht das Feld dahinter.
+  const intent = (p: Page) => p.evaluate(() => document.querySelector<HTMLCanvasElement>("canvas[data-intent]")?.dataset.intent ?? "");
+  const g3 = baseGame();
+  const { x: hx, y: hy } = g3.players[0].hero;
+  g3.monsters = [
+    { x: hx + 2, y: hy, name: "Vordermann", army: [{ unitId: "bandit", count: 3 }] },
+    { x: hx + 1, y: hy - 1, name: "Hintermann", army: [{ unitId: "ogre", count: 1 }] },
+    { x: hx - 8, y: hy + 8, name: "Nebelgegner", army: [{ unitId: "ogre", count: 1 }] },
+  ];
+  g3.chests = [{ x: hx + 2, y: hy - 3, gold: 500 }];
+  g3.merchants = [{ id: "qa-wagen", name: "Wagen", x: hx - 1, y: hy + 3, stock: ["sword"], discountPct: 10 }];
+  // Unerkundeter Streifen rechts; dort steht ein weiterer Gegner.
+  for (let y = 0; y < g3.h; y++) for (let x = 0; x < g3.w; x++) if (x - y > hx - hy + 14) g3.seen[0][y * g3.w + x] = false;
+  g3.monsters.push({ x: hx + 8, y: hy - 8, name: "Schattengegner", army: [{ unitId: "ogre", count: 1 }] });
+  if (inSight(g3, hx - 8, hy + 8)) throw new Error("Aufbau: Nebelgegner muss ausser Sicht stehen");
+  const p3 = await open(g3);
+  if (SHOTS) await p3.screenshot({ path: join(SHOTS, `klickziele-${tag}.png`) });
+  const targets: Array<[string, number, number, number, string]> = [
+    ["Gegner", hx + 2, hy, 0.8, "attack"], ["Truhe", hx + 2, hy - 3, 0.62, "enter"], ["Wagen", hx - 1, hy + 3, 0.7, "enter"],
+  ];
+  for (const [name, x, y, up, want] of targets) {
+    const text = await hover(p3, at(g3, x, y, up));
+    const got = await intent(p3);
+    check(`${tag} ${name}: Zeiger auf dem Körper nennt das Feld der Figur`, text.includes(` ${x},${y} `) && got === want, `${text} [${got}]`);
+  }
+  // Kopf des Vordermanns liegt auf dem Fußpunkt des Hintermanns: Die vordere Figur gewinnt.
+  const front = await hover(p3, at(g3, hx + 2, hy, 0.95));
+  check(`${tag} Überlappung: vorderste Figur gewinnt`, front.includes("Vordermann"), front);
+  const back = await hover(p3, at(g3, hx + 1, hy - 1, 0.8));
+  check(`${tag} Überlappung: sichtbarer Teil der hinteren Figur bleibt wählbar`, back.includes("Hintermann"), back);
+  // Freies Feld direkt hinter dem Wagen: links und rechts neben dem Bild wählbar.
+  for (const side of [-0.42, 0.42]) {
+    const text = await hover(p3, at(g3, hx - 2, hy + 2, 0, side));
+    check(`${tag} Freies Feld hinter dem Wagen bleibt wählbar (${side < 0 ? "links" : "rechts"})`, text.includes(` ${hx - 2},${hy + 2} `), text);
+  }
+  const behindHero = await hover(p3, at(g3, hx - 1, hy - 1));
+  check(`${tag} Freies Feld hinter dem Helden bleibt wählbar`, behindHero.includes(` ${hx - 1},${hy - 1} `), behindHero);
+  // Nebel: weit herauszoomen, dann den Helden zentrieren.
+  let zoom = 1.42;
+  await p3.mouse.move(viewport.width / 2, viewport.height / 2);
+  while (zoom > 0.65) { await p3.mouse.wheel(0, 100); zoom = Math.max(0.65, zoom * 0.92); await p3.waitForTimeout(40); }
+  await p3.keyboard.press("Home");
+  await p3.waitForTimeout(1300);
+  // Erkundet, aber ausser Sicht: warten, bis der Hinweis wirklich dieses Feld nennt (sonst prüfte der Test alten Text).
+  let foggy = "";
+  for (let i = 0; i < 12 && !foggy.includes(` ${hx - 8},${hy + 8} `); i++) foggy = await hover(p3, at(g3, hx - 8, hy + 8, 0, 0, zoom));
+  check(`${tag} Ausser Sicht: Hinweis nennt das Feld, aber keinen Gegner`,
+    foggy.includes(` ${hx - 8},${hy + 8} `) && !/gegner|Macht/i.test(foggy) && (await intent(p3)) !== "attack", foggy);
+  let leak = "";
+  for (const up of [0, 0.6, 0.9]) {
+    const text = await hover(p3, at(g3, hx + 8, hy - 8, up, 0, zoom));
+    if (/gegner|Macht/i.test(text) || (await intent(p3)) === "attack") leak += `${up}: ${text} [${await intent(p3)}] `;
+  }
+  const hero3 = await hover(p3, at(g3, hx, hy, 0, 0, zoom));
+  if (SHOTS) await p3.screenshot({ path: join(SHOTS, `nebel-${tag}.png`) });
+  check(`${tag} Unerkundet: Zeiger und Hinweis verraten keinen Gegner`, leak === "" && hero3.includes(` ${hx},${hy} `), leak + "| " + hero3);
+  await p3.close();
+  // Klick (nicht nur Zeigen) auf den Körper führt zur Figur.
+  const p3b = await open(g3);
+  const chest = at(g3, hx + 2, hy - 3, 0.62);
+  await p3b.mouse.click(chest.x, chest.y);
+  await p3b.waitForTimeout(1500);
+  const after = await read(p3b);
+  check(`${tag} Klick auf den Truhenkörper öffnet die Truhe`, after.chests.length === 0, JSON.stringify([after.players[0].hero.x - hx, after.players[0].hero.y - hy]));
+  await p3b.close();
+  const p3c = await open(g3);
+  const foe = at(g3, hx + 2, hy, 0.8);
+  await p3c.mouse.click(foe.x, foe.y);
+  await p3c.waitForTimeout(1500);
+  check(`${tag} Klick auf den Gegnerkörper beginnt den Kampf`, (await read(p3c)).mode === "combat");
+  await p3c.close();
+
+  // 4. Eigenes Feld des Helden.
+  const p4 = await open(g1);
+  const h4 = g1.players[0].hero;
+  const own = await hover(p4, at(g1, h4.x, h4.y));
+  if (SHOTS) await p4.screenshot({ path: join(SHOTS, `heldenfeld-${tag}.png`) });
+  check(`${tag} Heldenfeld: Hinweis nennt den Helden und den Restmarsch`,
+    own.includes(`Hier steht dein Held, noch ${Math.floor(h4.mp)} Marsch`) && !own.includes("nicht erreichbar"), own);
+  await p4.close();
+
+  // 5. Stadttor: Das Feld schräg vor dem Tor zählt nicht als neben der Stadt, erst das Stadtfeld oder ein Feld mit gemeinsamer Kante.
+  const g5 = baseGame();
+  const town = g5.towns.find((t) => t.owner === 0)!;
+  town.buildings = [...new Set([...town.buildings, "barracks" as const])];
+  town.pool.pike = 12;
+  for (const [dx, dy, near] of [[1, 1, false], [1, 0, true], [0, 1, true], [0, 0, true]] as const) {
+    g5.players[0].hero.x = town.x + dx;
+    g5.players[0].hero.y = town.y + dy;
+    const p5 = await open(g5);
+    if (SHOTS) await p5.screenshot({ path: join(SHOTS, `stadt-${dx}-${dy}-${tag}.png`) });
+    await p5.getByRole("button", { name: "Stadt", exact: true }).first().click();
+    await p5.getByRole("button", { name: /Heer|Armee|Truppen/ }).first().click();
+    await p5.getByTestId("hire-pike").waitFor();
+    check(`${tag} Stadtabstand ${dx},${dy}: Rekrutieren ${near ? "offen" : "gesperrt"}`, (await p5.getByTestId("hire-pike").isEnabled()) === near);
+    await p5.close();
+  }
+
+  check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
+}
+await browser.close();
+server.close();
+console.log(`\nBrowser-Summary: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

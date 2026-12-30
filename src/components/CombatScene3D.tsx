@@ -58,6 +58,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   const lookupRef = useRef(gridLookup);
   lookupRef.current = gridLookup;
   // GB-77: letzte bekannte Bildschirmposition je Haufen, damit die Schadenszahl auch bei gefallenen Haufen sichtbar bleibt.
+  const badgeEls = useRef(new Map<string, HTMLDivElement>());
   const lastPosRef = useRef(new Map<string, { x: number; y: number }>());
   badgePos.forEach((p, k) => {
     if (p.visible) lastPosRef.current.set(k, { x: p.x, y: p.y });
@@ -86,7 +87,24 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
         if (now - lastBadgeUpdate < 33) return;
         lastBadgeUpdate = now;
         const next = new Map<string, { x: number; y: number; visible: boolean }>();
-        for (const p of positions) next.set(p.key, { x: p.x, y: p.y, visible: p.visible });
+        const placed: { x: number; y: number; w: number; h: number }[] = [];
+        // Vorderste Schilder zuerst; jedes weitere rückt nach oben, bis es keines mehr verdeckt.
+        for (const p of [...positions].sort((a, b) => b.y - a.y || a.x - b.x)) {
+          const el = badgeEls.current.get(p.key);
+          const w = el?.offsetWidth ?? 110;
+          const h = (el?.offsetHeight ?? 40) + 2;
+          let y = p.y;
+          if (p.visible && el) {
+            for (let hit = true; hit; ) {
+              hit = false;
+              for (const q of placed) {
+                if (Math.abs(p.x - q.x) < (w + q.w) / 2 && y > q.y - q.h && y - h < q.y) { y = q.y - q.h; hit = true; }
+              }
+            }
+            placed.push({ x: p.x, y, w, h });
+          }
+          next.set(p.key, { x: p.x, y, visible: p.visible });
+        }
         setBadgePos(next);
       },
     });
@@ -261,6 +279,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
           return (
             <div
               key={`badge-${idx}`}
+              ref={(el) => { if (el) badgeEls.current.set(`u-${idx}`, el); else badgeEls.current.delete(`u-${idx}`); }}
               data-testid="combat-unit-badge"
               data-active={isActive ? "1" : "0"}
               data-hit={flash ?? undefined}
@@ -268,7 +287,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
               className="absolute left-0 top-0 flex flex-col items-center gap-0.5"
             >
               {pops.length > 0 && (
-                <div className="mb-0.5 flex flex-col items-center gap-0.5" data-testid="combat-damage-popup">
+                <div className="absolute bottom-full z-10 mb-0.5 flex flex-col items-center gap-0.5" data-testid="combat-damage-popup">
                   {pops.map((p) => (
                     <span
                       key={p.id}
@@ -332,10 +351,10 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                 />
               )}
               {(u.guard || (u.bleeding ?? 0) > 0 || (u.burning ?? 0) > 0) && (
-                <div className="flex gap-1 text-[12px] font-bold uppercase tracking-widest">
+                <div className="flex max-w-[108px] flex-wrap justify-center gap-0.5 text-[12px] font-bold leading-[15px]">
                   {u.guard && <span className="rounded-[1px] bg-sky-950/95 px-1 text-sky-300">SCHILD</span>}
-                  {(u.bleeding ?? 0) > 0 && <span className="rounded-[1px] bg-red-950/95 px-1 text-red-300">BLUTUNG</span>}
                   {(u.burning ?? 0) > 0 && <span className="rounded-[1px] bg-amber-950/95 px-1 text-amber-300">BRAND</span>}
+                  {(u.bleeding ?? 0) > 0 && <span className="rounded-[1px] bg-red-950/95 px-1 text-red-300">BLUTUNG</span>}
                 </div>
               )}
             </div>

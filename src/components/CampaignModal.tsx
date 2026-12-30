@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import type { SoundKind } from "@/game/sound";
 import {
+  calendar,
   CAMPAIGN_CHAPTERS_DE,
   chooseCampaignBranch,
   getCampaignState,
@@ -16,6 +17,12 @@ interface CampaignModalProps {
   sfx: (kind: SoundKind) => void;
   onChoiceSealed?: () => void;
 }
+
+/** Fortlaufender Spieltag samt Kalenderangabe der Kopfzeile, z. B. "Tag 11 (Monat 1, Woche 2, Tag 4)". */
+const dayText = (day: number) => {
+  const c = calendar(day);
+  return `Tag ${day} (Monat ${c.month}, Woche ${c.week}, Tag ${c.day})`;
+};
 
 const ACT_ROMAN: Record<CampaignActId, string> = { 1: "I", 2: "II", 3: "III" };
 
@@ -65,6 +72,7 @@ export const CampaignModal = memo(function CampaignModal({
             <h2 className="font-display text-2xl text-parchment">
               Akt {ACT_ROMAN[campaign.currentAct]} — Pfad des Demiurgen
             </h2>
+            <p data-testid="campaign-today" className="text-xs text-muted">Heute: Spieltag {state.day}, in der Kopfzeile {dayText(state.day).replace(/^.*\(|\)$/g, "")}</p>
           </div>
           <div className="flex gap-1.5">
             <button
@@ -131,7 +139,7 @@ export const CampaignModal = memo(function CampaignModal({
                 <div className="flex items-center justify-between gap-1 font-semibold">
                   <span>Akt {ACT_ROMAN[ch.act]}</span>
                   <span className="text-[12px] uppercase tracking-wider">
-                    {isPending ? "Entscheidung offen" : picked ? "Besiegelt" : `Ab Tag ${ch.minDay}`}
+                    {isPending ? "Entscheidung offen" : picked ? "Besiegelt" : `Ab Spieltag ${ch.minDay}`}
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-[12px] opacity-90">{ch.title.replace(/^Akt [IVX]+:\s*/, "")}</p>
@@ -189,9 +197,7 @@ export const CampaignModal = memo(function CampaignModal({
           <div className="mt-4 rounded border border-gold/30 bg-black/35 p-3.5 text-sm text-parchment/85">
             {campaign.completedActs.length >= 3
               ? "Alle drei Akte der Kronmark-Kampagne wurden besiegelt. Deine Entscheidungen prägen Weltzustand, Diplomatie und Endkrise bis zum Finale."
-              : `Akt ${ACT_ROMAN[campaign.currentAct]} ist abgeschlossen. Der nächste Akt erwacht ab Tag ${
-                  campaign.currentAct === 1 ? 11 : 25
-                }${campaign.currentAct === 2 ? " (oder sobald das erste Siegel des Demiurgen bricht)" : ""}.`}
+              : `Akt ${ACT_ROMAN[campaign.currentAct]} ist abgeschlossen. Der nächste Akt erwacht ab ${dayText(campaign.currentAct === 1 ? 11 : 25)}${campaign.currentAct === 2 ? " (oder sobald das erste Siegel des Demiurgen bricht)" : ""}.`}
           </div>
         )}
 

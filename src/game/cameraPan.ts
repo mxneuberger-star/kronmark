@@ -33,3 +33,8 @@ export function clampCameraToMap(cam: CamPos, viewW: number, viewH: number, mapW
     cam.y += a.y - b.y;
   }
 }
+
+/** Kamera nach einem Zoom um ratio: Der Kartenpunkt unter dem Zeiger (mx, my) bleibt an derselben Bildstelle. */
+export function zoomCameraAt(cam: { x: number; y: number }, mx: number, my: number, ratio: number): { x: number; y: number } {
+  return { x: mx - (mx - cam.x) * ratio, y: my - (my - cam.y) * ratio };
+}

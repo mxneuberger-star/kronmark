@@ -1,3 +1,5 @@
+import { fromIso, getViewZoom, setViewZoom } from "../src/game/draw";
+import { zoomCameraAt } from "../src/game/cameraPan";
 import { gameOwnsKey, nextFocusIndex, resolveInputContext } from "../src/game/inputContext";
 import {
   newGame,
@@ -16318,6 +16320,75 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
       (autoResolveCombat(hot).lastCombatSummary?.turnCount ?? 9) < rounds,
     JSON.stringify({ rounds, victor: end.lastCombatSummary?.victor, pv: pvAuto?.turnCount, strikes, parity, step: g.lastCombatSummary?.turnCount, text, sLog, hot: autoResolveCombat(hot).lastCombatSummary?.turnCount }),
   );
+}
+
+// Siegbericht: Auftragsgold und zurückgelassenes Relikt stehen in der Beute, die Summe stimmt mit der Kasse überein.
+{
+  const g = startMapGame();
+  const h = g.players[0].hero;
+  h.bag = ["glass", "glass", "glass", "glass", "glass", "glass"];
+  h.traits = ["raider"] as typeof h.traits;
+  h.army = [{ unitId: "rider", count: 90 }];
+  h.mp = 20;
+  const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: h.x + dx, y: h.y + dy })).find((q) => !["water", "mountain"].includes(g.terrain[q.y * g.w + q.x]))!;
+  g.chests = []; g.mines = []; g.sites = [];
+  g.monsters = [{ x: spot.x, y: spot.y, name: "Oger", army: [{ unitId: "ogre", count: 1 }] }] as typeof g.monsters;
+  g.quests = [{ id: "wyrm", title: "Der Wyrm", text: "", done: false }];
+  const fight = tryMove(g, spot.x, spot.y);
+  const won = autoResolveCombat(fight);
+  const loot = won.lastCombatSummary?.loot;
+  const gain = won.players[0].resources.gold - fight.players[0].resources.gold;
+  check("Siegbericht: Beutegold = Zuwachs der Kasse samt Auftragslohn, Relikt bei vollem Beutel als liegen geblieben gemeldet",
+    fight.mode === "combat" && won.lastCombatSummary?.victor === "player" && gain >= 800 && loot?.gold === gain && !!loot?.artifactName && loot?.artifactLeft === true,
+    JSON.stringify({ gain, loot, victor: won.lastCombatSummary?.victor }));
+}
+
+// Edikt Industrie-Schmiede: 10 % Rabatt, Vorschau = Rekrutierung auf den Rohstoff genau, bezahlbare Menge ausgereizt.
+{
+  const make = (edict: "none" | "foundry_quota", gold: number): Game => {
+    const g = startMapGame();
+    const t = g.towns.find((x) => x.owner === 0)!;
+    t.buildings = [...new Set([...t.buildings, "barracks" as const])];
+    t.pool.pike = 40;
+    g.mode = "town";
+    g.focusTown = t.id;
+    g.players[0].hero.x = t.x;
+    g.players[0].hero.y = t.y;
+    g.players[0].resources = { gold, wood: 50, ore: 50, crystal: 50, gems: 50 };
+    return edict === "none" ? g : { ...setProvinceEdict(g, t.id, edict) };
+  };
+  const full = effectiveRecruitCost("pike", 1).gold!;
+  let ok = true;
+  const seen: unknown[] = [];
+  for (const n of [1, 3, 7, 10, 40]) {
+    const g = make("foundry_quota", 20000);
+    const pv = recruitPreview(g, "pike", n)!;
+    const paid = g.players[0].resources.gold - recruit(g, "pike", n).players[0].resources.gold;
+    const plain = make("none", 20000);
+    const paidPlain = plain.players[0].resources.gold - recruit(plain, "pike", n).players[0].resources.gold;
+    ok &&= pv.totalCost.gold === paid && paid === Math.floor(full * n * 0.9 + 1e-9) && paidPlain === full * n && pv.resourcesAfter.gold === 20000 - paid;
+    seen.push([n, pv.totalCost.gold, paid, paidPlain]);
+  }
+  const tight = make("foundry_quota", Math.floor(full * 9));
+  const max = maxAffordableRecruitCount(tight, "pike");
+  check("Edikt Industrie-Schmiede: Rekrutieren kostet 10 % weniger, Vorschau = Ergebnis, Höchstmenge stimmt",
+    ok && max === 10 && recruitPreview(tight, "pike", 10)!.allowed && !recruitPreview(tight, "pike", 11)!.allowed, JSON.stringify({ seen, max }));
+}
+
+// Mausrad-Zoom: Der Kartenpunkt unter dem Zeiger bleibt stehen (früher sprang die Karte weg).
+{
+  const before = getViewZoom();
+  setViewZoom(1);
+  const cam = { x: -320, y: -140 };
+  const fixed = [[200, 150], [900, 420], [640, 700]].every(([mx, my]) => {
+    setViewZoom(1);
+    const tile = fromIso(mx, my, cam);
+    setViewZoom(1.3);
+    const after = fromIso(mx, my, zoomCameraAt(cam, mx, my, 1.3));
+    return tile.x === after.x && tile.y === after.y;
+  });
+  setViewZoom(before);
+  check("Mausrad-Zoom hält den Kartenpunkt unter dem Zeiger fest", fixed);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

@@ -376,7 +376,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
         )}
 
         {tab === "gear" && (
-          <div data-testid="hero-panel-gear" className="mt-2.5 grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[330px_1fr_310px]">
+          <div data-testid="hero-panel-gear" className="mt-2.5 grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[330px_minmax(0,1fr)_310px]">
             <section className="flex flex-col justify-between rounded-sm border border-gold/25 bg-[#090c14] p-3">
               <div>
                 <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
@@ -422,7 +422,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               </div>
 
               <div className="mt-3 border-t border-white/10 pt-2">
-                <p className="text-[12px] font-semibold uppercase tracking-wider text-gold/80">2-Teile-Sets</p>
+                <p className="text-[12px] font-semibold uppercase tracking-wider text-gold/80">Ausrüstungssätze (2 Teile)</p>
                 <div className="mt-1.5 space-y-1.5">
                   {GEAR_SET_IDS.map((sid) => {
                     const def = GEAR_SETS[sid];
@@ -455,7 +455,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                 <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">
                   Beutel ({hero.bag.length}/6)
                 </h3>
-                <span className="text-[12px] text-muted">1-Klick zum Anlegen / Tauschen</span>
+                <span className="text-[12px] text-muted">Klick zum Anlegen / Tauschen</span>
               </div>
 
               {hero.bag.length === 0 ? (
@@ -496,7 +496,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                               <span className="rounded-xs bg-white/6 px-1.5 py-0.5 text-[12px] text-muted">{art.sourceTag}</span>
                             )}
                           </div>
-                          <p className="mt-0.5 truncate text-[12px] text-parchment/75">{art.blurb}</p>
+                          <p className="mt-0.5 text-[12px] text-parchment/75">{art.blurb}</p>
                         </div>
                         <span className="shrink-0 rounded-xs border border-gold/50 bg-gold/12 px-2 py-1 text-[12px] font-bold uppercase text-gold">
                           {hero.worn[art.slot] ? "Tauschen" : "Anlegen"}
@@ -551,12 +551,12 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                     <div className="space-y-1 border-t border-white/10 pt-2">
                       {preview.setsActivated.map((sid) => (
                         <div key={sid} className="rounded-xs border border-amber-300/70 bg-amber-400/15 px-2 py-1 text-[12px] text-amber-200">
-                          Set aktiviert: <strong>{GEAR_SETS[sid].name}</strong> (1/2 → 2/2 AKTIV)
+                          Satz vollständig: <strong>{GEAR_SETS[sid].name}</strong> (1/2 → 2/2 AKTIV)
                         </div>
                       ))}
                       {preview.setsDeactivated.map((sid) => (
                         <div key={sid} className="rounded-xs border border-rose-500/60 bg-rose-950/35 px-2 py-1 text-[12px] text-rose-300">
-                          Set deaktiviert: <strong>{GEAR_SETS[sid].name}</strong> (2/2 → 1/2)
+                          Satz zerrissen: <strong>{GEAR_SETS[sid].name}</strong> (2/2 → 1/2)
                         </div>
                       ))}
                     </div>
@@ -579,7 +579,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                       [
                         ["Angriff", String(derived.attack)],
                         ["Verteidigung", String(derived.defense)],
-                        ["Max-Mana", String(derived.maxMana) + " (+" + String(derived.manaRegen) + "/T)"],
+                        ["Max-Mana", String(derived.maxMana) + " (+" + String(derived.manaRegen) + "/Tag)"],
                         ["Zaubermacht", "+" + String(derived.spellPowerPct) + "%"],
                         ["Marsch", String(derived.march) + " MP"],
                         ["Moral", derived.morale >= 0 ? "+" + String(derived.morale) : String(derived.morale)],

@@ -2,6 +2,7 @@ import {
   explored,
   findPath,
   inMap,
+  inSight,
   reachable,
   terrainAt,
   type Game,
@@ -124,13 +125,15 @@ export function classifyTileIntent(state: Game, tileX: number, tileY: number): T
   // Der Pfad kann vor einem Ziel enden; dann gilt das tatsächlich erreichte Feld.
   if (dest.x !== x || dest.y !== y) return "walk";
 
-  if (state.monsters.some((m) => m.x === x && m.y === y)) return "attack";
+  // Nur zeigen, was die Karte auch zeichnet: Gegner und Truhen ausser Sicht verrät der Zeiger nicht.
+  const live = inSight(state, x, y);
+  if (live && state.monsters.some((m) => m.x === x && m.y === y)) return "attack";
 
   const foe = state.players[state.turn === 0 ? 1 : 0].hero;
-  if (foe.x === x && foe.y === y) return state.coop ? "blocked" : "attack";
+  if (live && foe.x === x && foe.y === y) return state.coop ? "blocked" : "attack";
 
   const lord = state.lord;
-  if (lord?.alive && lord.x === x && lord.y === y) return lordIsFriend(state) ? "blocked" : "attack";
+  if (lord?.alive && (live || lord.stance !== "foe") && lord.x === x && lord.y === y) return lordIsFriend(state) ? "blocked" : "attack";
 
   if (town) {
     if (town.lordHold) return "enter";
@@ -143,7 +146,7 @@ export function classifyTileIntent(state: Game, tileX: number, tileY: number): T
   }
 
   if (state.mines.some((m) => m.x === x && m.y === y)) return "enter";
-  if (state.chests.some((c) => c.x === x && c.y === y)) return "enter";
+  if (live && state.chests.some((c) => c.x === x && c.y === y)) return "enter";
   if (state.sites?.some((s) => s.x === x && s.y === y)) return "enter";
   if (state.eventSites?.some((e) => !e.visited && e.x === x && e.y === y)) return "enter";
   if (state.merchants?.some((m) => m.stock.length > 0 && m.x === x && m.y === y)) return "enter";
