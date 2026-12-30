@@ -27,7 +27,7 @@
 .kmt-flag::after { content: ""; position: absolute; left: .24em; top: .15em; width: 3.3em; height: 1.7em; background: linear-gradient(90deg, #501114, #832226 45%, #591417 70%, #742024); clip-path: polygon(0 0, 100% 34%, 78% 52%, 100% 78%, 0 100%); transform-origin: 0 50%; animation: kmt-wave 2.4s ease-in-out infinite; animation-delay: inherit; }
 .kmt-blue::after { background: linear-gradient(90deg, #1b3c69, #2f6096 45%, #1f4474 70%, #2c598c); }
 
-.kmt-smoke { position: absolute; width: 4.6em; height: 4.6em; margin: -3.4em 0 0 -2.3em; border-radius: 50%; background: radial-gradient(closest-side, rgba(172, 160, 164, .78), rgba(132, 120, 126, .4) 55%, transparent); opacity: 0; animation: kmt-smoke 6.4s linear infinite; }
+.kmt-smoke { position: absolute; width: 7em; height: 7em; margin: -4.4em 0 0 -3.5em; border-radius: 50%; background: radial-gradient(closest-side, rgba(158, 146, 152, .5), rgba(140, 128, 136, .28) 45%, transparent); opacity: 0; animation: kmt-smoke 7.2s linear infinite; }
 .kmt-mist { position: absolute; left: -20em; width: 200em; height: 24em; pointer-events: none; opacity: .5; background: radial-gradient(closest-side at 30% 50%, rgba(150, 130, 146, .30), transparent), radial-gradient(closest-side at 72% 55%, rgba(140, 122, 138, .26), transparent); animation: kmt-mist 46s ease-in-out infinite alternate; }
 .kmt-mist-b { animation-duration: 63s; animation-direction: alternate-reverse; opacity: .38; }
 
@@ -43,7 +43,7 @@
 @keyframes kmt-glow { 0%, 100% { opacity: .55; } 22% { opacity: .95; } 41% { opacity: .68; } 63% { opacity: 1; } 82% { opacity: .74; } }
 @keyframes kmt-flame { 0%, 100% { transform: scale(1, 1) skewX(0); } 30% { transform: scale(.88, 1.16) skewX(4deg); } 62% { transform: scale(1.06, .9) skewX(-5deg); } }
 @keyframes kmt-wave { 0%, 100% { transform: scaleX(1) skewY(3deg); } 50% { transform: scaleX(.84) skewY(-6deg); } }
-@keyframes kmt-smoke { 0% { opacity: 0; transform: translate(0, .6em) scale(.35); } 14% { opacity: .9; } 55% { opacity: .5; } 100% { opacity: 0; transform: translate(4.6em, -9em) scale(1.7); } }
+@keyframes kmt-smoke { 0% { opacity: 0; transform: translate(0, .8em) scale(.22); } 10% { opacity: .95; } 60% { opacity: .5; } 100% { opacity: 0; transform: translate(6em, -10em) scale(1.35, 1.15); } }
 @keyframes kmt-mist { from { transform: translateX(-10em); } to { transform: translateX(14em); } }
 @keyframes kmt-rise { from { clip-path: inset(92% 0 0 0); transform: translateY(5%); } to { clip-path: inset(0); transform: none; } }
 @keyframes kmt-late { 0%, 72% { opacity: 0; } 100% { opacity: .8; } }
