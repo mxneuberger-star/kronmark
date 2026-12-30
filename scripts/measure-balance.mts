@@ -139,7 +139,7 @@ interface Run {
   calder: Fight[];
   sighted: number | null;
   townFalls: number[];
-  probes: Map<number, { victor: string; rounds: number; loss: number }>;
+  probes: Map<number, { victor: string; rounds: number; loss: number; mine: number; foe: number }>;
   endDay: number;
   winner: number | null;
   notes: string[];
@@ -505,7 +505,7 @@ function heroPhase(g0: Game, run: Run): Game {
 }
 
 /** Probekampf gegen den Verteidiger von Nebelwehr auf einer Kopie (Held wird danebengestellt). */
-function probeNebelwehr(g: Game): { victor: string; rounds: number; loss: number } {
+function probeNebelwehr(g: Game): { victor: string; rounds: number; loss: number; mine: number; foe: number } {
   const copy = structuredClone(g);
   const foe = copy.players[1].hero;
   const h = me(copy).hero;
@@ -518,9 +518,9 @@ function probeNebelwehr(g: Game): { victor: string; rounds: number; loss: number
   h.mp = 40;
   copy.seen[0].fill(true);
   const n = tryMove(copy, foe.x, foe.y);
-  if (n.mode !== "combat") return { victor: "kein Kampf", rounds: 0, loss: 0 };
+  if (n.mode !== "combat") return { victor: "kein Kampf", rounds: 0, loss: 0, mine: 0, foe: 0 };
   const r = fight(n);
-  return { victor: r.victor, rounds: r.rounds, loss: r.loss };
+  return { victor: r.victor, rounds: r.rounds, loss: r.loss, mine: r.mine, foe: r.foe };
 }
 
 function play(seed: number, strat: Strategy): Run {
@@ -628,7 +628,8 @@ for (const s of STRATEGIES) {
   }
   console.log("\nProbekampf gegen Nebelwehr (Kopie, Held danebengestellt):");
   head(["Seed", ...PROBE_DAYS.map((d) => `T${d}`)]);
-  for (const r of mineRuns) row([r.seed, ...PROBE_DAYS.map((d) => { const p = r.probes.get(d); return p ? `${p.victor === "player" ? "Sieg" : p.victor === "enemy" ? "Niederlage" : p.victor} ${p.rounds} Rd., ${pct(p.loss)}` : "Spiel vorbei"; })]);
+  for (const r of mineRuns) row([r.seed, ...PROBE_DAYS.map((d) => { const p = r.probes.get(d); return p ? `${p.victor === "player" ? "Sieg" : p.victor === "enemy" ? "Niederlage" : p.victor} ${p.rounds} Rd., ${pct(p.loss)} (${p.mine}:${p.foe})` : "Spiel vorbei"; })]);
+  row(["Siege, Median Verlust", ...PROBE_DAYS.map((d) => { const ps = mineRuns.flatMap((r) => (r.probes.has(d) ? [r.probes.get(d)!] : [])); return `${ps.filter((p) => p.victor === "player").length}/${ps.length}, ${pct(median(ps.map((p) => p.loss)))}`; })]);
   if (LOG) for (const r of mineRuns) {
     console.log(`\nTagebuch Seed ${r.seed}: ${r.notes.join(", ")}`);
     for (const f of [...r.lairs, ...r.calder].sort((a, b) => a.day - b.day)) console.log(`  ${f.kind} ${fightText(f)}`);

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { cameraOn, iso, setViewZoom } from "../src/game/draw";
-import { deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
+import { battleOutlookPreview, courtLevyWarning, deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
 
 const DIST = process.env.KM_DIST ?? join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -199,6 +199,9 @@ for (const viewport of viewports) {
   // Aufständische: Der Hinweis nennt schon vor dem Angriff, welche Festung der Sieg beruhigt.
   const rebels = await hover(p3, at(g3, hx + 2, hy, 0.8));
   check(`${tag} Hinweis nennt die Ordnung nach dem Sieg`, rebels.includes(`Sieg: Ordnung in ${g3.towns.find((t) => t.owner === 0)!.name} +20`), rebels);
+  const says = battleOutlookPreview(g3, hx + 2, hy)?.summaryDe;
+  check(`${tag} Lagebericht nennt den Ausgang des Schnellkampfs`, !!says && rebels.includes(`Schnellkampf jetzt: ${says}`), rebels);
+  if (SHOTS) await p3.screenshot({ path: `${SHOTS}/lagebericht-${viewport.width}.png` });
   // Kopf des Vordermanns liegt auf dem Fußpunkt des Hintermanns: Die vordere Figur gewinnt.
   const front = await hover(p3, at(g3, hx + 2, hy, 0.95));
   check(`${tag} Überlappung: vorderste Figur gewinnt`, front.includes("Vordermann"), front);
@@ -337,6 +340,23 @@ for (const viewport of viewports) {
     await p5.getByTestId("hire-pike").waitFor();
     check(`${tag} Stadtabstand ${dx},${dy}: Rekrutieren ${near ? "offen" : "gesperrt"}`, (await p5.getByTestId("hire-pike").isEnabled()) === near);
     await p5.close();
+  }
+
+  // 6. Hofhaltung: Der Knopf "Zug beenden" nennt den Abzug vorher, bei leerer Kasse nichts. Koop prüft Spieler 1, der nur weitergibt.
+  for (const [mode, gold] of [["solo", 60000], ["coop", 60000], ["solo", 5000]] as const) {
+    const g6 = mode === "coop" ? startGame(newGame(3, "off", 84, "kronmark", { gameMode: "coop", coop: true })) : baseGame();
+    g6.mode = "map";
+    g6.day = 20;
+    if (g6.campaign) g6.campaign.pendingAct = null;
+    g6.players[0].resources.gold = gold;
+    const want = courtLevyWarning(g6)?.split(" (")[0] ?? "";
+    const p6 = await open(g6);
+    const hint = p6.getByTestId("court-levy");
+    const shown = (await hint.isVisible()) ? await hint.innerText() : "";
+    if (SHOTS) await p6.screenshot({ path: join(SHOTS, `hofhaltung-${mode}-${gold}-${tag}.png`) });
+    check(`${tag} Hofhaltung ${mode}, ${gold} Gold: ${gold > 20000 ? "Betrag steht" : "kein Hinweis"} am Knopf`,
+      shown === want && /−\d+ Gold/.test(shown) === gold > 20000, `${shown} | ${want}`);
+    await p6.close();
   }
 
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
