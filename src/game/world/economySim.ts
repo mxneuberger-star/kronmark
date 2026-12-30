@@ -415,7 +415,7 @@ export const BUILDING_DEFS: Record<EconomyBuildingId, BuildingDef> = {
 export const FACTION_ECONOMY_PROFILES: Record<Stage2FactionId, FactionEconomyProfile> = {
   ironcrown: {
     id: "ironcrown",
-    name: "Eiserne Krone",
+    name: "Eisenkrone",
     doctrine: "Schwerindustrie, Panzerstahl-Gießereien & eiserne Marschdisziplin",
     productionMultipliers: { raw_ore: 1.15, armor_steel: 1.3, planks: 1.05 },
     inputEfficiency: 0.96,
@@ -485,7 +485,7 @@ export const FACTION_ECONOMY_PROFILES: Record<Stage2FactionId, FactionEconomyPro
   },
   inquisition: {
     id: "inquisition",
-    name: "Ordo Inquisitionis",
+    name: "Sanktions-Inquisition",
     doctrine: "Eiferer-Propaganda, Munitions-Zehnt & gnadenlose Garnisonszucht",
     productionMultipliers: { munitions: 1.22, armor_steel: 1.12, rations: 1.08, credits: 0.95 },
     inputEfficiency: 0.98,

@@ -254,6 +254,8 @@ Aufbauend auf den **6 Kern-Fraktionen** der Kronmark (Menschliche Bastion / Eise
 8. **Wirt-Parasiten / Symbionten-Fraktion (*Pilz-Parasit / Stargate*-Archetyp):** Eine parasitäre Lebensform, die lebende Wirte übernimmt, deren Körper und Technik kapert und sich über Sporen oder Symbionten-Implantate in fremde Gesellschaften und Armeen hineinfrisst.
 9. **Interdimensionale Gefäß-Wesen:** Fremde Bewusstseine aus einer anderen Realitätsebene, die in unserer Welt nicht körperlich bestehen können und sich deshalb über besessene Gefäße, Relikt-Körper oder veränderte Wirte manifestieren.
 
+**Verbindliche Namen seit 2026-12-30 (eine Fraktion, ein Name):** Eisenkrone · Archon-Direktorat · Aschegilde · Wildmark-Pakt · Cyber-Syndikat · Sanktions-Inquisition · Chitin-Schwarm · Symbionten-Konklave · Leeren-Denker. Ältere Varianten (Eiserne Krone, Archonten-Konklave, Wildmark-Klan, Chrom-Syndikat, Schwarz-Inquisition, Ordo Inquisitionis, Sporen-Symbionten, Leeren-Geister, Äther-Bewusstsein) nicht mehr verwenden.
+
 ### 9.4 Multi-Planeten- & Biom-Konzept
 - Konflikte und Kampagnen können über **verschiedene Planeten** hinweg stattfinden (angelehnt an die Biom-Vielfalt von *No Man's Sky*, jedoch deutlich düsterer und stilisiert).
 - Jeder Planet bringt eine eigene **Atmosphäre, fremdartige Vegetation, Licht-Palette und Gelände-Logik** mit (z. B. Asche-Industriewelten, biolumineszente Sporen-Dschungel, obsidian-kristalline Mond-Ödlande, vereiste Relikt-Welten), die sich direkt auf den deterministischen Karten-Generator und die 1:1-Biom-Arenen abbilden lässt.

@@ -300,7 +300,7 @@ export const CANONICAL_FACTIONS: Readonly<Record<CanonicalFactionId, FactionSpec
   },
   wildmark: {
     id: "wildmark",
-    displayName: "Wildmark-Klan",
+    displayName: "Wildmark-Pakt",
     archetype: "Grenzlaeufer, Moorjaeger & Bio-Alchemie",
     primaryZone: "kronmark_moor",
     attributeBonus: { reflex: 2, fortitude: 1 },
@@ -360,7 +360,7 @@ export const CANONICAL_FACTIONS: Readonly<Record<CanonicalFactionId, FactionSpec
   },
   void_minds: {
     id: "void_minds",
-    displayName: "Leeren-Geister",
+    displayName: "Leeren-Denker",
     archetype: "Pleroma-Psioniker, Riss-Kult & Kognitive Kriegsfuehrung",
     primaryZone: "alien_frontier",
     attributeBonus: { psionics: 3 },

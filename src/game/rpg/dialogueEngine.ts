@@ -570,7 +570,7 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     klara_voss: {
       id: "klara_voss",
       name: "Klara 'Kabel' Voss",
-      title: "Datenhehrerin des Cyber-Syndikats",
+      title: "Datenhehlerin des Cyber-Syndikats",
       factionId: "cyber_syndicate",
     },
     kommissar_dorn: {
@@ -714,7 +714,7 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
       stageDirection:
         "Voss grinst kalt und tritt hinter einen Pfeiler. Im selben Moment knallt die Durchsage ueber die Lautsprecher: 'Das Oberkommando garantiert 14 Prozent Ueberlebenschance — melden Sie Zweifel Ihrem Blockwart.' Dann scheppert Beichtvater Dorns Stimme durch die Gegensprechanlage.",
       text:
-        "Kommandant Max. Laut Dienstakte sind Sie seit dem Aschegrat vermisst — was buerokratisch fast so schlimm ist wie Ketzerei. Uebergeben Sie die Datenhehrerin und die Blackbox, dann ueberleben Sie das Verhoer vielleicht mit beiden Kniescheiben.",
+        "Kommandant Max. Laut Dienstakte sind Sie seit dem Aschegrat vermisst — was buerokratisch fast so schlimm ist wie Ketzerei. Uebergeben Sie die Datenhehlerin und die Blackbox, dann ueberleben Sie das Verhoer vielleicht mit beiden Kniescheiben.",
       choices: [
         {
           id: "ambush_dorn_now",
