@@ -9,6 +9,7 @@ import {
   heroGaitPhase,
   heroGallopPose,
   heroWalkFor,
+  softRoute,
   sampleInterpolatedLift,
   setHeroDisplayPos,
   walkTrackMoving,
@@ -2357,13 +2358,18 @@ function drawGroundMotion(ctx: CanvasRenderingContext2D, game: Game, cam: { x: n
 function drawPathRibbon(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, reach: Set<string>, path: PathNode[], time: number) {
   if (path.length === 0) return;
   const hero = game.players[game.turn].hero;
-  const pts = [hero, ...path].map((n) => {
+  // Das Band zeigt genau die Linie, die der Held reitet: heute bis zum Halt, danach der Rest.
+  let halt = 0;
+  while (halt < path.length && reach.has(`${path[halt].x},${path[halt].y}`)) halt++;
+  const whole = [hero, ...path];
+  const now = softRoute(whole.slice(0, halt + 1));
+  const later = softRoute(whole.slice(halt));
+  const pts = [...now, ...later.slice(1)].map((n, i) => {
     const p = iso(n.x, n.y, cam);
-    return { x: p.x, y: p.y - liftOf(terrainAt(game, n.x, n.y)) + th() / 2, today: n === hero || reach.has(`${n.x},${n.y}`) };
+    return { x: p.x, y: p.y - liftOf(terrainAt(game, Math.round(n.x), Math.round(n.y))) + th() / 2, today: i < now.length };
   });
   const last = pts.length - 1;
-  let split = 0;
-  while (split < last && pts[split + 1].today) split++;
+  const split = now.length - 1;
   const trace = (from: number, to: number) => {
     ctx.beginPath();
     ctx.moveTo(pts[from].x, pts[from].y);

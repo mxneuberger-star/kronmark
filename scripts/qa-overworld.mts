@@ -374,7 +374,8 @@ for (const viewport of viewports) {
   {
     const g = baseGame();
     const h = g.players[0].hero;
-    g.seen[0] = g.seen[0].map((_, i) => Math.max(Math.abs((i % g.w) - h.x), Math.abs(Math.floor(i / g.w) - h.y)) <= 5);
+    // Verdeckt ist nur ein Stück neben dem Helden: Die Bilder der Gegend sind dann schon geladen, sonst malt jedes neue Bild alles neu.
+    g.seen[0] = g.seen[0].map((_, i) => { const dx = (i % g.w) - h.x, dy = Math.floor(i / g.w) - h.y; return !(dx >= 2 && dx <= 9 && dy >= -9 && dy <= 5); });
     const p = await open(g);
     for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowUp", "ArrowUp"]) { await p.keyboard.press(key); await p.waitForTimeout(700); }
     await p.waitForTimeout(1500);
