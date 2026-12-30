@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prozess-Prüfung: vergleicht den Arbeitsstand mit origin/main und meldet Fehler, die im Verlauf mehrfach vorkamen:
-//   1. Budget-Grenze angehoben oder entfernt   2. Prüfung aus verify-kronmark.mts verschwunden
+//   1. Budget-Grenze angehoben oder entfernt   2. Prüfung aus verify-kronmark.mts oder pruefungen/ verschwunden
 //   3. neues Modul, das kein Bildschirm lädt   4. neue ...Preview-Funktion, die das Spiel nie aufruft
 // Ausnahme: eine neue Zeile in decisions.md nennt den gemeldeten Namen. Altbestand wird nur gezählt.
 // Aufruf: node scripts/check-process.mjs [Vergleichsstand]   Exit 0 = gut, 1 = Befund, 2 = nicht prüfbar.
@@ -68,6 +68,13 @@ export function checkNames(code) {
   return [...code.matchAll(/\bcheck\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2]);
 }
 
+/** Prüfungen der Hauptdatei und aller Einzeldateien; Umziehen zwischen beiden ist kein Entfernen. */
+export function verifyNames(root) {
+  const dir = "scripts/pruefungen";
+  const parts = existsSync(join(root, dir)) ? readdirSync(join(root, dir)).filter((n) => n.endsWith(".mts")).map((n) => `${dir}/${n}`) : [];
+  return ["scripts/verify-kronmark.mts", ...parts].flatMap((f) => checkNames(read(root, f)));
+}
+
 export function loosenedBudgets(before, after) {
   return Object.keys(before.metrics).filter((k) => {
     const old = before.metrics[k].limit;
@@ -86,11 +93,10 @@ export function compare(baseRoot, headRoot) {
     const old = new Set(fn(baseRoot));
     return fn(headRoot).filter((x) => !old.has(x));
   };
-  const verify = "scripts/verify-kronmark.mts";
-  const nowNames = new Set(checkNames(read(headRoot, verify)));
+  const nowNames = new Set(verifyNames(headRoot));
   const findings = [
     ...loosenedBudgets(JSON.parse(read(baseRoot, "budgets.json")), JSON.parse(read(headRoot, "budgets.json"))).map((name) => ({ kind: "Budget-Grenze angehoben oder entfernt", name })),
-    ...checkNames(read(baseRoot, verify)).filter((n) => !nowNames.has(n)).map((name) => ({ kind: "Prüfung entfernt oder umbenannt", name })),
+    ...verifyNames(baseRoot).filter((n) => !nowNames.has(n)).map((name) => ({ kind: "Prüfung entfernt oder umbenannt", name })),
     ...added(unconnectedModules).map((name) => ({ kind: "Neues Modul ohne Anschluss ans Spiel", name })),
     ...added(unusedPreviews).map((name) => ({ kind: "Neue Vorschau, die das Spiel nie aufruft", name })),
   ];

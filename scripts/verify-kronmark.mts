@@ -16427,32 +16427,10 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     JSON.stringify({ near, far, rebelFar, cap, foreign }));
 }
 
-// Ziel und nächster Schritt (P-05): Siegbedingung je Modus, nie ein Feld im Nebel verraten.
-{
-  const { goalHint } = await import("../src/game/goal.ts");
-  const solo = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "solo" }));
-  const coop = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "coop" }));
-  const act = { ...solo, campaign: { ...getCampaignState(solo), pendingAct: null } } as typeof solo;
-  const mine = goalHint(act), dark = goalHint({ ...act, seen: [act.seen[0].map(() => false), act.seen[1]] } as typeof solo);
-  const owned = { ...act, mines: act.mines.map((m, i) => (i === 0 ? { ...m, owner: 0 as const } : m)) };
-  // P-20: Karten-Code 3 bis zur Kaserne nachgespielt. Der Hinweis nennt nur, was wirklich geht.
-  const home = (patch: Partial<Town>, res: Partial<Record<string, number>> = {}, hero = {}) => goalHint({
-    ...owned,
-    towns: owned.towns.map((t) => (t.id === 0 ? { ...t, ...patch } : t)),
-    players: [{ ...owned.players[0], resources: { ...owned.players[0].resources, ...res }, hero: { ...owned.players[0].hero, ...hero } }, owned.players[1]],
-  } as typeof solo).step;
-  const rich = { gold: 9000, wood: 50, ore: 50 }, army = { buildings: ["hall", "watch", "barracks"] as Town["buildings"], builtToday: true };
-  const steps = {
-    watch: home({}, rich), tomorrow: home({ buildings: ["hall", "watch"], builtToday: true }, rich), poor: home({ buildings: ["hall", "watch"] }, { gold: 100, wood: 0, ore: 5 }),
-    recruit: home({ ...army, pool: { pike: 5 } }, rich), far: home({ ...army, pool: { pike: 5 } }, rich, { x: 20 }), march: home(army, rich),
-  };
-  check("P-05/P-20 Ziel und nächster Schritt: Siegbedingung je Modus, Nebel bleibt Nebel, nur mögliche Schritte",
-    goalHint(solo).goal.includes("Nebelwehr") && goalHint(solo).step.includes("Kampagne") && goalHint(coop).goal.includes("Calder") &&
-    mine.at != null && explored(act, mine.at.x, mine.at.y) && dark.at == null && dark.step.includes("Nebel") &&
-    steps.watch.startsWith("Baue in Dornwacht „Wachturm“") && steps.tomorrow.includes("Morgen") && steps.tomorrow.includes("Kaserne") &&
-    steps.poor.includes("1400 Gold und 5 Holz") && steps.recruit.startsWith("Wirb in Dornwacht") && steps.far.startsWith("Reite nach Dornwacht zurück") && steps.march.includes("Besiege Lager"),
-    JSON.stringify({ solo: goalHint(solo), coop: goalHint(coop), mine, dark, steps }));
-}
+// Neue Prüfungen gehören in eine eigene Datei unter scripts/pruefungen, nicht ans Ende dieser Datei:
+// Hier hängte jedes Paket seinen Block an dieselbe Stelle, das ergab bei jedem Zusammenführen einen Konflikt.
+for (const f of readdirSync(new URL("./pruefungen/", import.meta.url)).filter((n) => n.endsWith(".mts")).sort())
+  await (await import(`./pruefungen/${f}`)).default(check);
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 

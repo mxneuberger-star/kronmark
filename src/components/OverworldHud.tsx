@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { HeroPortrait } from "@/components/HeroPortrait";
 import {
   ArrowRight,
@@ -105,6 +105,9 @@ export const OverworldHud = memo(function OverworldHud({
   const mpPct = mpCap > 0 ? Math.max(0, Math.min(100, (hero.mp / mpCap) * 100)) : 0;
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
   const hint = goalHint(state);
+  const [goalOpen, setGoalOpen] = useState(() => {
+    try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
+  });
   const curStance: HeroStance = hero.marchStance ?? "normal";
 
   const SeasonIcon =
@@ -276,7 +279,11 @@ export const OverworldHud = memo(function OverworldHud({
 
       {/* Ziel und nächster Schritt: bleiben stehen, bis man sie zuklappt */}
       <details
-        open
+        open={goalOpen}
+        onToggle={(e) => {
+          setGoalOpen(e.currentTarget.open);
+          try { localStorage.setItem("kronmark-goal-open", e.currentTarget.open ? "1" : "0"); } catch { /* Speicher gesperrt: gilt dann nur bis zum nächsten Laden */ }
+        }}
         data-testid="hud-goal"
         className="km-medieval-panel pointer-events-auto absolute top-14 left-3 w-[300px] rounded-md px-3 py-2 text-[13px] text-parchment"
       >

@@ -1,11 +1,15 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Ziel sichtbar, Rückfragen im Spielstil
-- **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, „Auf der Karte zeigen“ markiert das Feld samt Weg (P-23). Der Schritt nennt nur, was jetzt möglich ist, etwa den Bau vor den Truppen (P-20); auch Prolog und Kampagne nennen das Ziel (P-05).
+- **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, „Auf der Karte zeigen“ markiert das Feld samt Weg (P-23). Der Schritt nennt nur, was jetzt möglich ist, etwa den Bau vor den Truppen (P-20); hält Calder deine Festung, steht die Rückeroberung zuerst. Auch Prolog und Kampagne nennen das Ziel (P-05).
 - **Fenster:** Knöpfe in Kampagne, Reich, Forschung und Kronrat sind mindestens 32 px hoch (P-17).
 - **Rückfragen:** eigenes Fenster im Spielstil statt Browserfenster. Esc bricht nur die Rückfrage ab, Tab bleibt darin (P-21).
-- **Karte:** Das Feldinfo-Schild liegt über der unteren Leiste statt auf dem Knopf „Stadt“ (P-22).
+- **Karte:** Das Feldinfo-Schild liegt über der unteren Leiste statt auf dem Knopf „Stadt“ (P-22). Enter löst einen mit der Tastatur gewählten Knopf aus, statt den Tag zu beenden.
 - **Verzeichnis:** Ein aufgeklappter Ordner zeigt gleich seine erste Seite.
 - **Entfernt:** Taste M und Regler „Seitenleiste“; die Seitenleiste gibt es nicht mehr, beides wirkte nicht (P-18).
+## 2026-12-30 — Lagebericht vor dem Angriff, Probe aller offenen Pakete
+- **Karte:** Zeigt man auf einen erreichbaren Gegner, nennt der Hinweis den Ausgang des Schnellkampfs samt Verlusten. Es ist derselbe Kampf, den der Knopf „Schnellkampf“ danach austrägt (`battleOutlookPreview`).
+- **Werkzeug:** `npm run probe` führt main und alle offenen Pull Requests in einem Wegwerf-Ordner zusammen, nennt Konflikte und prüft den gemeinsamen Stand, rund 40 Sekunden.
+- **Prüfungen:** Neue Regelprüfungen liegen einzeln in `scripts/pruefungen/`. Am Ende von `verify-kronmark.mts` stießen am 30.12. vier Pakete an derselben Stelle zusammen.
 ## 2026-12-30 — Menü als Verzeichnis
 - **Startmenü:** Titelbild mit vier bis fünf Einträgen statt der ganzen Heldenerstellung auf einmal.
 - **Neuer Feldzug:** links Ordner (Feldzug, Held, bei zwei Spielern je einer), rechts eine Seite. Die gewählten Werte stehen neben dem Eintrag, „Feldzug starten“ ist immer erreichbar.

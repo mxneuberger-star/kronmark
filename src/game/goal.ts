@@ -14,8 +14,15 @@ export interface GoalHint {
 
 export function goalHint(g: Game): GoalHint {
   const me = g.turn;
-  const targets = g.towns.filter((t) => t.owner !== me || t.lordHold).map((t) => t.name).join(" und ");
-  const goal = g.coop ? "Besiegt gemeinsam Fürst Calder" : `Erobere ${targets} und halte beide Festungen`;
+  const targets = g.towns.filter((t) => t.owner !== me).map((t) => t.name).join(" und ");
+  const goal = g.coop ? "Besiegt gemeinsam Fürst Calder" : `Erobere die Festung ${targets}`;
+  // Hält Calder eine eigene Festung, läuft die Verlustfrist: Das geht allem anderen vor.
+  const lost = g.towns.find((t) => t.lordHold && (t.owner === me || g.coop));
+  if (lost) {
+    const left = g.coopCapitalCountdown?.daysLeft;
+    const until = left == null ? "" : `: noch ${left} ${left === 1 ? "Tag" : "Tage"}, sonst ist der Feldzug verloren`;
+    return { goal, step: `Erobere ${lost.name} zurück${until}`, at: { x: lost.x, y: lost.y } };
+  }
   if (getCampaignState(g).pendingAct != null) return { goal, step: "Triff deine Wahl unter „Kampagne“" };
 
   if (!g.mines.some((m) => m.owner === me && !m.lordHold)) {
