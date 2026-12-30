@@ -22,6 +22,7 @@ jobs:
           - { name: "Karte 1366", args: "--nur=qa-overworld-1366", browser: true }
           - { name: "Bedienung und Schrift", args: "--nur=qa-input-context,qa-font-size", browser: true }
           - { name: "Kampf und Menüs", args: "--nur=qa-battle-menus", browser: true }
+          - { name: "Startmenü und Verzeichnis", args: "--nur=qa-menu", browser: true }
     steps:
       - uses: actions/checkout@v7
         with:

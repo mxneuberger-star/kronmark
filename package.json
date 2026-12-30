@@ -15,6 +15,7 @@
     "preview:restart": "node scripts/preview.mjs restart",
     "preview:stop": "node scripts/preview.mjs stop",
     "gate": "node scripts/gate.mjs",
+    "nachziehen": "node scripts/nachziehen.mjs",
     "wissen": "node scripts/wissen.mjs",
     "playtest": "tsx scripts/playtest-profiles.mts",
     "typecheck": "tsc --noEmit",

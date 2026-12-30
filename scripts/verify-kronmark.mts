@@ -15169,7 +15169,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
 
 {
   const kmL3 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
-  const confirmL3 = (kmL3.match(/if \(!confirmRestart\(\)\) return;/g) ?? []).length === 2;
+  const confirmL3 = (kmL3.match(/if \(!confirmRestart\(\)\) return;/g) ?? []).length === 3; // Neu beginnen, Karten-Code, Feldzug starten
   const passL3 = (kmL3.match(/\.\.\.\(state\.mode === "title" \? \{\} : restartCfg\(\)\)/g) ?? []).length === 2;
   const p2L3 = /action\.heroCfg, Boolean\(action\.heroCfg\?\.coop\), action\.heroCfgP2\)/.test(kmL3);
   const sizeL3 = /size: state\.mode === "title" \? mapSize : state\.w/.test(kmL3);
@@ -15287,7 +15287,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
     step96(1);
     step96(1);
     const day1Opens96 = opens96;
-    const day1Hint96 = toasts96.length === 1 && toasts96[0] === "Akt I wartet – deine Wahl liegt in der Chronik." && last96.current === null;
+    const day1Hint96 = toasts96.length === 1 && toasts96[0] === "Akt I wartet: Triff deine Wahl unten rechts unter „Kampagne“." && last96.current === null;
     const blockers96: Record<string, unknown>[] = [
       { introOpen: true }, { showMainMenu: true }, { prologueOpen: true },
       { showSet: true }, { showTechTree: true }, { showCouncil: true }, { showEco: true },
@@ -16275,6 +16275,16 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   const sh = ui("Stronghold3D.tsx");
   const b5 = sh.includes("recruitPreview(state, id, qty)") && sh.includes('data-testid={"hire-all-" + id}') && sh.includes("Der Held muss neben der Stadt stehen.");
   check("B3–B5 Menüführung: Umschalt+Pfeil nur Kamera, keine Schrift unter 12 px, Rekrutieren mit Vorschau und Sperrgrund", b3 && small.length === 0 && b5, JSON.stringify({ b3, small: small.slice(0, 5), b5 }));
+}
+
+// Menü als Verzeichnis: Startmenü vor der Heldenerstellung, je Fenster nur eine Seite, Wirkung der Schwierigkeit sichtbar. Verhalten: scripts/qa-menu.mts.
+{
+  const ui = (f: string) => { try { return readFileSync(join(process.cwd(), "src/components", f), "utf8"); } catch { return ""; } };
+  const km = ui("Kronmark.tsx");
+  const creator = ui("CharacterCreatorOverlay.tsx");
+  const ok = ui("MenuTree.tsx").includes("aria-expanded") && km.includes("<MenuTree") && creator.includes("<MenuTree")
+    && km.includes("{!creating ? (") && creator.includes("{DIFFICULTIES[difficulty].blurb}");
+  check("Menü als Verzeichnis: Startmenü, Heldenerstellung und Hauptmenü gegliedert, Schwierigkeit erklärt", ok);
 }
 
 // Paket C1: Schlacht gegen Calder im Solo-Spiel dauert 4-6 Runden, Vorschau = Ergebnis, andere Kaempfe unveraendert.
