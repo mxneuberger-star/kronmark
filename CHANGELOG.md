@@ -1,4 +1,10 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Weltkarte neu gemalt, Kartenanimationen
+- **Boden:** Wasser war durch einen Maskenfehler unsichtbar und ist jetzt zu sehen. Ufer, Wald, Sand und Fels haben glatte Umrisse statt Rautenkanten; vier Landschaften mit eigenen Farben (`src/game/worldArt.ts`).
+- **Tiefe:** Bäume, Berge und Gebäude werfen Schatten; Bäume vor dem Helden werden durchscheinend.
+- **Bewegung:** Brandung, Wellen, Wind in den Bäumen, Wolkenschatten, Vögel; Marschweg als goldenes Band.
+- **Effekte:** Einsammeln, Erobern, Sieg und Tagesanbruch sind auf der Karte zu sehen (`src/game/mapFx.ts`); aus bei reduzierter Bewegung.
+- **Prüfung:** M4A.2 liest jetzt den neuen Bodenaufbau statt der alten Funktionsnamen.
 ## 2026-12-30 — Runde 2: Fehler aus dem Neulingstest, Calder-Schlacht
 - **Karte:** Kamera-Knopf zentriert den Helden; Klick trifft die sichtbare Figur; Mausrad-Zoom springt nicht mehr; Sektor Münster und Kepler-IX sind gesperrt und nennen den Grund statt Schwarz zu zeigen.
 - **Kampf:** Verteidigen, Warten und Reliquie nennen den Sperrgrund; Zustandsschilder verdecken sich nicht; Schlachtfeld springt beim Zielen nicht; Siegbericht nennt die Beute.

@@ -4,6 +4,7 @@ import {
   HERO_WALK_DT_CAP,
   advanceWalkTrack,
   createWalkTrack,
+  getHeroDisplayPos,
   heroGallopPose,
   heroWalkFor,
   sampleInterpolatedLift,
@@ -12,7 +13,21 @@ import {
   type WalkPoint,
   type WalkTrack,
 } from "./heroWalk";
-import { drawContactShadow, drawRiggedSprite, getSpriteFootAnchorY, getSpriteMetrics, type RigProfile } from "./spriteRig";
+import { getSpriteFootAnchorY, getSpriteMetrics } from "./spriteRig";
+import {
+  BIOME_LOOK,
+  castShadow,
+  crestSprite,
+  noiseTile,
+  paintGround,
+  paintTileDecor,
+  regionsFor,
+  softShadow,
+  tilePattern,
+  tinted,
+  windSway,
+} from "./worldArt";
+import { drawMapFx, trackMapFx } from "./mapFx";
 import { drawAnimatedSheet, preloadAllSpriteSheets } from "./spriteSheet";
 export { getSpriteFootAnchorY };
 import {
@@ -43,17 +58,6 @@ export function setGfxQuality(q: GfxQuality) {
 export function getGfxQuality(): GfxQuality {
   return currentGfxQuality;
 }
-
-// Pre-allocated Zero-GC atmospheric ember / gnosis dust pool (36 fixed slots, 0 allocations per frame)
-const WORLD_EMBER_POOL = Array.from({ length: 36 }, (_, i) => ({
-  u: ((i * 73 + 17) % 100) / 100,
-  v: ((i * 41 + 29) % 100) / 100,
-  speedX: 0.004 + (i % 5) * 0.0018,
-  speedY: -0.006 - (i % 4) * 0.0022,
-  size: 1.1 + (i % 3) * 0.65,
-  cyan: i % 4 === 0,
-  phase: i * 1.17,
-}));
 
 export function setViewZoom(n: number) {
   zoom = Math.max(0.35, Math.min(1.75, n));
@@ -210,7 +214,7 @@ function pickFigure(sx: number, sy: number, cam: { x: number; y: number }, game:
   for (const m of game.monsters) {
     if (!near(m.x, m.y, T * 1.35) || !inSight(game, m.x, m.y)) continue;
     const id = beastSheetId(m.army);
-    test(m.x, m.y, T * (id === "wolf" ? 1.05 : 1.35), `/game/${id}.png`, (m.x + m.y) % 2 === 0 ? 1 : -1);
+    test(m.x, m.y, T * (id === "wolf" ? 1.05 : 1.35), `/game/${id}.png`, beastFacing(game, m.x, m.y));
   }
   for (const c of game.chests) {
     if (!near(c.x, c.y, T) || !inSight(game, c.x, c.y)) continue;
@@ -388,201 +392,60 @@ function groundClip(ctx: CanvasRenderingContext2D, x: number, y: number, w: numb
   ctx.closePath();
 }
 
-// M4A: Durchgehender, gemalter Boden. Textur wird weltfest (Kamera-verankert) gekachelt,
-// damit keine Kachel eigene Helligkeit/eigenen Ausschnitt bekommt (kein Schachbrett).
-const BASE_SRC: Record<MapBiome, string> = {
-  kronmark: "/game/meadow-painterly.webp",
-  frostmark: "/game/meadow-painterly.webp",
-  aschewueste: "/game/sand.png",
-  blutmoor: "/game/meadow-painterly.webp",
-};
-const BIOME_WASH: Partial<Record<MapBiome, string>> = {
-  kronmark: "rgba(235, 198, 112, 0.06)",
-  frostmark: "rgba(196, 224, 248, 0.46)",
-  aschewueste: "rgba(196, 118, 34, 0.30)",
-  blutmoor: "rgba(78, 12, 26, 0.38)",
-};
-const TERRAIN_WASH: Partial<Record<Terrain, string>> = {
-  forest: "rgba(18, 32, 14, 0.28)",
-  mountain: "rgba(78, 72, 62, 0.42)",
-  road: "rgba(156, 124, 76, 0.22)",
-  sand: "rgba(208, 178, 118, 0.44)",
-  water: "rgba(22, 86, 118, 0.72)",
-};
-const patCache = new WeakMap<CanvasRenderingContext2D, WeakMap<HTMLImageElement, CanvasPattern | null>>();
-let gcamX = 0;
-let gcamY = 0;
-let scratch: HTMLCanvasElement | null = null;
-const washSpriteCache = new Map<string, HTMLCanvasElement>();
-
-function patternFor(ctx: CanvasRenderingContext2D, img: HTMLImageElement) {
-  let perCtx = patCache.get(ctx);
-  if (!perCtx) {
-    perCtx = new WeakMap<HTMLImageElement, CanvasPattern | null>();
-    patCache.set(ctx, perCtx);
-  }
-  let p = perCtx.get(img);
-  if (p === undefined) {
-    // Seamless meadow tiles directly without mirror symmetry; legacy textures use mirrored 2x2 fallback
-    if (img.dataset?.seamless === "1" || img.src.includes("meadow-painterly")) {
-      p = ctx.createPattern(img, "repeat");
-    } else {
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
-      const c = document.createElement("canvas");
-      c.width = w * 2;
-      c.height = h * 2;
-      const g = c.getContext("2d");
-      if (g) {
-        for (let i = 0; i < 4; i++) {
-          g.save();
-          g.translate((i & 1) * w * 2, (i >> 1) * h * 2);
-          g.scale(i & 1 ? -1 : 1, i >> 1 ? -1 : 1);
-          g.drawImage(img, 0, 0);
-          g.restore();
-        }
-      }
-      p = ctx.createPattern(g ? c : img, "repeat");
+const mirrorCache = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
+/** Nicht nahtlose Texturen gespiegelt zu 2×2 legen, damit die Kachelkanten verschwinden. */
+function mirrored(img: HTMLImageElement | null): CanvasImageSource | null {
+  if (!img) return null;
+  let c = mirrorCache.get(img);
+  if (!c) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    c = document.createElement("canvas");
+    c.width = w * 2;
+    c.height = h * 2;
+    const g = c.getContext("2d");
+    if (!g) return img;
+    for (let i = 0; i < 4; i++) {
+      g.setTransform(i & 1 ? -1 : 1, 0, 0, i >> 1 ? -1 : 1, (i & 1) * w * 2, (i >> 1) * h * 2);
+      g.drawImage(img, 0, 0);
     }
-    perCtx.set(img, p);
+    mirrorCache.set(img, c);
   }
-  if (p && typeof DOMMatrix !== "undefined") {
-    const s = (tw() / 150) * (img.naturalWidth > 1200 ? 0.5 : 1);
-    p.setTransform(new DOMMatrix([s, 0, 0, s, gcamX, gcamY]));
-  }
-  return p;
+  return c;
 }
-
-function baseImg(b?: MapBiome) {
-  return sheet(BASE_SRC[b ?? "kronmark"]);
-}
-
-function fillPattern(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, x: number, y: number, w: number, h: number, fallback: string) {
-  const p = img ? patternFor(ctx, img) : null;
-  ctx.fillStyle = p ?? fallback;
-  ctx.fillRect(x, y, w, h);
-}
-
-// Malt die Basis-Textur weltfest in das (ueberlappende) Kachel-Diamant.
-function paintBase(ctx: CanvasRenderingContext2D, px: number, py: number, biome?: MapBiome) {
+/** Weltfester Boden: ctx kurz in Welteinheiten (Zoom 1, Landhoehe) stellen und zeichnen. */
+function inWorldUnits(ctx: CanvasRenderingContext2D, cam: { x: number; y: number }, draw: () => void) {
   ctx.save();
-  groundClip(ctx, px, py, tw(), th());
-  ctx.clip();
-  fillPattern(ctx, baseImg(biome), px - tw() / 2 - 3, py - 3, tw() + 6, th() + 6, "#3f5e33");
-  const wash = biome ? BIOME_WASH[biome] : undefined;
-  if (wash) {
-    ctx.fillStyle = wash;
-    ctx.fillRect(px - tw() / 2 - 3, py - 3, tw() + 6, th() + 6);
-  }
+  ctx.translate(cam.x, cam.y - 10 * zoom);
+  ctx.scale(zoom, zoom);
+  draw();
   ctx.restore();
 }
-
-// Weiche Terrain-Uebergaenge: Terrain-Faerbung als weiche Ellipse, Kanten zu anderem Terrain ausgeblendet.
-function paintTerrainWash(ctx: CanvasRenderingContext2D, game: Game, x: number, y: number, px: number, py: number, t: Terrain) {
-  const wash = TERRAIN_WASH[t];
-  if (!wash) return;
-  const W = tw();
-  const H = th();
-  const cw = Math.ceil(W * 1.5) + 4;
-  const ch = Math.ceil(H * 1.9) + 4;
-  const ox0 = px - cw / 2;
-  const oy0 = py + H / 2 - ch / 2;
-  let mask = 0;
-  const neigh: Array<[number, number, number]> = [[x, y - 1, 1], [x + 1, y, 2], [x, y + 1, 4], [x - 1, y, 8]];
-  for (const [nx, ny, bit] of neigh) {
-    const inside = nx >= 0 && ny >= 0 && nx < game.w && ny < game.h;
-    if (inside && terrainAt(game, nx, ny) === t) mask |= bit;
-  }
-  // Muster sind weltfest: Phase haengt nur von der Kachel ab, nicht von der Kamera.
-  let phase = "";
-  if (t === "water" || t === "road") {
-    const img = sheet(t === "water" ? "/game/water.png" : "/game/pbr/ruined_cobble.webp");
-    if (img && img.naturalWidth) {
-      const sc = (tw() / 150) * (img.naturalWidth > 1200 ? 0.5 : 1);
-      const periodX = img.naturalWidth * sc * (img.dataset?.seamless === "1" || img.src.includes("meadow-painterly") ? 1 : 2);
-      const periodY = img.naturalHeight * sc * (img.dataset?.seamless === "1" || img.src.includes("meadow-painterly") ? 1 : 2);
-      const wx = (x - y) * (tw() / 2);
-      const wy = (x + y) * (th() / 2);
-      const phx = ((wx - ox0 + gcamX) % periodX + periodX) % periodX;
-      const phy = ((wy - oy0 + gcamY) % periodY + periodY) % periodY;
-      phase = `|${phx.toFixed(1)},${phy.toFixed(1)}`;
-    }
-  }
-  const washKey = `${t}|${mask}|${zoom.toFixed(3)}|${cw}x${ch}${phase}`;
-  const hit = washSpriteCache.get(washKey);
-  if (hit) {
-    ctx.drawImage(hit, ox0, oy0);
-    return;
-  }
-  if (!scratch) scratch = document.createElement("canvas");
-  if (scratch.width < cw || scratch.height < ch) {
-    scratch.width = Math.max(scratch.width, cw);
-    scratch.height = Math.max(scratch.height, ch);
-  }
-  const g = scratch.getContext("2d");
-  if (!g) return;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.globalCompositeOperation = "source-over";
-  g.clearRect(0, 0, cw, ch);
-  const ox = px - cw / 2;
-  const oy = py + H / 2 - ch / 2;
-  g.save();
-  g.translate(-ox, -oy);
-  if (t === "water" || t === "road") {
-    const img = sheet(t === "water" ? "/game/water.png" : "/game/pbr/ruined_cobble.webp");
-    const p = img ? patternFor(g, img) : null;
-    g.globalAlpha = t === "water" ? 0.7 : 0.55;
-    g.fillStyle = p ?? wash;
-    g.fillRect(ox, oy, cw, ch);
-    g.globalAlpha = 1;
-  }
-  g.fillStyle = wash;
-  g.fillRect(ox, oy, cw, ch);
-  g.restore();
-  // 4 Dreiecks-Sektoren (Zentrum -> Kante): gleiches Terrain -> volle Deckung bis zur Kante, anderes -> weicher Auslauf
-  g.globalCompositeOperation = "destination-in";
-  const cx = cw / 2;
-  const cy = ch / 2;
-  const hw = W / 2 + 1.1;
-  const hh = H / 2 + 0.55;
-  const top: [number, number] = [cx, cy - hh];
-  const right: [number, number] = [cx + hw, cy];
-  const bottom: [number, number] = [cx, cy + hh];
-  const left: [number, number] = [cx - hw, cy];
-  const sect: [number, number, [number, number], [number, number], number, number][] = [
-    [x, y - 1, top, right, 0, -1],
-    [x + 1, y, right, bottom, 1, 0],
-    [x, y + 1, bottom, left, 0, 1],
-    [x - 1, y, left, top, -1, 0],
-  ];
-  for (const [nx, ny, a, b, dx, dy] of sect) {
-    const inside = nx >= 0 && ny >= 0 && nx < game.w && ny < game.h;
-    const same = inside && terrainAt(game, nx, ny) === t;
-    const sx = (dx - dy) * W * 0.5;
-    const sy = (dx + dy) * H * 0.5;
-    const len = Math.hypot(sx, sy) || 1;
-    const grd = g.createLinearGradient(cx, cy, cx + (sx / len) * len * (same ? 1.3 : 1), cy + (sy / len) * len * (same ? 1.3 : 1));
-    grd.addColorStop(0, "rgba(0,0,0,1)");
-    grd.addColorStop(same ? 0.99 : 0.3, "rgba(0,0,0,1)");
-    grd.addColorStop(1, same ? "rgba(0,0,0,1)" : "rgba(0,0,0,0)");
-    g.fillStyle = grd;
-    g.beginPath();
-    g.moveTo(cx, cy);
-    g.lineTo(a[0], a[1]);
-    g.lineTo(b[0], b[1]);
-    g.closePath();
-    g.fill();
-  }
-  g.globalCompositeOperation = "source-over";
-  const cached = document.createElement("canvas");
-  cached.width = cw;
-  cached.height = ch;
-  const cc = cached.getContext("2d");
-  if (cc) {
-    cc.drawImage(scratch, 0, 0, cw, ch, 0, 0, cw, ch);
-    washSpriteCache.set(washKey, cached);
-  }
-  ctx.drawImage(cached, ox, oy);
+function mapRegions(game: Game) {
+  // Nur Gras wird im Spiel zu Strasse; Wasser, Wald, Sand und Fels haengen allein am Kartenaufbau.
+  return regionsFor(`${game.seed}|${game.w}x${game.h}|${game.biome ?? ""}`, game.terrain, game.w, game.h);
+}
+function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, viewW: number, viewH: number, pad: number) {
+  const top = staticBand ? staticBand.y0 : -pad;
+  const height = staticBand ? staticBand.y1 - staticBand.y0 : viewH + pad * 2;
+  const biome = game.biome ?? "kronmark";
+  inWorldUnits(ctx, cam, () =>
+    paintGround(
+      ctx,
+      mapRegions(game),
+      biome,
+      {
+        base: biome === "aschewueste" ? mirrored(sheet("/game/sand.png")) : sheet("/game/meadow-painterly.webp"),
+        sand: mirrored(sheet("/game/sand.png")),
+        water: mirrored(sheet("/game/water.png")),
+        rock: sheet("/game/pbr/basalt_stone.webp"),
+      },
+      (-pad - cam.x) / zoom - 1,
+      (top - cam.y) / zoom - 1,
+      (viewW + pad * 2) / zoom + 2,
+      height / zoom + 24,
+    ),
+  );
 }
 
 interface BlitOpts {
@@ -590,6 +453,8 @@ interface BlitOpts {
   lean?: number;
   flipX?: 1 | -1;
   noShadow?: boolean;
+  /** Scherung um den Fusspunkt: Wind und Gewichtsverlagerung. */
+  sway?: number;
   stepLift?: number;
   footAnchorY?: number;
 }
@@ -609,17 +474,19 @@ function blit(
   const w = img.naturalWidth * scale;
   const metrics = getSpriteMetrics(img);
   if (!opts?.noShadow) {
-    drawContactShadow(ctx, footX, footY, w, height, metrics);
+    softShadow(ctx, footX, footY, Math.max(10, w * Math.max(0.3, metrics.footSpanFrac * 0.72)), Math.max(4, height * 0.11));
   }
   const breath = opts?.breath ?? 0;
   const lean = opts?.lean ?? 0;
   const flipX = opts?.flipX ?? 1;
+  const sway = opts?.sway ?? 0;
   const stepLift = opts?.stepLift ?? 0;
   const footAnchorY = opts?.footAnchorY ?? metrics.footAnchorY;
-  if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0) {
+  if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0 || sway !== 0) {
     ctx.save();
     ctx.translate(footX, footY - stepLift);
     if (lean !== 0) ctx.rotate(lean);
+    if (sway !== 0) ctx.transform(1, 0, -sway, 1, 0, 0);
     ctx.scale(flipX * (1 - breath * 0.5), 1 + breath);
     ctx.drawImage(img, -w / 2, -height * footAnchorY, w, height);
     ctx.restore();
@@ -653,206 +520,107 @@ function beastSheetId(army: Game["monsters"][number]["army"]): string {
 }
 
 
-function paintWall(ctx: CanvasRenderingContext2D, pts: [number, number][], src: string, tint: string) {
-  const img = sheet(src);
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  ctx.closePath();
-  ctx.clip();
-  const minX = Math.min(...pts.map((p) => p[0]));
-  const maxX = Math.max(...pts.map((p) => p[0]));
-  const minY = Math.min(...pts.map((p) => p[1]));
-  const maxY = Math.max(...pts.map((p) => p[1]));
-  if (img) ctx.drawImage(img, minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY));
-  else {
-    ctx.fillStyle = "#5a4030";
-    ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
-  }
-  ctx.fillStyle = tint;
-  ctx.fillRect(minX - 2, minY - 2, maxX - minX + 4, maxY - minY + 4);
-  ctx.restore();
+/** Gruppen in der Naehe des Helden wenden sich ihm zu, sonst feste Blickrichtung je Feld. */
+function beastFacing(game: Game, x: number, y: number): 1 | -1 {
+  const h = game.players[game.turn].hero;
+  const side = x - y - (h.x - h.y);
+  if (side !== 0 && Math.abs(h.x - x) + Math.abs(h.y - y) <= 6) return side < 0 ? 1 : -1;
+  return (x + y) % 2 === 0 ? 1 : -1;
+}
+/** Gewichtsverlagerung; direkt neben dem Helden unruhig und drohend. */
+function beastSway(game: Game, x: number, y: number, time: number): number {
+  const h = game.players[game.turn].hero;
+  const close = Math.abs(h.x - x) + Math.abs(h.y - y) <= 3;
+  const ph = hash(x, y) % 9;
+  return Math.sin(time / (close ? 300 : 900) + ph) * (close ? 0.035 : 0.018);
+}
+/** Baeume vor dem eigenen Helden werden durchscheinend, damit er nie verschwindet. */
+let veilX = -1e9;
+let veilY = 0;
+function treeVeil(tx: number, ty: number, h: number, cam: { x: number; y: number }): number {
+  const dx = Math.abs(tx - (veilX + cam.x)) / (h * 0.62);
+  const dy = ty - (veilY + cam.y);
+  if (dy <= 0 || dy > h * 1.15 || dx >= 1) return 1;
+  return Math.min(1, 0.34 + dx * dx * 0.8);
 }
 
-function drawWalls(ctx: CanvasRenderingContext2D, game: Game, x: number, y: number, px: number, py: number, lift: number, t: Terrain) {
-  // Only draw subtle rocky/earthen bank against explored water or mountain ridges — never a floating island slab
-  const swExp = y + 1 < game.h && explored(game, x, y + 1);
-  const seExp = x + 1 < game.w && explored(game, x + 1, y);
-  const sw = swExp ? liftOf(terrainAt(game, x, y + 1)) : lift;
-  const se = seExp ? liftOf(terrainAt(game, x + 1, y)) : lift;
-  if (lift <= sw && lift <= se) return;
-  const src = t === "mountain" ? "/game/pbr/basalt_stone.webp" : "/game/pbr/ruined_cobble.webp";
-  const left = t === "mountain" ? "rgba(22,18,14,0.48)" : "rgba(62,48,30,0.48)";
-  const right = t === "mountain" ? "rgba(34,28,22,0.26)" : "rgba(82,66,42,0.34)";
-  if (lift > sw) {
-    paintWall(
-      ctx,
-      [
-        [px - tw() / 2, py + th() / 2 - lift],
-        [px, py + th() - lift],
-        [px, py + th() - sw],
-        [px - tw() / 2, py + th() / 2 - sw],
-      ],
-      src,
-      left,
-    );
-  }
-  if (lift > se) {
-    paintWall(
-      ctx,
-      [
-        [px, py + th() - lift],
-        [px + tw() / 2, py + th() / 2 - lift],
-        [px + tw() / 2, py + th() / 2 - se],
-        [px, py + th() - se],
-      ],
-      src,
-      right,
-    );
-  }
-}
-
-function drawTop(
-  ctx: CanvasRenderingContext2D,
+const TREE_SRC = ["/game/pine-painterly.webp", "/game/oak-painterly.webp"];
+/** Alle Baeume eines Felds in fester Lage; dieselbe Quelle fuer Bild und Schlagschatten. */
+function eachTree(
   game: Game,
+  idx: EntityIndex,
   x: number,
   y: number,
-  px: number,
-  py: number,
   t: Terrain,
-  scroll: number,
+  cx: number,
+  foot: number,
+  draw: (img: HTMLImageElement, x: number, y: number, h: number, flip: 1 | -1, n: number) => void,
 ) {
-  paintBase(ctx, px, py, game.biome);
-  paintTerrainWash(ctx, game, x, y, px, py, t);
-  if (zoom >= 0.5) {
-    const hw = tw() / 2;
-    const hh = th() / 2;
-    const myLift = liftOf(t);
-    const nT = y > 0 ? terrainAt(game, x, y - 1) : t;
-    const wT = x > 0 ? terrainAt(game, x - 1, y) : t;
-    const sLift = y + 1 < game.h ? liftOf(terrainAt(game, x, y + 1)) : myLift;
-    const eLift = x + 1 < game.w ? liftOf(terrainAt(game, x + 1, y)) : myLift;
-    const nLift = liftOf(nT);
-    const wLift = liftOf(wT);
-
-    // Relief cast shadow from taller N / W neighbors + cliff rim light toward lower S / E
-    if (nLift > myLift || wLift > myLift) {
-      ctx.strokeStyle = "rgba(6, 4, 10, 0.36)";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      if (wLift > myLift) { ctx.moveTo(px - hw, py + hh); ctx.lineTo(px, py); }
-      if (nLift > myLift) { ctx.moveTo(px, py); ctx.lineTo(px + hw, py + hh); }
-      ctx.stroke();
-    }
-    if (myLift > sLift || myLift > eLift) {
-      ctx.strokeStyle = "rgba(255, 232, 188, 0.28)";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      if (myLift > sLift) { ctx.moveTo(px - hw, py + hh); ctx.lineTo(px, py + th()); }
-      if (myLift > eLift) { ctx.moveTo(px, py + th()); ctx.lineTo(px + hw, py + hh); }
-      ctx.stroke();
-    }
-
-    if (showGrid) {
-      ctx.strokeStyle = t === "water" ? "rgba(148, 198, 224, 0.12)" : "rgba(255, 236, 198, 0.08)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(px - hw, py + hh);
-      ctx.lineTo(px, py);
-      ctx.lineTo(px + hw, py + hh);
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(4, 2, 6, 0.22)";
-      ctx.beginPath();
-      ctx.moveTo(px - hw, py + hh);
-      ctx.lineTo(px, py + th());
-      ctx.lineTo(px + hw, py + hh);
-      ctx.stroke();
+  const key = y * game.w + x;
+  if (idx.clearing[key]) return;
+  if (t === "forest") {
+    const h1 = hash(x, y);
+    const h2 = hash(x + 7, y + 3);
+    const back = sheet(TREE_SRC[h2 % 2]);
+    if (back) draw(back, cx + ((h2 % 11) - 5) * zoom * 2.4, foot - th() * 0.24, th() * (1.65 + (h2 % 5) * 0.12), h2 % 2 === 0 ? 1 : -1, h2);
+    const main = sheet(TREE_SRC[h1 % 3 === 0 ? 0 : 1]);
+    if (main) draw(main, cx + ((h1 % 9) - 4) * zoom * 1.6, foot + ((h1 >> 3) % 5) - 2, th() * (2.05 + (h1 % 4) * 0.14), (h1 >> 2) % 2 === 0 ? 1 : -1, h1);
+    return;
+  }
+  const n = hash(x, y);
+  if ((t !== "grass" && t !== "sand") || zoom < 0.6 || n % 5 !== 0) return;
+  if (idx.townMap.has(key) || idx.mineMap.has(key) || idx.siteMap.has(key) || idx.eventSiteMap.has(key)) return;
+  let nearForest = false;
+  let nearRock = false;
+  for (let ny = Math.max(0, y - 1); ny <= Math.min(game.h - 1, y + 1); ny++) {
+    for (let nx = Math.max(0, x - 1); nx <= Math.min(game.w - 1, x + 1); nx++) {
+      const nt = terrainAt(game, nx, ny);
+      if (nt === "road" || idx.townMap.has(ny * game.w + nx)) return;
+      if (nt === "forest") nearForest = true;
+      if (nt === "mountain") nearRock = true;
     }
   }
-  if (t === "grass" && zoom >= 0.65) {
-    const h = hash(x, y);
-    // Subtle sunlit hillside / golden meadow undulation
-    if (h % 5 === 0) {
-      const sunG = ctx.createRadialGradient(px, py + th() * 0.46, 2, px, py + th() * 0.46, tw() * 0.46);
-      sunG.addColorStop(0, "rgba(232, 198, 102, 0.14)");
-      sunG.addColorStop(1, "rgba(232, 198, 102, 0)");
-      ctx.fillStyle = sunG;
-      ctx.beginPath();
-      ctx.ellipse(px, py + th() * 0.46, tw() * 0.46, th() * 0.42, 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (h % 7 === 0) {
-      // Soft mossy hollow shade
-      const shG = ctx.createRadialGradient(px, py + th() * 0.52, 2, px, py + th() * 0.52, tw() * 0.42);
-      shG.addColorStop(0, "rgba(24, 38, 18, 0.13)");
-      shG.addColorStop(1, "rgba(24, 38, 18, 0)");
-      ctx.fillStyle = shG;
-      ctx.beginPath();
-      ctx.ellipse(px, py + th() * 0.52, tw() * 0.42, th() * 0.36, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Delicate wildflower flecks
-    if (h % 4 === 1) {
-      for (let f = 0; f < 4; f++) {
-        const fh = hash(x + f * 13, y + f * 7);
-        const fx = px + ((fh % 27) - 13) * zoom * 1.4;
-        const fy = py + th() * 0.5 + (((fh >> 5) % 15) - 7) * zoom;
-        ctx.fillStyle = f % 2 === 0 ? "rgba(246, 232, 168, 0.68)" : "rgba(235, 226, 206, 0.58)";
-        ctx.beginPath();
-        ctx.arc(fx, fy, 1.2 * zoom, 0, Math.PI * 2);
-        ctx.fill();
-      }
+  if (!nearForest || (nearRock && n % 3 === 0)) return;
+  const edge = sheet(TREE_SRC[n % 2]);
+  if (edge) draw(edge, cx + ((n % 9) - 4) * zoom * 2.2, foot, th() * 1.42, n % 2 === 0 ? 1 : -1, n);
+}
+
+/** Gipfel: im Inneren eines Massivs hoeher, am Rand niedrig; verdeckt nie begehbare Felder dahinter. */
+function peakShape(game: Game, x: number, y: number) {
+  const n = hash(x, y);
+  let depth = 0;
+  while (depth < 2 && x > depth && y > depth && terrainAt(game, x - depth - 1, y - depth - 1) === "mountain") depth++;
+  return { h: th() * (1.25 + depth * 0.5 + (n % 7) * 0.09), dx: ((n % 13) - 6) * 3.2 * zoom, flip: ((n >>> 3) % 2 === 0 ? 1 : -1) as 1 | -1 };
+}
+
+/** Schlagschatten von Baeumen und Gipfeln liegen im Boden-Cache: keine Kosten pro Bild. */
+function drawCastShadows(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, minX: number, maxX: number, minY: number, maxY: number) {
+  const idx = getEntityIndex(game);
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      if (!explored(game, x, y)) continue;
+      const t = terrainAt(game, x, y);
+      if (t === "water" || t === "road") continue;
+      const p = iso(x, y, cam);
+      if (staticBand && (p.y < staticBand.y0 - 60 * zoom || p.y > staticBand.y1 + 90 * zoom)) continue;
+      const foot = p.y - liftOf(t) + th() / 2 + 2;
+      eachTree(game, idx, x, y, t, p.x, foot, (img, tx, ty, h, flip) => castShadow(ctx, img, tx, ty, h, flip, getSpriteMetrics(img).footAnchorY));
     }
   }
-  if (t === "water") {
-    const phase = (scroll * 0.11 + x * 0.8 + y * 1.1) % (Math.PI * 2);
-    const wave = 0.24 + 0.14 * Math.sin(phase);
-    // Flowing sunlit ripples
-    ctx.strokeStyle = `rgba(210, 238, 250, ${wave.toFixed(2)})`;
-    ctx.lineWidth = 1.6 * zoom;
-    ctx.beginPath();
-    const wy = py + th() * 0.46 + Math.sin(phase) * 2;
-    ctx.moveTo(px - tw() * 0.22, wy);
-    ctx.quadraticCurveTo(px, wy - 2.6 * zoom, px + tw() * 0.22, wy);
-    ctx.stroke();
-    ctx.strokeStyle = `rgba(245, 228, 178, ${(wave * 0.42).toFixed(2)})`;
-    ctx.lineWidth = 1.1 * zoom;
-    ctx.beginPath();
-    ctx.moveTo(px - tw() * 0.1, wy + 5 * zoom);
-    ctx.quadraticCurveTo(px + tw() * 0.04, wy + 3.5 * zoom, px + tw() * 0.16, wy + 5 * zoom);
-    ctx.stroke();
+}
 
-    // Pebbled shoreline & reeds wherever water borders land
-    const nLand = y > 0 && terrainAt(game, x, y - 1) !== "water";
-    const wLand = x > 0 && terrainAt(game, x - 1, y) !== "water";
-    if (nLand || wLand) {
-      ctx.strokeStyle = "rgba(182, 162, 118, 0.55)";
-      ctx.lineWidth = 3.2 * zoom;
-      ctx.beginPath();
-      if (wLand) { ctx.moveTo(px - tw() * 0.48, py + th() * 0.48); ctx.lineTo(px, py + th() * 0.04); }
-      if (nLand) { ctx.moveTo(px, py + th() * 0.04); ctx.lineTo(px + tw() * 0.48, py + th() * 0.48); }
-      ctx.stroke();
-      // Subtle reed tufts along bank
-      ctx.strokeStyle = "rgba(56, 78, 36, 0.72)";
-      ctx.lineWidth = 1.3 * zoom;
-      for (let r = 0; r < 3; r++) {
-        const rx = px + (wLand ? -tw() * (0.14 + r * 0.09) : tw() * (0.12 + r * 0.09));
-        const ry = py + th() * (0.16 + r * 0.08);
-        ctx.beginPath();
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 1.5 * zoom, ry - 5.5 * zoom);
-        ctx.moveTo(rx + 2 * zoom, ry + 1);
-        ctx.lineTo(rx + 3 * zoom, ry - 4.5 * zoom);
-        ctx.stroke();
-      }
-    }
-  } else {
-    if (showGrid) {
-      ctx.strokeStyle = t === "road" ? "rgba(240, 212, 152, 0.22)" : "rgba(255, 244, 214, 0.07)";
-      ctx.lineWidth = 1;
-      diamond(ctx, px, py);
-      ctx.stroke();
-    }
+function drawTop(ctx: CanvasRenderingContext2D, game: Game, x: number, y: number, px: number, py: number, t: Terrain) {
+  if ((t === "grass" || t === "sand") && zoom >= 0.6) paintTileDecor(ctx, x, y, px, py + th() / 2, zoom, game.biome ?? "kronmark");
+  if (showGrid) {
+    ctx.strokeStyle = t === "water" ? "rgba(148, 198, 224, 0.2)" : "rgba(255, 236, 198, 0.16)";
+    ctx.lineWidth = 1;
+    groundClip(ctx, px, py, tw(), th());
+    ctx.stroke();
+  }
+  if (showGrid) {
+    ctx.strokeStyle = "rgba(4, 2, 6, 0.22)";
+    diamond(ctx, px, py + 1);
+    ctx.stroke();
   }
 }
 
@@ -1025,23 +793,6 @@ function smoothPos(key: string, tx: number, ty: number, dt: number): LerpPos {
   return cur;
 }
 
-const AMBIENT_COUNT = 22;
-const ambX = new Float32Array(AMBIENT_COUNT);
-const ambY = new Float32Array(AMBIENT_COUNT);
-const ambVx = new Float32Array(AMBIENT_COUNT);
-const ambVy = new Float32Array(AMBIENT_COUNT);
-const ambSize = new Float32Array(AMBIENT_COUNT);
-const ambKind = new Uint8Array(AMBIENT_COUNT);
-for (let i = 0; i < AMBIENT_COUNT; i++) {
-  ambX[i] = ((i * 73 + 17) % 100) / 100;
-  ambY[i] = ((i * 41 + 31) % 100) / 100;
-  ambVx[i] = 0.006 + (i % 5) * 0.0025;
-  ambVy[i] = -0.008 - (i % 4) * 0.003;
-  ambSize[i] = 1.2 + (i % 3) * 0.85;
-  ambKind[i] = i % 3;
-}
-
-
 function drawHeroLookOverlay(ctx: CanvasRenderingContext2D, look: HeroLook, cx: number, foot: number, bh: number, face: number, moving: boolean) {
   ctx.save();
   ctx.globalAlpha = 0.9;
@@ -1095,52 +846,46 @@ function drawContinuousRoadPass(
     return { x: p.x, y: p.y - lift + th() * 0.5 };
   };
 
-  type Seg = { ax: number; ay: number; bx: number; by: number; mx: number; my: number; bridge: boolean; trail?: boolean };
-  const segs: Seg[] = [];
-
+  // Strassen als eine glatte Linie: Kurven laufen durch die Feldkanten-Mitten, die Feldmitte ist nur Kontrollpunkt.
+  const roads: number[][] = [];
+  const trails: number[][] = [];
+  const rails: number[][] = [];
+  const near = (x: number, y: number) => {
+    const out: { x: number; y: number }[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((dx === 0 && dy === 0) || !isRoadNode(x + dx, y + dy)) continue;
+        // Diagonale nur, wenn keine gerade Verbindung denselben Weg nimmt.
+        if (dx !== 0 && dy !== 0 && (isRoadNode(x + dx, y) || isRoadNode(x, y + dy))) continue;
+        out.push(bend(x + dx, y + dy));
+      }
+    }
+    return out;
+  };
+  const bend = (x: number, y: number) => {
+    const c = centerOf(x, y);
+    const n = townMap.has(y * W + x) ? 0 : hash(x * 3 + 1, y * 5 + 2);
+    return n ? { x: c.x + ((n % 19) - 9) * zoom * 1.3, y: c.y + (((n >>> 5) % 11) - 5) * zoom } : c;
+  };
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
       if (!isRoadNode(x, y)) continue;
-      const a = centerOf(x, y);
-      // Connect to E (x+1,y) and S (x,y+1) so each edge is drawn once
-      const dirs: [number, number][] = [[1, 0], [0, 1], [1, 1], [1, -1]];
-      for (const [dx, dy] of dirs) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (!isRoadNode(nx, ny)) continue;
-        // Skip diagonal if cardinal neighbors already bridge it
-        if (dx !== 0 && dy !== 0 && (isRoadNode(x + dx, y) || isRoadNode(x, y + dy))) continue;
-        const b = centerOf(nx, ny);
-        const wobble = ((hash(x * 3 + nx, y * 5 + ny) % 11) - 5) * zoom * 1.15;
-        const perpX = -(b.y - a.y);
-        const perpY = b.x - a.x;
-        const plen = Math.hypot(perpX, perpY) || 1;
-        const mx = (a.x + b.x) * 0.5 + (perpX / plen) * wobble;
-        const my = (a.y + b.y) * 0.5 + (perpY / plen) * wobble;
-        const nearWater =
-          (x > 0 && terrainAt(game, x - 1, y) === "water") ||
-          (x + 1 < W && terrainAt(game, x + 1, y) === "water") ||
-          (y > 0 && terrainAt(game, x, y - 1) === "water") ||
-          (y + 1 < H && terrainAt(game, x, y + 1) === "water");
-        segs.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y, mx, my, bridge: nearWater });
+      const a = bend(x, y);
+      const ends = near(x, y).map((b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }));
+      if (ends.length === 2) roads.push([ends[0].x, ends[0].y, a.x, a.y, ends[1].x, ends[1].y]);
+      else for (const e of ends) roads.push([a.x, a.y, (a.x + e.x) / 2, (a.y + e.y) / 2, e.x, e.y]);
+      let wet = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && terrainAt(game, x + dx, y + dy) === "water") wet++;
       }
-      // Subtle worn dirt footpath from town to nearby mines (within 3 tiles)
+      if (wet > 1 && ends.length === 2) rails.push(roads[roads.length - 1]);
+      // Ausgetretener Pfad von der Stadt zu nahen Minen
       if (townMap.has(y * W + x)) {
         for (let my = Math.max(0, y - 3); my <= Math.min(H - 1, y + 3); my++) {
           for (let mx = Math.max(0, x - 3); mx <= Math.min(W - 1, x + 3); mx++) {
-            if (!explored(game, mx, my)) continue;
-            if (!mineMap.has(my * W + mx)) continue;
+            if (!explored(game, mx, my) || !mineMap.has(my * W + mx)) continue;
             const b = centerOf(mx, my);
-            segs.push({
-              ax: a.x,
-              ay: a.y + th() * 0.12,
-              bx: b.x,
-              by: b.y,
-              mx: (a.x + b.x) * 0.5 + 8 * zoom,
-              my: (a.y + b.y) * 0.5 + 4 * zoom,
-              bridge: false,
-              trail: true,
-            });
+            trails.push([a.x, a.y + th() * 0.12, (a.x + b.x) * 0.5 + 8 * zoom, (a.y + b.y) * 0.5 + 4 * zoom, b.x, b.y]);
           }
         }
       }
@@ -1150,82 +895,31 @@ function drawContinuousRoadPass(
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-
-  const cobbleImg = sheet("/game/pbr/ruined_cobble.webp");
-  const cobblePat = cobbleImg ? patternFor(ctx, cobbleImg) : null;
-
-  // Layer 1: Wide soft mossy-earth verge blending into meadow
-  for (const s of segs) {
-    ctx.strokeStyle = s.trail ? "rgba(86, 68, 40, 0.24)" : "rgba(74, 58, 34, 0.44)";
-    ctx.lineWidth = th() * (s.trail ? 0.3 : 0.76);
+  // Alle Stuecke in einem Zug: halbtransparente Lagen ueberlappen sich nicht zu dunklen Flecken.
+  const run = (segs: number[][], color: string | CanvasPattern, width: number, dx = 0, dy = 0) => {
+    if (segs.length === 0) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = th() * width;
     ctx.beginPath();
-    ctx.moveTo(s.ax, s.ay);
-    ctx.quadraticCurveTo(s.mx, s.my, s.bx, s.by);
-    ctx.stroke();
-  }
-  // Layer 2: Warm packed dirt shoulder
-  for (const s of segs) {
-    ctx.strokeStyle = s.trail ? "rgba(142, 114, 72, 0.42)" : "rgba(148, 120, 78, 0.82)";
-    ctx.lineWidth = th() * (s.trail ? 0.16 : 0.52);
-    ctx.beginPath();
-    ctx.moveTo(s.ax, s.ay);
-    ctx.quadraticCurveTo(s.mx, s.my, s.bx, s.by);
-    ctx.stroke();
-  }
-  // Layer 3: Textured cobblestone paving (world-locked cobble pattern + warm sunlit stones)
-  for (const s of segs) {
-    if (s.trail) continue;
-    ctx.strokeStyle = cobblePat ?? "rgba(176, 154, 116, 0.88)";
-    ctx.lineWidth = th() * 0.38;
-    ctx.beginPath();
-    ctx.moveTo(s.ax, s.ay);
-    ctx.quadraticCurveTo(s.mx, s.my, s.bx, s.by);
-    ctx.stroke();
-
-    // Warm sunlit wash over cobblestone so it harmonizes with golden-hour meadow
-    ctx.strokeStyle = "rgba(196, 168, 118, 0.34)";
-    ctx.lineWidth = th() * 0.34;
-    ctx.beginPath();
-    ctx.moveTo(s.ax, s.ay);
-    ctx.quadraticCurveTo(s.mx, s.my, s.bx, s.by);
-    ctx.stroke();
-
-    // Hand-placed irregular cobblestone highlights along the path
-    const steps = 6;
-    for (let k = 1; k < steps; k++) {
-      const u = k / steps;
-      const inv = 1 - u;
-      const sx = inv * inv * s.ax + 2 * inv * u * s.mx + u * u * s.bx;
-      const sy = inv * inv * s.ay + 2 * inv * u * s.my + u * u * s.by;
-      const j = ((k * 37) % 7) - 3;
-      ctx.fillStyle = k % 2 === 0 ? "rgba(218, 198, 156, 0.45)" : "rgba(72, 58, 40, 0.34)";
-      ctx.beginPath();
-      ctx.ellipse(sx + j * zoom * 1.4, sy + (j % 3) * zoom, 3.6 * zoom, 2.1 * zoom, 0.25, 0, Math.PI * 2);
-      ctx.fill();
+    for (const q of segs) {
+      ctx.moveTo(q[0] + dx, q[1] + dy);
+      ctx.quadraticCurveTo(q[2] + dx, q[3] + dy, q[4] + dx, q[5] + dy);
     }
-
-    // Arched stone bridge parapets where road borders water
-    if (s.bridge) {
-      const dx = s.bx - s.ax;
-      const dy = s.by - s.ay;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = (-dy / len) * th() * 0.24;
-      const ny = (dx / len) * th() * 0.24;
-      ctx.strokeStyle = "#5c5346";
-      ctx.lineWidth = 3.2 * zoom;
-      ctx.beginPath();
-      ctx.moveTo(s.ax + nx, s.ay + ny);
-      ctx.quadraticCurveTo(s.mx + nx, s.my + ny - 3 * zoom, s.bx + nx, s.by + ny);
-      ctx.moveTo(s.ax - nx, s.ay - ny);
-      ctx.quadraticCurveTo(s.mx - nx, s.my - ny - 3 * zoom, s.bx - nx, s.by - ny);
-      ctx.stroke();
-      ctx.strokeStyle = "#c8bca4";
-      ctx.lineWidth = 1.4 * zoom;
-      ctx.beginPath();
-      ctx.moveTo(s.ax + nx, s.ay + ny - 1);
-      ctx.quadraticCurveTo(s.mx + nx, s.my + ny - 4 * zoom, s.bx + nx, s.by + ny - 1);
-      ctx.stroke();
-    }
+    ctx.stroke();
+  };
+  run(trails, "rgba(86, 68, 40, 0.24)", 0.3);
+  run(trails, "rgba(142, 114, 72, 0.42)", 0.16);
+  for (let k = 0; k < 4; k++) run(roads, "rgba(52, 40, 24, 0.17)", 0.92 - k * 0.1);
+  run(roads, "rgb(112, 92, 62)", 0.5);
+  run(roads, "rgb(150, 126, 88)", 0.44, 0, -th() * 0.015);
+  const cobble = sheet("/game/pbr/ruined_cobble.webp");
+  const stones = cobble && tilePattern(ctx, cobble, zoom * 0.2, cam.x, cam.y);
+  if (stones) run(roads, stones, 0.38);
+  run(roads, "rgba(206, 176, 122, 0.24)", 0.36);
+  run(roads, "rgba(236, 212, 164, 0.16)", 0.14, 0, -th() * 0.03);
+  for (const side of [-1, 1]) {
+    run(rails, "#4c4438", 0.09, 0, side * th() * 0.23);
+    run(rails, "#c2b69c", 0.035, 0, side * th() * 0.23 - 2 * zoom);
   }
 
   // Cobblestone courtyard apron in front of every explored castle gatehouse
@@ -1441,6 +1135,10 @@ function drawSeamlessFogPass(
   }
 
   if (fogBuildOnly) {
+    // Fertige Maske aufheben: composeFogFrame() mischt daraus jedes Bild den bewegten Nebel.
+    fogBoostCtx?.setTransform(1, 0, 0, 1, 0, 0);
+    fogBoostCtx?.clearRect(0, 0, mw, mh);
+    fogBoostCtx?.drawImage(fogTint, 0, 0);
     fogOverlayReady = true;
     return;
   }
@@ -1479,6 +1177,37 @@ function prepareFogOverlay(
   }
 }
 
+const BIOME_FOG: Record<MapBiome, string> = { kronmark: "124, 136, 150", frostmark: "176, 200, 224", aschewueste: "164, 122, 84", blutmoor: "138, 74, 78" };
+
+/**
+ * Nebel und Wolkenschatten eines Bilds in Maskenaufloesung mischen: ziehende helle und dunkle Baenke im Nebel,
+ * dahinter Wolkenschatten ueber dem freien Land. Auf den Schirm kommt weiterhin nur eine einzige Ebene.
+ */
+function composeFogFrame(biome: MapBiome, time: number) {
+  const tc = fogTintCtx;
+  if (!tc || !fogTint || !fogBoost) return;
+  const t = prefersReducedMotion() ? 0 : time;
+  const wx = staticCamX * FOG_SCALE;
+  const wy = staticCamY * FOG_SCALE;
+  tc.setTransform(1, 0, 0, 1, 0, 0);
+  tc.globalAlpha = 1;
+  tc.globalCompositeOperation = "copy";
+  tc.drawImage(fogBoost, 0, 0);
+  const layer = (op: GlobalCompositeOperation, rgb: string, alpha: number, k: number, dx: number, dy: number) => {
+    const p = tilePattern(tc, noiseTile(rgb), k * zoom, wx + dx, wy + dy);
+    if (!p) return;
+    tc.globalCompositeOperation = op;
+    tc.globalAlpha = alpha;
+    tc.fillStyle = p;
+    tc.fillRect(0, 0, fogTint!.width, fogTint!.height);
+  };
+  layer("source-atop", BIOME_FOG[biome], 0.3, 1.1, t * 0.0035, t * 0.0012);
+  layer("source-atop", "14, 16, 18", 0.6, 0.7, -t * 0.0026, t * 0.0018);
+  layer("destination-over", "10, 12, 26", 0.2, 1.75, t * 0.004 * zoom, t * 0.0017 * zoom);
+  tc.globalAlpha = 1;
+  tc.globalCompositeOperation = "source-over";
+}
+
 function drawFogOverlay(
   ctx: CanvasRenderingContext2D,
   viewW: number,
@@ -1486,8 +1215,11 @@ function drawFogOverlay(
   ox: number,
   oy: number,
   dpr: number,
+  biome: MapBiome = "kronmark",
+  time = 0,
 ) {
   if (!fogOverlayReady || !fogTint) return;
+  composeFogFrame(biome, time);
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = true;
@@ -1500,61 +1232,6 @@ function drawFogOverlay(
   // Mit dem falschen Vorzeichen lief der unerkundete Nebel beim Schwenken doppelt so schnell gegen die
   // Welt und legte sich ueber bereits erkundeten Boden (schwarzer Boden unter Burg/Held/Baeumen).
   ctx.drawImage(fogTint, -STATIC_PAD + ox, -STATIC_PAD + oy, viewW + STATIC_PAD * 2, viewH + STATIC_PAD * 2);
-  ctx.restore();
-}
-
-// Soft painterly rolling mist along the unexplored frontier (eliminates any straight diamond edge)
-function drawFrontierMistPass(
-  ctx: CanvasRenderingContext2D,
-  game: Game,
-  cam: { x: number; y: number },
-  viewW: number,
-  viewH: number,
-  minX: number,
-  maxX: number,
-  minY: number,
-  maxY: number,
-  time: number,
-) {
-  const W = game.w;
-  const H = game.h;
-  const drift = Math.sin(time / 4800) * 14 * zoom;
-  ctx.save();
-  for (let y = minY; y <= maxY; y++) {
-    for (let x = minX; x <= maxX; x++) {
-      if (explored(game, x, y)) continue;
-      // Check if near an explored tile
-      let nearExp = false;
-      for (let dy = -2; dy <= 2 && !nearExp; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx >= 0 && ny >= 0 && nx < W && ny < H && explored(game, nx, ny)) {
-            nearExp = true;
-            break;
-          }
-        }
-      }
-      if (!nearExp) continue;
-      const p = iso(x, y, cam);
-      const lift = 10 * zoom;
-      const cx = p.x + ((hash(x, y) % 17) - 8) * zoom + drift * ((hash(x, y) % 3) - 1) * 0.35;
-      const cy = p.y - lift + th() * 0.5 + ((hash(y, x) % 13) - 6) * zoom;
-      const mistPad = worldLayer === "static" ? STATIC_PAD : 0;
-      if (cx < -220 - mistPad || cy < -180 - mistPad || cx > viewW + 220 + mistPad || cy > viewH + 180 + mistPad) continue;
-      if (staticBand && (cy < staticBand.y0 - 220 || cy > staticBand.y1 + 220)) continue;
-      const rx = tw() * (1.25 + (hash(x + 3, y) % 5) * 0.14);
-      const ry = th() * (1.35 + (hash(x, y + 7) % 4) * 0.16);
-      const mg = ctx.createRadialGradient(cx, cy, rx * 0.05, cx, cy, rx);
-      mg.addColorStop(0, "rgba(32, 38, 26, 0.34)");
-      mg.addColorStop(0.48, "rgba(58, 62, 48, 0.18)");
-      mg.addColorStop(1, "rgba(20, 24, 18, 0)");
-      ctx.fillStyle = mg;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
   ctx.restore();
 }
 
@@ -1572,26 +1249,19 @@ function renderWorldLayers(
 ) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = currentGfxQuality === "perf" ? "medium" : "high";
-  gcamX = cam.x;
-  gcamY = cam.y;
   const bgPad = worldLayer === "static" ? STATIC_PAD : 0;
   if (worldLayer !== "dynamic") {
-    ctx.clearRect(-bgPad, -bgPad, viewW + bgPad * 2, viewH + bgPad * 2);
-    // M4A: Vollbild-Landschaft statt schwarzem Nichts — Umland in Basis-Terrain, zum Rand hin im Nebel abgedunkelt
-    fillPattern(ctx, baseImg(game.biome), -bgPad, -bgPad, viewW + bgPad * 2, viewH + bgPad * 2, "#2c4226");
-    ctx.fillStyle = game.biome === "aschewueste" ? "rgba(60, 34, 12, 0.22)" : game.biome === "frostmark" ? "rgba(150, 190, 225, 0.22)" : "rgba(8, 12, 8, 0.16)";
-    ctx.fillRect(-bgPad, -bgPad, viewW + bgPad * 2, viewH + bgPad * 2);
+    drawGround(ctx, game, cam, viewW, viewH, bgPad);
   }
 
   const W = game.w;
   const H = game.h;
-  const pathIndexMap = new Map<string, number>();
-  for (let pi = 0; pi < path.length; pi++) pathIndexMap.set(`${path[pi].x},${path[pi].y}`, pi);
-  const scroll = Math.floor(time / 80);
   const dt = lastLerpTime > 0 ? Math.min(0.08, Math.max(0.004, (time - lastLerpTime) / 1000)) : 0.016;
   lastLerpTime = time;
 
-  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap, clearing } = getEntityIndex(game);
+  const entities = getEntityIndex(game);
+  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap } = entities;
+  const still = prefersReducedMotion();
 
   const cullPad = worldLayer === "static" ? STATIC_PAD : 0;
   const cTL = fromIso(-180 - cullPad, -260 - cullPad, cam);
@@ -1646,17 +1316,8 @@ function renderWorldLayers(
         if (staticBand && (p.y < staticBand.y0 - 280 || p.y > staticBand.y1 + 80)) continue;
 
         if (pass === 0) {
-          if (t !== "water") drawWalls(ctx, game, x, y, base.x, base.y, lift, t);
-          drawTop(ctx, game, x, y, p.x, p.y, t, scroll);
-          if (t === "water" && zoom >= 0.45 && hash(x, y) % 3 === 0) {
-            const glint = 0.16 + 0.16 * Math.sin(time / 520 + x * 1.3 + y * 0.9);
-            ctx.fillStyle = currentWeekEvent(game).id === "bloodmoon"
-              ? `rgba(220, 68, 72, ${glint.toFixed(2)})`
-              : `rgba(224, 242, 252, ${glint.toFixed(2)})`;
-            const gx = p.x + Math.sin(time / 900 + x) * 4;
-            const gy = p.y + th() * 0.48 + ((hash(x, y) % 5) - 2);
-            ctx.fillRect(gx - 5, gy, 10, 1.4);
-          }
+          if (staticBand && (p.y < staticBand.y0 - 80 * zoom || p.y > staticBand.y1 + 20 * zoom)) continue;
+          drawTop(ctx, game, x, y, p.x, p.y, t);
           continue;
         }
         if (t === "water") continue;
@@ -1670,31 +1331,6 @@ function renderWorldLayers(
             ctx.lineWidth = 1;
             ctx.stroke();
           }
-        }
-        const pathIdx = pathIndexMap.get(key);
-        if (pathIdx !== undefined) {
-          const idx = pathIdx;
-          const isLast = idx === path.length - 1;
-          const inToday = reach.has(key);
-          const pulse = 0.72 + 0.28 * Math.sin(time / 180 - idx * 0.55);
-          const cx = p.x;
-          const cy = p.y + th() / 2;
-          if (isLast) {
-            ctx.strokeStyle = inToday ? `rgba(120, 238, 156, ${pulse.toFixed(2)})` : "rgba(186, 196, 210, 0.85)";
-            ctx.lineWidth = 2.4;
-            ctx.beginPath();
-            ctx.ellipse(cx, cy, 10, 5.5, 0, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          ctx.fillStyle = inToday
-            ? `rgba(130, 238, 158, ${pulse.toFixed(2)})`
-            : `rgba(176, 186, 200, ${(0.75 * pulse).toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(cx, cy, (isLast ? 4.8 : 3.5) + pulse * 1.1, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = "rgba(12, 16, 12, 0.85)";
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
         }
         if (hover && hover.x === x && hover.y === y) {
           const hp = 0.65 + 0.35 * Math.sin(time / 220);
@@ -1715,57 +1351,21 @@ function renderWorldLayers(
 
         const cx = p.x;
         const foot = p.y + th() / 2 + 2;
-        if (t === "forest") {
-          if (!clearing[y * W + x]) {
-            const h1 = hash(x, y);
-            const h2 = hash(x + 7, y + 3);
-            const backTree = sheet(h2 % 2 === 0 ? "/game/pine-painterly.webp" : "/game/oak-painterly.webp");
-            if (backTree) {
-              const sc2 = 1.65 + (h2 % 5) * 0.12;
-              blit(ctx, backTree, cx + ((h2 % 11) - 5) * zoom * 2.4, foot - th() * 0.24, th() * sc2, {
-                flipX: h2 % 2 === 0 ? 1 : -1,
-              });
-            }
-            const mainTree = sheet(h1 % 3 === 0 ? "/game/pine-painterly.webp" : "/game/oak-painterly.webp");
-            if (mainTree) {
-              const sc1 = 2.05 + (h1 % 4) * 0.14;
-              blit(ctx, mainTree, cx + ((h1 % 9) - 4) * zoom * 1.6, foot + ((h1 >> 3) % 5) - 2, th() * sc1, {
-                flipX: (h1 >> 2) % 2 === 0 ? 1 : -1,
-              });
-            }
-          }
-        } else if ((t === "grass" || t === "sand") && zoom >= 0.6) {
-          const n = hash(x, y);
-          const hasObj = clearing[y * W + x] === 1 || townMap.has(y * W + x) || mineMap.has(y * W + x) || siteMap.has(y * W + x) || eventSiteMap.has(y * W + x);
-          if (!hasObj) {
-            let nearForest = false;
-            let nearRock = false;
-            let nearRoadOrTown = false;
-            for (let dy = -1; dy <= 1; dy++) {
-              for (let dx = -1; dx <= 1; dx++) {
-                const nx = x + dx;
-                const ny = y + dy;
-                if (nx < 0 || ny < 0 || nx >= game.w || ny >= game.h) continue;
-                const nt = terrainAt(game, nx, ny);
-                if (nt === "road" || townMap.has(ny * W + nx)) nearRoadOrTown = true;
-                if (nt === "forest") nearForest = true;
-                if (nt === "mountain") nearRock = true;
-              }
-            }
-            // Sparse organic edge trees — zero repetitive neon bushes!
-            if (!nearRoadOrTown && !(nearRock && n % 3 === 0) && nearForest && n % 5 === 0) {
-              const edgeTree = sheet(n % 2 === 0 ? "/game/pine-painterly.webp" : "/game/oak-painterly.webp");
-              if (edgeTree) {
-                blit(ctx, edgeTree, cx + ((n % 9) - 4) * zoom * 2.2, foot, th() * 1.42, {
-                  flipX: n % 2 === 0 ? 1 : -1,
-                });
-              }
-            }
-          }
-        }
-        if (t === "mountain") {
+        const look = BIOME_LOOK[game.biome ?? "kronmark"];
+        if (t !== "mountain") {
+          eachTree(game, entities, x, y, t, cx, foot, (img, tx, ty, h, flipX, n) => {
+            const see = treeVeil(tx, ty, h, cam);
+            if (see < 1) ctx.globalAlpha = see;
+            const pine = n % 2 === 0 ? 1 : 0;
+            blit(ctx, tinted(img, look.trees[((n >>> 4) + pine) % look.trees.length]), tx, ty, h, { flipX, noShadow: true, sway: still ? 0 : windSway(x, y, time) * flipX });
+            if (see < 1) ctx.globalAlpha = 1;
+          });
+        } else {
           const peak = sheet("/game/peak.png");
-          if (peak) blit(ctx, peak, cx, foot, th() * 1.7);
+          if (peak) {
+            const s = peakShape(game, x, y);
+            blit(ctx, tinted(peak, look.rock, 0.7), cx + s.dx, foot, s.h, { flipX: s.flip, noShadow: true });
+          }
         }
         const tileKey = y * W + x;
         const scar = scarMap.get(tileKey);
@@ -1909,8 +1509,9 @@ function renderWorldLayers(
           const beastBreath = Math.sin(time / 520 + hash(x, y) % 7) * 0.014;
           if (beastImg) {
             blit(ctx, beastImg, cx, foot, beastH, {
-              flipX: (x + y) % 2 === 0 ? 1 : -1,
+              flipX: beastFacing(game, x, y),
               breath: beastBreath,
+              sway: still ? 0 : beastSway(game, x, y, time),
             });
           } else {
             preloadAllSpriteSheets();
@@ -2226,6 +1827,7 @@ function renderWorldLayers(
       drawContinuousRoadPass(ctx, game, cam, minX, maxX, minY, maxY, townMap, mineMap);
     }
   }
+  if (worldLayer === "static") drawCastShadows(ctx, game, cam, minX, maxX, minY, maxY);
   // Nebel nur einmal auf den fertigen Cache legen (nicht pro Streifen), sonst entstehen Band-Nähte.
   if (worldLayer === "all") {
     drawSeamlessFogPass(ctx, game, cam, viewW, viewH, minX, maxX, minY, maxY);
@@ -2259,46 +1861,6 @@ function renderWorldLayers(
     ctx.lineTo(rx + viewW * 0.22 + 95, viewH);
     ctx.lineTo(rx + viewW * 0.22 - 95, viewH);
     ctx.closePath();
-    ctx.fill();
-  }
-  // Ambient Dark-Fantasy x Cyberpunk x Steampunk drifting embers & cyan rune sparks (<=22 budget)
-  for (let i = 0; i < AMBIENT_COUNT; i++) {
-    const px = ((ambX[i] + (time / 1000) * ambVx[i]) % 1 + 1) % 1 * viewW;
-    const py = ((ambY[i] + (time / 1000) * ambVy[i]) % 1 + 1) % 1 * viewH;
-    const pulse = 0.25 + 0.45 * Math.abs(Math.sin(time / 700 + i * 1.3));
-    const kind = ambKind[i];
-    ctx.fillStyle =
-      kind === 0
-        ? `rgba(251, 191, 36, ${(pulse * 0.7).toFixed(2)})`
-        : kind === 1
-          ? `rgba(56, 189, 248, ${(pulse * 0.65).toFixed(2)})`
-          : isBloodMoon
-            ? `rgba(244, 63, 94, ${(pulse * 0.75).toFixed(2)})`
-            : `rgba(203, 180, 152, ${(pulse * 0.45).toFixed(2)})`;
-    ctx.beginPath();
-    ctx.arc(px, py, ambSize[i], 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Low-lying atmospheric mist wisps
-  for (let m = 0; m < 4; m++) {
-    const speedDiv = season === "ashstorm" ? 36 : 65;
-    const mx = ((time / speedDiv + m * 310) % (viewW + 420)) - 210;
-    const my = viewH * (0.74 + (m % 2) * 0.12);
-    const mg = ctx.createRadialGradient(mx, my, 12, mx, my, 190);
-    mg.addColorStop(
-      0,
-      isBloodMoon
-        ? "rgba(96, 16, 22, 0.095)"
-        : season === "bloodfrost"
-          ? "rgba(168, 208, 238, 0.075)"
-          : season === "ashstorm"
-            ? "rgba(88, 76, 72, 0.11)"
-            : "rgba(182, 174, 196, 0.055)",
-    );
-    mg.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = mg;
-    ctx.beginPath();
-    ctx.ellipse(mx, my, 210, 62, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -2485,119 +2047,8 @@ function renderWorldLayers(
     ctx.restore();
   }
 
-    // Wave 4 (Dead Space × Cyberpunk × Destiny): Pre-baked Zero-GC point-light halos + cold industrial vignette
-type WorldGlowTone = "amber" | "cyan" | "psy";
-const WORLD_GLOW_CACHE: Partial<Record<WorldGlowTone, HTMLCanvasElement>> = {};
-function getWorldGlowSprite(tone: WorldGlowTone): HTMLCanvasElement | null {
-  if (typeof document === "undefined") return null;
-  let c = WORLD_GLOW_CACHE[tone];
-  if (c) return c;
-  c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const gctx = c.getContext("2d");
-  if (!gctx) return null;
-  const pal: Record<WorldGlowTone, [string, string]> = {
-    amber: ["rgba(255, 198, 112, 0.72)", "rgba(234, 118, 36, 0.24)"],
-    cyan: ["rgba(148, 240, 255, 0.72)", "rgba(38, 184, 240, 0.24)"],
-    psy: ["rgba(224, 170, 255, 0.75)", "rgba(168, 85, 247, 0.26)"],
-  };
-  const [inner, mid] = pal[tone];
-  const gr = gctx.createRadialGradient(32, 32, 2, 32, 32, 32);
-  gr.addColorStop(0, inner);
-  gr.addColorStop(0.45, mid);
-  gr.addColorStop(1, "rgba(0, 0, 0, 0)");
-  gctx.fillStyle = gr;
-  gctx.fillRect(0, 0, 64, 64);
-  WORLD_GLOW_CACHE[tone] = c;
-  return c;
-}
-let cachedVigW = 0;
-let cachedVigH = 0;
-let cachedVigBiome = "";
-let cachedVigCanvas: HTMLCanvasElement | null = null;
-const BIOME_ATMO: Record<MapBiome, [string, string]> = {
-  kronmark: ["rgba(10, 8, 6, 0)", "rgba(12, 8, 6, 0.30)"],
-  frostmark: ["rgba(170, 210, 240, 0.05)", "rgba(8, 20, 38, 0.46)"],
-  aschewueste: ["rgba(230, 150, 60, 0.04)", "rgba(46, 20, 6, 0.42)"],
-  blutmoor: ["rgba(90, 10, 24, 0.04)", "rgba(28, 2, 10, 0.52)"],
-};
-function getColdIndustrialVignette(w: number, h: number, biome: MapBiome = "kronmark"): HTMLCanvasElement | null {
-  if (typeof document === "undefined" || w <= 0 || h <= 0) return null;
-  if (cachedVigCanvas && cachedVigW === w && cachedVigH === h && cachedVigBiome === biome) return cachedVigCanvas;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const vctx = c.getContext("2d");
-  if (!vctx) return null;
-  const vig = vctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.30, w * 0.5, h * 0.5, Math.max(w, h) * 0.74);
-  vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-  vig.addColorStop(0.72, "rgba(8, 15, 24, 0.18)");
-  vig.addColorStop(1, "rgba(4, 9, 16, 0.26)");
-  vctx.fillStyle = vig;
-  vctx.fillRect(0, 0, w, h);
-  const atmo = BIOME_ATMO[biome] ?? BIOME_ATMO.kronmark;
-  const ag = vctx.createRadialGradient(w * 0.5, h * 0.46, Math.min(w, h) * 0.22, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-  ag.addColorStop(0, atmo[0]);
-  ag.addColorStop(1, atmo[1]);
-  vctx.fillStyle = ag;
-  vctx.fillRect(0, 0, w, h);
-  cachedVigW = w;
-  cachedVigH = h;
-  cachedVigBiome = biome;
-  cachedVigCanvas = c;
-  return c;
-}
   if (currentGfxQuality !== "perf") {
-    ctx.save();
-    const shaftAlpha = currentGfxQuality === "ultra" ? 0.055 : 0.032;
-    const gShaft = ctx.createLinearGradient(0, 0, viewW * 0.65, viewH * 0.85);
-    gShaft.addColorStop(0, `rgba(212, 162, 76, ${shaftAlpha})`);
-    gShaft.addColorStop(0.55, `rgba(56, 189, 248, ${shaftAlpha * 0.55})`);
-    gShaft.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = gShaft;
-    ctx.beginPath();
-    ctx.moveTo(viewW * 0.04, 0);
-    ctx.lineTo(viewW * 0.28, 0);
-    ctx.lineTo(viewW * 0.62, viewH);
-    ctx.lineTo(viewW * 0.34, viewH);
-    ctx.closePath();
-    ctx.fill();
-    if (currentGfxQuality === "ultra") {
-      ctx.beginPath();
-      ctx.moveTo(viewW * 0.56, 0);
-      ctx.lineTo(viewW * 0.72, 0);
-      ctx.lineTo(viewW * 0.96, viewH);
-      ctx.lineTo(viewW * 0.78, viewH);
-      ctx.closePath();
-      ctx.fill();
-    }
-    const count = currentGfxQuality === "ultra" ? 36 : 16;
     const sec = time * 0.001;
-    // Drifting diagonal cloud shadows across viewport (14 px/s, zero-allocation)
-    const cloudCount = currentGfxQuality === "ultra" ? 3 : 2;
-    ctx.fillStyle = currentGfxQuality === "ultra" ? "rgba(5, 4, 10, 0.14)" : "rgba(5, 4, 10, 0.10)";
-    const spanW = viewW + 460;
-    const spanH = viewH + 260;
-    for (let c = 0; c < cloudCount; c++) {
-      const cxCloud = (((sec * 14 + c * 390) % spanW) + spanW) % spanW - 230;
-      const cyCloud = (((sec * 5.5 + c * 230) % spanH) + spanH) % spanH - 130;
-      ctx.beginPath();
-      ctx.ellipse(cxCloud, cyCloud, 210 + c * 36, 72 + c * 14, -0.26, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (let i = 0; i < count; i++) {
-      const p = WORLD_EMBER_POOL[i];
-      const px = (((p.u + sec * p.speedX) % 1) + 1) % 1 * viewW;
-      const py = (((p.v + sec * p.speedY) % 1) + 1) % 1 * viewH;
-      const pulse = 0.35 + 0.45 * Math.sin(sec * 1.9 + p.phase);
-      ctx.fillStyle = p.cyan
-        ? `rgba(56, 189, 248, ${pulse * 0.55})`
-        : `rgba(230, 188, 104, ${pulse * 0.55})`;
-      ctx.beginPath();
-      ctx.arc(px, py, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
     // Wave 4: Zero-GC point-light halos (castles, shrines, rifts, heroes) in lighter blend
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -2642,24 +2093,175 @@ function getColdIndustrialVignette(w: number, h: number, biome: MapBiome = "kron
         ctx.drawImage(pi === 0 ? amberGlow : cyanGlow, hp.x - 36, hp.y - 14 - 36, 72, 72);
       }
     }
-    // Volumetric cold industrial fog bands (Dead Space atmosphere, zero allocation)
-    ctx.globalAlpha = currentGfxQuality === "ultra" ? 0.065 : 0.04;
-    ctx.fillStyle = "#8ec5e8";
-    const fogSpan = viewW + 520;
-    for (let f = 0; f < 3; f++) {
-      const fx = (((sec * (9 + f * 3) + f * 410) % fogSpan) + fogSpan) % fogSpan - 260;
-      const fy = viewH * (0.24 + f * 0.28) + Math.sin(sec * 0.4 + f) * 18;
-      ctx.beginPath();
-      ctx.ellipse(fx, fy, 260 + f * 44, 54 + f * 12, -0.08, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-    // Cached cold industrial vignette (0 per-frame gradient allocations)
-    const vigCanvas = getColdIndustrialVignette(viewW, viewH, game.biome ?? "kronmark");
-    if (vigCanvas) ctx.drawImage(vigCanvas, 0, 0);
     ctx.restore();
   }
+  drawBirds(ctx, viewW, viewH, time);
+  drawMapFx(ctx, time, viewW, viewH, zoom, getHeroDisplayPos()?.moving ?? false, (x, y) => {
+    const p = iso(x, y, cam);
+    return { x: p.x, y: p.y - liftOf(terrainAt(game, x, y)) + th() / 2 };
+  });
+}
 
+// Vorgezeichnete Lichthoefe fuer Burgen, Schreine, Risse und Helden
+type WorldGlowTone = "amber" | "cyan" | "psy";
+const WORLD_GLOW_CACHE: Partial<Record<WorldGlowTone, HTMLCanvasElement>> = {};
+function getWorldGlowSprite(tone: WorldGlowTone): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  let c = WORLD_GLOW_CACHE[tone];
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const gctx = c.getContext("2d");
+  if (!gctx) return null;
+  const pal: Record<WorldGlowTone, [string, string]> = {
+    amber: ["rgba(255, 198, 112, 0.72)", "rgba(234, 118, 36, 0.24)"],
+    cyan: ["rgba(148, 240, 255, 0.72)", "rgba(38, 184, 240, 0.24)"],
+    psy: ["rgba(224, 170, 255, 0.75)", "rgba(168, 85, 247, 0.26)"],
+  };
+  const [inner, mid] = pal[tone];
+  const gr = gctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, inner);
+  gr.addColorStop(0.45, mid);
+  gr.addColorStop(1, "rgba(0, 0, 0, 0)");
+  gctx.fillStyle = gr;
+  gctx.fillRect(0, 0, 64, 64);
+  WORLD_GLOW_CACHE[tone] = c;
+  return c;
+}
+/** Vogelschwarm zieht etwa alle 40 Sekunden ueber die Karte. */
+function drawBirds(ctx: CanvasRenderingContext2D, viewW: number, viewH: number, time: number) {
+  const lap = (time / 40000) % 1;
+  if (lap > 0.45 || prefersReducedMotion()) return;
+  const run = Math.floor(time / 40000);
+  const bx = -160 + (lap / 0.45) * (viewW + 420);
+  const by = viewH * (0.2 + (run % 4) * 0.14) - lap * 160;
+  ctx.save();
+  ctx.lineCap = "round";
+  for (let i = 0; i < 7; i++) {
+    const row = Math.ceil(i / 2);
+    const x = bx - row * 24 + Math.sin(time / 900 + i) * 4;
+    const y = by + (i % 2 ? row : -row) * 11 + Math.sin(time / 700 + i * 2) * 3;
+    const flap = Math.sin(time / 95 + i * 1.3) * 4.5;
+    for (const [oy, color] of [[90, "rgba(8, 8, 12, 0.16)"], [0, "rgba(24, 22, 26, 0.85)"]] as const) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(x - 7, y + oy - flap);
+      ctx.quadraticCurveTo(x - 2.5, y + oy - 1.5, x, y + oy);
+      ctx.quadraticCurveTo(x + 2.5, y + oy - 1.5, x + 7, y + oy - flap);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** Bewegtes Wasser zwischen Boden-Cache und Nebel: Unerkundetes bleibt verdeckt. */
+function drawGroundMotion(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, viewW: number, viewH: number, time: number) {
+  const regions = mapRegions(game);
+  if (!regions) return;
+  const t = prefersReducedMotion() ? 0 : time;
+  const x0 = -cam.x / zoom;
+  const y0 = -cam.y / zoom;
+  const x1 = x0 + viewW / zoom;
+  const y1 = y0 + viewH / zoom;
+  const shores = regions.water.loops.filter((l) => l.x1 > x0 && l.x0 < x1 && l.y1 > y0 && l.y0 < y1);
+  if (shores.length > 0) {
+    inWorldUnits(ctx, cam, () => {
+      // Brandung: zwei Schaumlinien laufen gegenlaeufig am Ufer entlang und atmen.
+      ctx.clip(regions.water.path, "evenodd");
+      ctx.translate(0, 11);
+      ctx.lineCap = "round";
+      for (let i = 0; i < 2; i++) {
+        const beat = 0.5 + 0.5 * Math.sin(t / 1100 + i * Math.PI);
+        ctx.strokeStyle = `rgba(232, 244, 240, ${(0.1 + beat * 0.2).toFixed(2)})`;
+        ctx.lineWidth = 1 + beat * 1.5 + i * 2;
+        ctx.setLineDash(i ? [46, 27, 9, 31] : [14, 13, 58, 22]);
+        ctx.lineDashOffset = (i ? 1 : -1) * t * 0.007;
+        for (const l of shores) ctx.stroke(l.path);
+      }
+    });
+    const crest = crestSprite();
+    const a = fromIso(0, 0, cam);
+    const b = fromIso(viewW, 0, cam);
+    const c = fromIso(0, viewH, cam);
+    const d = fromIso(viewW, viewH, cam);
+    for (let y = Math.max(0, b.y - 1); y <= Math.min(game.h - 1, c.y + 1); y++) {
+      for (let x = Math.max(0, a.x - 1); x <= Math.min(game.w - 1, d.x + 1); x++) {
+        if (terrainAt(game, x, y) !== "water" || !explored(game, x, y)) continue;
+        const p = iso(x, y, cam);
+        if (p.x < -60 || p.x > viewW + 60 || p.y < -60 || p.y > viewH + 20) continue;
+        for (let i = 0; i < 2; i++) {
+          const n = hash(x + i * 31, y + i * 17);
+          const cyc = (t / (3600 + (n % 5) * 500) + (n % 97) / 97) % 1;
+          ctx.globalAlpha = Math.sin(cyc * Math.PI) * 0.42;
+          const s = zoom * (0.5 + (n % 4) * 0.13);
+          ctx.drawImage(crest, p.x + ((n % 37) - 18) * zoom + (cyc - 0.5) * 22 * zoom - 36 * s, p.y + th() * (0.32 + ((n >>> 6) % 9) * 0.05) - 8 * s, 72 * s, 16 * s);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** Marschweg als fliessendes Band: Gold fuer heute, Stahlblau fuer spaetere Tage, Spitze am Ziel. */
+function drawPathRibbon(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, reach: Set<string>, path: PathNode[], time: number) {
+  if (path.length === 0) return;
+  const hero = game.players[game.turn].hero;
+  const pts = [hero, ...path].map((n) => {
+    const p = iso(n.x, n.y, cam);
+    return { x: p.x, y: p.y - liftOf(terrainAt(game, n.x, n.y)) + th() / 2, today: n === hero || reach.has(`${n.x},${n.y}`) };
+  });
+  const last = pts.length - 1;
+  let split = 0;
+  while (split < last && pts[split + 1].today) split++;
+  const trace = (from: number, to: number) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[from].x, pts[from].y);
+    for (let i = from + 1; i < to; i++) ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+    ctx.lineTo(pts[to].x, pts[to].y);
+  };
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const [from, to, color] of [[split, last, "168, 188, 214"], [0, split, "248, 208, 112"]] as const) {
+    if (to <= from) continue;
+    trace(from, to);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(14, 10, 8, 0.5)";
+    ctx.lineWidth = 9 * zoom;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(${color}, 0.3)`;
+    ctx.lineWidth = 5.5 * zoom;
+    ctx.stroke();
+    ctx.strokeStyle = `rgb(${color})`;
+    ctx.lineWidth = 3.2 * zoom;
+    ctx.setLineDash([9 * zoom, 10 * zoom]);
+    ctx.lineDashOffset = prefersReducedMotion() ? 0 : -time * 0.028 * zoom;
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  const end = pts[last];
+  const color = end.today ? "248, 208, 112" : "168, 188, 214";
+  const beat = 0.5 + 0.5 * Math.sin(time / 260);
+  ctx.strokeStyle = `rgba(${color}, ${(0.85 - beat * 0.35).toFixed(2)})`;
+  ctx.lineWidth = 2.4 * zoom;
+  ctx.beginPath();
+  ctx.ellipse(end.x, end.y, (17 + beat * 5) * zoom, (8.5 + beat * 2.5) * zoom, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = `rgb(${color})`;
+  ctx.strokeStyle = "rgba(14, 10, 8, 0.8)";
+  ctx.lineWidth = 1.6 * zoom;
+  const tip = end.y - (4 + beat * 4) * zoom;
+  ctx.beginPath();
+  ctx.moveTo(end.x, tip);
+  ctx.lineTo(end.x + 7 * zoom, tip - 13 * zoom);
+  ctx.lineTo(end.x, tip - 9.5 * zoom);
+  ctx.lineTo(end.x - 7 * zoom, tip - 13 * zoom);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
 }
 
 export function stackLabel(unitId: keyof typeof UNITS, count: number) {
@@ -2725,13 +2327,14 @@ function paintStaticBand(
 ) {
   const top = -STATIC_PAD;
   const height = viewH + STATIC_PAD * 2;
-  const y0 = top + (height * band) / bands;
-  const y1 = top + (height * (band + 1)) / bands;
+  // Streifen auf ganze Geraetepixel legen, sonst bleibt an jeder Kante eine dunkle Haarlinie.
+  const snap = (v: number) => Math.round(v * dpr) / dpr;
+  const y0 = snap(top + (height * band) / bands);
+  const y1 = snap(top + (height * (band + 1)) / bands);
   target.setTransform(dpr, 0, 0, dpr, STATIC_PAD * dpr, STATIC_PAD * dpr);
   target.save();
   target.beginPath();
-  const seam = 1.25 / Math.max(0.5, dpr);
-  target.rect(-STATIC_PAD, y0 - seam, viewW + STATIC_PAD * 2, y1 - y0 + seam * 2);
+  target.rect(-STATIC_PAD, y0, viewW + STATIC_PAD * 2, y1 - y0);
   target.clip();
   worldLayer = "static";
   staticBand = bands > 1 ? { y0, y1 } : null;
@@ -2922,7 +2525,13 @@ export function renderWorld(
     Math.round(viewH * dpr),
   );
   ctx.restore();
-  drawFogOverlay(ctx, viewW, viewH, ox, oy, dpr);
+  drawGroundMotion(ctx, game, cam, viewW, viewH, time);
+  drawFogOverlay(ctx, viewW, viewH, ox, oy, dpr, game.biome, time);
+  drawPathRibbon(ctx, game, cam, reach, path, time);
+  trackMapFx(game, time, prefersReducedMotion());
+  const veil = getHeroDisplayPos() ?? game.players[game.turn].hero;
+  veilX = (veil.x - veil.y) * (tw() / 2);
+  veilY = (veil.x + veil.y) * (th() / 2) + th() / 2 - 10 * zoom;
   worldLayer = "dynamic";
   try {
     renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);

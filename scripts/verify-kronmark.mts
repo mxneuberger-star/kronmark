@@ -1,3 +1,4 @@
+import { mapFxActive, trackMapFx } from "../src/game/mapFx";
 import { fromIso, getViewZoom, setViewZoom } from "../src/game/draw";
 import { zoomCameraAt } from "../src/game/cameraPan";
 import { gameOwnsKey, nextFocusIndex, resolveInputContext } from "../src/game/inputContext";
@@ -13474,7 +13475,11 @@ function makeCombatFixture(
     owSrc.includes('window.addEventListener("pointermove", onEdgeMove') &&
     owSrc.includes('document.documentElement.addEventListener("pointerleave", onEdgeLeave)');
   const noLabels = !drawSrc.includes("yieldBadge(") && !drawSrc.includes("nameplate(") && !drawSrc.includes("deferredLabels");
-  const continuousGround = drawSrc.includes("createPattern(g ? c : img, \"repeat\")") && !drawSrc.includes("grass2.png") && !drawSrc.includes("if (reach.has(key)) {\n          ctx.fillStyle");
+  // Boden: einmal pro Ausschnitt durchgehend gemalt, kein Fuellen je Feld; nicht nahtlose Texturen gespiegelt gekachelt.
+  const continuousGround =
+    (drawSrc.match(/drawGround\(ctx, game, cam, viewW, viewH, bgPad\);/g) ?? []).length === 1 &&
+    drawSrc.includes('mirrored(sheet("/game/water.png"))') &&
+    !/fillPattern|paintBase|paintTerrainWash/.test(drawSrc) && !drawSrc.includes("grass2.png") && !drawSrc.includes("if (reach.has(key)) {\n          ctx.fillStyle");
   check(
     "M4A.1 edgeScroll & largeText Optionen vorhanden, in kronmark-ui gespeichert & per Standard zurueckgesetzt; 0 backdrop-filter: blur in src/",
     blurHits.length === 0 && persisted && sections,
@@ -16389,6 +16394,23 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   });
   setViewZoom(before);
   check("Mausrad-Zoom hält den Kartenpunkt unter dem Zeiger fest", fixed);
+}
+
+// Karteneffekte: entstehen nur aus einem echten Wechsel des Spielstands, nicht beim Laden und nicht bei reduzierter Bewegung.
+{
+  const a = startGame(newGame(3, "off", 84, "kronmark", { gameMode: "solo" }));
+  const h = a.players[0].hero;
+  a.chests = [{ ...a.chests[0], x: h.x + 1, y: h.y }];
+  const looted = { ...a, chests: [] };
+  trackMapFx({ ...a, seed: a.seed + 1 }, 0, false);
+  trackMapFx(a, 0, false);
+  const onLoad = mapFxActive();
+  trackMapFx(looted, 10, false);
+  const onLoot = mapFxActive();
+  trackMapFx(a, 20, true);
+  trackMapFx(looted, 30, true);
+  const onReduced = mapFxActive();
+  check("Karteneffekte: Truhe löst aus, Laden und reduzierte Bewegung nicht", !onLoad && onLoot && !onReduced, JSON.stringify({ onLoad, onLoot, onReduced }));
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

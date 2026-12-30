@@ -26,6 +26,7 @@ import {
   clickRippleProgress,
   type TileIntent,
 } from "@/game/tileIntent";
+import { mapFxActive } from "@/game/mapFx";
 import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
 
 /** GB-70: Nebelfeld unter dem Zeiger (pickTile überspringt unerkundete Felder). */
@@ -67,8 +68,8 @@ function drawMouseFeedback(
     const c = tileCenter(hover.x, hover.y, cam, g);
     const zoom = getViewZoom();
     // Dunkler Unterring für Kontrast auf hellem Gelände
-    ctx.lineWidth = 5 * zoom;
-    ctx.strokeStyle = `rgba(${8},${6},${8},${0.72})`;
+    ctx.lineWidth = 3.4 * zoom;
+    ctx.strokeStyle = `rgba(${8},${6},${8},${0.6})`;
     ctx.beginPath();
     ctx.ellipse(c.x, c.y, c.rx * 0.8, c.ry * 0.8, 0, 0, Math.PI * 2);
     ctx.stroke();
@@ -76,7 +77,7 @@ function drawMouseFeedback(
     ctx.fill();
     ctx.shadowColor = col.glow;
     ctx.shadowBlur = 14 * zoom;
-    ctx.lineWidth = (intent === "blocked" ? 2.2 : 3) * zoom;
+    ctx.lineWidth = (intent === "blocked" ? 1.8 : 1.9) * zoom;
     ctx.strokeStyle = col.stroke;
     if (intent === "blocked") ctx.setLineDash([7 * zoom, 5 * zoom]);
     ctx.beginPath();
@@ -530,7 +531,7 @@ const Overworld3D = memo(function Overworld3D({
       if (rippleNow !== null && rippleNow.startedAt < 0) rippleNow.startedAt = now;
       const rippleActive = rippleNow !== null && clickRippleProgress(rippleNow.startedAt, now) !== null;
       if (rippleNow !== null && !rippleActive) rippleRef.current = null;
-      if (camMoved || stateChanged || hoverChanged || feedbackChanged || rippleActive || targetCamRef.current || heroWalkActive || keys.size > 0 || pointerDown) busyUntil = now + 900;
+      if (camMoved || stateChanged || hoverChanged || feedbackChanged || rippleActive || targetCamRef.current || heroWalkActive || mapFxActive() || keys.size > 0 || pointerDown) busyUntil = now + 900;
       lastCamX = camRef.current.x;
       lastCamY = camRef.current.y;
       lastStateSeen = stateRef.current;
