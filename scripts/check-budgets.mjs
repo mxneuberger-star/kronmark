@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Budget-Check (Befehl D Punkt 4 + Three.js 3D Lazy-Chunk): prüft messbare Build-/Asset-Grenzen aus budgets.json.
+// Gemessen wird dist-pages, also die Fassung, die auf GitHub Pages gespielt wird (Entscheidung 2026-12-30 in decisions.md).
 // Deterministisch: sortierte Dateilisten, keine Zufalls-/Zeitquellen. Exit 1 bei Überschreitung.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -28,13 +29,14 @@ function check(label, value, limit) {
   console.log((ok ? "PASS " : "FAIL ") + label + ": " + value + " <= " + limit + " (" + pct + "% des Limits)");
 }
 
-const assetsDir = join(root, ".vercel/output/static/assets");
+const assetsDir = join(root, "dist-pages/assets");
 if (!existsSync(assetsDir)) {
-  console.error("FAIL: .vercel/output/static/assets fehlt — zuerst npm run build ausführen.");
+  console.error("FAIL: dist-pages/assets fehlt — zuerst npx vite build --config vite.pages.config.ts ausführen.");
   process.exit(1);
 }
 const assetFiles = walk(assetsDir).filter((f) => /\.(js|css)$/.test(f));
-const isLazy3dChunk = (f) => /(three|CombatScene3D|WorldScene3D|combatScene3d)/i.test(basename(f));
+// Im Pages-Build steckt Three.js im Paket TitleStage3D, im alten Vorlagen-Build in einem eigenen three-Paket.
+const isLazy3dChunk = (f) => /(three|TitleStage3D|CombatScene3D|WorldScene3D|combatScene3d)/i.test(basename(f));
 
 let raw = 0;
 let gz = 0;

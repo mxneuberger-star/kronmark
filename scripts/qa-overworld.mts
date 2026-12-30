@@ -68,7 +68,10 @@ const hoverText = async (p: Page) => {
   return (await el.count()) ? ((await el.first().textContent()) ?? "") : "";
 };
 
-for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+// KM_VIEWPORT=1920 oder 1366 prüft nur eine Größe (das Gate startet beide parallel). Ohne Angabe laufen beide.
+const viewports = [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].filter((v) => !process.env.KM_VIEWPORT || String(v.width) === process.env.KM_VIEWPORT);
+if (!viewports.length) throw new Error(`KM_VIEWPORT unbekannt: ${process.env.KM_VIEWPORT}`);
+for (const viewport of viewports) {
   const tag = `${viewport.width}x${viewport.height}`;
   const errors: string[] = [];
   const open = async (g: Game) => {
