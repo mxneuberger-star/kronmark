@@ -10,6 +10,7 @@ Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.
 ## 1. Lage (kurz)
 - `git fetch origin`, vom aktuellen `origin/main` starten, `npm ci`.
 - `npm run -s wissen -- lage`. Offene Pull Requests der Tagesrunde und Antworten von Max ansehen.
+- **Max’ Spielkritik zuerst:** Offene Zeilen mit „Max“ in `team/befunde.md` (ausführlich im Projektgedächtnis, `/spielkritik-max.md`) sind Thema der Runde, in dieser Reihenfolge und vor eigenen Ideen. Zu ist ein Punkt erst, wenn Max ihn nach dem Livestellen nicht mehr bemängelt. Der nächste beginnt erst, wenn der vorige live ist.
 - **Rückstau:** Sind schon zwei Pull Requests der Tagesrunde offen, keinen dritten beginnen. Dann nur offene Anmerkungen von Max darin bearbeiten, spielen, Befunde festhalten.
 - Kommt eine laufende Arbeit eines anderen Zweigs derselben Datei in die Quere, anderen Punkt wählen.
 - `npm run -s gate`. Ist main rot, ist das der erste Punkt des Tages.
@@ -49,7 +50,7 @@ Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.
 - Höchstens zwei Versuche je Punkt, dann herausnehmen und Grund notieren. Lieber ein fertiger Punkt als drei halbe.
 
 ## 6. Abschließen
-- `team/befunde.md`, `STATE.md`, `CHANGELOG.md`, bei Bedarf Lernlog und Playbook. Funk-Datei des Tages mit `UEBERGABE` und `RETRO`. Sonntags K5-Vergleich aus `TEAM.md`.
+- `team/befunde.md`, `STATE.md`, `CHANGELOG.md`, bei Bedarf Lernlog und Playbook. Funk-Datei des Tages mit `UEBERGABE` und `RETRO`. Dann der Verbesserungskreislauf K5 aus `TEAM.md`: täglich kurz, sonntags mit Zahlen, Ergebnis in `team/verbesserungen.md`.
 - Fortschrittsseite für Max (Artefakt `1e71d351-230a-4055-93dc-2440639a151f`): nur `fortschritt/fortschritt.json` ändern, dann mit `publish_files` als `fortschritt.json` aktualisieren, `index.html` nie. `stand` immer (Berliner Zeit); `s: "fertig"` nur, wenn auf main und geprüft, mit `beleg`; `messwerte` aus `artifacts/gate/ergebnis.json` und Messlauf; `erkenntnisse` neueste zuerst, höchstens 6. Meilensteine nur ergänzen, nie löschen. Keine geschätzten Prozente, keine Fachkürzel.
 - Ein Pull Request, Titel beginnt mit `Tagesrunde <Datum>:`. Text: was der Spieler jetzt sieht, Vorher- und Nachher-Bild, geprüft mit Zahlen, nicht geprüft, Vorschläge. 
 - **Live stellen** (dauerhafte Freigabe von Max, 2026-12-30): nur wenn GitHub grün ist, `auditor` APPROVE für genau diesen Stand gesagt hat (danach nur noch reines Nachziehen von main oder ein Sammelzweig nach den Regeln in `TEAM.md`, mit grünem GitHub) und jeder Punkt vom meldenden Tester nachgespielt ist. Dann führt `integrator` zusammen und veröffentlicht einmal mit `node scripts/publish-pages.mjs`. Danach `origin/gh-pages` gegen den geprüften Build vergleichen und diesen Stand im Browser starten; die Live-Adresse prüft GitHub selbst („Live-Seite startet“), Ergebnis mit `gh api` abfragen und erst danach Max Bescheid geben. Bei einem Fehler auf main zurücknehmen und erneut veröffentlichen. Fehlt ein Beleg, bleibt der Pull Request offen. Schreibt Max „Stopp“ oder Ähnliches, endet diese Freigabe sofort, bis er sie neu erteilt.
