@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
 import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -258,6 +258,48 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const camp = await p.getByTestId("campaign-modal").innerText();
     check(`${tag} Kampagne erklärt Spieltag und Kalender`, /Spieltag 9.*Woche 2, Tag 2/.test(camp), camp.slice(0, 200));
     await shot(p, "texte-Kampagne");
+    await p.close();
+  }
+
+  if (run("10")) {
+    // Karawane: Der Knopf nennt den Preis samt Ruf bei der Hanse, bezahlt wird genau dieser, danach steigt der Ruf.
+    const g = baseGame();
+    g.players[0].resources.gold = 5000;
+    g.players[0].hero.bag = [];
+    g.merchants = [{ id: "qa-hanse", name: "Wagen", x: g.players[0].hero.x, y: g.players[0].hero.y, stock: ["sword", "shield"], discountPct: 10 }];
+    g.activeMerchantId = "qa-hanse";
+    recordFactionMemory(g, "guild", "trade_pact", 20);
+    const price = merchantGearPrice(g, g.merchants[0], "sword");
+    const p = await open(g, "guild-standing");
+    const win = p.locator('[role="dialog"]').last();
+    await win.waitFor();
+    const text = await win.innerText();
+    await shot(p, "karawane");
+    await win.getByRole("button", { name: `Kaufen (${price} G)` }).first().click();
+    const after = await read(p);
+    check(`${tag} Karawane: Ruf bei der Hanse senkt den angezeigten und bezahlten Preis`,
+      /10 % Rabatt/i.test(text) && text.includes("Ausrüstung ist dadurch 10 % günstiger") && text.includes("Gewogen (+30)") && after.players[0].resources.gold === 5000 - price && (await win.innerText()).includes("(+34)"), text.slice(0, 400));
+    await p.close();
+  }
+
+  if (run("11")) {
+    // Schmiede: Der Verkaufsknopf nennt den Betrag, den die Engine zahlt, auch bei Zweitstück und verschmolzener Stufe.
+    const g = baseGame();
+    const town = g.towns.find((t) => t.owner === 0)!;
+    Object.assign(g.players[0].hero, { x: town.x, y: town.y, worn: {}, bag: ["sword", "sword"], gearUpgrades: { sword: 3 }, gearTiers: { sword: 2 } });
+    g.mode = "town";
+    g.focusTown = town.id;
+    const p = await open(g, "stronghold-3d-root");
+    const paid: string[] = [];
+    await p.getByRole("button", { name: "Schmiede" }).first().click();
+    for (let i = 0; i < 2; i++) {
+      const before = (await read(p)).players[0].resources.gold;
+      const label = Number((await p.getByTestId("sell-sword").innerText()).replace(/\D/g, ""));
+      if (!i) await shot(p, "schmiede");
+      await p.getByTestId("sell-sword").click();
+      paid.push(`${label}=${(await read(p)).players[0].resources.gold - before}`);
+    }
+    check(`${tag} Schmiede: Verkaufsknopf nennt den bezahlten Betrag, Zweitstück und Ausbau`, paid.every((x) => x.split("=")[0] === x.split("=")[1]) && paid[0] !== paid[1], paid.join(" "));
     await p.close();
   }
 

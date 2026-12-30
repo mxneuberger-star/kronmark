@@ -237,6 +237,7 @@ import {
   getWorldTicker,
   getFactionMemory,
   getFactionTradeBonusPct,
+  merchantGearPrice,
   buildExpeditionChronicleEntry,
   decodeShareSeed,
   evaluateRouteSafety,
@@ -509,6 +510,12 @@ function outlookAt(state: Game, x: number, y: number) {
   return known.get(key) ?? null;
 }
 
+const discountDe = (pct: number) => (pct > 0 ? `${pct} % Rabatt` : "voller Preis");
+function guildPriceDe(state: Game) {
+  const pct = getFactionTradeBonusPct(state, "guild");
+  return pct ? `, durch deinen Ruf ${Math.abs(pct)} % ${pct > 0 ? "günstiger" : "teurer"}` : "";
+}
+
 function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1) {
   const terrain = tileName(state.terrain[hover.y * state.w + hover.x]);
   const hero = state.players[turn].hero;
@@ -540,7 +547,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
     return `${terrain} ${hover.x},${hover.y} · ${town.name}${guard} · ${march}`;
   }
   const merch = state.merchants?.find((m) => m.x === hover.x && m.y === hover.y);
-  if (merch) return `${terrain} ${hover.x},${hover.y} · ${merch.name} (-${merch.discountPct}%) · ${march}`;
+  if (merch) return `${terrain} ${hover.x},${hover.y} · ${merch.name} (${discountDe(merch.discountPct)}${guildPriceDe(state)}) · ${march}`;
   const evSite = state.eventSites?.find((ev) => !ev.visited && ev.x === hover.x && ev.y === hover.y);
   if (evSite) return `${terrain} ${hover.x},${hover.y} · ${MAP_EVENTS[evSite.eventId]?.title ?? "Weg-Ereignis"} · ${march}`;
   const site = state.sites.find((s) => s.x === hover.x && s.y === hover.y && !s.used);
@@ -3125,6 +3132,8 @@ export function Kronmark() {
         {state.activeMerchantId && (() => {
           const merch = state.merchants?.find((m) => m.id === state.activeMerchantId);
           if (!merch) return null;
+          const guild = getFactionMemory(state).guild;
+          const guildPct = getFactionTradeBonusPct(state, "guild");
           return (
             <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
               <div className="frame max-h-full w-full max-w-xl overflow-auto p-5">
@@ -3136,7 +3145,7 @@ export function Kronmark() {
                       className="size-16 shrink-0 rounded-xs border border-gold/60 bg-ink/80 object-contain p-1 shadow-[0_0_16px_rgba(251,191,36,0.28)]"
                     />
                     <div>
-                      <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · -{merch.discountPct}% Rabatt</p>
+                      <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · {discountDe(merch.discountPct)}</p>
                       <h2 className="mt-1 font-display text-2xl text-parchment">{merch.name}</h2>
                     </div>
                   </div>
@@ -3147,13 +3156,17 @@ export function Kronmark() {
                 <p className="mt-2 text-xs text-muted">
                   Dein Gold: <strong className="text-gold">{player.resources.gold}</strong> · Holz: {player.resources.wood} · Erz: {player.resources.ore}
                 </p>
+                <p className="mt-1 text-xs text-muted" data-testid="guild-standing">
+                  Ruf bei der Hanse: <strong className="text-parchment">{DIPLOMACY_STANCE_LABELS_DE[guild.stance].name} ({guild.attitude > 0 ? "+" : ""}{guild.attitude})</strong>
+                  {state.solo && !state.coop ? "" : ", er gilt für beide Spieler"}. {guildPct ? `Ausrüstung ist dadurch ${Math.abs(guildPct)} % ${guildPct > 0 ? "günstiger" : "teurer"}.` : `Ab +${DIPLOMACY_STANCE_LABELS_DE.favorable.min} wird Ausrüstung 10 % günstiger.`} Jeder Handel hebt ihn um {MEMORY_REASON_SPEC.caravan_trade.delta}. Tauschpakete kosten immer gleich viel.
+                </p>
                 <div className="mt-3 grid gap-2">
                   {merch.stock.length === 0 ? (
                     <p className="text-xs text-muted">Alle Ausrüstungsstücke dieser Karawane wurden erworben.</p>
                   ) : (
                     merch.stock.map((artId) => {
                       const art = ARTS[artId];
-                      const price = Math.max(100, Math.round(GEAR_PRICES[artId] * (1 - merch.discountPct / 100)));
+                      const price = merchantGearPrice(state, merch, artId);
                       return (
                         <div key={`cm-${artId}`} className="flex items-center justify-between gap-2 border border-gold-dim/45 bg-ink/55 p-2.5">
                           <div className="flex items-center gap-2.5">

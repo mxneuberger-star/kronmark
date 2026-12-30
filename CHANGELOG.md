@@ -4,6 +4,9 @@
 - **Szenen:** Bergleute, ein Späher, die Hanse, die Siegelwächter und Calder melden sich alle zwei bis vier Tage. Der Knopf nennt die Folgen, spätere Szenen greifen frühere Entscheidungen und die Kampagnenwahl auf (`src/game/story.ts`).
 - **Funkruf aus Münster:** Ab Tag 12 spielt man Kommandant Max im Dom-Bunker. Würfelproben zeigen ihre Aussicht vorher und den Wurf danach; jeder der vier Ausgänge wirkt in der Mark. Die Szene lag seit Dezember fertig und unerreichbar in `src/game/rpg/`.
 - **Nachwort:** Das Schlussbild erzählt die eigenen Entscheidungen, auch nach einer Niederlage.
+## 2026-12-30 — Ruf bei der Hanse verändert den Handel
+- **Verknüpfung:** Das Fenster „Diplomatie-Gedächtnis“ versprach „Handel +10 %“, ohne dass sich irgendwo ein Preis änderte. Jetzt wirkt der Ruf bei der Hanse auf die Ausrüstung der Karawanen: gewogen 10 % günstiger, misstrauisch 10 % und feindselig 20 % teurer. Jeder Handel hebt den Ruf um 4, Tauschpakete kosten weiter dasselbe. Hohe Steuern schaden dem Ruf höchstens einmal am Tag.
+- **Fehler:** Ein zweites, frisch gekauftes Stück ließ sich zum Wert des ausgebauten verkaufen und brachte so Gold aus dem Nichts. Die Knöpfe der Schmiede nennen jetzt genau die Beträge, die abgezogen und gutgeschrieben werden.
 ## 2026-12-30 — Ziel sichtbar, Rückfragen im Spielstil
 - **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, „Auf der Karte zeigen“ markiert das Feld samt Weg (P-23). Der Schritt nennt nur, was jetzt möglich ist, etwa den Bau vor den Truppen (P-20); hält Calder deine Festung, steht die Rückeroberung zuerst. Auch Prolog und Kampagne nennen das Ziel (P-05).
 - **Fenster:** Knöpfe in Kampagne, Reich, Forschung und Kronrat sind mindestens 32 px hoch (P-17).
