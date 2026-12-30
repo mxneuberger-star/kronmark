@@ -41,7 +41,7 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
   if (summary.loot.ore) lootEntries.push(`+${summary.loot.ore} Erz`);
   if (summary.loot.gems) lootEntries.push(`+${summary.loot.gems} Edelsteine`);
   if (summary.loot.crystals) lootEntries.push(`+${summary.loot.crystals} Kristalle`);
-  if (summary.loot.artifactName) lootEntries.push(`Relikt: ${summary.loot.artifactName}`);
+  if (summary.loot.artifactName) lootEntries.push(`Relikt: ${summary.loot.artifactName}${summary.loot.artifactLeft ? " (Beutel voll, liegt auf dem Feld)" : ""}`);
 
   return (
     <div
@@ -117,17 +117,23 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
 
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded border border-gold/30 bg-ink/75 px-3 py-2.5 text-xs">
           <span className="font-semibold text-gold">
-            +{summary.xpGained} EP
+            +{summary.xpGained} Erfahrung
           </span>
           {summary.leveledUp && (
             <span className="rounded border border-amber-400/70 bg-amber-950/60 px-2 py-0.5 font-semibold text-amber-200">
-              ⭐ Stufenaufstieg!
+              Stufenaufstieg!
             </span>
           )}
-          {lootEntries.length > 0 && (
-            <span className="text-parchment/90">· Beute: {lootEntries.join(" · ")}</span>
-          )}
         </div>
+
+        {summary.victor === "player" && (
+          <div data-testid="combat-loot" className="mt-3 rounded border border-gold/30 bg-black/40 px-3 py-2.5 text-xs">
+            <p className="text-[12px] font-semibold uppercase tracking-wider text-gold">Beute</p>
+            <p className={`mt-1.5 ${lootEntries.length ? "text-sm font-semibold text-parchment" : "text-muted"}`}>
+              {lootEntries.join(" · ") || "Diese Gegner trugen nichts bei sich."}
+            </p>
+          </div>
+        )}
 
         <div className="mt-4 flex justify-end">
           <button type="button" className="btn btn-primary" onClick={onDismiss}>

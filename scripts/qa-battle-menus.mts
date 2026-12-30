@@ -1,0 +1,266 @@
+// Browser-Test für Kampfleiste, Siegbericht und Menüs gegen den Pages-Build (dist-pages).
+// Aufruf: npx vite build --config vite.pages.config.ts && npx tsx scripts/qa-battle-menus.mts [Screenshot-Ordner]
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import { chromium, type Page } from "playwright";
+import { CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
+
+const DIST = join(process.cwd(), "dist-pages");
+const SHOTS = process.argv[2] ?? "";
+const ONLY = process.argv[3] ?? ""; // nur einen Punkt prüfen, z. B. "4"
+const run = (n: string) => !ONLY || ONLY === n;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const TYPES: Record<string, string> = {
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".bin": "application/octet-stream", ".glb": "model/gltf-binary",
+};
+const server = createServer((req, res) => {
+  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^\/kronmark\/?/, "/"));
+  const file = join(DIST, rel === "/" ? "pages.html" : rel);
+  if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+});
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+const addr = server.address();
+const base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/kronmark/`;
+
+function baseGame(): Game {
+  const g = startGame(newGame(3, "off", 36, "kronmark", { gameMode: "solo" }));
+  g.monsters = [];
+  g.sites = [];
+  g.seen[0].fill(true);
+  if (g.campaign) g.campaign.pendingAct = null;
+  g.day = 4; // nach dem Prolog von Tag 1
+  return g;
+}
+
+/** Kampf neben dem Helden: Pikenwache am Zug, Gegner noch nicht gezogen. */
+function combatGame(tune: (g: Game) => void = () => {}): Game {
+  const g = baseGame();
+  const h = g.players[0].hero;
+  const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: h.x + dx, y: h.y + dy }))
+    .find((q) => !["water", "mountain"].includes(g.terrain[q.y * g.w + q.x]))!;
+  g.chests = g.chests.filter((c) => c.x !== spot.x || c.y !== spot.y);
+  g.mines = g.mines.filter((m) => m.x !== spot.x || m.y !== spot.y);
+  g.monsters = [{ x: spot.x, y: spot.y, name: "Plünderer-Bande", army: [{ unitId: "bandit", count: 40 }] }] as Game["monsters"];
+  h.army = [{ unitId: "pike", count: 30 }, { unitId: "bow", count: 12 }];
+  h.mp = 20;
+  tune(g);
+  const c = tryMove(g, spot.x, spot.y);
+  if (c.mode !== "combat" || !c.combat) throw new Error("Kampf startet nicht: " + c.note);
+  const units = c.combat.units;
+  c.combat.order = units.map((_, i) => i).sort((a, b) => units[a].side - units[b].side || a - b);
+  c.combat.cursor = 0;
+  return c;
+}
+
+let passed = 0;
+let failed = 0;
+function check(name: string, ok: boolean, detail = "") {
+  if (ok) passed++; else failed++;
+  console.log(`${ok ? "PASS" : "FAIL"}: ${name}${ok ? "" : " " + detail}`);
+}
+
+const executablePath = process.env.KM_CHROME ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const browser = await chromium.launch({ executablePath, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+const read = async (p: Page): Promise<Game> => {
+  await p.waitForTimeout(250);
+  const g = deserializeSave((await p.evaluate(() => localStorage.getItem("kronmark-v2"))) ?? "") as unknown as Game & { game?: Game };
+  return (g?.game ?? g) as Game;
+};
+
+for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+  const tag = `${viewport.width}x${viewport.height}`;
+  const errors: string[] = [];
+  const shot = async (p: Page, name: string) => { if (SHOTS) await p.waitForTimeout(350).then(() => p.screenshot({ path: join(SHOTS, `${name}-${tag}.png`) })); };
+  const open = async (g: Game, ready: string) => {
+    const page = await browser.newPage({ viewport });
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("response", (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+    await page.addInitScript((save) => {
+      if (sessionStorage.getItem("qa")) return;
+      sessionStorage.setItem("qa", "1");
+      localStorage.setItem("kronmark-v2", save);
+      localStorage.setItem("kronmark-intro-seen", "1");
+      localStorage.setItem("kronmark-gfx", "low");
+    }, serializeSave(g));
+    await page.goto(base);
+    await page.getByTestId("kronmark-continue-btn").click();
+    await page.getByTestId(ready).first().waitFor();
+    await page.waitForTimeout(700);
+    const skip = page.getByTestId("act1-prologue-skip");
+    if (await skip.isVisible().catch(() => false)) await skip.click();
+    // Selbst öffnende Fenster (Kampagne) schließen.
+    if (g.mode === "map" && !g.activeCrisisEvent) for (let i = 0; i < 3 && (await page.locator('[role="dialog"]').count()); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); }
+    return page;
+  };
+
+  // 1. Verteidigen: gesperrt mit sichtbarem Grund, mit Schild und Harnisch wirksam.
+  if (run("1")) {
+    const p = await open(combatGame(), "combat-command-bar");
+    const btn = p.getByRole("button", { name: "Verteidigen", exact: true });
+    const before = await read(p);
+    await btn.focus();
+    await p.keyboard.press("Enter");
+    const after = await read(p);
+    const tip = p.getByTestId("combat-order-tip");
+    const text = (await tip.count()) ? await tip.innerText() : "";
+    check(`${tag} Verteidigen ohne Schild: gesperrt, Grund sichtbar, Zug bleibt`,
+      (await btn.getAttribute("aria-disabled")) === "true" && /Schild/.test(text) && after.combat!.cursor === before.combat!.cursor, text);
+    await shot(p, "verteidigen-gesperrt");
+    await p.close();
+    const p2 = await open(combatGame((g) => {
+      g.players[0].hero.worn.shield = "shield";
+      g.players[0].hero.skills = { ...g.players[0].hero.skills, armorer: 1 };
+    }), "combat-command-bar");
+    await p2.getByRole("button", { name: "Verteidigen", exact: true }).click();
+    const done = (await read(p2)).combat!;
+    check(`${tag} Verteidigen mit Schild und Harnisch: Trupp in Schutzstellung, Zug wechselt, Eintrag im Kampflog`,
+      !!done.units[0].guard && done.guardUsed && done.cursor !== 0 && done.log.some((l) => l.includes("Schutzstellung")), JSON.stringify(done.log.slice(0, 2)));
+    await shot(p2, "verteidigen-wirksam");
+    await p2.close();
+  }
+
+  // 2. Schilder benachbarter Trupps mit allen drei Zuständen verdecken sich nicht.
+  if (run("2")) {
+    const g = combatGame((x) => { x.players[0].hero.army = (["pike", "bow", "rider", "wolf"] as const).map((unitId) => ({ unitId, count: 12 })); });
+    [[1, 1], [2, 1], [1, 2], [2, 2]].forEach(([x, y], i) => Object.assign(g.combat!.units[i], { x, y, guard: true, bleeding: 2, burning: 2 }));
+    const p = await open(g, "combat-unit-badge");
+    await p.waitForTimeout(600);
+    const boxes = await p.getByTestId("combat-unit-badge").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: (e as HTMLElement).innerText.replace(/\s+/g, " "), l: r.left, r: r.right, o: r.top, u: r.bottom }; }));
+    const hits = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.l < b.r - 1 && b.l < a.r - 1 && a.o < b.u - 1 && b.o < a.u - 1).map((b) => a.t + " / " + b.t));
+    check(`${tag} Zustandsschilder von vier Nachbartrupps verdecken sich nicht`, boxes.length === 5 && hits.length === 0, JSON.stringify([boxes.length, hits]));
+    await shot(p, "schilder");
+    await p.close();
+  }
+
+  // 3. Die Kampfleiste behält beim Zeigen auf ein Ziel ihre Höhe, auch mit vollem Zauberbuch und drei Objekten.
+  if (run("3")) for (const full of [false, true]) {
+    const g = combatGame((x) => { if (full) { x.players[0].hero.spells = Object.keys(SPELLS) as SpellId[]; x.players[0].hero.army.reverse(); } });
+    g.combat!.props = (["oil_barrel", "rune_pylon", "crumbling_pillar"] as const).map((kind, i) => ({ id: "qa" + i, kind, side: 0, intact: true, x: 3, y: i * 2 })) as typeof g.combat.props;
+    const p = await open(g, "combat-command-bar");
+    const size = async () => {
+      const a = await p.locator('[data-kronmark-3d-stage="combat"]').boundingBox();
+      const b = await p.getByTestId("combat-command-bar").boundingBox();
+      return JSON.stringify([a?.height, b?.height]);
+    };
+    const calm = await size();
+    await p.locator('[data-testid="combat-initiative-strip"] li[data-side="1"]').first().hover();
+    await p.getByTestId("combat-hover-preview").waitFor();
+    const aimed = await size();
+    const bar = (await p.getByTestId("combat-command-bar").boundingBox())!.height;
+    check(`${tag} Kampfleiste bleibt beim Zielen gleich hoch${full ? " (volles Zauberbuch)" : ""}`, calm === aimed && bar <= 80, calm + " / " + aimed);
+    const reach = await p.getByTestId("combat-spellbook-bar").evaluate((el) => (el.firstElementChild as HTMLElement).getBoundingClientRect().left >= el.getBoundingClientRect().left - 1);
+    check(`${tag} Erster Zauber der Leiste ist erreichbar${full ? " (volles Zauberbuch)" : ""}`, reach);
+    await shot(p, full ? "leiste-voll" : "leiste");
+    await p.close();
+  }
+
+  // 4. Siegbericht nennt die Beute, auch wenn es keine gab.
+  if (run("4")) for (const [name, bag, want] of [["Oger", [], /Relikt: \S+/], ["Oger-Horde", ["glass", "glass", "glass", "glass", "glass", "glass"], /Beutel voll/], ["Plünderer-Bande", [], /trugen nichts/]] as const) {
+    const g = combatGame((x) => { x.players[0].hero.bag = [...bag]; x.monsters[0].army[0].count = 8; });
+    g.monsters[0].name = name;
+    g.combat!.enemyName = name;
+    const p = await open(g, "combat-command-bar");
+    await p.getByRole("button", { name: "Schnellkampf" }).click();
+    const loot = p.getByTestId("combat-loot");
+    await loot.waitFor({ timeout: 9000 }).catch(() => {});
+    const text = (await loot.count()) ? await loot.innerText() : "fehlt";
+    check(`${tag} Siegbericht nennt Beute (${name}${bag.length ? ", Beutel voll" : ""})`, want.test(text), text);
+    await shot(p, "beute-" + name);
+    await p.close();
+  }
+
+  // 5. Leere Kasse: Knöpfe sind gesperrt und nennen den genauen Fehlbetrag.
+  if (run("5")) {
+    const g = baseGame();
+    g.players[0].resources = { gold: 100, wood: 1, ore: 0, crystal: 0, gems: 0 };
+    g.players[0].hero.bag = ["glass", "helm"];
+    const p = await open(g, "hud-hero-sheet-btn");
+    const probe = async (name: string, id: string, want: string) => {
+      const b = p.getByTestId(id).first();
+      const text = (await b.count()) ? (await b.innerText()).replace(/\s+/g, " ") : "Knopf fehlt";
+      check(`${tag} ${name}: gesperrt, nennt „${want}“`, text.includes(want) && (await b.isDisabled()), text);
+      await shot(p, "fehlbetrag-" + name);
+    };
+    await p.getByRole("button", { name: "Forschung" }).first().click();
+    await probe("Forschung", "tech-eco_ledger", "Fehlt: 300 Gold, 2 Holz");
+    await p.keyboard.press("Escape");
+    await p.getByRole("button", { name: "Kronrat" }).first().click();
+    await probe("Kronrat", "council-war1", "Fehlt: ");
+    await p.keyboard.press("Escape");
+    await p.getByRole("button", { name: "Reich", exact: true }).first().click();
+    await p.getByRole("button", { name: /errichten/ }).first().click();
+    await probe("Reich", "chain-refinery", "Fehlt: ");
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("e");
+    await p.getByRole("button", { name: /Reliquiar-Schmiede/ }).click();
+    await probe("Reliquiar", "core-" + GNOSIS_CORE_IDS[0], "Fehlt: ");
+    await p.close();
+  }
+
+  // 6. Heldenbogen: Vorschau-Karte und Beschreibungen vollständig sichtbar.
+  if (run("6")) {
+    const g = baseGame();
+    g.players[0].hero.bag = (Object.keys(ARTS) as ArtId[]).sort((a, b) => ARTS[b].blurb.length - ARTS[a].blurb.length).slice(0, 6);
+    const p = await open(g, "hud-hero-sheet-btn");
+    await p.keyboard.press("h");
+    await p.getByTestId("hero-tab-gear").click();
+    await p.getByTestId("bag-item-0").hover();
+    const cut = await p.getByTestId("hero-panel-gear").evaluate((el) => {
+      const right = el.getBoundingClientRect().right + 1;
+      return [...el.querySelectorAll<HTMLElement>("*")].filter((x) => x.getBoundingClientRect().right > right || (getComputedStyle(x).textOverflow === "ellipsis" && x.scrollWidth > x.clientWidth)).map((x) => x.innerText?.slice(0, 40));
+    });
+    check(`${tag} Heldenbogen: nichts abgeschnitten`, cut.length === 0, JSON.stringify(cut.slice(0, 4)));
+    await shot(p, "heldenbogen");
+    await p.close();
+  }
+
+  // 8. Krisen-Schilder behalten ihre Farben.
+  if (run("8")) {
+    const g = baseGame();
+    g.activeCrisisEvent = Object.keys(CRISIS_EVENTS)[0] as Game["activeCrisisEvent"];
+    const p = await open(g, "hud-hero-sheet-btn");
+    const chips = await p.locator(".km-crisis-chip, [class*='km-crisis-chip-']").evaluateAll((els) => els.map((e) => [e.className.split("-").pop(), getComputedStyle(e).color]));
+    const tones = new Map(chips as [string, string][]);
+    check(`${tag} Krisen-Schilder: je Art eine eigene Farbe`, tones.size >= 2 && new Set(tones.values()).size === tones.size, JSON.stringify([...tones]));
+    await shot(p, "krise");
+    await p.close();
+  }
+
+  // 9. Keine Technikwörter in den Fenstern; die Kampagne nennt Spieltag und Kalender der Kopfzeile zugleich.
+  if (run("9")) {
+    const g = baseGame();
+    g.day = 9;
+    if (g.campaign) g.campaign.completedActs = [1];
+    const p = await open(g, "hud-hero-sheet-btn");
+    const bad = /\bT[1-4]\b|\bSlots?\b|Cooldown|9×5|Grid|gedeckelt|additiv|Spread|refinery|cathedral|\bXP\b|Autosave|->|\d ?G\b|G\/T\b/;
+    const tabs: [string, string, string?][] = [["Forschung", "t"], ["Kronrat", "c"], ["Reich", "w"], ["Handel", "w", "Handel & Markt"], ["Kriegskasse", "w", "Kriegskasse"], ["Evolution", "e"], ["Reliquiar", "e", "Reliquiar-Schmiede"], ["Heldenbogen", "h"]];
+    for (const [name, key, tab] of tabs) {
+      await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      if (key === "t") await p.getByRole("button", { name: "Forschung" }).first().click(); else await p.keyboard.press(key);
+      const win = p.locator('[role="dialog"]').last();
+      await win.waitFor();
+      if (tab) await win.getByRole("button", { name: new RegExp(tab) }).first().click();
+      const hit = (await win.innerText()).split("\n").filter((l) => bad.test(l));
+      check(`${tag} ${name}: keine Technikwörter`, hit.length === 0, JSON.stringify(hit.slice(0, 5)));
+      await shot(p, "texte-" + name);
+      await p.keyboard.press("Escape");
+      await p.waitForTimeout(150);
+    }
+    await p.getByRole("button", { name: /Kampagne/ }).first().click();
+    const camp = await p.getByTestId("campaign-modal").innerText();
+    check(`${tag} Kampagne erklärt Spieltag und Kalender`, /Spieltag 9.*Woche 2, Tag 2/.test(camp), camp.slice(0, 200));
+    await shot(p, "texte-Kampagne");
+    await p.close();
+  }
+
+  check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
+}
+await browser.close();
+server.close();
+console.log(`\nBrowser-Summary: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

@@ -245,6 +245,8 @@ export interface CombatSummaryLoot {
   gems?: number;
   crystals?: number;
   artifactName?: string;
+  /** Beutel war voll: Das Relikt liegt als Truhe auf dem Kampffeld. */
+  artifactLeft?: boolean;
 }
 
 export interface CombatSummary {
@@ -1392,6 +1394,12 @@ function nearTown(g: Game, town: Town) {
   return manhattan(h, town) <= 1 && g.turn === town.owner;
 }
 
+/** Sichtbarer Sperrgrund mit genauem Fehlbetrag, null wenn alles bezahlbar ist. */
+export function missingText(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>): string | null {
+  const miss = (Object.keys(cost) as ResKey[]).filter((k) => res[k] < (cost[k] ?? 0));
+  return miss.length ? "Fehlt: " + miss.map((k) => (cost[k] ?? 0) - res[k] + " " + RES_LABEL[k]).join(", ") : null;
+}
+
 export function canPay(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>) {
   for (const k of Object.keys(cost) as ResKey[]) {
     if (res[k] < (cost[k] ?? 0)) return false;
@@ -1652,7 +1660,7 @@ export function checkExplorationMilestones(g: Game, player: 0 | 1): void {
     p.hero.xp += ms.xp;
     tier += 1;
     p.exploredTier = tier;
-    pushLog(g, `Entdecker-Meilenstein (${ms.pct} %): ${ms.title} (+${ms.gold} Gold, +${ms.xp} XP).`);
+    pushLog(g, `Entdecker-Meilenstein (${ms.pct} %): ${ms.title} (+${ms.gold} Gold, +${ms.xp} EP).`);
   }
 }
 
@@ -2912,6 +2920,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     }
     let lootGold = 0;
     let lootArtifactName: string | undefined;
+    let lootArtifactLeft = false;
     const addLootGold = (amt: number, msg: string) => { myP.resources.gold += amt; lootGold += amt; pushLog(g, msg); };
     const claimTown = (clearGarrison: boolean, verb: string) => {
       const town = townAt(g, c.destX, c.destY);
@@ -2928,7 +2937,10 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       g.monsters.splice(c.monsterIndex, 1);
       pushLog(g, `${name} ist geschlagen.`);
       const art = grantTrophy(g, name, c.destX, c.destY);
-      if (art) lootArtifactName = ARTS[art].name;
+      if (art) {
+        lootArtifactName = ARTS[art].name;
+        lootArtifactLeft = g.chests.some((ch) => ch.x === c.destX && ch.y === c.destY && ch.art === art);
+      }
     } else if (c.kind === "siege") {
       claimTown(true, "ist erstürmt");
     } else if (c.kind === "lord") {
@@ -2961,7 +2973,9 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     g.mode = "map";
     checkWinner(g);
     if (g.winner == null) tryLevel(g);
+    const goldBeforeQuest = myP.resources.gold;
     settleQuests(g);
+    lootGold += myP.resources.gold - goldBeforeQuest;
     g.lastCombatSummary = {
       battleId: nextBattleId(g),
       victor: "player",
@@ -2972,7 +2986,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       leveledUp: g.players[me].hero.level > levelBefore,
       loot: {
         ...(lootGold > 0 ? { gold: lootGold } : {}),
-        ...(lootArtifactName ? { artifactName: lootArtifactName } : {}),
+        ...(lootArtifactName ? { artifactName: lootArtifactName, ...(lootArtifactLeft ? { artifactLeft: true } : {}) } : {}),
       },
       ...(summaryGateBreached !== undefined ? { gateBreached: summaryGateBreached } : {}),
       flankingBonus: summaryFlanking,
@@ -5375,20 +5389,20 @@ export interface BracePreviewResult {
 export function brace(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   const h0 = state.players[state.turn].hero;
-  if (h0.worn?.shield !== "shield") return noted(state, "Kein Schild.");
-  if (rank(h0, "armorer") < 1) return noted(state, "Halten braucht Harnisch.");
-  if (state.combat.guardUsed) return noted(state, "Der Wall stand in dieser Schlacht schon.");
+  if (h0.worn?.shield !== "shield") return noted(state, "Verteidigen braucht einen Schild in der Ausrüstung.");
+  if (rank(h0, "armorer") < 1) return noted(state, "Verteidigen braucht die Fähigkeit Harnisch.");
+  if (state.combat.guardUsed) return noted(state, "Verteidigen geht nur einmal je Schlacht.");
   const att0 = activeUnit(state.combat);
   if (!att0 || att0.side !== 0) return noted(state, "Jetzt zieht der Gegner.");
-  if (UNITS[att0.unitId].ranged) return noted(state, "Fernkampf hält nicht die Linie.");
-  if (!state.combat.units.some((u) => u.side === 1 && u.count > 0 && !u.acted)) return noted(state, "Niemand schlägt mehr in dieser Runde.");
+  if (UNITS[att0.unitId].ranged) return noted(state, "Fernkämpfer können sich nicht verteidigen.");
+  if (!state.combat.units.some((u) => u.side === 1 && u.count > 0 && !u.acted)) return noted(state, "In dieser Runde schlägt kein Gegner mehr zu.");
   const g = cloneGame(state);
   const c = g.combat!;
   const att = activeUnit(c)!;
   att.guard = true;
   att.acted = true;
   c.guardUsed = true;
-  pushCombatLog(c, `${UNITS[att.unitId].name} hält.` );
+  pushCombatLog(c, `${UNITS[att.unitId].name} geht in Schutzstellung.`);
   advance(c, g.seed, g);
   return g;
 }
@@ -6261,7 +6275,7 @@ function beginCombat(
   const startLogLine = siegeState
     ? `Belagerung von ${siegeState.fortressName}: Festungsmauer (Spalte ${siegeState.wallCol + 1}) & Torhaus (${siegeState.gateMaxHp} LP).`
     : bossState
-      ? `${bossState.lordName} stellt sich zur 9×5-Boss-Schlacht (Phase I · Aura +${bossState.auraAttackBonus}/+${bossState.auraDefenseBonus}${g.solo && !g.coop ? ` · zähes Ringen: dein Schaden −${Math.round((1 - CALDER_BOSS_SPEC.soloDamageMul[0]) * 100)} %, seiner −${Math.round((1 - CALDER_BOSS_SPEC.soloDamageMul[1]) * 100)} %` : ""}).`
+      ? `${bossState.lordName} stellt sich zur Entscheidungsschlacht (Phase I · Aura +${bossState.auraAttackBonus}/+${bossState.auraDefenseBonus}${g.solo && !g.coop ? ` · zähes Ringen: dein Schaden −${Math.round((1 - CALDER_BOSS_SPEC.soloDamageMul[0]) * 100)} %, seiner −${Math.round((1 - CALDER_BOSS_SPEC.soloDamageMul[1]) * 100)} %` : ""}).`
       : terrainNote
         ? `Das Feld ist offen (${terrainNote}).`
         : "Das Feld ist offen.";
@@ -7792,7 +7806,7 @@ export function forgePreview(state: Game, stat: ForgeEmpowerStat): ForgePreviewR
   const baseStatAfter = baseOf(heroAfter);
   const effectiveStatAfter = effOf(heroAfter);
   const summaryDe =
-    hero.name + ": " + statLabelDe + " " + effectiveStatBefore + " -> " + effectiveStatAfter +
+    hero.name + ": " + statLabelDe + " " + effectiveStatBefore + " → " + effectiveStatAfter +
     " (-" + FORGE_PREVIEW_SPEC.goldCost + " Gold, -" + FORGE_PREVIEW_SPEC.gemsCost + " Edelsteine).";
   return {
     allowed: true,
@@ -8118,7 +8132,7 @@ export function upgradePreview(state: Game, unitId: UnitId): UpgradePreviewResul
       const missStr = (Object.entries(missingResources) as Array<[ResKey, number]>)
         .map(([k, v]) => `${v} ${RES_LABEL[k]}`)
         .join(", ");
-      summaryDe = `${stackCount}× ${unitNameBefore} -> ${unitNameAfter}: Fehlt ${missStr}.`;
+      summaryDe = `${stackCount}× ${unitNameBefore} → ${unitNameAfter}: Fehlt ${missStr}.`;
     }
     return {
       allowed: false,
@@ -8163,7 +8177,7 @@ export function upgradePreview(state: Game, unitId: UnitId): UpgradePreviewResul
   const unlocksBranchChoice = Boolean(UNIT_BRANCHES[unitId]) && !afterStack.branch;
 
   const summaryParts: string[] = [
-    `${stackCount}× ${unitNameBefore} -> ${unitNameAfter}`,
+    `${stackCount}× ${unitNameBefore} → ${unitNameAfter}`,
     `+${attackAfter - baseAttack} Ang, +${defenseAfter - baseDefense} Vert, +${hpAfter - baseHp} LP`,
     `Kampfkraft +${armyPowerDelta}`,
   ];
@@ -8455,8 +8469,8 @@ export function garrisonPreview(
   const sourceStackCountAfter = st.count - moveN;
   const willEmptySourceStack = sourceStackCountAfter <= 0;
   const summaryDe = toGarrison
-    ? `${moveN}× ${label} in Garnison (${heroTotalUnitsBefore} -> ${heroTotalUnitsAfter} Heer, ${garrisonTotalUnitsBefore} -> ${garrisonTotalUnitsAfter} Garnison).`
-    : `${moveN}× ${label} ins Heer (${garrisonTotalUnitsBefore} -> ${garrisonTotalUnitsAfter} Garnison, ${heroTotalUnitsBefore} -> ${heroTotalUnitsAfter} Heer).`;
+    ? `${moveN}× ${label} in Garnison (${heroTotalUnitsBefore} → ${heroTotalUnitsAfter} Heer, ${garrisonTotalUnitsBefore} → ${garrisonTotalUnitsAfter} Garnison).`
+    : `${moveN}× ${label} ins Heer (${garrisonTotalUnitsBefore} → ${garrisonTotalUnitsAfter} Garnison, ${heroTotalUnitsBefore} → ${heroTotalUnitsAfter} Heer).`;
 
   return {
     allowed: true,
@@ -8556,10 +8570,16 @@ export interface RecruitPreviewResult {
   summaryDe: string;
 }
 
-/** Single Source of Truth für Rekrutierungskosten einer Einheit (genutzt von recruit, maxAffordableRecruitCount und recruitPreview). */
+/** Rekrutierungsrabatt der Stadt in Prozent (Edikt Industrie-Schmiede). */
+export function recruitDiscountOf(town: Town | undefined): number {
+  return PROVINCE_EDICTS[town?.economy?.edict ?? "none"]?.recruitDiscountPct ?? 0;
+}
+
+/** Single Source of Truth für Rekrutierungskosten einer Einheit (genutzt von recruit, maxAffordableRecruitCount und recruitPreview). Rabatt gilt auf die Gesamtsumme, mindestens 1 je Rohstoff. */
 export function effectiveRecruitCost(
   unitId: UnitId,
   count: number,
+  discountPct = 0,
 ): Partial<Record<ResKey, number>> {
   const def = UNITS[unitId];
   const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
@@ -8567,7 +8587,7 @@ export function effectiveRecruitCost(
   if (!def || n <= 0) return out;
   for (const k of Object.keys(def.cost) as ResKey[]) {
     const unitAmt = def.cost[k] ?? 0;
-    if (unitAmt > 0) out[k] = unitAmt * n;
+    if (unitAmt > 0) out[k] = Math.max(1, Math.floor((unitAmt * n * (100 - discountPct)) / 100));
   }
   return out;
 }
@@ -8583,14 +8603,10 @@ export function maxAffordableRecruitCount(state: Game, unitId: UnitId): number {
   const pool = Math.max(0, Math.floor(town.pool[unitId] ?? 0));
   if (pool <= 0) return 0;
   const res = state.players[state.turn].resources;
+  const discount = recruitDiscountOf(town);
   let limit = pool;
-  for (const k of Object.keys(def.cost) as ResKey[]) {
-    const unitAmt = def.cost[k] ?? 0;
-    if (unitAmt > 0) {
-      limit = Math.min(limit, Math.floor((res[k] ?? 0) / unitAmt));
-    }
-  }
-  return Math.max(0, limit);
+  while (limit > 0 && !canPay(res, effectiveRecruitCost(unitId, limit, discount))) limit--;
+  return limit;
 }
 
 /** Deterministische, pure Vorschau für recruit(state, unitId, count) in der 3D-Festung. Single Source of Truth: simuliert recruit() auf einer Kopie und garantiert 100 % Parität (recruitPreview() === recruit()). */
@@ -8624,13 +8640,14 @@ export function recruitPreview(
   const requiredSpecialSlot = unlock ? { chain: unlock.chain, minTier: unlock.minTier } : null;
 
   const poolBefore = Math.max(0, Math.floor(town.pool[unitId] ?? 0));
-  const unitCost = effectiveRecruitCost(unitId, 1);
+  const discount = recruitDiscountOf(town);
+  const unitCost = effectiveRecruitCost(unitId, 1, discount);
   const canRecruit = townCanRecruitUnit(town, unitId);
   const actualCount = canRecruit ? Math.min(req, poolBefore) : 0;
   const clampedToPool = canRecruit && poolBefore > 0 && req > poolBefore;
   const maxAffordableCount = maxAffordableRecruitCount(state, unitId);
   const costCount = actualCount > 0 ? actualCount : req;
-  const totalCost = effectiveRecruitCost(unitId, costCount);
+  const totalCost = effectiveRecruitCost(unitId, costCount, discount);
 
   const missingResources: Partial<Record<ResKey, number>> = {};
   if (canRecruit && actualCount > 0) {
@@ -8666,7 +8683,7 @@ export function recruitPreview(
         summaryDe = `${unitName}: Benötigt ${requiredBuilding.name}.`;
       } else if (requiredSpecialSlot) {
         const chainDef = BUILDING_CHAINS[requiredSpecialSlot.chain];
-        summaryDe = `${unitName}: Benötigt ${chainDef ? chainDef.name : requiredSpecialSlot.chain} Stufe ${requiredSpecialSlot.minTier}.`;
+        summaryDe = `${unitName}: Benötigt ${chainDef.name} Stufe ${requiredSpecialSlot.minTier}.`;
       }
     } else if (status === "cannot_afford") {
       const missStr = (Object.entries(missingResources) as Array<[ResKey, number]>)
@@ -8798,7 +8815,7 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
     g.note = "Keine Rekruten diese Woche.";
     return g;
   }
-  const cost = effectiveRecruitCost(unitId, n);
+  const cost = effectiveRecruitCost(unitId, n, recruitDiscountOf(town));
   const res = g.players[g.turn].resources;
   if (!canPay(res, cost)) {
     g.note = "Zu teuer.";
@@ -9631,8 +9648,8 @@ export function tradePreview(
   const goldDelta = resourcesAfter.gold - resourcesBefore.gold;
   const resourceDelta = resourcesAfter[resource] - resourcesBefore[resource];
   const summaryDe = dir === "buy"
-    ? `Marktplatz: ${resourceQty} ${resourceLabelDe} für ${goldCost} Gold kaufen (Gold: ${resourcesBefore.gold} -> ${resourcesAfter.gold}, ${resourceLabelDe}: ${resourcesBefore[resource]} -> ${resourcesAfter[resource]})`
-    : `Marktplatz: ${resourceQty} ${resourceLabelDe} für ${goldGain} Gold verkaufen (${resourceLabelDe}: ${resourcesBefore[resource]} -> ${resourcesAfter[resource]}, Gold: ${resourcesBefore.gold} -> ${resourcesAfter.gold})`;
+    ? `Marktplatz: ${resourceQty} ${resourceLabelDe} für ${goldCost} Gold kaufen (Gold: ${resourcesBefore.gold} → ${resourcesAfter.gold}, ${resourceLabelDe}: ${resourcesBefore[resource]} → ${resourcesAfter[resource]})`
+    : `Marktplatz: ${resourceQty} ${resourceLabelDe} für ${goldGain} Gold verkaufen (${resourceLabelDe}: ${resourcesBefore[resource]} → ${resourcesAfter[resource]}, Gold: ${resourcesBefore.gold} → ${resourcesAfter.gold})`;
 
   return {
     allowed: true,
@@ -10492,7 +10509,7 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
       res.crystal += 2;
       res.gems += 2;
       hero.xp += 45;
-      pushLog(g, `${site.title} birgt Schätze: +600 Gold, +2 Kristalle, +2 Edelsteine & +45 XP.`);
+      pushLog(g, `${site.title} birgt Schätze: +600 Gold, +2 Kristalle, +2 Edelsteine & +45 EP.`);
       tryLevel(g);
     }
   } else if (res.gold < 300 && pick === "a") {
@@ -12634,7 +12651,7 @@ export function saveAutosaveRotated(
       slotIndex: nextSlot,
       slotKey,
       meta: null,
-      errorDe: "Autosave konnte nicht gespeichert werden (Speicher voll oder nicht verfügbar).",
+      errorDe: "Automatische Sicherung konnte nicht gespeichert werden (Speicher voll oder nicht verfügbar).",
     };
   }
 }
@@ -12697,9 +12714,9 @@ export function loadBestAutosave(storage: SaveStorageLike): AutosaveLoadResult {
         /* ignore */
       }
       const recoveredFromCorruption = corruptedSlots.length > 0;
-      const slotLabel = cand.slotIndex !== null ? `Slot ${cand.slotIndex + 1}` : "Legacy-Autosave";
+      const slotLabel = cand.slotIndex !== null ? `Platz ${cand.slotIndex + 1}` : "Legacy-Autosave";
       const noticeDe = recoveredFromCorruption
-        ? `Neuester Autosave war beschädigt (${corruptedSlots.length} Slot${corruptedSlots.length > 1 ? "s" : ""} übersprungen) — automatisch auf gültigen Spielstand (Tag ${verified.game.day}, ${slotLabel}) zurückgefallen.`
+        ? `Die neueste automatische Sicherung war beschädigt (${corruptedSlots.length} übersprungen) — automatisch auf gültigen Spielstand (Tag ${verified.game.day}, ${slotLabel}) zurückgefallen.`
         : undefined;
       return {
         ok: true,
@@ -12735,7 +12752,7 @@ export function loadBestAutosave(storage: SaveStorageLike): AutosaveLoadResult {
         meta: null,
         recoveredFromCorruption: corruptedSlots.length > 0,
         corruptedSlots,
-        noticeDe: `Kein Autosave vorhanden — letzter gespeicherter Spielstand (Tag ${manual.game.day}) geladen.`,
+        noticeDe: `Keine automatische Sicherung vorhanden — letzter gespeicherter Spielstand (Tag ${manual.game.day}) geladen.`,
       };
     }
   }
@@ -12743,14 +12760,14 @@ export function loadBestAutosave(storage: SaveStorageLike): AutosaveLoadResult {
   if (corruptedSlots.length === 0) {
     return {
       ok: false,
-      errorDe: "Kein Autosave vorhanden.",
+      errorDe: "Keine automatische Sicherung vorhanden.",
       corruptedSlots: [],
     };
   }
 
   return {
     ok: false,
-    errorDe: `Alle vorhandenen Autosave-Slots (${corruptedSlots.length}) sind beschädigt und konnten nicht geladen werden.`,
+    errorDe: `Alle automatischen Sicherungen (${corruptedSlots.length}) sind beschädigt und konnten nicht geladen werden.`,
     corruptedSlots,
   };
 }
@@ -12842,7 +12859,7 @@ export function loadNewestSave(storage: SaveStorageLike): AutosaveLoadResult {
     if (corruptedSlots.length === 0) return { ok: false, errorDe: "Kein Spielstand vorhanden.", corruptedSlots: [] };
     return {
       ok: false,
-      errorDe: `Alle vorhandenen Spielstaende (${corruptedSlots.length}) sind beschaedigt und konnten nicht geladen werden.`,
+      errorDe: `Alle vorhandenen Spielstände (${corruptedSlots.length}) sind beschädigt und konnten nicht geladen werden.`,
       corruptedSlots,
     };
   }
@@ -16077,11 +16094,11 @@ const SLOT_BUILD_BANKRUPT_NOTE = "Bau-Stopp wegen erschöpfter Schatzkammer.";
 const SLOT_BUILD_IN_PROGRESS_NOTE =
   "In dieser Festung läuft bereits ein Bauprojekt (max. " + SLOT_BUILD_PREVIEW_SPEC.maxConcurrentBuilds + " gleichzeitig).";
 const slotBuildDuplicateChainNote = (chainName: string) => chainName + " steht bereits in dieser Festung.";
-const SLOT_BUILD_WRONG_CHAIN_NOTE = "Dieser Slot ist mit einer anderen Gebäudekette belegt.";
-const SLOT_BUILD_MAX_TIER_NOTE = "Maximale Ausbaustufe (T" + SLOT_BUILD_PREVIEW_SPEC.maxTier + ") bereits erreicht.";
+const SLOT_BUILD_WRONG_CHAIN_NOTE = "Auf diesem Bauplatz steht ein anderes Gebäude.";
+const SLOT_BUILD_MAX_TIER_NOTE = "Höchste Ausbaustufe (" + SLOT_BUILD_PREVIEW_SPEC.maxTier + ") bereits erreicht.";
 const SLOT_BUILD_CANNOT_AFFORD_NOTE = "Ressourcen reichen für diesen Ausbau nicht.";
-const SLOT_CANCEL_NO_ACTIVE_NOTE = "In diesem Slot läuft kein Bauprojekt.";
-const SLOT_DEMOLISH_EMPTY_NOTE = "Dieser Bau-Slot ist bereits leer.";
+const SLOT_CANCEL_NO_ACTIVE_NOTE = "Auf diesem Bauplatz wird nicht gebaut.";
+const SLOT_DEMOLISH_EMPTY_NOTE = "Dieser Bauplatz ist bereits leer.";
 
 function cloneOwnedTownEco(state: Game, townId: number, slotIndex?: number): { g: Game; town: Town; eco: TownEconomy } | null {
   if (state.winner != null) return null;
@@ -16143,7 +16160,7 @@ export function startSlotBuild(state: Game, townId: number, slotIndex: number, c
       paidCost: { ...tierDef.cost },
     },
   };
-  pushLog(g, `${town.name}: Bau von ${tierDef.name} (T${targetTier}, ${tierDef.buildDays} T) begonnen.`);
+  pushLog(g, `${town.name}: Bau von ${tierDef.name} (Stufe ${targetTier}, ${tierDef.buildDays} ${tierDef.buildDays === 1 ? "Tag" : "Tage"}) begonnen.`);
   return g;
 }
 
@@ -16228,7 +16245,7 @@ export function slotBuildPreview(
     }
   } else {
     if (existing.chain !== chain) {
-      return blocked("wrong_chain", SLOT_BUILD_WRONG_CHAIN_NOTE, "Slot " + (slotIndex + 1) + ": Mit anderer Kette belegt.");
+      return blocked("wrong_chain", SLOT_BUILD_WRONG_CHAIN_NOTE, "Bauplatz " + (slotIndex + 1) + ": Mit anderem Gebäude belegt.");
     }
     if (existing.tier >= SLOT_BUILD_PREVIEW_SPEC.maxTier) {
       return blocked("max_tier", SLOT_BUILD_MAX_TIER_NOTE, chainDef.name + ": Maximale Stufe T" + SLOT_BUILD_PREVIEW_SPEC.maxTier + " erreicht.");
@@ -16387,7 +16404,7 @@ export function cancelSlotBuildPreview(
       " abbrechen (" +
       SLOT_BUILD_PREVIEW_SPEC.cancelRefundPct +
       " % Erstattung" +
-      (slotCleared ? ", Slot frei" : ", T" + slot.tier + " bleibt") +
+      (slotCleared ? ", Bauplatz frei" : ", Stufe " + slot.tier + " bleibt") +
       ").",
   };
 }
@@ -16400,7 +16417,7 @@ export function demolishSlotBuilding(state: Game, townId: number, slotIndex: num
   if (!slot) return state;
   const name = BUILDING_CHAINS[slot.chain].name;
   eco.slots[slotIndex] = null;
-  pushLog(g, `${town.name}: ${name} abgerissen (Slot frei, ${SLOT_BUILD_PREVIEW_SPEC.demolishRefundPct} % Erstattung).`);
+  pushLog(g, `${town.name}: ${name} abgerissen (Bauplatz frei, ${SLOT_BUILD_PREVIEW_SPEC.demolishRefundPct} % Erstattung).`);
   return g;
 }
 
@@ -16463,7 +16480,7 @@ export function demolishSlotPreview(
       ": " +
       chainDef.name +
       (slot.tier >= 1 ? " (T" + slot.tier + ")" : " (im Bau)") +
-      " abreißen (Slot frei, " +
+      " abreißen (Bauplatz frei, " +
       SLOT_BUILD_PREVIEW_SPEC.demolishRefundPct +
       " % Erstattung).",
   };
@@ -16544,7 +16561,7 @@ function tickTownEconomies(g: Game) {
           slot.tier = doneTier;
           slot.building = null;
           const def = BUILDING_CHAINS[slot.chain].tiers[doneTier];
-          pushLog(g, `${town.name}: ${def.name} (T${doneTier}) vollendet.`);
+          pushLog(g, `${town.name}: ${def.name} (Stufe ${doneTier}) vollendet.`);
           for (const specId of Object.keys(SPECIAL_UNIT_UNLOCKS) as UnitId[]) {
             const unlock = SPECIAL_UNIT_UNLOCKS[specId]!;
             if (unlock.chain === slot.chain && doneTier === unlock.minTier) {
@@ -16948,7 +16965,7 @@ export function evolveUnitStack(state: Game, unitId: UnitId, evolutionId: Evolut
   }
   const prog = getStackProgression(st0);
   if (prog.rank < evo.minRank) {
-    return noted(state, `Mindestens Rang T${evo.minRank} (${VETERAN_RANKS[evo.minRank].title}) für ${evo.name} erforderlich.`);
+    return noted(state, `Mindestens Rang ${evo.minRank} (${VETERAN_RANKS[evo.minRank].title}) für ${evo.name} erforderlich.`);
   }
   const g = cloneGame(state);
   const st = g.players[g.turn].hero.army[idx];
@@ -16976,7 +16993,7 @@ export function socketGnosisCore(state: Game, artId: ArtId, coreId: GnosisCoreId
   const effCost = getEffectiveSocketCost(state, coreId);
   const res0 = state.players[state.turn].resources;
   if (!canPay(res0, effCost)) {
-    return noted(state, `Ressourcen für ${core.name} reichen nicht (${effCost.gold ?? 0} G, ${effCost.crystal ?? 0} K).`);
+    return noted(state, `Ressourcen für ${core.name} reichen nicht (${effCost.gold ?? 0} Gold, ${effCost.crystal ?? 0} Kristall).`);
   }
   const g = cloneGame(state);
   const p = g.players[g.turn];
@@ -17003,8 +17020,8 @@ export function transmuteArtifacts(state: Game, targetArtId: ArtId, sacrificeArt
 
   const tierA = (h0.gearTiers?.[targetArtId] ?? 1) as ArtifactTier;
   const tierB = (h0.gearTiers?.[sacrificeArtId] ?? 1) as ArtifactTier;
-  if (tierA !== tierB) return noted(state, "Nur Artefakte derselben Stufe (T1+T1 oder T2+T2) können transmutiert werden.");
-  if (tierA >= 3) return noted(state, `${ARTS[targetArtId].name} ist bereits auf Maximalstufe T3.`);
+  if (tierA !== tierB) return noted(state, "Nur Artefakte derselben Stufe können transmutiert werden.");
+  if (tierA >= 3) return noted(state, `${ARTS[targetArtId].name} ist bereits auf der höchsten Stufe.`);
 
   const recipe = TRANSMUTE_RECIPES[tierA as 1 | 2];
   const effCost = getEffectiveTransmuteCost(state, tierA as 1 | 2);
@@ -17036,7 +17053,7 @@ export function transmuteArtifacts(state: Game, targetArtId: ArtId, sacrificeArt
   p.hero.gearSellCap = { ...(p.hero.gearSellCap ?? {}), [targetArtId]: sellCap };
   pushLog(
     g,
-    `Reliquiar-Tiegel: ${ARTS[targetArtId].name} auf T${recipe.toTier} transmutiert (${ARTS[sacrificeArtId].name} geopfert).`,
+    `Reliquiar-Tiegel: ${ARTS[targetArtId].name} auf Stufe ${recipe.toTier} transmutiert (${ARTS[sacrificeArtId].name} geopfert).`,
   );
   return g;
 }

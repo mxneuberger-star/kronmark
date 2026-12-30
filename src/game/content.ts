@@ -314,7 +314,7 @@ export type SkillId = (typeof SKILL_IDS)[number];
 
 export const SKILLS: Record<SkillId, { name: string; blurb: string; max: number; branch?: TalentBranchId; tier?: 1 | 2; synergy?: string }> = {
   offense: { name: "Angriff", blurb: "Nahkampf +12% je Rang. Mit Pikenbanner noch +10%.", max: 3, branch: "warfare", tier: 1, synergy: "Pikenbanner" },
-  armorer: { name: "Harnisch", blurb: "Erlittener Schaden −8% je Rang. Mit Schild: einmal Halten.", max: 3, branch: "warfare", tier: 1, synergy: "Schild" },
+  armorer: { name: "Harnisch", blurb: "Erlittener Schaden −8% je Rang. Mit Schild: einmal je Schlacht Verteidigen.", max: 3, branch: "warfare", tier: 1, synergy: "Schild" },
   archery: { name: "Bogenkunst", blurb: "Fernkampf +15% je Rang. Mit Bogensehne: Salve.", max: 3, branch: "arcane", tier: 1, synergy: "Bogensehne" },
   logistics: { name: "Logistik", blurb: "+3 Marsch je Rang. Mit Stiefeln: einmal Eilmarsch.", max: 3, branch: "empire", tier: 1, synergy: "Marschstiefel" },
   pathfinding: { name: "Pfadkunde", blurb: "Rang 1: Wald kostet 1. Rang 2: auch Sand. Eilmarsch macht Sand schon ab Rang 1 leicht.", max: 2, branch: "empire", tier: 2, synergy: "Späher-Gespann" },
@@ -578,7 +578,7 @@ export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string; se
   sword: { name: "Klinge", slot: "weapon", blurb: "+2 Angriff. Passiv.", sourceTag: "Schmiede" },
   mace: { name: "Streitkolben", slot: "weapon", blurb: "+1 Angriff und +10% Nahkampf, addiert zum Angriffsrang.", sourceTag: "Beute" },
   warhammer: { name: "Kriegshammer der Mark", slot: "weapon", blurb: "+2 Kriegsmacht (Angriff). Nahkampf-Haufen ignorieren 20% gegnerische Verteidigung.", sourceTag: "Ruine" },
-  shield: { name: "Schild", slot: "shield", blurb: "+3 Rüstung. Mit Harnisch: einmal Halten je Schlacht.", setId: "iron_crown", sourceTag: "Schmiede" },
+  shield: { name: "Schild", slot: "shield", blurb: "+3 Rüstung. Mit Harnisch: einmal je Schlacht Verteidigen.", setId: "iron_crown", sourceTag: "Schmiede" },
   runeplate: { name: "Runenplatte", slot: "armor", blurb: "+3 Standhaftigkeit (Verteidigung) & Rückstoß-Immunität. Nachteil: −1 Marschpunkt.", sourceTag: "Beute" },
   ash_cloak: { name: "Aschemantel", slot: "armor", blurb: "+24% Zaubermacht & +6 Max-Mana. Erster Zauber je Kampf setzt Ziel in Brand.", setId: "ash_circle", sourceTag: "Ruine" },
   helm: { name: "Helm", slot: "helm", blurb: "+1 Angriff und +1 Rüstung. Passiv.", setId: "iron_crown", sourceTag: "Beute" },
@@ -1290,7 +1290,7 @@ export const TECH_TREE: Record<TechId, TechDef> = {
     requires: [],
     cost: { gold: 400, wood: 3 },
     days: 2,
-    summary: "+150 Gold/Tag je eigener Stadt (hart gedeckelt auf +450 Gold/Tag).",
+    summary: "+150 Gold/Tag je eigener Stadt (höchstens +450 Gold/Tag).",
   },
   eco_roads: {
     id: "eco_roads",
@@ -1300,7 +1300,7 @@ export const TECH_TREE: Record<TechId, TechDef> = {
     requires: ["eco_ledger"],
     cost: { gold: 650, wood: 5, ore: 3 },
     days: 3,
-    summary: "+2 Weltkarten-MP für eigene Helden; +15 % Karawanen-Ertrag.",
+    summary: "+2 Marschpunkte für eigene Helden; +15 % Karawanen-Ertrag.",
   },
   eco_quarry: {
     id: "eco_quarry",
@@ -1331,7 +1331,7 @@ export const TECH_TREE: Record<TechId, TechDef> = {
     requires: [],
     cost: { gold: 450, ore: 2 },
     days: 2,
-    summary: "+1 Kampf-MP auf dem 9×5-Grid in Runde 1 für alle eigenen Nahkämpfer.",
+    summary: "+1 Bewegungspunkt im Kampf in Runde 1 für alle eigenen Nahkämpfer.",
   },
   war_flank: {
     id: "war_flank",
@@ -1341,7 +1341,7 @@ export const TECH_TREE: Record<TechId, TechDef> = {
     requires: ["war_drill"],
     cost: { gold: 700, ore: 4, wood: 3 },
     days: 3,
-    summary: "Flanken- und Rückenangriffe auf dem 9×5-Grid verursachen +5 % Zusatzschaden (additiv).",
+    summary: "Flanken- und Rückenangriffe verursachen +5 % Zusatzschaden.",
   },
   war_siege: {
     id: "war_siege",
@@ -1392,7 +1392,7 @@ export const TECH_TREE: Record<TechId, TechDef> = {
     requires: ["ele_conduct"],
     cost: { gold: 1050, crystal: 5, gems: 2 },
     days: 3,
-    summary: "Eigene Haufen nehmen −30 % Bodenflächen-Schaden & +15 % Zauberkraft (additiv).",
+    summary: "Eigene Haufen nehmen −30 % Bodenflächen-Schaden & +15 % Zauberkraft.",
   },
   ele_catalyst: {
     id: "ele_catalyst",
@@ -1431,15 +1431,15 @@ export interface CombatGridTile {
 }
 
 export const GRID_SURFACE_INFO: Record<GridTileSurface, SurfaceInfoDef> = {
-  none: { name: "Freier Boden", icon: "▫️", desc: "Passierbar (1 MP). Kein aktiver Flächeneffekt." },
-  grass: { name: "Trockenes Gras", icon: "🌾", desc: "Passierbar (1 MP). Entzündet sich bei Feuer und brennt nach 2 Runden zu Asche ab." },
-  fire: { name: "Feuerfläche", icon: "🔥", desc: "Erschwert (2 MP). Betreten verursacht deterministischen Brandschaden & Brand (1 Rd.)." },
-  ash: { name: "Ausgebrannte Asche", icon: "⬛", desc: "Passierbar (1 MP). Verbranntes Gras — nicht erneut entzündbar." },
-  oil: { name: "Ölfläche", icon: "🛢️", desc: "Passierbar (1 MP). Entzündet sich bei Feuer mit Kettenreaktion (max. 3 Stufen / 12 Felder)." },
-  water: { name: "Wasserfläche", icon: "💧", desc: "Passierbar (1 MP). Löscht Feuer zu Dampfnebel; leitet Kettenblitz über verbundene Wasserfelder." },
-  steam: { name: "Dampfnebel", icon: "🌫️", desc: "Passierbar (1 MP). −15 % Fernkampfschaden gegen Einheiten im Nebel." },
-  electrified: { name: "Elektrisiert", icon: "⚡", desc: "Passierbar (1 MP). +20 % Blitz-/Zauberschaden auf geladenem Wasser." },
-  rubble: { name: "Trümmerfeld", icon: "🪨", desc: "Erschwert (2 MP). −15 % Fernkampfschaden als Deckung (ignoriert durch Brechwerk-Pioniere)." },
+  none: { name: "Freier Boden", icon: "▫️", desc: "Passierbar (1 Bewegung). Kein aktiver Flächeneffekt." },
+  grass: { name: "Trockenes Gras", icon: "🌾", desc: "Passierbar (1 Bewegung). Entzündet sich bei Feuer und brennt nach 2 Runden zu Asche ab." },
+  fire: { name: "Feuerfläche", icon: "🔥", desc: "Erschwert (2 Bewegung). Betreten verursacht Brandschaden & Brand (1 Rd.)." },
+  ash: { name: "Ausgebrannte Asche", icon: "⬛", desc: "Passierbar (1 Bewegung). Verbranntes Gras — nicht erneut entzündbar." },
+  oil: { name: "Ölfläche", icon: "🛢️", desc: "Passierbar (1 Bewegung). Entzündet sich bei Feuer mit Kettenreaktion (max. 3 Stufen / 12 Felder)." },
+  water: { name: "Wasserfläche", icon: "💧", desc: "Passierbar (1 Bewegung). Löscht Feuer zu Dampfnebel; leitet Kettenblitz über verbundene Wasserfelder." },
+  steam: { name: "Dampfnebel", icon: "🌫️", desc: "Passierbar (1 Bewegung). −15 % Fernkampfschaden gegen Einheiten im Nebel." },
+  electrified: { name: "Elektrisiert", icon: "⚡", desc: "Passierbar (1 Bewegung). +20 % Blitz-/Zauberschaden auf geladenem Wasser." },
+  rubble: { name: "Trümmerfeld", icon: "🪨", desc: "Erschwert (2 Bewegung). −15 % Fernkampfschaden als Deckung (ignoriert durch Brechwerk-Pioniere)." },
 };
 
 // ── Pass 14: Charakter-Editor-Doktrinen & Beinamen (Grimdark Sci-Fi-Fantasy / Gnostisch-Hermetisch) ──
@@ -1759,12 +1759,12 @@ export const BUILDING_CHAINS: Record<ChainId, BuildingChainDef> = {
   depot: {
     id: "depot",
     name: "Karawanen-Depot",
-    blurb: "Steigert Handelsrouten-Ertrag und mildert den lokalen Markt-Spread.",
+    blurb: "Steigert Handelsrouten-Ertrag und mildert die örtliche Preisspanne.",
     tiers: {
       1: {
         tier: 1,
         name: "Geleit-Station",
-        blurb: "+12 % Handelsrouten-Ertrag, −2 % Markt-Spread (min. 35 %).",
+        blurb: "+12 % Handelsrouten-Ertrag, −2 % Preisspanne (min. 35 %).",
         buildDays: 1,
         cost: { gold: 320, wood: 4 },
         upkeepGold: 20,
@@ -1773,7 +1773,7 @@ export const BUILDING_CHAINS: Record<ChainId, BuildingChainDef> = {
       2: {
         tier: 2,
         name: "Gepanzerter Umschlag",
-        blurb: "+24 % Handelsrouten-Ertrag, −4 % Markt-Spread (min. 35 %).",
+        blurb: "+24 % Handelsrouten-Ertrag, −4 % Preisspanne (min. 35 %).",
         buildDays: 2,
         cost: { gold: 680, wood: 4, ore: 3 },
         upkeepGold: 50,
@@ -1782,7 +1782,7 @@ export const BUILDING_CHAINS: Record<ChainId, BuildingChainDef> = {
       3: {
         tier: 3,
         name: "Reliquien-Terminal",
-        blurb: "+36 % Handelsrouten-Ertrag, −6 % Markt-Spread (min. 35 %).",
+        blurb: "+36 % Handelsrouten-Ertrag, −6 % Preisspanne (min. 35 %).",
         buildDays: 3,
         cost: { gold: 1200, ore: 5, crystal: 2 },
         upkeepGold: 95,
@@ -1884,7 +1884,7 @@ export const PROVINCE_EDICTS: Record<EdictId, ProvinceEdictDef> = {
   nigredo_harvest: {
     id: "nigredo_harvest",
     name: "Nigredo-Raffination",
-    blurb: "+1 Kristall/Tag, +1 Forschung alle 4 Tage, −4 Ordnung/Tag, 35 G Unterhalt.",
+    blurb: "+1 Kristall/Tag, +1 Forschung alle 4 Tage, −4 Ordnung/Tag, 35 Gold Unterhalt.",
     orderPerDay: -4,
     taxGoldMulDelta: 0,
     resourceProdPct: 0,
@@ -2093,7 +2093,7 @@ export const UNIT_EVOLUTIONS: Record<EvolutionId, UnitEvolutionDef> = {
     hpBonusPct: 0,
     mpBonus: 0,
     blurb: "+1 Angriff – immun gegen Flanken-Bonus.",
-    effectBlurb: "Ab T3: Treffer auf Öl zündet Feuer & 1 Rd. Brand.",
+    effectBlurb: "Ab Rang 3: Treffer auf Öl zündet Feuer & 1 Rd. Brand.",
   },
   null_halberdier: {
     id: "null_halberdier",
@@ -2107,7 +2107,7 @@ export const UNIT_EVOLUTIONS: Record<EvolutionId, UnitEvolutionDef> = {
     hpBonusPct: 0,
     mpBonus: 0,
     blurb: "+1 Verteidigung – bricht Schilde & Konstrukte.",
-    effectBlurb: "Ab T3: Angriffe lösen Schutz/Schild (Bloßgelegt) & +20 % Schaden gegen Konstrukte.",
+    effectBlurb: "Ab Rang 3: Angriffe lösen Schutz/Schild (Bloßgelegt) & +20 % Schaden gegen Konstrukte.",
   },
   phosphor_sniper: {
     id: "phosphor_sniper",
@@ -2121,7 +2121,7 @@ export const UNIT_EVOLUTIONS: Record<EvolutionId, UnitEvolutionDef> = {
     hpBonusPct: 0,
     mpBonus: 0,
     blurb: "+1 Angriff – hermetische Brandgeschosse.",
-    effectBlurb: "Ab T3: Fernkampftreffer entzündet Gras/Öl auf dem Zielfeld (1 Rd. Brand).",
+    effectBlurb: "Ab Rang 3: Fernkampftreffer entzündet Gras/Öl auf dem Zielfeld (1 Rd. Brand).",
   },
   aether_arbalest: {
     id: "aether_arbalest",
@@ -2135,7 +2135,7 @@ export const UNIT_EVOLUTIONS: Record<EvolutionId, UnitEvolutionDef> = {
     hpBonusPct: 0,
     mpBonus: 0,
     blurb: "Durchschlägt Deckung & lädt Wasser mit Äther-Blitzen.",
-    effectBlurb: "Ab T3: Ignoriert 25 % Deckung; Treffer auf Wasser/Elektrisiert +15 % Blitzschaden.",
+    effectBlurb: "Ab Rang 3: Ignoriert 25 % Deckung; Treffer auf Wasser/Elektrisiert +15 % Blitzschaden.",
   },
   iron_cataphract: {
     id: "iron_cataphract",
@@ -2149,7 +2149,7 @@ export const UNIT_EVOLUTIONS: Record<EvolutionId, UnitEvolutionDef> = {
     hpBonusPct: 0.1,
     mpBonus: 0,
     blurb: "+1 Verteidigung, +10 % LP (im 25-%-Gesamtdeckel) – schwerer Durchbruch.",
-    effectBlurb: "Ab T3: Ansturm zerschmettert brüchige Säulen sofort.",
+    effectBlurb: "Ab Rang 3: Ansturm zerschmettert brüchige Säulen sofort.",
   },
   pleroma_lancer: {
     id: "pleroma_lancer",
@@ -2162,8 +2162,8 @@ export const UNIT_EVOLUTIONS: Record<EvolutionId, UnitEvolutionDef> = {
     defBonus: 0,
     hpBonusPct: 0,
     mpBonus: 1,
-    blurb: "+1 Bewegungspunkt auf dem 9×5-Kampf-Grid (gedeckt).",
-    effectBlurb: "Ab T3: Flankenangriffe legen das Ziel 1 Runde bloß.",
+    blurb: "+1 Bewegungspunkt im Kampf.",
+    effectBlurb: "Ab Rang 3: Flankenangriffe legen das Ziel 1 Runde bloß.",
   },
 };
 
