@@ -1,0 +1,5 @@
+# Reine Anhängelisten: Bei parallelen Zweigen beide Seiten behalten statt Konflikt.
+CHANGELOG.md merge=union
+decisions.md merge=union
+lessons-kronmark.md merge=union
+public/game/km-texts.bin binary

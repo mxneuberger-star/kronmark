@@ -33,6 +33,7 @@ Aktuelle Anweisung von Max, dann diese Datei, dann `TEAM.md`, dann alles andere.
 | `npm run -s gate` | vor jedem Commit, unter einer Minute |
 | `npm run -s gate -- --nur=<rote Schritte>` | nach einem Fehler, nicht alles wiederholen |
 | `npm run -s gate -- --voll` | vor jeder Übergabe, mit allen Browser-Prüfungen |
+| `npm run -s nachziehen` | wenn main weiter ist: holt main in deinen Zweig und baut die Texttabelle neu |
 | `npm run -s playtest -- --write` | nach Änderungen an Regeln, schreibt `playtest-report.md` |
 | `npx tsx scripts/measure-balance.mts` | vor und nach jeder Wertänderung, eine Stellschraube je Lauf |
 

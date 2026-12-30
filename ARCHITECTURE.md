@@ -40,7 +40,7 @@ Engine (reine Funktionen `state → neuer state`, z. B. `endTurn`, `castSpell`) 
 
 ## Rolle: Game-Dev-Berater / Blinde-Flecken-Wächter (seit 2026-12-28, Auftrag von Max)
 - Angebunden an den Orchestrator, geleitet von Grok Bot. Aufgabe: vor jeder Lieferung gezielt nach Details suchen, die ein Laie in der Spieleentwicklung leicht übersieht — Engine/Spielstand/Zustand, Grafik/Rendering/Viewport, Spielstruktur/UX/Onboarding, Build/Budgets/Release.
-- Arbeitsweise: nur echte Befunde aus Code, Build oder Live-Seite, jeweils mit Datei und Zahl als Beleg; jeder Hinweis in 1–2 einfachen deutschen Sätzen; keine neuen Features ohne Auftrag von Max, Hinweise werden als Vorschlag gemeldet.
+- Arbeitsweise: nur echte Befunde aus Code, Build oder Live-Seite, jeweils mit Datei und Zahl als Beleg; jeder Hinweis in 1–2 einfachen deutschen Sätzen; neue Funktionen nur nach der Regel zur freien Hand in `CLAUDE.md`, sonst als Vorschlag.
 - Zeitpunkt: vor jedem Arbeitsbeginn (Planung) und vor der Auslieferung an Max (zusammen mit dem Qualitäts-/Sicht-Gate des Orchestrators).
 
 ### Erster Blinde-Flecken-Check (2026-12-28, Stand `972b286`)
