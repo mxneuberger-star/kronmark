@@ -13,5 +13,6 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-06 | 2026-12-30 | playtester | S2 | Fehler | „Spielstand gespeichert“ erscheint abgedunkelt hinter dem Menü, im Menü selbst ändert sich nichts. Man glaubt, es habe nicht geklappt. | Menü, Speichern (großer Knopf) | herald | neu |
 | P-07 | 2026-12-30 | playtester | S2 | Eindruck | Der erste Bildschirm zeigt rund 50 Bedienelemente auf einmal, dazu Fachwörter. Der Heldenbau wird aus Überforderung übersprungen. Deckt sich mit Max’ Kritik am Menü. | Seite öffnen, 1366×768 und 1920×1080 | herald | neu |
 | P-08 | 2026-12-30 | playtester | S3 | Fehler | „Optionen“ auf dem Titelbild öffnet Spielstände statt Einstellungen; Reiter und Knöpfe sind nur etwa 19 px hoch. | Titelbild, Optionen | herald | neu |
+| P-09 | 2026-12-30 | Thread Team Grok | S2 | Fehler | Herkunft und Lizenz des Vorschaubilds `public/og.jpg` (und der Kopie `fortschritt/titel.jpg`) sind ungeklärt. Es liegt seit dem ersten Commit im öffentlichen Repository. Belegen oder durch ein eigenes Bild ersetzen. | `CREDITS.md`, Eintrag folgt mit Pull Request 4 | lorekeeper | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
