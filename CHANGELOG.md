@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Platz im Spiel geschaffen (nicht veröffentlicht)
+- **Größe:** Aus Three.js fallen der Teil für VR-Brillen und die Shader nie benutzter Materialien weg, rund 6.000 Byte gzip. Das Titelbild bleibt gleich. Benutzt später jemand ein gestrichenes Material, bricht der Bau mit Hinweis ab (`scripts/three-diet-plugin.mjs`).
 ## 2026-12-30 — Folgen und Chancen vorher sehen (nicht veröffentlicht)
 - **Dom-Bunker (P-33):** Jeder Knopf nennt, wohin er führt: Das Gespräch geht weiter, oder es endet mit genau diesen Folgen, getrennt nach gelungenem und misslungenem Wurf. Vorher kamen −4 Ordnung überraschend.
 - **Krise „Verfluchtes Archonten-Siegel“ (P-33):** Das Wagnis nennt 50 % und beide Ausgänge. Vorher standen dort die Werte des feststehenden Ausgangs, ohne Chance und ohne Hinweis, dass es der wirkliche war. Danach sagt eine Meldung, wie es ausging.
