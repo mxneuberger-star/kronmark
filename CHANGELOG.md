@@ -4,7 +4,7 @@
 - **Tester:** drei Browser-Tester mit eigenem Blickwinkel und fünf Bot-Spielertypen (`npm run playtest`), Ergebnisse in `team/befunde.md` und `playtest-report.md`.
 - **Prüfen:** `npm run gate` startet alles parallel, GitHub wiederholt es bei jedem Pull Request. `npm run wissen` durchsucht Lehren, Methoden und Entscheidungen.
 - **Tagesrunde:** `.claude/skills/kronmark-tagesrunde`.
-- **Nachgezogen:** übersprungene Tests machen den Prüfbefehl rot; `npm run nachziehen` holt den Hauptstand ohne Handarbeit; Die Siedler als Vorbild; Befunde P-09 bis P-14.
+- **Nachgezogen:** übersprungene Tests machen den Prüfbefehl rot; `npm run nachziehen` holt den Hauptstand ohne Handarbeit; Die Siedler als Vorbild; Befunde P-09 bis P-19.
 ## 2026-12-30 — Runde 2: Fehler aus dem Neulingstest, Calder-Schlacht
 - **Karte:** Kamera-Knopf zentriert den Helden; Klick trifft die sichtbare Figur; Mausrad-Zoom springt nicht mehr; Sektor Münster und Kepler-IX sind gesperrt und nennen den Grund statt Schwarz zu zeigen.
 - **Kampf:** Verteidigen, Warten und Reliquie nennen den Sperrgrund; Zustandsschilder verdecken sich nicht; Schlachtfeld springt beim Zielen nicht; Siegbericht nennt die Beute.
