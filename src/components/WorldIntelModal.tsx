@@ -78,9 +78,9 @@ export const WorldIntelModal = memo(function WorldIntelModal({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
           <div>
-            <h2 className="font-display text-lg text-gold">Lebendige Welt, Sieben Siegel &amp; Diplomatie-Gedächtnis</h2>
+            <h2 className="font-display text-lg text-gold">Weltlage und Ruf</h2>
             <p className="text-xs text-muted">
-              Utility-KI-Telegraphing (Fog-of-War-treu), Endgame-Krise, Fraktions-Haltung (−100 bis +100) &amp; Seed-Code
+              Was Calder vorhat, wie es um die Sieben Siegel steht, wie die Mächte zu dir stehen und was in der Mark geschah.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -262,7 +262,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
 
           {/* Diplomatie-Gedächtnis */}
           <div className="km-eco-panel flex flex-col gap-2">
-            <strong className="block text-xs text-gold">Diplomatie-Gedächtnis (−100 bis +100)</strong>
+            <strong className="block text-xs text-gold">Dein Ruf bei den Mächten (−100 bis +100)</strong>
             {memories.map((fm) => {
               const bonus = getFactionTradeBonusPct(state, fm.factionId);
               const pct = Math.max(0, Math.min(100, ((fm.attitude + 100) / 200) * 100));

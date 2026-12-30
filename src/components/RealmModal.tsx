@@ -44,6 +44,7 @@ import type { SoundKind } from "@/game/sound";
 interface RealmModalProps {
   state: Game;
   onClose: () => void;
+  onOpenWorld: () => void;
   onReplaceGame: (game: Game) => void;
   sfx: (kind: SoundKind) => void;
 }
@@ -51,6 +52,7 @@ interface RealmModalProps {
 export const RealmModal = memo(function RealmModal({
   state,
   onClose,
+  onOpenWorld,
   onReplaceGame,
   sfx,
 }: RealmModalProps) {
@@ -119,6 +121,9 @@ export const RealmModal = memo(function RealmModal({
                       onClick={() => { setEcoTab("warchest"); }}
                     >
                       Kriegskasse ({state.players[state.turn].resources.gold} Gold)
+                    </button>
+                    <button className="btn btn-tiny" data-testid="realm-world" onClick={() => { setEcoPickSlot(null); onOpenWorld(); }}>
+                      Weltlage und Ruf [D]
                     </button>
                     <button className="btn btn-tiny" onClick={() => { onClose(); setEcoPickSlot(null); }}>
                       Schließen [W]

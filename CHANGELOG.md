@@ -1,6 +1,17 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Platz im Spiel geschaffen (nicht veröffentlicht)
 - **Größe:** Aus Three.js fallen der Teil für VR-Brillen und die Shader nie benutzter Materialien weg, rund 6.000 Byte gzip. Das Titelbild bleibt gleich. Benutzt später jemand ein gestrichenes Material, bricht der Bau mit Hinweis ab (`scripts/three-diet-plugin.mjs`).
+## 2026-12-30 — Folgen und Chancen vorher sehen (nicht veröffentlicht)
+- **Dom-Bunker (P-33):** Jeder Knopf nennt, wohin er führt: Das Gespräch geht weiter, oder es endet mit genau diesen Folgen, getrennt nach gelungenem und misslungenem Wurf. Vorher kamen −4 Ordnung überraschend.
+- **Krise „Verfluchtes Archonten-Siegel“ (P-33):** Das Wagnis nennt 50 % und beide Ausgänge. Vorher standen dort die Werte des feststehenden Ausgangs, ohne Chance und ohne Hinweis, dass es der wirkliche war. Danach sagt eine Meldung, wie es ausging.
+- **Münster (P-34):** Ab Tag 4 zieht ein Kurier mit einer brummenden Kiste nach Westen, Calder schreibt vom rauschenden Altar. Erst danach kommt der Funkruf.
+- **Ruf:** Das Fenster dazu öffnete nur die nirgends genannte Taste D. Jetzt führt „Reich“, „Weltlage und Ruf“ hin, und Szenen nennen diesen Ort. Überall heißt es „Ruf“.
+- **Tag 1:** Solange die ersten Schritte laufen, wirbt kein zweiter Hinweis für die Kampagne.
+- **Zugende:** Die ersten Schritte raten erst dann dazu, wenn heute kein späterer Schritt mehr geht.
+## 2026-12-30 — Eigene Musik (nicht veröffentlicht)
+- **Musik:** Acht eigene Stücke für Startbild, Karte, Stadt, Kampf, die Schlacht gegen Calder, Blutmond, Gespräche und den Dom-Bunker. Sie teilen ein Motiv, blenden beim Ortswechsel über und setzen später fort, statt neu zu beginnen.
+- **Vorher:** ein leises Brummen aus zwei Tönen, ab Werk aus. In Kämpfen auf besonderem Boden lief immer derselbe Takt. Beides bleibt unter „Ton & Musik“ wählbar und ersetzt dort die Musik.
+- **Einstellungen:** Musik hat Schalter und Lautstärke für sich, unabhängig von den Effekten. Ab Werk an. Im verdeckten Fenster schweigt sie, unter der Erzählerstimme wird sie leiser.
 ## 2026-12-30 — Knöpfe und Fenster aus Eisen, Messing und Stein
 - **Bedienung:** Karte, Menü, alle Fenster, Stadt und Kampf nutzen eine Bauart: gebürstetes Eisen mit Messingkante, roter Lack für das Wichtigste, blauer Lack für Zauber, Stein für Fenster. Die Kartenleiste trägt gegossene Messingzeichen. Alle Flächen rechnet `scripts/ui-metall.py`, fremde Bilder sind nicht dabei.
 ## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)
