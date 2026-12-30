@@ -335,7 +335,8 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const fight = combatGame(() => {});
     // Säule löst das Fass aus: Zwei Haufen werden getroffen, jeder steht mit seinen eigenen Zahlen da.
     fight.combat!.props = [{ id: "s", kind: "crumbling_pillar", side: 1, intact: true }, { id: "f", kind: "oil_barrel", side: 1, intact: true }];
-    fight.combat!.units.push({ ...structuredClone(fight.combat!.units.find((u) => u.side === 1)!), unitId: "wolf", count: 3, topHp: 0, y: 0 });
+    fight.combat!.units.push({ ...structuredClone(fight.combat!.units.find((u) => u.side === 1)!), unitId: "wolf", count: 40, topHp: 0, y: 0 });
+    fight.combat!.units.find((u) => u.side === 1)!.count = 6;
     fight.combat!.order.push(fight.combat!.units.length - 1);
     const prop = fight.combat!.props[0];
     const says = propPreview(fight, prop.id)!;
