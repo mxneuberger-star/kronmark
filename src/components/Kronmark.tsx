@@ -25,6 +25,7 @@ import {
   isAct1PrologueSeen,
   markAct1PrologueSeen,
   nextVoiceToggle,
+  readStoredVoiceEnabled,
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
 import { RunScore } from "@/components/RunScore";
@@ -247,6 +248,7 @@ import {
   getWorldTicker,
   getFactionMemory,
   getFactionTradeBonusPct,
+  merchantBundlePay,
   merchantGearPrice,
   buildExpeditionChronicleEntry,
   encodeShareSeed,
@@ -589,7 +591,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   if (state.lord?.alive && (live || state.lord.stance !== "foe") && state.lord.x === hover.x && state.lord.y === hover.y) {
     return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army, outlook)}${rough} · ${march}`;
   }
-  if (supply) return `Wagen mit ${RES_LABEL[supply.resource]} · ${note || "unterwegs"} · ${march}`;
+  if (supply) return `${supply.owner === turn ? "Dein Wagen" : `Wagen von ${state.players[supply.owner].name}`} mit ${RES_LABEL[supply.resource]} nach ${state.towns.find((t) => t.id === supply.townId)?.name} · ${note || "unterwegs"} · ${march}`;
   return `${terrain} ${hover.x},${hover.y} · ${march}`;
 }
 
@@ -717,8 +719,7 @@ export function Kronmark() {
       if (!show) return commit(action);
       const timers = show.steps.filter((s) => s.move.effect).map((s) => window.setTimeout(() => {
         const e = s.move.effect!;
-        const near = s.move.path[0];
-        if (npcThreat(s.move)) setFocus3dTarget((prev) => ({ x: near.x, y: near.y, seq: (prev?.seq ?? 0) + 1, follow: false }));
+        if (npcThreat(s.move)) setFocus3dTarget((prev) => ({ x: e.x, y: e.y, seq: (prev?.seq ?? 0) + 1, follow: false }));
         setNpcNews({ stage: show.stage, text: e.textDe });
       }, s.at));
       timers.push(window.setTimeout(() => marchRef.current?.arrive(), show.total));
@@ -1001,7 +1002,7 @@ export function Kronmark() {
   const [showGrid, setShowGridState] = useState(false);
   const [edgeScroll, setEdgeScroll] = useState(true);
   const [largeText, setLargeText] = useState(false);
-  const [voiceOn, setVoiceOn] = useState(true);
+  const [voiceOn, setVoiceOn] = useState(false);
   const [voiceVolume, setVoiceVolume] = useState(0.85);
   const [voiceRate, setVoiceRate] = useState(0.95);
   const voiceRef = useRef({ enabled: true, volume: 0.85, rate: 0.95 });
@@ -1462,8 +1463,8 @@ export function Kronmark() {
       if ((saved as { showGrid?: boolean }).showGrid != null) setShowGridState(Boolean((saved as { showGrid?: boolean }).showGrid));
       if ((saved as { edgeScroll?: boolean }).edgeScroll != null) setEdgeScroll(Boolean((saved as { edgeScroll?: boolean }).edgeScroll));
       if ((saved as { largeText?: boolean }).largeText != null) setLargeText(Boolean((saved as { largeText?: boolean }).largeText));
-      const sv = saved as { voiceOn?: boolean; voiceVolume?: number; voiceRate?: number };
-      if (sv.voiceOn != null) setVoiceOn(Boolean(sv.voiceOn));
+      const sv = saved as { voiceVolume?: number; voiceRate?: number };
+      setVoiceOn(readStoredVoiceEnabled(localStorage));
       if (typeof sv.voiceVolume === "number") setVoiceVolume(Math.max(0, Math.min(1, sv.voiceVolume)));
       if (typeof sv.voiceRate === "number") setVoiceRate(Math.max(0.6, Math.min(1.4, sv.voiceRate)));
       if ((saved as { yieldLens?: boolean }).yieldLens != null) {
@@ -1482,7 +1483,7 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
+          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voicePicked: true, voiceVolume, voiceRate }),
         );
       } catch {
         /* ignore quota errors */
@@ -3123,7 +3124,8 @@ export function Kronmark() {
                       setShowGridState(false);
                       setEdgeScroll(true);
                       setLargeText(false);
-                      setVoiceOn(true);
+                      setVoiceOn(false);
+                      stopNarration();
                       setVoiceVolume(0.85);
                       setVoiceRate(0.95);
                     }}
@@ -3396,8 +3398,7 @@ export function Kronmark() {
                       className={(smith ? "h-36 w-[7.5rem]" : "size-16") + " shrink-0 rounded-xs border border-gold/60 bg-ink/80 object-contain p-1 shadow-[0_0_16px_rgba(251,191,36,0.28)]"}
                     />
                     <div>
-                      <p className="text-xs uppercase tracking-[0.2em] text-gold">{smith ? "Wandernder Runenschmied" : "Wandernde Karawane"} · -{merch.discountPct}% Rabatt</p>
-                      <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · {discountDe(merch.discountPct)}</p>
+                      <p className="text-xs uppercase tracking-[0.2em] text-gold">{smith ? "Wandernder Runenschmied" : "Wandernde Karawane"} · {discountDe(merch.discountPct)}</p>
                       <h2 className="mt-1 font-display text-2xl text-parchment">{merch.name}</h2>
                       {smith && <p data-testid="smith-quote" className="mt-2 text-sm italic text-parchment">„{RUNE_SMITH.quotes[state.day % RUNE_SMITH.quotes.length]}“</p>}
                     </div>
@@ -3411,7 +3412,7 @@ export function Kronmark() {
                 </p>
                 <p className="mt-1 text-xs text-muted" data-testid="guild-standing">
                   Ruf bei der Hanse: <strong className="text-parchment">{DIPLOMACY_STANCE_LABELS_DE[guild.stance].name} ({guild.attitude > 0 ? "+" : ""}{guild.attitude})</strong>
-                  {state.solo && !state.coop ? "" : ", er gilt für beide Spieler"}. {guildPct ? `Ausrüstung ist dadurch ${Math.abs(guildPct)} % ${guildPct > 0 ? "günstiger" : "teurer"}.` : `Ab +${DIPLOMACY_STANCE_LABELS_DE.favorable.min} wird Ausrüstung 10 % günstiger.`} Jeder Handel hebt ihn um {MEMORY_REASON_SPEC.caravan_trade.delta}. Tauschpakete kosten immer gleich viel.
+                  {state.solo && !state.coop ? "" : ", er gilt für beide Spieler"}. {guildPct ? `Ausrüstung ist dadurch ${Math.abs(guildPct)} % ${guildPct > 0 ? "günstiger" : "teurer"}.` : `Ab +${DIPLOMACY_STANCE_LABELS_DE.favorable.min} wird Ausrüstung 10 % günstiger.`} Jeder Handel hebt ihn um {MEMORY_REASON_SPEC.caravan_trade.delta}. Tauschpakete richten sich nach dem Marktkurs, nicht nach dem Ruf.
                 </p>
                 <div className="mt-3 grid gap-2">
                   {merch.stock.length === 0 ? (
@@ -3448,7 +3449,8 @@ export function Kronmark() {
                   <div className="mt-2 grid gap-1.5">
                     {(Object.keys(MERCHANT_BUNDLES) as MerchantBundleId[]).map((bid) => {
                       const b = MERCHANT_BUNDLES[bid];
-                      const canB = (Object.entries(b.pay) as Array<[keyof typeof player.resources, number]>).every(
+                      const pay = merchantBundlePay(state, bid);
+                      const canB = (Object.entries(pay) as Array<[keyof typeof player.resources, number]>).every(
                         ([k, v]) => player.resources[k] >= v,
                       );
                       return (
@@ -3458,11 +3460,11 @@ export function Kronmark() {
                             <span className="ml-2 text-muted">{b.blurb}</span>
                           </div>
                           <button
-                            className="btn btn-tiny"
+                            className="btn btn-tiny ml-auto"
                             disabled={!canB || (merch.tradesLeft ?? 3) <= 0}
                             onClick={() => { sfx("gold"); dispatch({ type: "tradeMerchantBundle", merchantId: merch.id, bundleId: bid }); }}
                           >
-                            Tauschen
+                            Tauschen{pay.gold ? ` (${pay.gold} Gold)` : ""}
                           </button>
                         </div>
                       );

@@ -13921,7 +13921,11 @@ function makeCombatFixture(
     const vs = mem();
     vs.setItem(pro.UI_SETTINGS_KEY, JSON.stringify({ voiceOn: false }));
     const storedOff = pro.readStoredVoiceEnabled(vs) === false;
-    const storedDefault = pro.readStoredVoiceEnabled(mem()) === true;
+    // Max, 30.12.2026: Die Vorlesestimme ist ab Werk aus. Altes „an“ war nie gewählt und zählt nicht.
+    const oldOn = mem(), pickedOn = mem();
+    oldOn.setItem(pro.UI_SETTINGS_KEY, JSON.stringify({ voiceOn: true }));
+    pickedOn.setItem(pro.UI_SETTINGS_KEY, JSON.stringify({ voiceOn: true, voicePicked: true }));
+    const storedDefault = !pro.readStoredVoiceEnabled(mem()) && !pro.readStoredVoiceEnabled(oldOn) && pro.readStoredVoiceEnabled(pickedOn);
     const labels = pro.voiceToggleLabel(true) === "Stimme: An" && pro.voiceToggleLabel(false) === "Stimme: Aus";
     const textOk =
       pro.ACT1_PROLOGUE.title.length > 0 &&

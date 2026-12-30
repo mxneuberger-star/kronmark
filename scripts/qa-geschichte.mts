@@ -226,6 +226,20 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   check("Ab Werk spielt im Kampf die neue Musik", await plays(page, "combat"));
   await page.context().close();
 
+  // Vorlesestimme: ab Werk aus, auch wenn eine alte Fassung „an“ gespeichert hat. Selbst eingeschaltet bleibt sie an.
+  page = await open(saveAt(4, ""));
+  await page.evaluate(() => localStorage.setItem("kronmark-ui", JSON.stringify({ voiceOn: true })));
+  await page.reload();
+  await resume(page);
+  const voice = page.getByRole("button", { name: /^Erzählerstimme/ });
+  check("Die Vorlesestimme ist aus, auch mit alten Einstellungen", await voice.getAttribute("aria-pressed") === "false");
+  await voice.click();
+  await page.waitForFunction(() => /"voiceOn":true/.test(localStorage.getItem("kronmark-ui") ?? ""));
+  await page.reload();
+  await resume(page);
+  check("Selbst eingeschaltet bleibt die Vorlesestimme an", await voice.getAttribute("aria-pressed") === "true");
+  await page.context().close();
+
   // Ruf: Die Antwort nennt den Ort, und dort steht er.
   page = await open(saveAt(4, "courier"));
   await resume(page);
