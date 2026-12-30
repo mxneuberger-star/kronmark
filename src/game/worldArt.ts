@@ -33,7 +33,7 @@ export const BIOME_LOOK: Record<MapBiome, BiomeLook> = {
     rock: ["screen", "96, 118, 144", 0.6], blade: "156, 174, 184",
   },
   aschewueste: {
-    deep: "44, 30, 20", shallow: "134, 98, 56", beach: "112, 84, 54", moss: "58, 40, 24",
+    deep: "24, 40, 46", shallow: "98, 122, 112", beach: "112, 84, 54", moss: "58, 40, 24",
     grade: [["multiply", "204, 158, 112", 0.8]],
     trees: [["multiply", "186, 128, 84", 0.9], ["multiply", "138, 96, 70", 0.9]],
     rock: ["multiply", "176, 122, 86", 0.9], blade: "132, 102, 58",

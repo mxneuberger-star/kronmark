@@ -257,6 +257,62 @@ for (const viewport of viewports) {
   check(`${tag} Klick auf den Gegnerkörper beginnt den Kampf`, (await read(p3c)).mode === "combat");
   await p3c.close();
 
+  // 3d. Anmarsch: Der Held läuft sichtbar zum Gegner, erst dann beginnt der Kampf. Ein weiterer Klick kürzt ab.
+  const g3d = baseGame();
+  const h3d = g3d.players[0].hero;
+  g3d.monsters = [{ x: h3d.x + 3, y: h3d.y, name: "Lager", army: [{ unitId: "bandit", count: 3 }] }];
+  const inFight = (p: Page) => p.evaluate(() => { const s = localStorage.getItem("kronmark-v2") ?? ""; return s.includes('"mode":"combat"') || !document.querySelector('[data-testid="hud-hero-sheet-btn"]'); });
+  const march = async (skip: boolean) => {
+    const p = await open(g3d);
+    const q = at(g3d, h3d.x + 3, h3d.y, 0.8);
+    const t0 = Date.now();
+    await p.mouse.click(q.x, q.y);
+    await p.waitForTimeout(150);
+    const early = await inFight(p);
+    if (skip) await p.mouse.click(q.x, q.y);
+    else if (SHOTS) await p.screenshot({ path: join(SHOTS, `anmarsch-${tag}.png`) });
+    let ms = -1;
+    for (let i = 0; i < 100 && ms < 0; i++) { if (await inFight(p)) ms = Date.now() - t0; else await p.waitForTimeout(40); }
+    const mode = (await read(p)).mode;
+    await p.close();
+    return { early, ms, mode };
+  };
+  const walked = await march(false);
+  check(`${tag} Anmarsch: Der Held läuft erst zum Gegner, dann beginnt der Kampf`, !walked.early && walked.ms > 300 && walked.mode === "combat", JSON.stringify(walked));
+  const cut = await march(true);
+  check(`${tag} Anmarsch: Ein weiterer Klick kürzt den Weg ab`, cut.ms > 0 && cut.mode === "combat", JSON.stringify(cut));
+
+  // 3e. Wasser ist im Bild zu sehen: blaugrüne Bildpunkte auf Wasserfeldern, keine auf der Wiese.
+  const gw = baseGame();
+  const wet = (x: number, y: number) => x > 0 && y > 0 && x < gw.w && y < gw.h && terrainAt(gw, x, y) === "water";
+  const lake = gw.terrain.map((_, i) => ({ x: i % gw.w, y: Math.floor(i / gw.w) })).find((q) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => wet(q.x + dx, q.y + dy))) && q.x > 6 && q.y > 6)!;
+  const share = async (g: Game, x: number, y: number) => {
+    const p = await open(g);
+    const q = at(g, x, y);
+    const png = (await p.screenshot({ clip: { x: Math.round(q.x - 30), y: Math.round(q.y - 14), width: 60, height: 28 } })).toString("base64");
+    const part = await p.evaluate(async (src) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${src}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const k = c.getContext("2d")!;
+      k.drawImage(img, 0, 0);
+      const d = k.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 12) n++;
+      return n / (d.length / 4);
+    }, png);
+    await p.close();
+    return part;
+  };
+  const dry = await share(gw, gw.players[0].hero.x + 2, gw.players[0].hero.y - 1);
+  // Der Held steht neben dem See, damit er die Probe nicht verdeckt.
+  Object.assign(gw.players[0].hero, { x: lake.x - 3, y: lake.y });
+  const seen = await share(gw, lake.x, lake.y);
+  check(`${tag} Wasser ist auf der Karte zu sehen`, seen > 0.6 && dry < 0.1, JSON.stringify({ see: seen, wiese: dry }));
+
   // 4. Eigenes Feld des Helden.
   const p4 = await open(g1);
   const h4 = g1.players[0].hero;

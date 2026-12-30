@@ -5,6 +5,7 @@ import {
   advanceWalkTrack,
   createWalkTrack,
   getHeroDisplayPos,
+  heroApproachFor,
   heroGallopPose,
   heroWalkFor,
   sampleInterpolatedLift,
@@ -455,6 +456,8 @@ interface BlitOpts {
   noShadow?: boolean;
   /** Scherung um den Fusspunkt: Wind und Gewichtsverlagerung. */
   sway?: number;
+  /** Steht der eigene Held dahinter, scheint er durch. */
+  veil?: boolean;
   stepLift?: number;
   footAnchorY?: number;
 }
@@ -482,6 +485,8 @@ function blit(
   const sway = opts?.sway ?? 0;
   const stepLift = opts?.stepLift ?? 0;
   const footAnchorY = opts?.footAnchorY ?? metrics.footAnchorY;
+  const veil = opts?.veil && veilY + veilCam.y < footY - th() * 0.5 ? Math.max(0.5, treeVeil(footX, footY, height * 0.8, veilCam)) : 1;
+  if (veil < 1) ctx.globalAlpha = veil;
   if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0 || sway !== 0) {
     ctx.save();
     ctx.translate(footX, footY - stepLift);
@@ -493,6 +498,7 @@ function blit(
   } else {
     ctx.drawImage(img, footX - w / 2, footY - height * footAnchorY, w, height);
   }
+  if (veil < 1) ctx.globalAlpha = 1;
 }
 
 
@@ -537,6 +543,7 @@ function beastSway(game: Game, x: number, y: number, time: number): number {
 /** Baeume vor dem eigenen Helden werden durchscheinend, damit er nie verschwindet. */
 let veilX = -1e9;
 let veilY = 0;
+let veilCam = { x: 0, y: 0 };
 function treeVeil(tx: number, ty: number, h: number, cam: { x: number; y: number }): number {
   const dx = Math.abs(tx - (veilX + cam.x)) / (h * 0.62);
   const dy = ty - (veilY + cam.y);
@@ -604,7 +611,88 @@ function drawCastShadows(ctx: CanvasRenderingContext2D, game: Game, cam: { x: nu
       const p = iso(x, y, cam);
       if (staticBand && (p.y < staticBand.y0 - 60 * zoom || p.y > staticBand.y1 + 90 * zoom)) continue;
       const foot = p.y - liftOf(t) + th() / 2 + 2;
+      if (t === "mountain") {
+        const peak = sheet("/game/peak.png");
+        const s = peakShape(game, x, y);
+        if (peak) castShadow(ctx, peak, p.x + s.dx, foot, s.h, s.flip, getSpriteMetrics(peak).footAnchorY);
+        continue;
+      }
       eachTree(game, idx, x, y, t, p.x, foot, (img, tx, ty, h, flip) => castShadow(ctx, img, tx, ty, h, flip, getSpriteMetrics(img).footAnchorY));
+    }
+  }
+}
+
+/** Bildflaeche einer Figur; Baeume davor werden nur in diesem Ausschnitt noch einmal gemalt. */
+interface Cover { x0: number; x1: number; y0: number; y1: number; sum: number; x: number }
+const covers: Cover[] = [];
+/** "Leicht": Baeume und Gipfel liegen als fertiges Bild vor, nur vor Figuren wird nachgemalt. */
+let bakedFlora = false;
+
+function collectCovers(game: Game, idx: EntityIndex, cam: { x: number; y: number }, viewW: number, viewH: number) {
+  covers.length = 0;
+  const add = (x: number, y: number, up: number, order = x) => {
+    const p = iso(x, y, cam);
+    const foot = p.y + th() / 2;
+    if (p.x < -tw() * 2 || p.x > viewW + tw() * 2 || foot < -th() || foot - up * th() > viewH) return;
+    covers.push({ x0: p.x - tw() * 1.15, x1: p.x + tw() * 1.15, y0: foot - up * th(), y1: foot + th() * 0.7, sum: Math.floor(x + y), x: order });
+  };
+  for (const t of game.towns) add(t.x, t.y, 4.6);
+  for (const list of [game.mines, game.monsters, game.chests, game.sites, game.eventSites, game.merchants, game.scars]) for (const o of list ?? []) if (explored(game, o.x, o.y)) add(o.x, o.y, 2.9);
+  if (game.lord?.alive) add(game.lord.x, game.lord.y, 2.9);
+  if (game.worldBoss?.alive) add(game.worldBoss.x, game.worldBoss.y, 4.6);
+  for (let i = 0; i < game.players.length; i++) {
+    const h = heroTracks.get(i === 0 ? "hero-0" : "hero-1") ?? game.players[i].hero;
+    add(h.x, h.y, 2.9, 1e9);
+  }
+}
+
+/** Baeume und Gipfel eines Felds; mit onlyCovers nur vor Figuren und auf deren Ausschnitt begrenzt. */
+function drawFlora(
+  ctx: CanvasRenderingContext2D, game: Game, idx: EntityIndex, x: number, y: number, t: Terrain, cx: number, foot: number,
+  cam: { x: number; y: number }, look: (typeof BIOME_LOOK)["kronmark"], time: number, calm: boolean, onlyCovers: boolean,
+) {
+  const hit = (left: number, right: number, top: number, bottom: number) =>
+    covers.filter((c) => (c.sum < x + y || (c.sum === x + y && c.x < x)) && left < c.x1 && right > c.x0 && top < c.y1 && bottom > c.y0);
+  if (onlyCovers && hit(cx - tw() * 1.1, cx + tw() * 1.1, foot - th() * 3.4, foot + th() * 0.5).length === 0) return;
+  const put = (img: HTMLImageElement, tx: number, ty: number, h: number, opts: BlitOpts, see: number) => {
+    const cut = onlyCovers ? hit(tx - h * 0.6, tx + h * 0.6, ty - h * 1.05, ty + h * 0.1) : null;
+    if (cut?.length === 0) return;
+    if (cut) {
+      ctx.save();
+      ctx.beginPath();
+      for (const c of cut) ctx.rect(c.x0, c.y0, c.x1 - c.x0, c.y1 - c.y0);
+      ctx.clip();
+    }
+    if (see < 1) ctx.globalAlpha = see;
+    blit(ctx, img, tx, ty, h, opts);
+    if (see < 1) ctx.globalAlpha = 1;
+    if (cut) ctx.restore();
+  };
+  if (t === "mountain") {
+    const peak = sheet("/game/peak.png");
+    if (!peak) return;
+    const s = peakShape(game, x, y);
+    put(tinted(peak, look.rock, 0.7), cx + s.dx, foot, s.h, { flipX: s.flip, noShadow: true }, 1);
+    return;
+  }
+  eachTree(game, idx, x, y, t, cx, foot, (img, tx, ty, h, flipX, n) => {
+    const pine = n % 2 === 0 ? 1 : 0;
+    const art = tinted(img, look.trees[((n >>> 4) + pine) % look.trees.length]);
+    put(art, tx, ty, h, { flipX, noShadow: true, sway: calm ? 0 : windSway(x, y, time) * flipX }, worldLayer === "static" ? 1 : treeVeil(tx, ty, h, cam));
+  });
+}
+
+/** Alle Baeume und Gipfel eines Streifens von hinten nach vorn in die eigene Bildschicht. */
+function paintFloraLayer(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, x0: number, x1: number, y0: number, y1: number) {
+  const idx = getEntityIndex(game);
+  const look = BIOME_LOOK[game.biome ?? "kronmark"];
+  for (let sum = 0; sum <= game.w + game.h - 2; sum++) {
+    for (let x = Math.max(0, sum - game.h + 1); x <= Math.min(game.w - 1, sum); x++) {
+      const y = sum - x;
+      const p = iso(x, y, cam);
+      if (p.x < x0 - tw() * 1.2 || p.x > x1 + tw() * 1.2 || p.y < y0 - th() * 1.5 || p.y > y1 + th() * 3.5 || !explored(game, x, y)) continue;
+      const t = terrainAt(game, x, y);
+      if (t !== "water") drawFlora(ctx, game, idx, x, y, t, p.x, p.y - liftOf(t) + th() / 2 + 2, cam, look, 0, true, false);
     }
   }
 }
@@ -716,13 +804,15 @@ function sampleTileLiftBound(gx: number, gy: number): number {
 
 function smoothHeroPos(key: string, i: number, game: Game, _drawX: number, _drawY: number, dt: number): WalkTrack {
   const pl = game.players[i];
-  const tx = pl.hero.x;
-  const ty = pl.hero.y;
+  const march = heroApproachFor(i);
+  const goal = march ? march[march.length - 1] : pl.hero;
+  const tx = goal.x;
+  const ty = goal.y;
   let tr = heroTracks.get(key);
   const gameKey = `${game.seed}|${game.players.length}`;
   let reset = false;
   if (!tr || heroTrackGameKey !== gameKey) {
-    tr = createWalkTrack(tx, ty);
+    tr = createWalkTrack(pl.hero.x, pl.hero.y);
     heroTracks.set(key, tr);
     reset = true;
     heroTrackPreSteppedSide[i] = false;
@@ -742,10 +832,11 @@ function smoothHeroPos(key: string, i: number, game: Game, _drawX: number, _draw
   }
   const lm = game.lastMove;
   const mine = Boolean(lm && lm.side === i);
-  const seq = mine ? lm!.seq : tr.seq;
-  let path: WalkPoint[] | null = null;
-  if (mine && lm!.to.x === tx && lm!.to.y === ty) path = heroWalkFor(lm!.seq, lm!.side);
-  const loaded = tr.seen && mine && seq < tr.seq;
+  // Beim Anmarsch gibt es noch keinen neuen Zug im Spielstand: halbe Nummer dazwischen.
+  const seq = march ? Math.floor(tr.seq) + 0.5 : mine ? lm!.seq : tr.seq;
+  let path: WalkPoint[] | null = march;
+  if (!march && mine && lm!.to.x === tx && lm!.to.y === ty) path = heroWalkFor(lm!.seq, lm!.side);
+  const loaded = tr.seen && mine && !march && seq < tr.seq;
   if (reset || loaded) tr.seen = false;
   advanceWalkTrack(
     tr,
@@ -1352,21 +1443,7 @@ function renderWorldLayers(
         const cx = p.x;
         const foot = p.y + th() / 2 + 2;
         const look = BIOME_LOOK[game.biome ?? "kronmark"];
-        if (t !== "mountain") {
-          eachTree(game, entities, x, y, t, cx, foot, (img, tx, ty, h, flipX, n) => {
-            const see = treeVeil(tx, ty, h, cam);
-            if (see < 1) ctx.globalAlpha = see;
-            const pine = n % 2 === 0 ? 1 : 0;
-            blit(ctx, tinted(img, look.trees[((n >>> 4) + pine) % look.trees.length]), tx, ty, h, { flipX, noShadow: true, sway: still ? 0 : windSway(x, y, time) * flipX });
-            if (see < 1) ctx.globalAlpha = 1;
-          });
-        } else {
-          const peak = sheet("/game/peak.png");
-          if (peak) {
-            const s = peakShape(game, x, y);
-            blit(ctx, tinted(peak, look.rock, 0.7), cx + s.dx, foot, s.h, { flipX: s.flip, noShadow: true });
-          }
-        }
+        drawFlora(ctx, game, entities, x, y, t, cx, foot, cam, look, bakedFlora ? 0 : time, still || bakedFlora, bakedFlora);
         const tileKey = y * W + x;
         const scar = scarMap.get(tileKey);
         if (scar) {
@@ -1431,7 +1508,7 @@ function renderWorldLayers(
               ctx.ellipse(cx, foot + th() * 0.02, tw() * 0.64, th() * 0.38, 0, 0, Math.PI * 2);
               ctx.fill();
             }
-            blit(ctx, castle, cx, foot + th() * 0.18, th() * 4.35, { noShadow: true });
+            blit(ctx, castle, cx, foot + th() * 0.18, th() * 4.35, { noShadow: true, veil: true });
           }
           if (zoom >= 0.45) {
             const flk = 0.72 + 0.28 * Math.sin(time / 110 + x * 2.1);
@@ -2243,7 +2320,7 @@ function drawPathRibbon(ctx: CanvasRenderingContext2D, game: Game, cam: { x: num
   ctx.setLineDash([]);
   const end = pts[last];
   const color = end.today ? "248, 208, 112" : "168, 188, 214";
-  const beat = 0.5 + 0.5 * Math.sin(time / 260);
+  const beat = prefersReducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(time / 260);
   ctx.strokeStyle = `rgba(${color}, ${(0.85 - beat * 0.35).toFixed(2)})`;
   ctx.lineWidth = 2.4 * zoom;
   ctx.beginPath();
@@ -2277,6 +2354,10 @@ let staticCache: HTMLCanvasElement | null = null;
 let staticCacheCtx: CanvasRenderingContext2D | null = null;
 let staticBack: HTMLCanvasElement | null = null;
 let staticBackCtx: CanvasRenderingContext2D | null = null;
+let floraCache: HTMLCanvasElement | null = null;
+let floraCacheCtx: CanvasRenderingContext2D | null = null;
+let floraBack: HTMLCanvasElement | null = null;
+let floraBackCtx: CanvasRenderingContext2D | null = null;
 let staticKey = "";
 let staticViewKey = "";
 let staticCamX = 0;
@@ -2303,14 +2384,15 @@ function ensureCanvas(
   ctx: CanvasRenderingContext2D | null,
   cw: number,
   ch: number,
+  alpha = false,
 ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } {
   if (!canvas) canvas = document.createElement("canvas");
   if (canvas.width !== cw || canvas.height !== ch) {
     canvas.width = cw;
     canvas.height = ch;
-    ctx = canvas.getContext("2d", { alpha: false });
+    ctx = canvas.getContext("2d", { alpha });
   }
-  if (!ctx) ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) ctx = canvas.getContext("2d", { alpha });
   return { canvas, ctx };
 }
 
@@ -2324,6 +2406,7 @@ function paintStaticBand(
   band: number,
   bands: number,
   options?: { showCanvasMinimap?: boolean },
+  flora: CanvasRenderingContext2D | null = null,
 ) {
   const top = -STATIC_PAD;
   const height = viewH + STATIC_PAD * 2;
@@ -2340,6 +2423,17 @@ function paintStaticBand(
   staticBand = bands > 1 ? { y0, y1 } : null;
   try {
     renderWorldLayers(target, viewW, viewH, game, cam, null, EMPTY_REACH, EMPTY_PATH, 0, options);
+    if (flora) {
+      flora.setTransform(target.getTransform());
+      flora.save();
+      flora.beginPath();
+      flora.rect(-STATIC_PAD, y0, viewW + STATIC_PAD * 2, y1 - y0);
+      flora.clip();
+      flora.clearRect(-STATIC_PAD, y0, viewW + STATIC_PAD * 2, y1 - y0);
+      flora.imageSmoothingQuality = "high";
+      paintFloraLayer(flora, game, cam, -STATIC_PAD, viewW + STATIC_PAD, y0, y1);
+      flora.restore();
+    }
   } finally {
     staticBand = null;
     worldLayer = "all";
@@ -2400,7 +2494,8 @@ function rebuildStaticFull(
   staticCache = made.canvas;
   staticCacheCtx = made.ctx;
   if (!staticCacheCtx) return;
-  paintStaticBand(staticCacheCtx, viewW, viewH, game, cam, dpr, 0, 1, options);
+  if (bakedFlora) ({ canvas: floraCache, ctx: floraCacheCtx } = ensureCanvas(floraCache, floraCacheCtx, cw, ch, true));
+  paintStaticBand(staticCacheCtx, viewW, viewH, game, cam, dpr, 0, 1, options, bakedFlora ? floraCacheCtx : null);
   staticKey = key;
   staticViewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
   staticCamX = cam.x;
@@ -2436,10 +2531,11 @@ function stepStaticJob(
   staticBack = made.canvas;
   staticBackCtx = made.ctx;
   if (!staticBackCtx) return;
+  if (bakedFlora) ({ canvas: floraBack, ctx: floraBackCtx } = ensureCanvas(floraBack, floraBackCtx, cw, ch, true));
   // M5: Auch am Cache-Rand hoechstens zwei Streifen pro Frame, damit kein 4-Streifen-Spike entsteht.
   const limit = job.band + 1;
   while (job.band < limit && job.band < STATIC_BANDS) {
-    paintStaticBand(staticBackCtx, viewW, viewH, game, { x: job.camX, y: job.camY }, dpr, job.band, STATIC_BANDS, options);
+    paintStaticBand(staticBackCtx, viewW, viewH, game, { x: job.camX, y: job.camY }, dpr, job.band, STATIC_BANDS, options, bakedFlora ? floraBackCtx : null);
     job.band++;
     staticCacheStats.bands++;
   }
@@ -2450,6 +2546,7 @@ function stepStaticJob(
     staticCacheCtx = staticBackCtx;
     staticBack = prev;
     staticBackCtx = prevCtx;
+    [floraCache, floraCacheCtx, floraBack, floraBackCtx] = [floraBack, floraBackCtx, floraCache, floraCacheCtx];
     staticKey = job.key;
     staticViewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
     staticCamX = job.camX;
@@ -2475,10 +2572,12 @@ export function renderWorld(
 ) {
   if (typeof document === "undefined" || viewW <= 0 || viewH <= 0) {
     worldLayer = "all";
+    bakedFlora = false;
     renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);
     return;
   }
   const dpr = ctx.getTransform().a || 1;
+  bakedFlora = currentGfxQuality === "perf";
   const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.day}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
   const viewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
   const contentDirty = !staticCache || staticGame !== game || staticKey !== key;
@@ -2505,26 +2604,22 @@ export function renderWorld(
   }
   if (!staticCache || !staticCacheCtx) {
     worldLayer = "all";
+    bakedFlora = false;
     renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);
     return;
   }
   const ox = cam.x - staticCamX;
   const oy = cam.y - staticCamY;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(
-    staticCache,
-    Math.round((STATIC_PAD - ox) * dpr),
-    Math.round((STATIC_PAD - oy) * dpr),
-    Math.round(viewW * dpr),
-    Math.round(viewH * dpr),
-    0,
-    0,
-    Math.round(viewW * dpr),
-    Math.round(viewH * dpr),
-  );
-  ctx.restore();
+  const lay = (layer: HTMLCanvasElement) => {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    const w = Math.round(viewW * dpr);
+    const h = Math.round(viewH * dpr);
+    ctx.drawImage(layer, Math.round((STATIC_PAD - ox) * dpr), Math.round((STATIC_PAD - oy) * dpr), w, h, 0, 0, w, h);
+    ctx.restore();
+  };
+  lay(staticCache);
   drawGroundMotion(ctx, game, cam, viewW, viewH, time);
   drawFogOverlay(ctx, viewW, viewH, ox, oy, dpr, game.biome, time);
   drawPathRibbon(ctx, game, cam, reach, path, time);
@@ -2532,6 +2627,11 @@ export function renderWorld(
   const veil = getHeroDisplayPos() ?? game.players[game.turn].hero;
   veilX = (veil.x - veil.y) * (tw() / 2);
   veilY = (veil.x + veil.y) * (th() / 2) + th() / 2 - 10 * zoom;
+  veilCam = cam;
+  if (bakedFlora && floraCache) {
+    lay(floraCache);
+    collectCovers(game, getEntityIndex(game), cam, viewW, viewH);
+  }
   worldLayer = "dynamic";
   try {
     renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);

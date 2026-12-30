@@ -3,6 +3,9 @@
 - **Boden:** Wasser war durch einen Maskenfehler unsichtbar und ist jetzt zu sehen. Ufer, Wald, Sand und Fels haben glatte Umrisse statt Rautenkanten; vier Landschaften mit eigenen Farben (`src/game/worldArt.ts`).
 - **Tiefe:** Bäume, Berge und Gebäude werfen Schatten; Bäume vor dem Helden werden durchscheinend.
 - **Bewegung:** Brandung, Wellen, Wind in den Bäumen, Wolkenschatten, Vögel; Marschweg als goldenes Band.
+- **Anmarsch:** Vor Kampf, Stadt, Ort und Händler läuft der Held sichtbar hin, statt zu springen (`approachRoute` in `heroWalk.ts`); jede Eingabe kürzt ab.
+- **Sicht:** Auch die Burg wird durchscheinend, wenn der eigene Held dahinter steht (P-24).
+- **Tempo:** Auf „Leicht“ liegen Bäume und Gipfel fertig gemalt im Zwischenspeicher und stehen still; nur vor Figuren wird nachgezeichnet.
 - **Effekte:** Einsammeln, Erobern, Sieg und Tagesanbruch sind auf der Karte zu sehen (`src/game/mapFx.ts`); aus bei reduzierter Bewegung.
 - **Prüfung:** M4A.2 liest jetzt den neuen Bodenaufbau statt der alten Funktionsnamen.
 ## 2026-12-30 — Menü als Verzeichnis

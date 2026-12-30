@@ -16449,6 +16449,19 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     JSON.stringify({ near, far, rebelFar, cap, foreign }));
 }
 
+// Anmarsch: Vor Kampf, Stadt, Ort und Händler läuft der Held erst hin; ein gewöhnlicher Zug bleibt unberührt.
+{
+  const { approachRoute } = await import("../src/game/heroWalk.ts");
+  const from = { x: 1, y: 1 }, path = [{ x: 2, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 1 }], map = { mode: "map" };
+  const fight = approachRoute(map, { mode: "combat" }, from, path, path[1]);
+  const event = approachRoute(map, { mode: "map", activeMapEvent: {} }, from, path, path[2]);
+  const trade = approachRoute(map, { mode: "map", activeMerchantId: "m1" }, from, path, path[2]);
+  check("Anmarsch: Weg endet am Halteplatz, gewöhnlicher Zug und Stehenbleiben ohne Anmarsch",
+    JSON.stringify(fight) === JSON.stringify([from, path[0], path[1]]) && event?.length === 4 && trade?.length === 4 &&
+    approachRoute(map, map, from, path, path[2]) === null && approachRoute(map, { mode: "combat" }, from, path, from) === null,
+    JSON.stringify({ fight, event, trade }));
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);
