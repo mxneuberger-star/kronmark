@@ -13427,7 +13427,7 @@ function makeCombatFixture(
     uiSrc.includes('data-testid="opt-show-grid"') &&
     uiSrc.includes("Raster anzeigen") &&
     uiSrc.includes("const [showGrid, setShowGridState] = useState(false)") &&
-    uiSrc.includes("sidebarWidth, showGrid, edgeScroll, largeText");
+    uiSrc.includes("yieldLens, showGrid, edgeScroll, largeText");
   check(
     "M3C.1 Raster standardmaessig aus (Overworld + Kampf), Option 'Raster anzeigen' vorhanden & in kronmark-ui gespeichert",
     defaultOff && togglesOn && draw.getShowGrid() === false && overworldGated && battleGated && optionWired,
@@ -15129,7 +15129,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
 {
   const kmL1 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
   const mainBtnL1 = /disabled=\{state\.mode === "title"\}\s*title=\{state\.mode === "title"[^}]*\}\s*onClick=\{\(\) => \{\s*\/\/ LOK-1:[^\n]*\n\s*if \(state\.mode === "title"\) return;\s*const saved = saveGame\(state\);/.test(kmL1);
-  const slotBtnL1 = /disabled=\{state\.mode === "title"\}\s*onClick=\{\(\) => \{\s*\/\/ LOK-1:[^\n]*\n\s*if \(state\.mode === "title"\) return;\s*if \(meta && !window\.confirm\(/.test(kmL1);
+  const slotBtnL1 = /disabled=\{state\.mode === "title"\}\s*onClick=\{async \(\) => \{\s*\/\/ LOK-1:[^\n]*\n\s*if \(state\.mode === "title"\) return;\s*if \(meta && !\(await ask\(/.test(kmL1);
   const slotSaveCallsL1 = (kmL1.match(/saveToSlot\(state, slot\)/g) ?? []).length;
   check(
     "VER-LOK-1 Speichern auf dem Titelbildschirm: Menue-Speichern und Speicherplatz-Speichern sind bei mode title gesperrt und brechen vor saveGame/saveToSlot ab; belegter Speicherplatz nur nach Rueckfrage",
@@ -15164,7 +15164,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
 
 {
   const kmL3 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
-  const confirmL3 = (kmL3.match(/if \(!confirmRestart\(\)\) return;/g) ?? []).length === 3; // Neu beginnen, Karten-Code, Feldzug starten
+  const confirmL3 = (kmL3.match(/if \(!\(await confirmRestart\(\)\)\) return;/g) ?? []).length === 3; // Neu beginnen, Karten-Code, Feldzug starten
   const passL3 = (kmL3.match(/\.\.\.\(state\.mode === "title" \? \{\} : restartCfg\(\)\)/g) ?? []).length === 2;
   const p2L3 = /action\.heroCfg, Boolean\(action\.heroCfg\?\.coop\), action\.heroCfgP2\)/.test(kmL3);
   const sizeL3 = /size: state\.mode === "title" \? mapSize : state\.w/.test(kmL3);
@@ -15176,7 +15176,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
   const keepL3 = Boolean(stL3.solo) && Boolean(reL3.solo) && reL3.players[0].hero.name === "Vaelen Ascheklinge" && reL3.difficulty === "iron" && !oldL3.solo;
   // Spaeter vergebene Attributpunkte (Summe > 10) und Merkmale von Spieler 2 gehen nicht in die neue Partie.
   const noLeakL3 = /const attrs = sameHero \? d\.attrs : h\.attrs;/.test(kmL3) && /traits: i === 0 \? h\.traits : undefined/.test(kmL3) && !/<= 10 \? h\.attrs : undefined/.test(kmL3);
-  const titleAskL3 = /state\.mode === "title"\s*\? !canLoad \|\| window\.confirm\("Vorhandenen Spielstand/.test(kmL3);
+  const titleAskL3 = /state\.mode === "title"\s*\? !canLoad \|\| ask\("Vorhandenen Spielstand/.test(kmL3);
   // Neustart eines Helden mit spaeter vergebenen Punkten: Engine begrenzt auf das Startbudget (Summe 10), nie 0 Punkte.
   const lvlL3: any = startGame(newGame(5, "foe", 60, "iron", { name: "Vaelen Ascheklinge", faction: "crown", origin: "warlord", gameMode: "solo", solo: true, attrs: { might: 3, knowledge: 2, command: 5 } }));
   const grownL3 = { ...(lvlL3.players[0].hero.attrs ?? {}), might: 6, fortitude: 2 };
@@ -16427,10 +16427,28 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     JSON.stringify({ near, far, rebelFar, cap, foreign }));
 }
 
+<<<<<<< HEAD
 // Neue Prüfungen gehören in eine eigene Datei unter scripts/pruefungen, nicht ans Ende dieser Datei:
 // Hier hängte jedes Paket seinen Block an dieselbe Stelle, das ergab bei jedem Zusammenführen einen Konflikt.
 for (const f of readdirSync(new URL("./pruefungen/", import.meta.url)).filter((n) => n.endsWith(".mts")).sort())
   await (await import(`./pruefungen/${f}`)).default(check);
+=======
+// Ziel und nächster Schritt (P-05): Siegbedingung je Modus, nie ein Feld im Nebel verraten.
+{
+  const { goalHint } = await import("../src/game/goal.ts");
+  const solo = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "solo" }));
+  const coop = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "coop" }));
+  const act = { ...solo, campaign: { ...getCampaignState(solo), pendingAct: null } } as typeof solo;
+  const mine = goalHint(act), dark = goalHint({ ...act, seen: [act.seen[0].map(() => false), act.seen[1]] } as typeof solo);
+  const owned = { ...act, mines: act.mines.map((m, i) => (i === 0 ? { ...m, owner: 0 as const } : m)) };
+  const build = goalHint(owned), built = goalHint({ ...owned, towns: owned.towns.map((t) => ({ ...t, builtToday: true })) });
+  check("P-05 Ziel und nächster Schritt: Siegbedingung je Modus, Kampagne, Mine, Bau, Heer; Nebel bleibt Nebel",
+    goalHint(solo).goal.includes("Nebelwehr") && goalHint(solo).step.includes("Kampagne") && goalHint(coop).goal.includes("Calder") &&
+    mine.at != null && explored(act, mine.at.x, mine.at.y) && dark.at == null && dark.step.includes("Nebel") &&
+    build.step.startsWith("Baue in Dornwacht") && built.step.includes("Heer"),
+    JSON.stringify({ solo: goalHint(solo), coop: goalHint(coop), mine, dark, build, built }));
+}
+>>>>>>> origin/claude/project-thread-etutsv
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 

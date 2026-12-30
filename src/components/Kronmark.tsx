@@ -26,6 +26,8 @@ import {
   nextVoiceToggle,
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
+import { GameConfirm, type Question } from "@/components/GameConfirm";
+import { goalHint } from "@/game/goal";
 import { MenuTree, type MenuNode } from "@/components/MenuTree";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
@@ -638,7 +640,6 @@ export function Kronmark() {
   const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [canLoad, setCanLoad] = useState(false);
-  const [menu, setMenu] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [uiScale, setUiScale] = useState(1);
   const [panelAlpha, setPanelAlpha] = useState(0.94);
@@ -678,21 +679,24 @@ export function Kronmark() {
     setSaveToast(msg);
     window.setTimeout(() => setSaveToast((cur) => (cur === msg ? null : cur)), 6000);
   };
+  const [question, setQuestion] = useState<Question | null>(null);
+  const ask = (text: string, yes: string) =>
+    new Promise<boolean>((resolve) => setQuestion({ text, yes, answer: (ok) => { setQuestion(null); resolve(ok); } }));
   /** Ein geladener Stand ersetzt den laufenden oder zuletzt gespeicherten: nur nach Rückfrage. */
-  const replaceGame = (game: Game) => {
-    if ((state.mode !== "title" || canLoad) && !window.confirm(`Spielstand von Tag ${game.day} laden? Dein aktueller Spielstand wird überschrieben.`)) return false;
+  const replaceGame = async (game: Game) => {
+    if ((state.mode !== "title" || canLoad) && !(await ask(`Spielstand von Tag ${game.day} laden? Dein aktueller Spielstand wird überschrieben.`, "Laden"))) return false;
     dispatch({ type: "replace", game });
     setShowMainMenu(false);
     return true;
   };
-  const loadBestSaveWithNotice = () => {
+  const loadBestSaveWithNotice = async () => {
     if (typeof window === "undefined") return;
     // GB-86 B1/B2: neuester gueltiger Stand (aktueller Spielstand oder automatische Sicherung).
     const res = loadNewestSave(window.localStorage);
     if (res.ok) {
       // „Fortsetzen“ im Startmenü lädt genau den vorhandenen Stand, dort geht nichts verloren.
       if (state.mode === "title") dispatch({ type: "replace", game: res.game });
-      else if (!replaceGame(res.game)) return;
+      else if (!(await replaceGame(res.game))) return;
       if (res.noticeDe) {
         setSlotNotice(res.noticeDe);
         showSaveToast(res.noticeDe);
@@ -703,11 +707,11 @@ export function Kronmark() {
       showSaveToast(res.errorDe);
     }
   };
-  const importSave = (text: string) => {
+  const importSave = async (text: string) => {
     const res = importSaveFileJson(text.trim());
     const msg = res.ok ? (res.warning ?? "Spielstand importiert (Prüfsumme OK).") : res.errorDe;
     if (res.ok) {
-      if (!replaceGame(res.game)) return;
+      if (!(await replaceGame(res.game))) return;
       sfx("gold");
       setImportText("");
     }
@@ -749,8 +753,8 @@ export function Kronmark() {
   };
   const confirmRestart = () =>
     state.mode === "title"
-      ? !canLoad || window.confirm("Vorhandenen Spielstand überschreiben und neu beginnen? Speicherplätze 1 bis 3 bleiben erhalten.")
-      : window.confirm("Partie wirklich neu beginnen? Der aktuelle Spielstand wird überschrieben.");
+      ? !canLoad || ask("Vorhandenen Spielstand überschreiben und neu beginnen? Speicherplätze 1 bis 3 bleiben erhalten.", "Neu beginnen")
+      : ask("Partie wirklich neu beginnen? Der aktuelle Spielstand wird überschrieben.", "Neu beginnen");
   const [seedMsg, setSeedMsg] = useState<string | null>(null);
   const [yieldLens, setYieldLens] = useState(true);
   const [hoverUnitIdx, setHoverUnitIdx] = useState<number | null>(null);
@@ -783,7 +787,6 @@ export function Kronmark() {
   useEffect(() => {
     setShowGrid(showGrid);
   }, [showGrid]);
-  const [sidebarWidth, setSidebarWidth] = useState(320);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [armedSpell, setArmedSpell] = useState<SpellId | null>(null);
   const [armedAbility, setArmedAbility] = useState(false);
@@ -1169,7 +1172,6 @@ export function Kronmark() {
       const raw = localStorage.getItem("kronmark-ui");
       if (!raw) return;
       const saved = JSON.parse(raw) as {
-        menu?: boolean;
         zoom?: number;
         ui?: number;
         alpha?: number;
@@ -1179,9 +1181,7 @@ export function Kronmark() {
         uiSfx?: boolean;
         combatSfx?: boolean;
         smoothAnim?: boolean;
-        sidebarWidth?: number;
       };
-      if (saved.menu != null) setMenu(saved.menu);
       if (saved.zoom) {
         setZoom(saved.zoom);
         zoomRef.current = saved.zoom;
@@ -1207,7 +1207,6 @@ export function Kronmark() {
         setYieldLens(yl);
         
       }
-      if (saved.sidebarWidth) setSidebarWidth(Math.max(220, Math.min(460, saved.sidebarWidth)));
     } catch {
       /* ignore broken settings */
     }
@@ -1219,14 +1218,14 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ menu, zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
+          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [menu, zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, sidebarWidth, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
+  }, [zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
 
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
@@ -1437,7 +1436,6 @@ export function Kronmark() {
     showHeroSheet: false,
     showWorldIntel: false,
     showCampaign: false,
-    menu: false,
     armedSpell: null as SpellId | null,
     armedAbility: false,
     combatDrawerOpen: false,
@@ -1453,7 +1451,6 @@ export function Kronmark() {
     showHeroSheet,
     showWorldIntel,
     showCampaign,
-    menu,
     armedSpell,
     armedAbility,
     combatDrawerOpen,
@@ -1536,15 +1533,11 @@ export function Kronmark() {
           dispatch({ type: "leave" });
           return;
         }
-        if (m.menu && window.innerWidth < 1024) { setMenu(false); return; }
         openMenu();
         return;
       }
       if (e.key === "y" || e.key === "Y") {
         setYieldLens((v) => !v);
-      }
-      if (e.key === "m" || e.key === "M") {
-        setMenu((v) => !v);
       }
       if (e.key === "c" || e.key === "C") {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
@@ -1869,6 +1862,7 @@ export function Kronmark() {
                 {ACT1_PROLOGUE.paragraphs.map((para) => (
                   <p key={para}>{para}</p>
                 ))}
+                <p data-testid="prologue-goal" className="border-l-2 border-gold pl-3 font-semibold text-gold">Dein Ziel: {goalHint(state).goal}.</p>
               </div>
               <div className="mt-6 flex items-center justify-between gap-4">
                 <span className="text-[13px] text-parchment/65">{ACT1_PROLOGUE.hint}</span>
@@ -1950,6 +1944,7 @@ export function Kronmark() {
             </div>
           );
         })()}
+        {question && <GameConfirm q={question} />}
         {saveToast && (
         <div
           role="status"
@@ -1962,9 +1957,9 @@ export function Kronmark() {
       {state.mode === "title" && (() => {
         const baseUrl = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
 
-        const launchCampaign = () => {
+        const launchCampaign = async () => {
           // Ein neuer Feldzug ersetzt den gespeicherten: nie ohne Rückfrage.
-          if (!confirmRestart()) return;
+          if (!(await confirmRestart())) return;
           sfx("spec");
           dispatch({
             type: "boot",
@@ -2452,8 +2447,8 @@ export function Kronmark() {
                   <p className="text-muted">Auf dem Weg zum Titelbildschirm wird die Partie gespeichert. Neu beginnen startet mit denselben Helden auf einer anderen Karte.</p>
                     <button
                       className="btn btn-tiny"
-                      onClick={() => {
-                        if (!confirmRestart()) return;
+                      onClick={async () => {
+                        if (!(await confirmRestart())) return;
                         const nextSeed = ((state.seed * 31 + 17) % 8999) + 1;
                         dispatch({ type: "fresh", seed: nextSeed, play: true, stance, size: state.mode === "title" ? mapSize : state.w, difficulty: state.mode === "title" ? difficulty : state.difficulty, ...(state.mode === "title" ? {} : restartCfg()) });
                         setShowMainMenu(false);
@@ -2494,10 +2489,10 @@ export function Kronmark() {
                             <button
                               className="btn btn-tiny"
                                                 disabled={state.mode === "title"}
-                              onClick={() => {
+                              onClick={async () => {
                                 // LOK-1: kein Titelzustand in Speicherplaetze; belegte Plaetze nur nach Rueckfrage.
                                 if (state.mode === "title") return;
-                                if (meta && !window.confirm("Speicherplatz " + slot + " (Tag " + meta.day + ") überschreiben?")) return;
+                                if (meta && !(await ask("Speicherplatz " + slot + " (Tag " + meta.day + ") überschreiben?", "Überschreiben"))) return;
                                 const metaSaved = saveToSlot(state, slot);
                                 refreshSlots();
                                 if (!metaSaved) {
@@ -2668,10 +2663,6 @@ export function Kronmark() {
                     <span>Deckkraft ({Math.round(panelAlpha * 100)}%)</span>
                     <input type="range" min={0.45} max={1} step={0.05} value={panelAlpha} onChange={(e) => setPanelAlpha(Number(e.target.value))} />
                   </label>
-                  <label className="flex items-center justify-between gap-3">
-                    <span>Seitenleiste ({sidebarWidth} px)</span>
-                    <input type="range" min={220} max={460} step={10} value={sidebarWidth} onChange={(e) => setSidebarWidth(Number(e.target.value))} />
-                  </label>
                 </section>
                 )}
                 {menuTab === "sound" && (
@@ -2783,13 +2774,13 @@ export function Kronmark() {
                     />
                     <button
                       className="btn btn-tiny"
-                      onClick={() => {
+                      onClick={async () => {
                         const parsed = parseSeedCode(seedInput);
                         if (!parsed) {
                           setSeedMsg("Ungültiger Code (Format: KM-Karten-Code-Größe-Haltung).");
                           return;
                         }
-                        if (!confirmRestart()) return;
+                        if (!(await confirmRestart())) return;
                         setStance(parsed.stance);
                         setMapSize(parsed.size);
                         dispatch({ type: "fresh", seed: parsed.seed, play: true, stance: parsed.stance, size: parsed.size, difficulty: state.mode === "title" ? difficulty : state.difficulty, ...(state.mode === "title" ? {} : restartCfg()) });
@@ -2823,11 +2814,10 @@ export function Kronmark() {
                     <li className="flex justify-between gap-2"><span className="text-parchment">C</span><span>Kronrat öffnen / schließen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pfeiltasten</span><span>Held marschiert; mit Umschalt schwenkt nur die Kamera</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pos1 / T</span><span>Kamera auf Held bzw. eigene Stadt zentrieren</span></li>
-                    <li className="flex justify-between gap-2"><span className="text-parchment">M / Enter</span><span>Seitenleiste umschalten / Tag beenden</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Enter</span><span>Tag beenden</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">+ / − / 0</span><span>Rein-, Rauszoomen oder 100 %-Ansicht</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Mausrad</span><span>Zoomen, auch mit + und −; 0 stellt zurück</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Ziehen / Minikarte</span><span>Weltkarte frei verschieben oder direkt springen</span></li>
-                    <li className="flex justify-between gap-2"><span className="text-parchment">Seitenleiste ziehen</span><span>Breite der Seitenleiste stufenlos anpassen</span></li>
                   </ul>
                 </section>
                 )}
@@ -2837,7 +2827,6 @@ export function Kronmark() {
                     onClick={() => {
                       setUiScale(1);
                       setPanelAlpha(0.94);
-                      setSidebarWidth(320);
                       setSoundOn(true);
                       setAmbientOn(true);
                       setVolume(0.7);
