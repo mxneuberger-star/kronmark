@@ -1,4 +1,7 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Kampf wirkt auf das Reich
+- **Verknüpfung:** Ein Sieg über ein Lager im Umkreis von 7 Feldern hebt die Ordnung der nächsten eigenen Festung um 6, ein Sieg über Aufständische die ihrer Herkunftsfestung um 20. Der Kartenhinweis nennt den Wert vor dem Angriff, der Siegbericht danach.
+- **Fortschritt:** `fortschritt/fortschritt.json` ist die Quelle der Fortschrittsseite; die Prozente rechnet die Seite selbst.
 ## 2026-12-30 — Teamworkflow, automatische Spieltester, ein Prüfbefehl (kein Spielcode geändert)
 - **Regelwerk:** `CLAUDE.md` als Leitanweisung für jeden Agenten, `TEAM.md` 3.0 mit Kreislauf aus Spielen, Auswerten und Verbessern, fünfstufiger Kontrollkette und kurzem Nachrichtenformat.
 - **Tester:** drei Browser-Tester mit eigenem Blickwinkel und fünf Bot-Spielertypen (`npm run playtest`), Ergebnisse in `team/befunde.md` und `playtest-report.md`.
