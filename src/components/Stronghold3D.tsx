@@ -50,9 +50,9 @@ function computeStrongholdTier(town: Town): 1 | 2 | 3 {
   return 1;
 }
 
-function computeBuildingVisualTier(town: Town, id: BuildingId, preview: 1 | 2 | 3 | null): 0 | 1 | 2 | 3 {
+function computeBuildingVisualTier(town: Town, id: BuildingId): 0 | 1 | 2 | 3 {
   if (!town.buildings.includes(id)) return 0;
-  return preview ?? computeStrongholdTier(town);
+  return computeStrongholdTier(town);
 }
 
 const CITADEL_HOTSPOTS: ReadonlyArray<{ id: BuildingId; left: string; top: string }> = [
@@ -157,7 +157,6 @@ export default function Stronghold3D({
   const [tab, setTab] = useState<DockTab>("build");
   const [selectedId, setSelectedId] = useState<BuildingId>("hall");
   const [hoveredId, setHoveredId] = useState<BuildingId | null>(null);
-  const [previewTier, setPreviewTier] = useState<1 | 2 | 3 | null>(null);
   const [hire, setHire] = useState<Record<string, number>>({ pike: 1, bow: 1, rider: 1 });
   const [dockOpen, setDockOpen] = useState(true);
 
@@ -175,10 +174,9 @@ export default function Stronghold3D({
   }, [gfxQuality, town.buildings.length]);
 
   const liveTier = computeStrongholdTier(town);
-  const shownTier = previewTier ?? liveTier;
   const activeInspectId = hoveredId ?? selectedId;
   const activeBuilding = BUILDINGS.find((b) => b.id === activeInspectId) ?? BUILDINGS[0];
-  const activeVisualTier = computeBuildingVisualTier(town, activeBuilding.id, previewTier);
+  const activeVisualTier = computeBuildingVisualTier(town, activeBuilding.id);
   const activeOwned = town.buildings.includes(activeBuilding.id);
   const activeReady = activeBuilding.requires.every((r) => town.buildings.includes(r));
   const activeCanBuild =
@@ -291,7 +289,7 @@ export default function Stronghold3D({
           <div className="flex items-baseline gap-2">
             <h1 className="font-display text-sm tracking-wide text-amber-50">{town.name}</h1>
             <span className="border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-semibold uppercase tracking-widest text-amber-300">
-              Stufe {shownTier}/3
+              Stufe {liveTier}/3
             </span>
             <span className="text-[12px] text-slate-400">
               Tag {state.day} · {town.builtToday ? "Heute gebaut" : "Bauplatz frei"}
@@ -317,28 +315,6 @@ export default function Stronghold3D({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <div className="flex items-center border border-slate-700/70 bg-[#0d111b]/90 p-0.5 text-[12px]">
-            <span className="px-1.5 uppercase tracking-wider text-slate-400">Ausbau:</span>
-            {([null, 1, 2, 3] as const).map((t) => {
-              const active = previewTier === t;
-              return (
-                <button
-                  key={String(t)}
-                  className={
-                    "px-2 py-0.5 font-medium transition " +
-                    (active
-                      ? "bg-amber-500/25 text-amber-200"
-                      : "text-slate-400 hover:text-slate-200")
-                  }
-                  onClick={() => {
-                    setPreviewTier(t);
-                  }}
-                >
-                  {t === null ? "Live" : "St." + t}
-                </button>
-              );
-            })}
-          </div>
           <button
             className="border border-slate-700/70 bg-[#101521]/90 px-2 py-1 text-[12px] text-slate-200 hover:border-amber-400/40"
             onClick={() => setDockOpen((v) => !v)}
@@ -435,7 +411,7 @@ export default function Stronghold3D({
                   const ready = b.requires.every((r) => town.buildings.includes(r));
                   const affordable = canPay(player.resources, b.cost);
                   const canBuild = !owned && ready && !town.builtToday && affordable;
-                  const vTier = computeBuildingVisualTier(town, b.id, previewTier);
+                  const vTier = computeBuildingVisualTier(town, b.id);
                   const isSel = selectedId === b.id;
 
                   return (
