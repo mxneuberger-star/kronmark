@@ -22,13 +22,23 @@ Gold, Kontakt und Rundenzahl hängen von der Spielweise des Mess-Bots ab.
 - verify 566/566 · Browser: Bedienung 40, Karte 54, Kampf und Menüs 52, Schrift 22 Ansichten, alle grün.
 - Calder-Schlacht: Median A/B 5 Runden (vorher 2), auf 10 frischen Seeds 4 bis 4,5. Starre Spielweise C liegt mit 7 bis 8 über dem Ziel.
 
+## Schwierigkeit (Zweig claude/project-thread-04urac)
+Messung `scripts/measure-balance.mts`, Solo, 84×84, Seeds 3/11/27/42/77, Spielweise A (vernünftiger Aufbau). Probekampf gegen Nebelwehr: Siege und Median-Verlust.
+| Grad | T20 vorher | T20 nachher | T40 vorher | T40 nachher | Startkampf 14 Piken mit Blitz, Verlust vorher → nachher |
+|---|---|---|---|---|---|
+| Entspannt | 5/5, 0 % | 5/5, 2 % | 5/5, 0 % | 5/5, 2 % | 6 % → 6 % |
+| Normal | 5/5, 0 % | 4/5, 8 % | 5/5, 0 % | 4/5, 10 % | 6 % → 14 % |
+| Eisern | 4/5, 1 % | 4/5, 19 % | 5/5, 0 % | 3/5, 57 % | 6 % → 20 % |
+
+Gegenprobe Normal auf 10 frischen Seeds: Nebelwehr T40 9/10 Siege, 6 % Verlust; erste Calder-Schlacht 9/0 gewonnen, Median 4 Runden. Erster Kontakt mit Calder an Tag 12–18: auf den fünf Seeds 3/5 statt 4/5 (auf Seed 27 kommt es bis Tag 40 zu keinem Kampf), auf den 10 frischen 9/10 statt 8/10. Koop und Spiel zu zweit sind nicht gemessen.
+
 ## Offen
 1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
 2. Hofhaltung (`claude/paket-c`, `6a227d5`): dämpft Goldvorräte über 20.000, neue Regel, wartet auf Entscheidung von Max.
-3. Startkämpfe sind zu leicht (Sieg in Runde 1 ohne Verluste).
+3. Startkämpfe: mit Langbogen und Blitz weiter meist ohne Verluste (Median 0 auf allen Graden).
 4. Sektor Münster und Kepler-IX haben keine Karte. `src/game/rpg/` und `economySim.ts` sind nicht ins Spiel eingebunden.
 5. Neue Helden können ohne Schild oder Harnisch nicht verteidigen.
-6. Gzip-Reserve klein. Menütexte 12 px statt 14 px.
+6. Gzip-Budget überschritten: `main` `b151751` 495.726 B, mit den Schwierigkeitsgraden 496.130 B, Grenze 495.000 B. Menütexte 12 px statt 14 px.
 7. Zeittests (M1, Pass 17) schlagen unter Rechnerlast fehl.
 
 ---

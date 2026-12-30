@@ -293,10 +293,30 @@ export type CrownDecree = "none" | "roads" | "tax" | "muster";
 export type Difficulty = "relaxed" | "kronmark" | "iron";
 
 export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> = {
-  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder." },
-  kronmark: { name: "Kronmark", blurb: "Ausgewogene Standard-Balance der Mark." },
-  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer & schnellerer Fürst Calder." },
+  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder. Lager wachsen kaum, Nebelwehr rüstet halb so schnell." },
+  kronmark: { name: "Kronmark", blurb: "Größere Lager, die jede Woche um 8 % wachsen. Nebelwehr rüstet im Solo-Feldzug wöchentlich auf." },
+  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer und schnellerer Fürst Calder. Sehr große Lager, +12 % je Woche, Nebelwehr rüstet anderthalbfach." },
 };
+
+/**
+ * Stellschrauben je Schwierigkeitsgrad, gemessen mit scripts/measure-balance.mts.
+ * campStart: Groesse der neutralen Lager zu Spielbeginn. campGrowth: ihr Zuwachs je Woche (wie in Heroes III), bis Tag GROWTH_LAST_DAY.
+ * defenderMuster: Faktor auf den Wochenzuwachs des Solo-Verteidigers der Gegnerfestung.
+ */
+export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number }> = {
+  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5 },
+  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1 },
+  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.5 },
+};
+/** Letzter Wochenbeginn, an dem Lager und Solo-Verteidiger noch wachsen. */
+export const GROWTH_LAST_DAY = 57;
+/** Zuwachs des Solo-Verteidigers in der ersten Woche bei Faktor 1; steigt bis zur DEFENDER_MUSTER_MAX_WEEK auf das Vierfache. */
+export const DEFENDER_MUSTER_MAX_WEEK = 4;
+export const DEFENDER_WEEKLY_MUSTER: readonly { unitId: UnitId; count: number }[] = [
+  { unitId: "pike", count: 10 },
+  { unitId: "bow", count: 6 },
+  { unitId: "rider", count: 3 },
+];
 
 export type HeroSpec = "tactician" | "archmage" | "warlord";
 
@@ -10064,6 +10084,41 @@ function tuneCalderActivity(g: Game, lord: Lord, field: ReturnType<typeof lordFi
   }
 }
 
+/** Wochenbeginn: Lager der Wildnis wachsen. Bruchteile verteilt ein Feld-Hash, damit auch 3 Oger im Schnitt genau um den Prozentsatz wachsen. */
+function growCampsWeekly(g: Game): void {
+  const rate = DIFFICULTY_RULES[g.difficulty ?? "kronmark"].campGrowth;
+  if (rate <= 0 || g.day > GROWTH_LAST_DAY) return;
+  let grown = false;
+  for (const m of g.monsters) {
+    if (m.rebelTownId != null) continue;
+    m.army = m.army.map((s, i) => {
+      const add = s.count * rate;
+      const dice = ((Math.imul(m.x, 73856093) ^ Math.imul(m.y, 19349663) ^ Math.imul(g.day + i, 83492791) ^ Math.imul(g.seed, 2654435761)) >>> 0) % 1000;
+      const n = Math.floor(add) + (dice < (add % 1) * 1000 ? 1 : 0);
+      if (n > 0) grown = true;
+      return n > 0 ? { ...s, count: s.count + n } : s;
+    });
+  }
+  if (grown) pushLog(g, `Die Lager der Wildnis wachsen (rund +${Math.round(rate * 100)} % je Woche).`);
+}
+
+/** Wochenbeginn im Solo-Spiel: Der Verteidiger der Gegnerfestung wirbt an, solange er seine Festung haelt. */
+function musterSoloDefender(g: Game): void {
+  if (!g.solo || g.coop || g.day > GROWTH_LAST_DAY) return;
+  const town = g.towns.find((t) => t.owner === 1 && !t.lordHold);
+  if (!town) return;
+  const mul = DIFFICULTY_RULES[g.difficulty ?? "kronmark"].defenderMuster * Math.min(DEFENDER_MUSTER_MAX_WEEK, Math.floor((g.day - 1) / 7));
+  const army = g.players[1].hero.army.map((s) => ({ ...s }));
+  for (const { unitId, count } of DEFENDER_WEEKLY_MUSTER) {
+    const n = Math.round(count * mul);
+    const own = army.find((s) => s.unitId === unitId && !s.upgraded);
+    if (own) own.count += n;
+    else army.push({ unitId, count: n });
+  }
+  g.players[1].hero.army = army;
+  pushLog(g, `${town.name} mustert neue Verteidiger.`);
+}
+
 function actLord(g: Game, clash: [boolean]): number {
   const lord = g.lord;
   if (!lord) return 0;
@@ -10671,6 +10726,8 @@ export function endTurn(state: Game): Game {
   const aiT0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   if (g.day > 1 && (g.day - 1) % 7 === 0) {
     tickFactionMemoryWeekly(g);
+    growCampsWeekly(g);
+    musterSoloDefender(g);
   }
   const clash: [boolean] = [false];
   const fieldsComputed = actLord(g, clash);
@@ -11738,6 +11795,8 @@ export function newGame(
       : [],
   };
   game.difficulty = difficulty;
+  const campStart = DIFFICULTY_RULES[difficulty].campStart;
+  for (const m of game.monsters) m.army = m.army.map((s) => ({ ...s, count: Math.max(1, Math.round(s.count * campStart)) }));
   if (difficulty === "relaxed") {
     for (const p of game.players) {
       p.resources.gold += 1000;

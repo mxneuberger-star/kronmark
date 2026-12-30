@@ -90,6 +90,7 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **[UX]** Keine Spieltaste ohne Prüfung auf offene Fenster und Eingabefelder (F-09); keine Informationstexte unter 12 px (F-11); globale CSS-Regeln nicht übersehen (F-13).
 - **[ENGINE]** Speicherfehler nie still verschlucken (F-10).
 - **[BALANCE]** Keine Balance-Änderung ohne Seed-Messung vorher/nachher (F-12).
+- **[BALANCE]** Ein Schwierigkeitsgrad muss alle Gegner erfassen, nicht nur Calder: Lager und Nebelwehr waren auf jedem Grad gleich stark. Neue Gegnerwerte gehören in `DIFFICULTY_RULES` · Status: durch Test abgesichert · 2026-12-30
 - **[QA]** Kernkritik nie als Kosmetik behandeln (F-14); nie den Memory-Loop überspringen.
 
 ---

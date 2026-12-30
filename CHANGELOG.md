@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte (nicht veröffentlicht)
+- **Lager der Wildnis:** Größe zu Spielbeginn ×1 / ×1,3 / ×1,6 (Entspannt / Normal / Eisern), dazu 4 / 8 / 12 % Zuwachs je Woche bis Tag 57. Vorher waren sie auf jedem Grad gleich und wuchsen nie.
+- **Nebelwehr (nur Solo):** Der Verteidiger wirbt jede Woche an (Faktor 0,5 / 1 / 1,5), in den ersten vier Wochen steigend. Vorher blieb er das ganze Spiel bei 44 Mann.
+- **Texte:** Die Beschreibung jedes Grades nennt die neuen Regeln. Alle Werte stehen in `DIFFICULTY_RULES` (`src/game/engine.ts`).
 ## 2026-12-30 — Runde 2: Fehler aus dem Neulingstest, Calder-Schlacht
 - **Karte:** Kamera-Knopf zentriert den Helden; Klick trifft die sichtbare Figur; Mausrad-Zoom springt nicht mehr; Sektor Münster und Kepler-IX sind gesperrt und nennen den Grund statt Schwarz zu zeigen.
 - **Kampf:** Verteidigen, Warten und Reliquie nennen den Sperrgrund; Zustandsschilder verdecken sich nicht; Schlachtfeld springt beim Zielen nicht; Siegbericht nennt die Beute.

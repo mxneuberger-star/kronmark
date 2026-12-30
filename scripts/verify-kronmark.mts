@@ -9,6 +9,8 @@ import {
   OVERWORLD_MOVE_THREAT_SPEC,
   movePreview,
   endTurn,
+  DIFFICULTY_RULES,
+  GROWTH_LAST_DAY,
   END_TURN_PREVIEW_SPEC,
   endTurnPreview,
   openTown,
@@ -16389,6 +16391,51 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   });
   setViewZoom(before);
   check("Mausrad-Zoom hält den Kartenpunkt unter dem Zeiger fest", fixed);
+}
+
+// Schwierigkeit: Lager und Solo-Verteidiger haengen am gewaehlten Grad und wachsen je Woche.
+{
+  const grades = ["relaxed", "kronmark", "iron"] as const;
+  const heads = (g: Game) => g.monsters.reduce((n, m) => n + m.army.reduce((k, s) => k + s.count, 0), 0);
+  const start = grades.map((d) => startGame(newGame(11, "off", 60, d, { gameMode: "solo" })));
+  const campHeads = start.map(heads);
+  check("Schwierigkeit: neutrale Lager sind auf jedem Grad größer als auf dem darunter",
+    campHeads[0] < campHeads[1] && campHeads[1] < campHeads[2] && start[0].monsters.length === start[2].monsters.length, campHeads.join("/"));
+
+  // Nur der Wochenwechsel, ohne Helden- und Calderzug: Tag 7 -> 8 (keine Weltereignisse auf Tag 8 noetig).
+  const week = (g: Game, day = 7) => {
+    const n = structuredClone(g);
+    n.day = day;
+    n.lord = null;
+    return endTurn(n);
+  };
+  const grown = start.map((g) => heads(week(g)) / heads(g) - 1);
+  const twice = JSON.stringify(week(start[1]).monsters) === JSON.stringify(week(start[1]).monsters);
+  const rateOk = grades.every((d, i) => Math.abs(grown[i] - DIFFICULTY_RULES[d].campGrowth) <= 0.02);
+  const midWeek = heads(week(start[1], 8)) === heads(start[1]);
+  const capped = heads(week(start[1], GROWTH_LAST_DAY + 6)) === heads(start[1]);
+  check("Schwierigkeit: Lager wachsen je Woche um den Satz des Grades, gleicher Stand = gleiches Ergebnis, mit Obergrenze",
+    rateOk && twice && midWeek && capped, JSON.stringify({ grown, twice, midWeek, capped }));
+
+  const guard = (g: Game) => power(g.players[1].hero.army);
+  const musters = start.map((g) => guard(week(g)) - guard(g));
+  const later = guard(week(start[1], 28)) - guard(start[1]);
+  const taken = structuredClone(start[1]);
+  taken.towns[1].lordHold = true;
+  const hot = startGame(newGame(11, "off", 60, "kronmark"));
+  const hotAfter = structuredClone(hot);
+  hotAfter.day = 7;
+  hotAfter.turn = 1;
+  hotAfter.lord = null;
+  check("Schwierigkeit: Nebelwehr rüstet im Solo-Feldzug wöchentlich auf, nie im Spiel zu zweit oder nach dem Fall der Festung",
+    musters[0] > 0 && musters[0] < musters[1] && musters[1] < musters[2] && later > musters[1] * 3 &&
+      guard(week(taken)) === guard(taken) && guard(endTurn(hotAfter)) === guard(hot),
+    JSON.stringify({ musters, later }));
+
+  // Alter Spielstand ohne Schwierigkeitsangabe laeuft als Kronmark weiter.
+  const legacy = structuredClone(start[1]) as Partial<Game> & Game;
+  delete legacy.difficulty;
+  check("Schwierigkeit: Spielstand ohne Grad wächst wie Kronmark", heads(week(legacy)) === heads(week(start[1])));
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
