@@ -3619,6 +3619,7 @@ export function Kronmark() {
                                     </span>
                                     <span className="block truncate text-[12px] text-muted">
                                       Initiative {initiative(u)}{u.count > 0 ? ` · ${u.topHp}/${def.health} LP` : ""}
+                                      {u.guard ? " · Schild" : ""}{(u.bleeding ?? 0) > 0 ? " · Blutung" : ""}{(u.burning ?? 0) > 0 ? " · Brand" : ""}
                                       {(u.psyAegis ?? 0) > 0 ? ` · ◈${u.psyAegis}` : ""}
                                       {(u.psyPrecog ?? 0) > 0 ? ` · Voraussicht ${u.psyPrecog}` : ""}
                                       {(u.psyWillBroken ?? 0) > 0 ? ` · Gebrochen ${u.psyWillBroken}` : ""}
@@ -3650,8 +3651,8 @@ export function Kronmark() {
 
               {/* HoMM III/IV 3-Zone Ornate Stone/Iron/Gold Command Bar (0 backdrop-filter) */}
               <div data-testid="combat-command-bar" className="km-stone-panel px-3 py-1.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex min-w-[240px] max-w-[340px] items-center gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 lg:h-[60px] lg:flex-nowrap">
+                  <div className="flex w-[280px] shrink-0 items-center gap-2.5">
                     <div className="km-plaque flex size-11 shrink-0 flex-col items-center justify-center border-gold/60 text-gold" title={player.hero.name}>
                       <Crown className="h-4 w-4 text-gold" />
                       <span className="text-[12px] font-bold leading-none text-parchment/90">St.{player.hero.level}</span>
@@ -3697,7 +3698,7 @@ export function Kronmark() {
                     </div>
                   </div>
 
-                  <div data-testid="combat-spellbook-bar" className="flex flex-1 flex-wrap items-center justify-center gap-1.5">
+                  <div data-testid="combat-spellbook-bar" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }} className="[scrollbar-width:thin] flex min-w-0 flex-1 flex-wrap items-center justify-center gap-1.5 lg:flex-nowrap lg:justify-center-safe lg:overflow-x-auto">
                     {heroSpells.map((sid) => {
                       const sp = SPELLS[sid];
                       const psy = isPsySpell(sid);
@@ -3746,7 +3747,7 @@ export function Kronmark() {
                       return (
                         <button
                           type="button"
-                          className={"km-plaque flex h-[44px] items-center gap-1 px-2.5 text-[12px] font-semibold text-parchment " + (armedAbility ? "km-spell-slot-armed" : "")}
+                          className={"km-plaque flex h-[44px] shrink-0 items-center gap-1 whitespace-nowrap px-2.5 text-[12px] font-semibold text-parchment " + (armedAbility ? "km-spell-slot-armed" : "")}
                           disabled={cd > 0}
                           title={ab.blurb}
                           onClick={() => {
@@ -3772,9 +3773,10 @@ export function Kronmark() {
                         <button
                           key={"prop-bar-" + p.id}
                           type="button"
-                          className="km-plaque flex h-[44px] items-center gap-1 px-2 text-[12px] text-parchment/90"
+                          className="km-plaque flex h-[44px] min-w-[32px] items-center justify-center gap-1 px-2 text-[12px] text-parchment/90"
                           disabled={!isPlayerTurn}
-                          title={def.desc}
+                          title={def.name + ": " + def.desc}
+                          aria-label={def.name}
                           onMouseEnter={() => setHoverPropId(p.id)}
                           onMouseLeave={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
                           onClick={() => {
@@ -3784,13 +3786,13 @@ export function Kronmark() {
                           }}
                         >
                           {p.kind === "oil_barrel" ? <Flame className="h-3.5 w-3.5 text-amber-400" /> : p.kind === "water_cask" ? <Droplets className="h-3.5 w-3.5 text-sky-400" /> : p.kind === "rune_pylon" ? <Sparkles className="h-3.5 w-3.5 text-cyan-300" /> : p.kind === "siege_gate" ? <Shield className="h-3.5 w-3.5 text-amber-300" /> : <Landmark className="h-3.5 w-3.5 text-slate-300" />}
-                          <span className="hidden xl:inline">{def.name}</span>
+                          <span className="hidden truncate xl:inline">{def.name}</span>
                         </button>
                       );
                     })}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5 lg:flex-nowrap">
                     {(["wait", "brace", "relic"] as const).map((id) => {
                       if (id === "relic" && combat.relicUsed) return null;
                       const off = !isPlayerTurn || !orders?.[id]?.allowed;

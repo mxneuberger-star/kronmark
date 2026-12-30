@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { SPELLS, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -116,6 +117,41 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
       !!done.units[0].guard && done.guardUsed && done.cursor !== 0 && done.log.some((l) => l.includes("Schutzstellung")), JSON.stringify(done.log.slice(0, 2)));
     await shot(p2, "verteidigen-wirksam");
     await p2.close();
+  }
+
+  // 2. Schilder benachbarter Trupps mit allen drei Zuständen verdecken sich nicht.
+  {
+    const g = combatGame((x) => { x.players[0].hero.army = (["pike", "bow", "rider", "wolf"] as const).map((unitId) => ({ unitId, count: 12 })); });
+    [[1, 1], [2, 1], [1, 2], [2, 2]].forEach(([x, y], i) => Object.assign(g.combat!.units[i], { x, y, guard: true, bleeding: 2, burning: 2 }));
+    const p = await open(g, "combat-unit-badge");
+    await p.waitForTimeout(600);
+    const boxes = await p.getByTestId("combat-unit-badge").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: (e as HTMLElement).innerText.replace(/\s+/g, " "), l: r.left, r: r.right, o: r.top, u: r.bottom }; }));
+    const hits = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.l < b.r - 1 && b.l < a.r - 1 && a.o < b.u - 1 && b.o < a.u - 1).map((b) => a.t + " / " + b.t));
+    check(`${tag} Zustandsschilder von vier Nachbartrupps verdecken sich nicht`, boxes.length === 5 && hits.length === 0, JSON.stringify([boxes.length, hits]));
+    await shot(p, "schilder");
+    await p.close();
+  }
+
+  // 3. Die Kampfleiste behält beim Zeigen auf ein Ziel ihre Höhe, auch mit vollem Zauberbuch und drei Objekten.
+  for (const full of [false, true]) {
+    const g = combatGame((x) => { if (full) { x.players[0].hero.spells = Object.keys(SPELLS) as SpellId[]; x.players[0].hero.army.reverse(); } });
+    g.combat!.props = (["oil_barrel", "rune_pylon", "crumbling_pillar"] as const).map((kind, i) => ({ id: "qa" + i, kind, side: 0, intact: true, x: 3, y: i * 2 })) as typeof g.combat.props;
+    const p = await open(g, "combat-command-bar");
+    const size = async () => {
+      const a = await p.locator('[data-kronmark-3d-stage="combat"]').boundingBox();
+      const b = await p.getByTestId("combat-command-bar").boundingBox();
+      return JSON.stringify([a?.height, b?.height]);
+    };
+    const calm = await size();
+    await p.locator('[data-testid="combat-initiative-strip"] li[data-side="1"]').first().hover();
+    await p.getByTestId("combat-hover-preview").waitFor();
+    const aimed = await size();
+    const bar = (await p.getByTestId("combat-command-bar").boundingBox())!.height;
+    check(`${tag} Kampfleiste bleibt beim Zielen gleich hoch${full ? " (volles Zauberbuch)" : ""}`, calm === aimed && bar <= 80, calm + " / " + aimed);
+    const reach = await p.getByTestId("combat-spellbook-bar").evaluate((el) => (el.firstElementChild as HTMLElement).getBoundingClientRect().left >= el.getBoundingClientRect().left - 1);
+    check(`${tag} Erster Zauber der Leiste ist erreichbar${full ? " (volles Zauberbuch)" : ""}`, reach);
+    await shot(p, full ? "leiste-voll" : "leiste");
+    await p.close();
   }
 
   // --- weitere Punkte ---
