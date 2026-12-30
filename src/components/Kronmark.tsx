@@ -509,7 +509,7 @@ function guildPriceDe(state: Game) {
   return pct ? `, durch deinen Ruf ${Math.abs(pct)} % ${pct > 0 ? "günstiger" : "teurer"}` : "";
 }
 
-function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1) {
+function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1, outlook: ReturnType<typeof battleOutlookPreview>) {
   const terrain = tileName(state.terrain[hover.y * state.w + hover.x]);
   const hero = state.players[turn].hero;
   const march = path.length ? `Marsch ${path[path.length - 1].cost}`
@@ -525,7 +525,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const monster = live && state.monsters.find((m) => m.x === hover.x && m.y === hover.y);
   if (monster) {
     const calm = victoryOrderPreview(state, monster.x, monster.y, turn);
-    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army)}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army, outlook)}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
   }
   const chest = live && state.chests.find((c) => c.x === hover.x && c.y === hover.y);
   if (chest) {
@@ -536,7 +536,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const town = state.towns.find((t) => t.x === hover.x && t.y === hover.y);
   if (town) {
     const foe = state.players[turn === 0 ? 1 : 0].hero;
-    const guard = live && !state.coop && foe.x === hover.x && foe.y === hover.y ? ` · ${threatDe(foe.army, hero.army)}` : "";
+    const guard = live && !state.coop && foe.x === hover.x && foe.y === hover.y ? ` · ${threatDe(foe.army, hero.army, outlook)}` : "";
     return `${terrain} ${hover.x},${hover.y} · ${town.name}${guard} · ${march}`;
   }
   const merch = state.merchants?.find((m) => m.x === hover.x && m.y === hover.y);
@@ -546,7 +546,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const site = state.sites.find((s) => s.x === hover.x && s.y === hover.y && !s.used);
   if (site) return `${terrain} ${hover.x},${hover.y} · ${site.title} · ${march}`;
   if (state.lord?.alive && (live || state.lord.stance !== "foe") && state.lord.x === hover.x && state.lord.y === hover.y) {
-    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army)} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army, outlook)} · ${march}`;
   }
   return `${terrain} ${hover.x},${hover.y} · ${march}`;
 }
@@ -2136,7 +2136,7 @@ export function Kronmark() {
         })()}
         {hover && !reachToast && state.mode === "map" && explored(state, hover.x, hover.y) && (
           <div data-testid="kronmark-hover-info" className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-gold-dim/70 bg-[#120c0e]/95 px-4 py-1.5 text-sm font-semibold text-parchment shadow-xl">
-            {describeTile(state, hover, path, state.turn)}
+            {describeTile(state, hover, path, state.turn, outlook)}
             {outlook && (
               <p data-testid="battle-outlook" className={`mt-0.5 text-center text-[13px] ${outlook.victor === "player" ? "text-emerald-300" : "text-red-300"}`}>
                 Schnellkampf jetzt: {outlook.summaryDe}
@@ -3221,6 +3221,7 @@ export function Kronmark() {
             hoverUnitIdx != null && hovUnit && hovUnit.count > 0 && hovUnit.side === 1 && !armedSpell && !armedAbility
               ? preview(state, hoverUnitIdx)
               : null;
+          const hovPropLook = hoverPropId != null && isPlayerTurn ? propPreview(state, hoverPropId) : null;
           const hovSpLook =
             hoverUnitIdx != null && armedSpell && hovUnit && hovUnit.count > 0
               ? spellPreview(state, armedSpell, hoverUnitIdx)
@@ -3337,6 +3338,22 @@ export function Kronmark() {
                   {orderTip && isPlayerTurn && orders?.[orderTip] && (
                     <div id="combat-order-tip" role="status" data-testid="combat-order-tip" className="km-init-strip px-3 py-1 text-sm text-parchment">
                       {orders[orderTip]!.reasonDe ?? orders[orderTip]!.summaryDe}
+                    </div>
+                  )}
+                  {hovPropLook && (
+                    <div data-testid="combat-prop-preview" role="status" className="km-init-strip flex flex-wrap items-center justify-center gap-2.5 px-3 py-1 text-xs font-semibold tabular-nums text-parchment">
+                      <span className="font-display text-gold">{COMBAT_PROPS[hovPropLook.propKind].name}</span>
+                      {hovPropLook.targetIdx != null && (() => {
+                        const own = combat.units[hovPropLook.targetIdx].side === 0;
+                        return (
+                          <span className={own ? "text-red-300" : "text-amber-200"}>
+                            trifft {own ? "deine " : ""}{combat.units[hovPropLook.targetIdx].count}× {unitLabel(combat.units[hovPropLook.targetIdx].unitId, combat.units[hovPropLook.targetIdx].upgraded)}
+                            {hovPropLook.dmg > 0 ? ` · −${hovPropLook.dmg} LP · ${hovPropLook.killed > 0 ? `${hovPropLook.killed} TOT` : "0 Verluste"}` : " · kein Schaden"}
+                          </span>
+                        );
+                      })()}
+                      {hovPropLook.note && <span className="text-sky-200">{hovPropLook.note}</span>}
+                      <span className="text-muted">Kostet den Zug</span>
                     </div>
                   )}
                   {!(activeAnim && combat.units[activeAnim.actorIdx]?.side === 1) && (hovLook || hovAbLook || hovSpLook) && hovUnit && (
@@ -3739,6 +3756,9 @@ export function Kronmark() {
                           aria-label={def.name}
                           onMouseEnter={() => setHoverPropId(p.id)}
                           onMouseLeave={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
+                          onFocus={() => setHoverPropId(p.id)}
+                          onBlur={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
+                          data-testid={`combat-prop-${p.kind}`}
                           onClick={() => {
                             sfx(propSfxOf(p.kind));
                             setHoverPropId(null);

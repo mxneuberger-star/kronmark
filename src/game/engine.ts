@@ -2463,13 +2463,20 @@ export function power(army: Stack[]) {
  * Staerke-Urteil vor dem Angriff. Grenzen aus 455 Probekaempfen ohne Zauber auf Kartenlagern (Normal, 5 Seeds):
  * unter 0,2 fast ohne Verluste, bis 0,6 immer gewonnen, bis 1 teils verloren, darueber 1 Sieg in 60 Kaempfen.
  */
-export function threatDe(foe: Stack[], mine: Stack[]): string {
+export function threatDe(foe: Stack[], mine: Stack[], outlook?: AutoResolvePreview | null): string {
   const f = power(foe);
   const own = power(mine);
-  return `Gegner ${f} · Du ${own} · ${threatWord(foe, mine)}`;
+  return `Gegner ${f} · Du ${own} · ${threatWord(foe, mine, outlook)}`;
 }
 
-export function threatWord(foe: Stack[], mine: Stack[]): "leicht" | "fordernd" | "gefährlich" | "übermächtig" {
+/** Liegt ein Lagebericht vor, folgt das Wort seinen Verlusten, damit beide Aussagen zusammenpassen. Sonst schätzt es nach Macht. */
+export function threatWord(foe: Stack[], mine: Stack[], outlook?: AutoResolvePreview | null): "leicht" | "fordernd" | "gefährlich" | "übermächtig" {
+  if (outlook) {
+    if (outlook.victor === "enemy") return "übermächtig";
+    const plain = (army: { unitId: UnitId; count: number }[]) => power(army.map(({ unitId, count }) => ({ unitId, count })));
+    const lost = 1 - plain(outlook.playerSurviving) / Math.max(1, plain(mine));
+    return outlook.victor !== "player" || lost >= 0.3 ? "gefährlich" : lost >= 0.05 ? "fordernd" : "leicht";
+  }
   const r = power(foe) / Math.max(1, power(mine));
   return r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig";
 }
@@ -5736,7 +5743,23 @@ function applyPsyMoraleDelta(c: Combat, side: Side, delta: number | undefined): 
   }
 }
 
+const BURN_NOTE = "Brennend (2 Rd.)";
+
 export function spellPreview(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side = 0): SpellPreviewResult | null {
+  const base = spellPreviewBase(state, spellId, targetIndex, casterSide);
+  const c = state.combat;
+  if (!base || !c) return base;
+  // Feuer nach dem Treffer: Blitz im Wald und auf Sand, Aschemantel beim ersten Zauber. Nur wer überlebt, brennt.
+  const tgt = c.units[targetIndex];
+  const ashCloak = heroForSide(state, casterSide)?.worn?.armor === "ash_cloak" && !c.firstSpellCast?.[casterSide] && tgt.side !== casterSide;
+  if (!ashCloak && !(spellId === "bolt" && (c.terrain === "sand" || c.terrain === "forest"))) return base;
+  const after = { ...tgt };
+  applyDamage(after, base.dmg ?? 0);
+  if (!igniteStack(after, 2)) return base;
+  return { ...base, note: base.note === "Direktschaden" ? BURN_NOTE : `${base.note}, ${BURN_NOTE}` };
+}
+
+function spellPreviewBase(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side): SpellPreviewResult | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const c = state.combat;
   const tgt = c.units[targetIndex];
@@ -5751,7 +5774,6 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
   const casterDerived = caster ? computeHeroDerivedStats(caster) : null;
   const spellPowMult = casterDerived ? casterDerived.spellPowerMult : 1;
   const focusBypass = caster ? Math.min(0.4, 0.2 * rank(caster, "focus_channel")) : 0;
-  const ashCloakBurn = Boolean(caster?.worn?.armor === "ash_cloak" && !c.firstSpellCast?.[casterSide] && tgt.side !== casterSide);
   const manaCost = spellManaCost(c, spellId, caster, casterSide);
   const curRes = c.psyResonance?.[casterSide] ?? 0;
   const resonanceTriggered = isPsySpell(spellId) && curRes >= PSY_SPEC.resonanceThreshold;
@@ -5928,7 +5950,7 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
     const ignited = (c.terrain === "sand" || c.terrain === "forest") && igniteStack(tgt, 2);
     if (ignited) spellStatus = "burn";
     applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
-    pushCombatLog(c, `Blitz trifft ${tgtName} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`);
+    pushCombatLog(c, `Blitz trifft ${tgtName} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}.`);
   } else if (spellId === "psy_mind_rend") {
     const dmg = prev.dmg ?? PSY_SPEC.mindRendBaseDmg;
     spellDmg = dmg;

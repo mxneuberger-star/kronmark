@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { combatMoraleOf, CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { combatMoraleOf, CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, propPreview, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
 import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -327,6 +327,20 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const text = await p.getByTestId("morale-0").innerText();
     await shot(p, "moral");
     check(`${tag} Kampf: Angezeigte Moral = Moral der Engine, Nachschub steht dabei`, text.includes(`Moral ${want > 0 ? "+" : ""}${want}`) && text.includes("Nachschub +1"), text);
+    await p.close();
+  }
+
+  if (run("13")) {
+    // Fässer und Säulen: Der Zeiger nennt Schaden und Preis, bevor der Klick den Zug kostet.
+    const fight = combatGame(() => {});
+    const prop = fight.combat!.props!.find((x) => x.intact)!;
+    const says = propPreview(fight, prop.id)!;
+    const p = await open(fight, "combat-command-bar");
+    await p.getByTestId(`combat-prop-${prop.kind}`).first().hover();
+    const text = await p.getByTestId("combat-prop-preview").innerText();
+    await shot(p, "fass");
+    check(`${tag} Arena-Objekt: Vorschau vor dem Klick nennt Wirkung und Zugkosten`,
+      text.includes("Kostet den Zug") && text.includes(says.note) && (says.dmg > 0 ? text.includes(`−${says.dmg} LP`) : says.targetIdx == null || text.includes("kein Schaden")), text);
     await p.close();
   }
 

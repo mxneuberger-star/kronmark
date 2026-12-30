@@ -3,6 +3,7 @@
 - **Verknüpfung:** Läuft eine eigene Minenroute seit mindestens zwei Tagen ungestört, kämpft jedes eigene Heer im Umkreis von 3 Feldern mit +1 Moral. Lagebericht und Kampfchronik nennen den Bonus. Blockierte und geplünderte Routen geben nichts.
 - **Fehler:** Der Kampf zeigte als Moral nur den Anteil aus der Truppenmischung, gerechnet wurde mit Führung, Provinz, Kronrat, Marsch und mehr. Jetzt stehen der wirkliche Wert und seine Gründe da (`combatMoraleParts`).
 - **Schmiede:** Der Ausbau nennt alle Kosten und bei einem gesperrten Knopf, was fehlt.
+- **Ansagen vor der Entscheidung:** Das Urteil „leicht“ bis „übermächtig“ folgt dem Lagebericht, wenn der Gegner in Reichweite ist, auch im Zielhinweis (P-27). Fässer, Säulen und Pylone zeigen vor dem Klick Ziel, Schaden und dass sie den Zug kosten (P-28). Die Zauber-Vorschau nennt „Brennend“ (P-29).
 - **Spielstände:** Ein unlesbarer Rufwert fällt auf den Startwert zurück statt auf 0.
 ## 2026-12-30 — Ruf bei der Hanse verändert den Handel
 - **Verknüpfung:** Das Fenster „Diplomatie-Gedächtnis“ versprach „Handel +10 %“, ohne dass sich irgendwo ein Preis änderte. Jetzt wirkt der Ruf bei der Hanse auf die Ausrüstung der Karawanen: gewogen 10 % günstiger, misstrauisch 10 % und feindselig 20 % teurer. Jeder Handel hebt den Ruf um 4, Tauschpakete kosten weiter dasselbe. Hohe Steuern schaden dem Ruf höchstens einmal am Tag.

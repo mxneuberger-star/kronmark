@@ -1,6 +1,6 @@
 import { BUILDINGS, RES_LABEL, type BuildingId, type ResKey } from "./content";
 import {
-  buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, nearTown, recruitDiscountOf, threatWord, townCanRecruitUnit, type Game,
+  battleOutlookPreview, buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, nearTown, recruitDiscountOf, threatWord, townCanRecruitUnit, type Game,
 } from "./engine";
 
 export interface GoalHint {
@@ -67,10 +67,13 @@ export function goalHint(g: Game): GoalHint {
     if (BUILDINGS.some((b) => canBuild(b.id)?.allowed)) return { goal, step: `Baue in ${town.name}, heute ist noch ein Bau möglich`, at };
   }
   // Das nächste sichtbare Lager, das dieses Heer nach den Probekämpfen hinter `threatWord` sicher schlägt.
+  // In Reichweite zählt der Lagebericht, damit Ziel und Kartenhinweis dasselbe sagen.
+  const word = (m: Game["monsters"][number]) => threatWord(m.army, h.army, battleOutlookPreview(g, m.x, m.y));
+  const beatable = (w: string) => w === "leicht" || w === "fordernd";
   const camp = g.monsters
-    .filter((m) => inSight(g, m.x, m.y) && ["leicht", "fordernd"].includes(threatWord(m.army, h.army)))
+    .filter((m) => inSight(g, m.x, m.y) && beatable(threatWord(m.army, h.army)))
     .sort((a, b) => far(a) - far(b))
-    .find((m) => marchStep(g, m.x, m.y));
-  if (camp) return { goal, step: `Besiege „${camp.name}“ (${threatWord(camp.army, h.army)}), das bringt Erfahrung`, at: { x: camp.x, y: camp.y } };
+    .find((m) => marchStep(g, m.x, m.y) && beatable(word(m)));
+  if (camp) return { goal, step: `Besiege „${camp.name}“ (${word(camp)}), das bringt Erfahrung`, at: { x: camp.x, y: camp.y } };
   return { goal, step: g.coop ? "Erkundet die Karte, sucht schlagbare Gegner und stellt dann Calder" : `Erkunde die Karte und suche Gegner, die dein Heer schlagen kann. Danach zieh gegen ${targets}` };
 }
