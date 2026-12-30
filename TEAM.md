@@ -12,9 +12,10 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 | In jedem Tageslauf | Aufgabe |
 |---|---|
 | playtester, tester-taktiker, tester-aufbau | spielen im Browser, melden Befunde, spielen Behobenes nach |
-| kronmark-captain | wertet Befunde aus, wählt höchstens 3 Punkte, begrenzt den Umfang |
+| spieldesigner als **Spielleitung** | legt vor dem Bau das eine Ziel des Updates fest: „Der Spieler erlebt danach …“, lehnt ab, was nicht darauf einzahlt, und beurteilt danach das Spielgefühl, getrennt von der Fehlerprüfung |
+| kronmark-captain | wertet Befunde aus, wählt dazu höchstens 3 Punkte, begrenzt den Umfang |
 | mechanicus | liest den Bericht der Bot-Spieler, besitzt Schwierigkeit und Balance |
-| ein Verantwortlicher je Punkt | setzt ihn von der Regel bis zum Bildschirm um |
+| ein Verantwortlicher je Punkt | bringt ihn von der Regel über den Bildschirm bis live, ohne Übergabe |
 | auditor | prüft unabhängig, nie die eigene Arbeit |
 
 | Verantwortlich für Punkte aus | Rolle |
@@ -23,7 +24,7 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 | Animation, Spielgefühl, Karte, Einheiten | pixel-smith |
 | Menüs, Lesbarkeit, Bedienung, Smartphone und Finger | herald |
 | Schwierigkeit, Wirtschaft, Kampfwerte | mechanicus |
-| Langzeitmotivation, Spielziele, Belohnungen | spieldesigner |
+| Langzeitmotivation, Belohnungen | spieldesigner |
 | Bibliotheken, Quellen, Lizenzen, Werkzeuge | kundschafter |
 | Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
@@ -31,14 +32,15 @@ Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; f�
 `tester-handy` spielt statt eines der drei anderen, wenn sich Bedienung oder Bildschirmaufbau geändert haben, sonst sonntags.
 
 ## Sparsam arbeiten
-Am 2026-12-30 stand die Arbeit zweimal still, zusammen rund siebeneinhalb Stunden, weil fünf große Agenten zugleich das Nutzungslimit von Max aufbrauchten.
+Gemessen am 2026-12-30: Jeder Helfer begann mit rund 75.000 Tokens Vorlauf, bevor er etwas tat, fast nur Listen fremder Werkzeuge. Fünf große zugleich brauchten zweimal das Nutzungslimit auf.
+- **Helfer sind teuer:** Kleines selbst erledigen. Jede Rolle hat in ihrer Datei nur die nötigen Werkzeuge (`tools:`), nichts ohne Bedarf ergänzen.
 - **Enger Auftrag:** ein Ziel, die Dateien, das Kriterium, höchstens fünf Prüffragen. Kein „prüfe alles“.
-- **Frisch statt fortgesetzt:** Einen Agenten nur für eine kurze Rückfrage wieder aufwecken. Neue Arbeit bekommt ein neuer Agent mit knappem Auftrag.
+- **Frisch statt fortgesetzt:** Neues Thema, neuer Thread oder Helfer mit knappem Auftrag. Lange Verläufe werden bei jedem Schritt mitgelesen. Threads schreiben sich nur, wenn die Arbeit des anderen davon abhängt.
 - **Kleineres Modell** für Spielen, Suchen und mechanisches Prüfen; steht in den Rollendateien. Das große für Regeln, Ursachen und Urteile mit Folgen.
 - **Bilder kosten am meisten:** einfache Auflösung, nur der nötige Ausschnitt, nur ansehen, was der Befund braucht.
 - **Bündeln:** Kleinigkeiten derselben Datei in einen Pull Request, nach kleinen Nachbesserungen prüft der Auditor nur den Unterschied.
 - **Nichts doppelt:** Ein grüner Lauf für denselben Stand gilt, auch der von GitHub. Lange Ausgaben mit `tail` oder `grep` kürzen.
-- **Höchstens zwei Threads bauen gleichzeitig.** Die anderen warten, bis einer der beiden live ist.
+- **Ein Ziel je Update, höchstens zwei Threads bauen gleichzeitig.** Die anderen ruhen, bis das Update live ist.
 - **Höchstens vier offene Pull Requests.** Darüber beginnt nichts Neues, erst wird geprüft, gespielt und übernommen. `npm run -s tempo` zeigt Zahl, Dauer und Nacharbeit je Paket.
 - **Sammeln statt nachziehen:** Stoßen mehrere freigegebene Pakete aneinander, führt der integrator sie auf einem Sammelzweig zusammen. Der Auditor liest dort die von Hand gelösten Stellen und gibt genau diesen Stand frei, die Tester spielen einmal den gemeinsamen Stand.
 - **Reihenfolge bei Knappheit:** Fertiges prüfen und ausliefern, dann S1, dann Neues.
@@ -49,7 +51,7 @@ Am 2026-12-30 stand die Arbeit zweimal still, zusammen rund siebeneinhalb Stunde
 3. **Wählen.** Höchstens 3 Punkte: zuerst Max’ offene Kritik, dann S1, dann S2. Zu jedem Punkt ein Satz: „Der Spieler sieht danach …“. Gibt es keinen solchen Satz, wird der Punkt nicht gebaut.
 4. **Verändern.** Umsetzung mit einem Test, der vorher fehlschlägt.
 5. **Nachspielen.** Derselbe Tester wiederholt dieselben Schritte. Nur sein „zu“ schließt den Befund, sonst geht er zurück.
-6. **Lernen.** Retro, siehe Kontrollkette. Findet ein Lauf nichts Lohnendes, bleibt das Spiel unverändert; nur Befunde und Retro werden gesichert.
+6. **Lernen.** Ablauf vor und nach dem Bau und die aktuellen Erkenntnisse stehen im Team-Briefing (Projektgedächtnis, `/team-briefing.md`). Helfer können es nicht lesen: Wer sie beauftragt, gibt ihnen die passenden Zeilen mit. Aus jedem Fehler wird möglichst eine automatische Prüfung, sonst eine kurze Lehre in `lessons-kronmark.md`.
 
 Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; größere zeigt der Pull Request zuerst als Probebild. Agenten messen Verständlichkeit und Fehler; ob es Spaß macht, entscheidet Max.
 
@@ -62,12 +64,13 @@ Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; g
 | K4 | Max | Gefällt es, darf es live? | Pull Request; in der Tagesrunde Bericht nach dem Veröffentlichen, missfällt es ihm, zurücknehmen |
 | K5 | captain | Arbeiten wir gut? | Funk-Zeile `RETRO` mit Zahlen |
 
-**Prüftiefe nach Risiko**, damit K2 nicht zum Stau wird. Ein Urteil gibt es immer:
+**Prüftiefe nach Risiko**, damit K2 nicht zum Stau wird:
 | Änderung | K2 | K3 |
 |---|---|---|
 | Regeln, Kampf, KI, Spielstand, Karte, Grundlagen der Bedienung | volle Prüfung mit Gegenprobe | Nachspielen im Browser |
 | Aussehen, Menüs, Texte im Spiel | nur Diff und Bilder, kleines Modell | betroffene Bildschirme |
-| Dokumente, Werkzeuge ohne Spielcode | nur Diff | entfällt |
+| Dokumente, kleine Textfehler | entfällt, grünes GitHub genügt | entfällt |
+| Regeln in `CLAUDE.md`, `TEAM.md` und Skills, Wächter, Gate, Tests, Grenzen | nur Diff, gelesen von jemandem, der nicht mitgebaut hat | entfällt |
 
 Reines Nachziehen von main braucht kein neues Urteil, wenn höchstens der Changelog in Konflikt stand; grünes GitHub genügt. Fertige Pakete werden sofort zusammengeführt, nicht aufgehoben, und dann gemeinsam veröffentlicht. Nur wenn freigegebene Pakete aneinanderstoßen, kommt vorher der Sammelzweig: Das Urteil je Paket gilt weiter, der Auditor gibt den gemeinsamen Stand nach Ansicht der gelösten Stellen frei.
 Nach jedem Veröffentlichen prüft GitHub die echte Seite („Live-Seite startet“): Dateien gleich, Spiel startet bis zur Karte. Wird das rot, geht der letzte gute Stand sofort wieder live.
@@ -95,7 +98,8 @@ Menschen bekommen nie Funk, sondern normales Deutsch.
 ## Ablauf je Punkt
 1. Aktuellen Stand von `origin/main` holen, eigener Zweig `claude/<thema>` oder `grok/<thema>`.
 2. Kurzcheck aus `CLAUDE.md`, dann umsetzen. Ein Punkt, ein Commit.
-3. K1 bis K3, dann Pull Request für Max. GitHub wiederholt das Gate automatisch.
+3. K1 bis K3, dann Pull Request. GitHub wiederholt das Gate automatisch. Veröffentlicht wird nacheinander, nie zwei zugleich.
+4. **Große Dateien schrumpfen:** `Kronmark.tsx` steckte in 21 von 22 Paketen mit Spielcode, `engine.ts` in 17. Wer dort einen Teil bearbeitet, löst genau diesen in eine eigene Datei heraus, als eigener Commit ohne Änderung am Verhalten.
 
 ## Dokumente
 | Datei | Inhalt |
