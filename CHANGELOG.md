@@ -1,4 +1,11 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Menü als Verzeichnis
+- **Startmenü:** Titelbild mit vier bis fünf Einträgen statt der ganzen Heldenerstellung auf einmal.
+- **Neuer Feldzug:** links Ordner (Feldzug, Held, bei zwei Spielern je einer), rechts eine Seite. Die gewählten Werte stehen neben dem Eintrag, „Feldzug starten“ ist immer erreichbar.
+- **Hauptmenü:** dasselbe Verzeichnis; Einstellungen auf vier Seiten. Esc geht eine Ebene zurück.
+- **Spieltest:** „Feldzug starten“ fragt nach, bevor ein Spielstand überschrieben wird (P-04). Die Speichermeldung liegt vor dem Menü (P-06). Der erste Hinweis nennt den Knopf „Kampagne“ statt „Chronik“ (P-05, teilweise).
+- **Schwierigkeit:** Die Wirkung der gewählten Stufe steht unter der Auswahl.
+- **Technik:** `MenuTree.tsx`, Browser-Prüfung `scripts/qa-menu.mts`. Nicht erreichbare Aktionen (`drop`, `debug`, `grant`, `load`, `diplomacy`, `mapEvent`) und ungenutzte Zustände aus `Kronmark.tsx` entfernt, damit das Gzip-Budget wieder passt.
 ## 2026-12-30 — Runde 2: Fehler aus dem Neulingstest, Calder-Schlacht
 - **Karte:** Kamera-Knopf zentriert den Helden; Klick trifft die sichtbare Figur; Mausrad-Zoom springt nicht mehr; Sektor Münster und Kepler-IX sind gesperrt und nennen den Grund statt Schwarz zu zeigen.
 - **Kampf:** Verteidigen, Warten und Reliquie nennen den Sperrgrund; Zustandsschilder verdecken sich nicht; Schlachtfeld springt beim Zielen nicht; Siegbericht nennt die Beute.

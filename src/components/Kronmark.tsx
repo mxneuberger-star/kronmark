@@ -720,7 +720,7 @@ export function Kronmark() {
   };
   const confirmRestart = () =>
     state.mode === "title"
-      ? !canLoad || window.confirm("Vorhandenen Spielstand überschreiben und neu beginnen?")
+      ? !canLoad || window.confirm("Vorhandenen Spielstand überschreiben und neu beginnen? Speicherplätze 1 bis 3 bleiben erhalten.")
       : window.confirm("Partie wirklich neu beginnen? Der aktuelle Spielstand wird überschrieben.");
   const [seedMsg, setSeedMsg] = useState<string | null>(null);
   const [yieldLens, setYieldLens] = useState(true);
@@ -1923,7 +1923,7 @@ export function Kronmark() {
         {saveToast && (
         <div
           role="status"
-          className="fixed left-1/2 top-3 z-[90] -translate-x-1/2 border border-gold/75 bg-ink/95 px-4 py-2 text-xs text-parchment shadow-lg"
+          className="fixed left-1/2 top-3 z-[130] -translate-x-1/2 border border-gold/75 bg-ink/95 px-4 py-2 text-xs text-parchment shadow-lg"
         >
           <span className="font-semibold text-gold">Speicherstand: </span>
           {saveToast}
@@ -1933,6 +1933,8 @@ export function Kronmark() {
         const baseUrl = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
 
         const launchCampaign = () => {
+          // Ein neuer Feldzug ersetzt den gespeicherten: nie ohne Rückfrage.
+          if (!confirmRestart()) return;
           sfx("spec");
           dispatch({
             type: "boot",

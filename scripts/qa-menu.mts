@@ -113,6 +113,12 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   const g = (loaded?.game ?? loaded) as Game;
   const hero = g.players[0].hero;
   check("Gewählte Werte kommen im Spiel an", g.w === 36 && g.difficulty === "iron" && hero.faction === "ash" && hero.classId === "arcanist", { w: g.w, difficulty: g.difficulty, faction: hero.faction, classId: hero.classId });
+  const toastOnTop = await page.evaluate(() => {
+    const toast = [...document.querySelectorAll('[role="status"]')].find((el) => el.textContent?.startsWith("Speicherstand"));
+    const layer = document.querySelector('[data-testid="kronmark-main-menu"]');
+    return !!toast && !!layer && Number(getComputedStyle(toast).zIndex) > Number(getComputedStyle(layer).zIndex);
+  });
+  check("Speichermeldung liegt vor dem Menü", toastOnTop);
   await shot("speichern");
   await back();
   for (const entry of ["slots", "file"]) { await pick(entry); await shot("menue-" + entry); await back(); }
@@ -127,6 +133,19 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   await id("kronmark-continue-btn").click();
   await id("hud-hero-sheet-btn").waitFor();
   check("Zum Titelbildschirm und Fortsetzen führt zurück ins Spiel", (await id("kronmark-title-screen").count()) === 0);
+  // Neuer Feldzug bei vorhandenem Spielstand: erst nach Rückfrage.
+  const before = await page.evaluate(() => localStorage.getItem("kronmark-v2"));
+  await page.reload();
+  await id("kronmark-new-btn").click();
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); });
+  await id("kronmark-start-btn").click();
+  await page.waitForTimeout(300);
+  check("Feldzug starten fragt vor dem Überschreiben und bricht bei Nein ab", asked.includes("überschreiben") && (await id("kronmark-title-panel").count()) === 1
+    && (await page.evaluate(() => localStorage.getItem("kronmark-v2"))) === before, asked);
+  page.once("dialog", (d) => void d.accept());
+  await id("kronmark-start-btn").click();
+  await id("hud-hero-sheet-btn").waitFor();
   check("Keine Fehler in der Konsole", errors.length === 0, errors);
   await page.close();
 }));
