@@ -23,7 +23,7 @@ export const FIRST_STEPS_LAST_DAY = 10;
 /** Ein Lager gilt als guter erster Kampf, wenn es höchstens halb so stark ist wie das eigene Heer. */
 export const FIRST_FIGHT_MAX_RATIO = 0.5;
 
-type Open = Omit<FirstStep, "done" | "total">;
+type Open = Omit<FirstStep, "done" | "total"> & { later?: boolean };
 
 /**
  * Geführter Einstieg: sieben Handgriffe, aus dem Spielstand abgeleitet, in beliebiger Reihenfolge erfüllbar.
@@ -50,7 +50,7 @@ export function firstSteps(g: Game): FirstStep | null {
     const open = [...list].sort((a, b) => far(a) - far(b)).slice(0, 6).flatMap((p) => { const w = way(p); return w ? [{ p, ...w }] : []; });
     return open.find((o) => o.today) ?? open[0];
   };
-  const tomorrow = (what: string): Open => ({ title: "Beende den Zug", how: `${what} ist heute zu weit weg. Morgen reitet ${h.name} weiter.`, button: "end" });
+  const tomorrow = (what: string): Open => ({ title: "Beende den Zug", how: `${what} ist heute zu weit weg. Morgen reitet ${h.name} weiter.`, button: "end", later: true });
 
   const buildStep = (id: "watch" | "barracks", why: string): Open | null => {
     if (!can(id)) return null;
@@ -91,10 +91,16 @@ export function firstSteps(g: Game): FirstStep | null {
 
   const total = steps.length, done = steps.filter(([d]) => d).length;
   if (done === total) return null;
+  // „Morgen“ erst raten, wenn heute auch kein späterer Schritt mehr geht.
+  let wait: Omit<Open, "later"> | null = null;
   for (const [d, open] of steps) {
     const step = d ? null : open();
-    if (step) return { done, total, ...step };
+    if (!step) continue;
+    const { later, ...now } = step;
+    if (!later) return { done, total, ...now };
+    wait ??= now;
   }
+  if (wait) return { done, total, ...wait };
   return {
     done, total, title: "Beende den Zug", button: "end",
     how: town.builtToday
