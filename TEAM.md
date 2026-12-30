@@ -51,7 +51,7 @@ Gemessen am 2026-12-30: Jeder Helfer begann mit rund 75.000 Tokens Vorlauf, bevo
 3. **Wählen.** Höchstens 3 Punkte: zuerst Max’ offene Kritik, dann S1, dann S2. Zu jedem Punkt ein Satz: „Der Spieler sieht danach …“. Gibt es keinen solchen Satz, wird der Punkt nicht gebaut.
 4. **Verändern.** Umsetzung mit einem Test, der vorher fehlschlägt.
 5. **Nachspielen.** Derselbe Tester wiederholt dieselben Schritte. Nur sein „zu“ schließt den Befund, sonst geht er zurück.
-6. **Lernen.** Aus jedem Fehler wird möglichst eine automatische Prüfung, sonst eine kurze Lehre in `lessons-kronmark.md`. Vor Arbeitsbeginn liest jeder nur die Lehren zu seinem Bereich (`npm run -s wissen -- suche <Bereich> <Stichwort>`). Findet ein Lauf nichts Lohnendes, bleibt das Spiel unverändert.
+6. **Lernen.** Ablauf vor und nach dem Bau und die aktuellen Erkenntnisse stehen im Team-Briefing (Projektgedächtnis, `/team-briefing.md`). Helfer können es nicht lesen: Wer sie beauftragt, gibt ihnen die passenden Zeilen mit. Aus jedem Fehler wird möglichst eine automatische Prüfung, sonst eine kurze Lehre in `lessons-kronmark.md`.
 
 Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; größere zeigt der Pull Request zuerst als Probebild. Agenten messen Verständlichkeit und Fehler; ob es Spaß macht, entscheidet Max.
 
