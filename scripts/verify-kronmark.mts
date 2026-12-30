@@ -16427,28 +16427,10 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     JSON.stringify({ near, far, rebelFar, cap, foreign }));
 }
 
-<<<<<<< HEAD
 // Neue Prüfungen gehören in eine eigene Datei unter scripts/pruefungen, nicht ans Ende dieser Datei:
 // Hier hängte jedes Paket seinen Block an dieselbe Stelle, das ergab bei jedem Zusammenführen einen Konflikt.
 for (const f of readdirSync(new URL("./pruefungen/", import.meta.url)).filter((n) => n.endsWith(".mts")).sort())
   await (await import(`./pruefungen/${f}`)).default(check);
-=======
-// Ziel und nächster Schritt (P-05): Siegbedingung je Modus, nie ein Feld im Nebel verraten.
-{
-  const { goalHint } = await import("../src/game/goal.ts");
-  const solo = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "solo" }));
-  const coop = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "coop" }));
-  const act = { ...solo, campaign: { ...getCampaignState(solo), pendingAct: null } } as typeof solo;
-  const mine = goalHint(act), dark = goalHint({ ...act, seen: [act.seen[0].map(() => false), act.seen[1]] } as typeof solo);
-  const owned = { ...act, mines: act.mines.map((m, i) => (i === 0 ? { ...m, owner: 0 as const } : m)) };
-  const build = goalHint(owned), built = goalHint({ ...owned, towns: owned.towns.map((t) => ({ ...t, builtToday: true })) });
-  check("P-05 Ziel und nächster Schritt: Siegbedingung je Modus, Kampagne, Mine, Bau, Heer; Nebel bleibt Nebel",
-    goalHint(solo).goal.includes("Nebelwehr") && goalHint(solo).step.includes("Kampagne") && goalHint(coop).goal.includes("Calder") &&
-    mine.at != null && explored(act, mine.at.x, mine.at.y) && dark.at == null && dark.step.includes("Nebel") &&
-    build.step.startsWith("Baue in Dornwacht") && built.step.includes("Heer"),
-    JSON.stringify({ solo: goalHint(solo), coop: goalHint(coop), mine, dark, build, built }));
-}
->>>>>>> origin/claude/project-thread-etutsv
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
