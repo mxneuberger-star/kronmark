@@ -1,4 +1,4 @@
-import { applyStory, canAffordStory, getCampaignState, type Game, type HeroLook, type StoryEffect } from "./engine";
+import { applyStory, storyShift, canAffordStory, getCampaignState, type Game, type HeroLook, type StoryEffect } from "./engine";
 import { RES_LABEL, UNITS, type ResKey } from "./content";
 
 /**
@@ -145,7 +145,8 @@ export const STORY_SCENES: StoryScene[] = [
   },
   {
     id: "prisoner_echo", speaker: "scout", title: "Der Mann mit der Eisenmarke", day: 3 + ECHO_DAYS,
-    when: (g) => pick(g, "prisoner") != null,
+    // Zwei der drei Fassungen handeln davon, was Calder gerade tut.
+    when: (g) => pick(g, "prisoner") === "free" || (pick(g, "prisoner") != null && Boolean(g.lord?.alive)),
     text: (g) => {
       const p = pick(g, "prisoner");
       if (p === "free") return "„Du erinnerst dich nicht an mich. Ich mich an dich.“ Der Späher steht am Tor, hinter ihm Männer mit Bögen. „Ich habe erzählt, dass ihr Verwundete verbindet. Drei haben gelacht. Die hier nicht.“";
@@ -252,10 +253,13 @@ export const STORY_SCENES: StoryScene[] = [
   },
 ];
 
+/** Ein anderes Fenster verlangt gerade eine Antwort. */
+const interrupted = (g: Game) => Boolean(g.event || g.activeMapEvent || g.activeCrisisEvent || g.activeMerchantId || g.offer != null || g.lastCombatSummary);
+
 /** Szene, die jetzt erzählt werden soll. Null, solange etwas anderes eine Antwort verlangt. */
 export function pendingStory(g: Game): StoryScene | null {
   if (!(g.solo || g.coop) || g.turn !== 0 || g.mode !== "map" || g.winner != null) return null;
-  if (g.event || g.activeMapEvent || g.activeCrisisEvent || g.activeMerchantId || g.offer != null || g.lastCombatSummary) return null;
+  if (interrupted(g)) return null;
   if (getCampaignState(g).pendingAct != null || g.towns.some((t) => t.lordHold && (t.owner === 0 || g.coop))) return null;
   if (g.story && g.day - g.story.lastDay < STORY_GAP_DAYS) return null;
   if (g.resolvedCrisisEvents?.at(-1)?.endsWith(`@${g.day}`)) return null;
@@ -264,7 +268,7 @@ export function pendingStory(g: Game): StoryScene | null {
 
 /** Der Funkruf wurde angenommen, der Bunker aber noch nicht zu Ende gespielt. */
 export function bunkerPending(g: Game): boolean {
-  return g.turn === 0 && g.mode === "map" && g.winner == null && pick(g, "radio_call") === "listen" && pick(g, BUNKER_SCENE_ID) == null;
+  return g.turn === 0 && g.mode === "map" && g.winner == null && !interrupted(g) && pick(g, "radio_call") === "listen" && pick(g, BUNKER_SCENE_ID) == null;
 }
 
 export function chooseStory(g: Game, sceneId: string, choiceId: string): Game {
@@ -280,21 +284,24 @@ export function finishBunker(g: Game, outcome: string): Game {
 
 export interface StoryChip { label: string; tone: "good" | "bad" | "gold" }
 
-/** Folgen einer Wahl in Worten, direkt aus den Daten, die `applyStory` anwendet. */
-export function storyChips(fx: StoryEffect): StoryChip[] {
+/** Folgen einer Wahl in Worten, aus den Daten, die `applyStory` anwendet. Nennt nur, was in diesem Spielstand wirklich ankommt. */
+export function storyChips(g: Game, fx: StoryEffect): StoryChip[] {
   const chips: StoryChip[] = [];
   const add = (n: number | undefined, what: string) => {
     if (n) chips.push({ label: `${n > 0 ? "+" : "−"}${Math.abs(n)} ${what}`, tone: n > 0 ? "good" : "bad" });
   };
   for (const [k, v] of Object.entries(fx.res ?? {}) as [ResKey, number][]) add(v, RES_LABEL[k]);
-  add(fx.order, "Ordnung in deinen Städten");
+  const real = storyShift(g, fx), [low, high] = real.order;
+  if (low === high) add(low, "Ordnung in deinen Städten");
+  else chips.push({ label: `Je nach Stadt ${low < 0 ? `−${-low} bis −${-high}` : `+${low} bis +${high}`} Ordnung`, tone: high > 0 ? "good" : "bad" });
+  if (fx.order && low === 0 && high === 0) chips.push({ label: `Ordnung ist schon am ${fx.order > 0 ? "Höchstwert" : "Tiefstwert"}`, tone: "gold" });
   if (fx.units) add(fx.units.count, UNITS[fx.units.id].name);
   add(fx.attack, "Angriff");
   add(fx.defense, "Verteidigung");
   add(fx.xp, "Erfahrung");
   add(fx.mp, "Marsch");
-  add(fx.guild, "Ansehen bei der Hanse");
-  add(fx.keepers, "Ansehen bei den Siegelwächtern");
+  add(real.guild, "Ansehen bei der Hanse");
+  add(real.keepers, "Ansehen bei den Siegelwächtern");
   if (fx.scout) chips.push({ label: "Zeigt die Gegend um Calders Lager", tone: "good" });
   return chips;
 }

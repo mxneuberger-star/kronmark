@@ -4,12 +4,12 @@ import type { Game } from "@/game/engine";
 import { isEditable, topWindow } from "@/game/inputContext";
 import { advanceDialogue, createDialogueState, getAvailableChoices, SEKTOR_MUENSTER_RELAIS_SCENE as BUNKER, successChancePct, type DialogueState, type SkillCheckBreakdown } from "@/game/rpg/dialogueEngine";
 import {
-  BUNKER_OUTCOMES, bunkerPending, pendingStory, SPEAKERS, storyBlocked, storyChips, type BunkerOutcome, type SpeakerId, type StoryChip, type StoryScene,
+  BUNKER_OUTCOMES, BUNKER_SCENE_ID, bunkerPending, pendingStory, SPEAKERS, storyBlocked, storyChips, type BunkerOutcome, type SpeakerId, type StoryChip, type StoryScene,
 } from "@/game/story";
 import { toCrpgCharacterSheet } from "@/game/world/heroMax";
 
 interface Option { id: string; text: string; chips: StoryChip[]; blocked?: string | null }
-interface Reply { speaker: SpeakerId; title: string; text: string; chips: StoryChip[] }
+interface Reply { scene: string; choice: string; day: number; speaker: SpeakerId; title: string; text: string; chips: StoryChip[] }
 
 const BUNKER_SPEAKER: Record<string, SpeakerId> = { hero_max: "max", klara_voss: "voss", kommissar_dorn: "dorn", relais_pa: "relay" };
 
@@ -122,7 +122,9 @@ export function StoryDialog({ state, free, onChoose, onBunker, onOpenChange }: {
   onBunker: (outcome: BunkerOutcome) => void;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [reply, setReply] = useState<Reply | null>(null);
+  const [told, setReply] = useState<Reply | null>(null);
+  // Eine Antwort gehört zu der Partie, in der sie gewählt wurde. Nach Laden oder Neustart gilt sie nicht mehr.
+  const reply = told && told.day === state.day && state.story?.picks[told.scene] === told.choice ? told : null;
   const [ready, setReady] = useState(false);
   // Hier gemerkt, damit ein Blick ins Menü das Gespräch nicht zurücksetzt.
   const [talk, setTalk] = useState<Talk | null>(null);
@@ -144,7 +146,7 @@ export function StoryDialog({ state, free, onChoose, onBunker, onOpenChange }: {
   if (bunker) return <BunkerScene state={state} at={talk?.seed === state.seed ? talk : startTalk(state.seed)} onTalk={setTalk} onDone={(outcome) => {
     setTalk(null);
     const end = BUNKER_OUTCOMES[outcome];
-    setReply({ speaker: end.speaker, title: end.title, text: end.text, chips: storyChips(end.fx) });
+    setReply({ scene: BUNKER_SCENE_ID, choice: outcome, day: state.day, speaker: end.speaker, title: end.title, text: end.text, chips: storyChips(state, end.fx) });
     onBunker(outcome);
   }} />;
   if (!scene) return null;
@@ -152,10 +154,10 @@ export function StoryDialog({ state, free, onChoose, onBunker, onOpenChange }: {
   return (
     <Frame
       state={state} speaker={scene.speaker} kicker={day} title={scene.title} text={scene.text(state)}
-      options={choices.map((c) => ({ id: c.id, text: c.text, chips: storyChips(c.fx), blocked: storyBlocked(state, c) }))}
+      options={choices.map((c) => ({ id: c.id, text: c.text, chips: storyChips(state, c.fx), blocked: storyBlocked(state, c) }))}
       onPick={(id) => {
         const c = choices.find((x) => x.id === id)!;
-        setReply({ speaker: scene.speaker, title: scene.title, text: c.reply, chips: storyChips(c.fx) });
+        setReply({ scene: scene.id, choice: id, day: state.day, speaker: scene.speaker, title: scene.title, text: c.reply, chips: storyChips(state, c.fx) });
         onChoose(scene.id, id);
       }}
     />

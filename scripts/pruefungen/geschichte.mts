@@ -34,7 +34,7 @@ export default function (check: Check) {
     seen.add(`${scene.id}/${scene.speaker}`);
     const options = scene.choices(g);
     if (options.length < 2 || !options.some((o) => Object.values(o.fx.res ?? {}).every((v) => v >= 0)) || !SPEAKERS[scene.speaker]) dull.push(scene.id);
-    if (new Set(options.map((o) => JSON.stringify(storyChips(o.fx)))).size !== options.length) dull.push(`${scene.id}: gleiche Folgen`);
+    if (new Set(options.map((o) => JSON.stringify(storyChips(g, o.fx)))).size !== options.length) dull.push(`${scene.id}: gleiche Folgen`);
     for (const o of options) {
       const n = chooseStory(g, scene.id, o.id), a = g.players[0], b = n.players[0], fx = o.fx;
       const men = (x: typeof a) => x.hero.army.reduce((s, u) => s + u.count, 0);
@@ -93,7 +93,7 @@ export default function (check: Check) {
   check("Bunker: kein Weg endet in der Sackgasse, jeder Ausgang hat Folgen in der Mark und zählt einmal",
     bunkerPending(called) && stuck === 0 && ends.size === 4 && [...ends].every((e) => {
       const back = finishBunker(called, e);
-      return e in BUNKER_OUTCOMES && storyChips(BUNKER_OUTCOMES[e as keyof typeof BUNKER_OUTCOMES].fx).length > 0 && back.story?.picks[BUNKER_SCENE_ID] === e && !bunkerPending(back) && finishBunker(back, e) === back;
+      return e in BUNKER_OUTCOMES && storyChips(back, BUNKER_OUTCOMES[e as keyof typeof BUNKER_OUTCOMES].fx).length > 0 && back.story?.picks[BUNKER_SCENE_ID] === e && !bunkerPending(back) && finishBunker(back, e) === back;
     }) && finishBunker(called, "quatsch") === called, JSON.stringify({ stuck, ends: [...ends] }));
 
   // Angezeigte Aussicht gegen 4000 echte Würfe je Probe.
@@ -116,4 +116,29 @@ export default function (check: Check) {
 
   const ascii = JSON.stringify(BUNKER, (k, v) => (k === "text" || k === "stageDirection" || k === "locationTag" || k === "label" ? v : typeof v === "object" ? v : undefined));
   check("Bunker: Texte tragen echte Umlaute", !/\b(fuer|ueber|Muenster|Tuer|waehrend|zurueck)\b/.test(ascii));
+
+  // Skalen enden bei 100: Der Knopf nennt, was ankommt, nicht was in den Daten steht.
+  const capped = [98, 100, -99].map((order) => {
+    const g0 = applyStory(first, "nullprobe", "x", { order: 0, guild: 1 }, "");
+    const g = { ...g0, story: undefined, towns: g0.towns.map((t) => (t.owner === 0 ? { ...t, economy: { ...endTurn(first).towns[0].economy!, order } } : t)) } as Game;
+    const fx = { order: order < 0 ? -6 : 6, guild: 100 };
+    const n = applyStory(g, "probe", "x", fx, "");
+    const moved = n.towns.find((t) => t.owner === 0)!.economy!.order - order;
+    const liked = getFactionMemory(n).guild.attitude - getFactionMemory(g).guild.attitude;
+    const labels = storyChips(g, fx).map((c) => c.label);
+    return { moved, liked, labels, ok: labels.includes(moved ? `${moved > 0 ? "+" : "−"}${Math.abs(moved)} Ordnung in deinen Städten` : "Ordnung ist schon am Höchstwert") && labels.includes(`+${liked} Ansehen bei der Hanse`) };
+  });
+  check("Geschichte: am Ende der Skala nennt der Knopf den echten Zuwachs", capped.every((c) => c.ok) && capped.map((c) => c.moved).join() === "2,0,-1", JSON.stringify(capped));
+
+  const once = applyStory(first, "probe", "x", { res: { gold: 100 } }, "");
+  check("Geschichte: dieselbe Szene zahlt kein zweites Mal", applyStory(once, "probe", "y", { res: { gold: 100 } }, "") === once && once.players[0].resources.gold === first.players[0].resources.gold + 100);
+
+  const ringing = { ...at(12), story: { picks: { radio_call: "listen" }, lastDay: 12 } } as Game;
+  check("Geschichte: der Bunker wartet, solange ein anderes Fenster eine Antwort verlangt",
+    bunkerPending(ringing) && [{ activeCrisisEvent: "border_mutiny" }, { event: "x" }, { offer: 0 }, { lastCombatSummary: {} }].every((patch) => !bunkerPending({ ...ringing, ...patch } as unknown as Game)));
+  const echo = STORY_SCENES.find((s) => s.id === "prisoner_echo")!;
+  const after = (prisoner: string, alive: boolean) => { const g = at(9, { prisoner }); return echo.when({ ...g, lord: { ...g.lord!, alive } } as Game); };
+  check("Geschichte: ein gefallener Calder schreibt nicht mehr", ["question", "enlist"].every((p) => after(p, true) && !after(p, false)) && after("free", false));
+  const far = deserializeSave(serializeSave({ ...told, story: { ...told.story!, lastDay: 1e9 } } as Game));
+  check("Geschichte: ein unmöglicher Tag im Spielstand schaltet die Szenen nicht stumm", far.story?.lastDay === far.day, JSON.stringify(far.story));
 }
