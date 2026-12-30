@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
-import { SPELLS, type SpellId } from "../src/game/content";
+import { GNOSIS_CORE_IDS, SPELLS, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -93,6 +93,8 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await page.waitForTimeout(700);
     const skip = page.getByTestId("act1-prologue-skip");
     if (await skip.isVisible().catch(() => false)) await skip.click();
+    // Selbst öffnende Fenster (Kampagne) schließen.
+    if (g.mode === "map") for (let i = 0; i < 3 && (await page.locator('[role="dialog"]').count()); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); }
     return page;
   };
 
@@ -169,6 +171,34 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const text = (await loot.count()) ? await loot.innerText() : "fehlt";
     check(`${tag} Siegbericht nennt Beute (${name}${bag.length ? ", Beutel voll" : ""})`, want.test(text), text);
     await shot(p, "beute-" + name);
+    await p.close();
+  }
+
+  // 5. Leere Kasse: Knöpfe sind gesperrt und nennen den genauen Fehlbetrag.
+  if (run("5")) {
+    const g = baseGame();
+    g.players[0].resources = { gold: 100, wood: 1, ore: 0, crystal: 0, gems: 0 };
+    g.players[0].hero.bag = ["glass", "helm"];
+    const p = await open(g, "hud-hero-sheet-btn");
+    const probe = async (name: string, id: string, want: string) => {
+      const b = p.getByTestId(id).first();
+      const text = (await b.count()) ? (await b.innerText()).replace(/\s+/g, " ") : "Knopf fehlt";
+      check(`${tag} ${name}: gesperrt, nennt „${want}“`, text.includes(want) && (await b.isDisabled()), text);
+      await shot(p, "fehlbetrag-" + name);
+    };
+    await p.getByRole("button", { name: "Forschung" }).first().click();
+    await probe("Forschung", "tech-eco_ledger", "Fehlt: 300 Gold, 2 Holz");
+    await p.keyboard.press("Escape");
+    await p.getByRole("button", { name: "Kronrat" }).first().click();
+    await probe("Kronrat", "council-war1", "Fehlt: ");
+    await p.keyboard.press("Escape");
+    await p.getByRole("button", { name: "Reich", exact: true }).first().click();
+    await p.getByRole("button", { name: /errichten/ }).first().click();
+    await probe("Reich", "chain-refinery", "Fehlt: ");
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("e");
+    await p.getByRole("button", { name: /Reliquiar-Schmiede/ }).click();
+    await probe("Reliquiar", "core-" + GNOSIS_CORE_IDS[0], "Fehlt: ");
     await p.close();
   }
 

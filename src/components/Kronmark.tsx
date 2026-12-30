@@ -121,6 +121,8 @@ import {
   attackOf,
   calendar,
   canPay,
+  missingText,
+  researchPreview,
   castSpell,
   chooseGrowth,
   closeTown,
@@ -2283,6 +2285,7 @@ export function Kronmark() {
                           const costStr = Object.entries(t.cost)
                             .map(([k, v]) => `${v} ${RES_LABEL[k as ResKey] ?? k}`)
                             .join(" · ");
+                          const pv = researchPreview(state, t.id);
                           return (
                             <div
                               key={t.id}
@@ -2315,11 +2318,12 @@ export function Kronmark() {
                               </div>
                               {!done && !active && (
                                 <button
-                                  className={`btn btn-tiny mt-1.5 w-full ${avail ? "btn-primary" : ""}`}
-                                  disabled={!avail}
+                                  data-testid={"tech-" + t.id}
+                                  className={`btn km-why btn-tiny mt-1.5 w-full ${pv?.allowed ? "btn-primary" : ""}`}
+                                  disabled={!pv?.allowed}
                                   onClick={() => { sfx("spec"); dispatch({ type: "startTech", techId: t.id }); }}
                                 >
-                                  {avail ? "Forschen" : t.requires.length ? `Benötigt: ${t.requires.map((r) => TECH_TREE[r].name).join(", ")}` : "Ressourcen fehlen"}
+                                  {pv?.allowed ? "Forschen" : !avail ? `Benötigt: ${t.requires.map((r) => TECH_TREE[r].name).join(", ")}` : rs.active ? "Andere Forschung läuft" : missingText(player.resources, t.cost)}
                                 </button>
                               )}
                             </div>
@@ -2384,14 +2388,15 @@ export function Kronmark() {
                           <p className="text-[12px] text-gold-dim">Kosten: {costText}</p>
                           {!owned && (
                             <button
-                              className={`btn btn-tiny mt-1 ${ready ? "btn-primary" : ""}`}
+                              data-testid={"council-" + tech.id}
+                              className={`btn km-why btn-tiny mt-1 ${ready ? "btn-primary" : ""}`}
                               disabled={!ready}
                               onClick={() => {
                                 sfx("build");
                                 dispatch({ type: "council", techId: tech.id });
                               }}
                             >
-                              Beschließen
+                              {ready ? "Beschließen" : tech.requires && !(player.council ?? []).includes(tech.requires) ? "Zuerst: " + COUNCIL_TECHS.find((t) => t.id === tech.requires)?.name : missingText(player.resources, tech.cost)}
                             </button>
                           )}
                         </div>

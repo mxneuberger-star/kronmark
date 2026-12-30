@@ -89,6 +89,15 @@
   cursor: default;
 }
 
+/* Gesperrter Knopf, der seinen Grund nennt: gut lesbar statt ausgeblendet. */
+.km-why:disabled {
+  opacity: 1;
+  color: #e3c488;
+  background: #120c10;
+  border-color: rgba(154, 108, 52, 0.4);
+  box-shadow: none;
+}
+
 .btn-primary {
   background: linear-gradient(180deg, #9f181c 0%, #650e12 100%);
   color: #f6ead4;

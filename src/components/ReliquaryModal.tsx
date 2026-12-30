@@ -4,6 +4,7 @@ import {
   GNOSIS_CORES,
   GNOSIS_CORE_IDS,
   OVERCHARGE_SPEC,
+  RES_LABEL,
   SPECIAL_UNIT_UNLOCKS,
   UNITS,
   UNIT_EVOLUTIONS,
@@ -17,6 +18,9 @@ import {
 import {
   evolveUnitStack,
   getReliquaryDiscount,
+  getEffectiveSocketCost,
+  getEffectiveTransmuteCost,
+  missingText,
   getStackProgression,
   townCanRecruitUnit,
   socketGnosisCore,
@@ -53,6 +57,10 @@ export const ReliquaryModal = memo(function ReliquaryModal({
             { id: "automaton", req: "Schlacke-Schmiede T2" },
             { id: "inquisitor", req: "Siegel-Kathedrale T2" },
           ];
+          const transTry = transTarget && transSac ? transmuteArtifacts(state, transTarget, transSac) : null;
+          const transOk = !!transTry && transTry.players[state.turn].hero.bag.length < hero.bag.length;
+          const transTier = transTarget ? hero.gearTiers?.[transTarget] ?? 1 : 1;
+          const transCost = transTier < 3 ? getEffectiveTransmuteCost(state, transTier as 1 | 2) : null;
           const evolvableCount = hero.army.filter((s) => s.count > 0 && getStackProgression(s).canEvolve).length;
           return (
             <div role="dialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-3" onClick={() => onClose()}>
@@ -232,19 +240,22 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                   {GNOSIS_CORE_IDS.map((cid) => {
                                     const cd = GNOSIS_CORES[cid];
                                     const active = coreId === cid;
-                                    const canAfford = res.gold >= (cd.cost.gold ?? 0) && res.crystal >= (cd.cost.crystal ?? 0);
+                                    const cost = getEffectiveSocketCost(state, cid);
+                                    const missing = active ? null : missingText(res, cost);
                                     return (
                                       <button
                                         key={cid}
-                                        disabled={active || !canAfford}
-                                        className={`btn btn-tiny text-left ${active ? "btn-primary" : ""}`}
+                                        data-testid={"core-" + cid}
+                                        disabled={active || !!missing}
+                                        className={`btn ${active ? "" : "km-why"} btn-tiny text-left ${active ? "btn-primary" : ""}`}
                                         title={cd.blurb}
                                         onClick={() => {
                                           sfx("transmute");
                                           onReplaceGame(socketGnosisCore(state, artId, cid as GnosisCoreId));
                                         }}
                                       >
-                                        {cd.name} ({cd.cost.gold ?? 0}G)
+                                        {cd.name} ({cost.gold ?? 0} Gold{cost.crystal ? ", " + cost.crystal + " Kristall" : ""})
+                                        {missing && <span className="block text-[12px] text-amber-200">{missing}</span>}
                                       </button>
                                     );
                                   })}
@@ -289,17 +300,20 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                           </select>
                           <button
                             className="btn btn-tiny btn-primary"
-                            disabled={!transTarget || !transSac}
+                            data-testid="transmute-btn"
+                            disabled={!transOk}
                             onClick={() => {
-                              if (!transTarget || !transSac) return;
+                              if (!transTry) return;
                               sfx("transmute");
-                              onReplaceGame(transmuteArtifacts(state, transTarget, transSac));
+                              onReplaceGame(transTry);
                               setTransTarget("");
                               setTransSac("");
                             }}
                           >
                             Transmutieren (T+1)
                           </button>
+                          {transCost && <span className="text-[12px] text-muted">Kosten: {(Object.keys(transCost) as (keyof typeof RES_LABEL)[]).map((k) => `${transCost[k]} ${RES_LABEL[k]}`).join(", ")}</span>}
+                          {transTry && !transOk && <span className="text-[12px] text-amber-200">{(transCost && missingText(res, transCost)) || transTry.note}</span>}
                         </div>
                       )}
                     </div>

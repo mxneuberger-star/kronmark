@@ -30,6 +30,8 @@ import {
   setTradeDiplomacy,
   setTradeRouteEscort,
   startSlotBuild,
+  slotBuildPreview,
+  missingText,
   spendWarChest,
   tradeMarketGood,
   WAR_CHEST_ACTIONS,
@@ -62,11 +64,14 @@ export const RealmModal = memo(function RealmModal({
           const eco = activeTown ? getTownEconomy(state, activeTown.id) : null;
           const sum = activeTown ? getTownEconomySummary(state, activeTown.id) : null;
           const routes = getTradeRoutes(state, state.turn);
+          const res = state.players[state.turn].resources;
           const quotes = getMarketQuotes(state, state.turn, activeTown?.id);
           const candidateTargets = activeTown
             ? state.towns.filter((t) => t.id !== activeTown.id && (t.owner === state.turn || (isCoop(state) && t.owner === (state.turn === 0 ? 1 : 0)) || t.owner !== state.turn))
             : [];
           const pickedTarget = candidateTargets.find((t) => t.id === routeTargetTownId) ?? candidateTargets[0] ?? null;
+          const routeTry = ecoTab === "market" && activeTown && pickedTarget ? establishTradeRoute(state, activeTown.id, pickedTarget.id, 1) : null;
+          const routeOk = !!routeTry && (routeTry.tradeRoutes?.length ?? 0) > (state.tradeRoutes?.length ?? 0);
           const orderPct = sum ? Math.max(0, Math.min(100, ((sum.order + 100) / 200) * 100)) : 50;
           const orderColor = !sum
             ? "#d4a24c"
@@ -182,14 +187,14 @@ export const RealmModal = memo(function RealmModal({
                               </div>
                             </div>
                             <button
-                              className="btn btn-tiny btn-primary w-full"
+                              className={`btn km-why btn-tiny w-full ${pv.allowed ? "btn-primary" : ""}`}
                               disabled={!pv.allowed}
                               onClick={() => {
                                 sfx("gold");
                                 onReplaceGame(spendWarChest(state, wid));
                               }}
                             >
-                              {pv.allowed ? `Freigeben (−${pv.goldCost}G)` : (pv.reasonDe ?? "Nicht verfügbar")}
+                              {pv.allowed ? `Freigeben (−${pv.goldCost}G)` : ((pv.uses < pv.maxUses && missingText(res, { gold: pv.goldCost })) || pv.reasonDe || "Nicht verfügbar")}
                             </button>
                           </div>
                         );
@@ -312,6 +317,7 @@ export const RealmModal = memo(function RealmModal({
                                       {CHAIN_IDS.map((cid) => {
                                         const cDef = BUILDING_CHAINS[cid];
                                         const t1 = cDef.tiers[1];
+                                        const pv = slotBuildPreview(state, activeTown.id, meta.index, cid);
                                         const costStr = Object.entries(t1.cost)
                                           .filter(([, v]) => (v ?? 0) > 0)
                                           .map(([k, v]) => `${v} ${k === "gold" ? "G" : k === "wood" ? "Holz" : k === "ore" ? "Erz" : k === "crystal" ? "Kris" : "Edel"}`)
@@ -319,7 +325,9 @@ export const RealmModal = memo(function RealmModal({
                                         return (
                                           <button
                                             key={cid}
-                                            className="btn btn-tiny flex flex-col items-start text-left"
+                                            data-testid={"chain-" + cid}
+                                            disabled={!pv?.allowed}
+                                            className="btn km-why btn-tiny flex flex-col items-start text-left"
                                             style={{ padding: "5px 7px", height: "auto" }}
                                             onClick={() => {
                                               sfx("build");
@@ -330,6 +338,7 @@ export const RealmModal = memo(function RealmModal({
                                             <span className="font-semibold text-gold">{cDef.name} → {t1.name}</span>
                                             <span className="text-[12px] opacity-85">{costStr} · {t1.buildDays}T · −{t1.upkeepGold}G/T</span>
                                             <span className="text-[12px] opacity-70">{t1.blurb}</span>
+                                            {!pv?.allowed && <span className="text-[12px] text-amber-200">{missingText(res, t1.cost) ?? pv?.reasonDe}</span>}
                                           </button>
                                         );
                                       })}
@@ -361,15 +370,15 @@ export const RealmModal = memo(function RealmModal({
                                     <div className="mt-2 flex flex-wrap gap-1.5">
                                       {nextTierDef && (
                                         <button
-                                          className="btn btn-tiny btn-primary flex-1"
-                                          disabled={sum.activeBuildSlot !== null}
+                                          className={`btn km-why btn-tiny flex-1 ${missingText(res, nextTierDef.cost) ? "" : "btn-primary"}`}
+                                          disabled={!slotBuildPreview(state, activeTown.id, meta.index, slot.chain as ChainId)?.allowed}
                                           title={nextTierDef.blurb}
                                           onClick={() => {
                                             sfx("build");
                                             onReplaceGame(startSlotBuild(state, activeTown.id, meta.index, slot.chain as ChainId));
                                           }}
                                         >
-                                          ▲ T{nextTierDef.tier} ({nextTierDef.cost.gold ?? 0}G, {nextTierDef.buildDays}T)
+                                          ▲ T{nextTierDef.tier} ({nextTierDef.cost.gold ?? 0}G, {nextTierDef.buildDays}T){sum.activeBuildSlot === null && missingText(res, nextTierDef.cost) ? " · " + missingText(res, nextTierDef.cost) : ""}
                                         </button>
                                       )}
                                       <button
@@ -437,14 +446,12 @@ export const RealmModal = memo(function RealmModal({
                           </select>
                           <button
                             className="btn btn-tiny btn-primary"
-                            disabled={!pickedTarget}
-                            onClick={() => {
-                              if (!pickedTarget) return;
-                              onReplaceGame(establishTradeRoute(state, activeTown.id, pickedTarget.id, 1));
-                            }}
+                            disabled={!routeOk}
+                            onClick={() => { if (routeTry) onReplaceGame(routeTry); }}
                           >
                             + Route eröffnen
                           </button>
+                          {!routeOk && <span className="text-[12px] text-amber-200">{routeTry?.note}</span>}
                         </div>
                       )}
 
@@ -518,6 +525,9 @@ export const RealmModal = memo(function RealmModal({
                               <div className="mb-2 text-[12px]">
                                 Kauf: <strong className="text-gold">{q.buyPrice}G</strong> · Verkauf: <strong className="text-emerald-300">{q.sellPrice}G</strong> ({q.spreadPct}%)
                               </div>
+                              {(q.dailyRemaining < 1 || res.gold < q.buyPrice) && (
+                                <div className="mb-1 text-[12px] text-amber-200">{q.dailyRemaining < 1 ? "Tageslimit erreicht" : missingText(res, { gold: q.buyPrice })}</div>
+                              )}
                               <div className="grid grid-cols-2 gap-1">
                                 <button
                                   className="btn btn-tiny btn-primary"

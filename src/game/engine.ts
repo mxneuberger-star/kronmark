@@ -1394,6 +1394,12 @@ function nearTown(g: Game, town: Town) {
   return manhattan(h, town) <= 1 && g.turn === town.owner;
 }
 
+/** Sichtbarer Sperrgrund mit genauem Fehlbetrag, null wenn alles bezahlbar ist. */
+export function missingText(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>): string | null {
+  const miss = (Object.keys(cost) as ResKey[]).filter((k) => res[k] < (cost[k] ?? 0));
+  return miss.length ? "Fehlt: " + miss.map((k) => (cost[k] ?? 0) - res[k] + " " + RES_LABEL[k]).join(", ") : null;
+}
+
 export function canPay(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>) {
   for (const k of Object.keys(cost) as ResKey[]) {
     if (res[k] < (cost[k] ?? 0)) return false;
