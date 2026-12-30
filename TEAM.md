@@ -38,6 +38,7 @@ Am 2026-12-30 stand die Arbeit zweimal still, zusammen rund siebeneinhalb Stunde
 - **Bilder kosten am meisten:** einfache Auflösung, nur der nötige Ausschnitt, nur ansehen, was der Befund braucht.
 - **Bündeln:** Kleinigkeiten derselben Datei in einen Pull Request, nach kleinen Nachbesserungen prüft der Auditor nur den Unterschied.
 - **Nichts doppelt:** Ein grüner Lauf für denselben Stand gilt, auch der von GitHub. Lange Ausgaben mit `tail` oder `grep` kürzen.
+- **Höchstens zwei Threads bauen gleichzeitig.** Die anderen warten, bis einer der beiden live ist.
 - **Höchstens vier offene Pull Requests.** Darüber beginnt nichts Neues, erst wird geprüft, gespielt und übernommen. `npm run -s tempo` zeigt Zahl, Dauer und Nacharbeit je Paket.
 - **Sammeln statt nachziehen:** Stoßen mehrere freigegebene Pakete aneinander, führt der integrator sie auf einem Sammelzweig zusammen. Der Auditor liest dort die von Hand gelösten Stellen und gibt genau diesen Stand frei, die Tester spielen einmal den gemeinsamen Stand.
 - **Reihenfolge bei Knappheit:** Fertiges prüfen und ausliefern, dann S1, dann Neues.
