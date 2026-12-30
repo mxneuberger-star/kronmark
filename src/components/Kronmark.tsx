@@ -25,6 +25,7 @@ import {
   isAct1PrologueSeen,
   markAct1PrologueSeen,
   nextVoiceToggle,
+  readStoredVoiceEnabled,
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
 import { RunScore } from "@/components/RunScore";
@@ -1000,7 +1001,7 @@ export function Kronmark() {
   const [showGrid, setShowGridState] = useState(false);
   const [edgeScroll, setEdgeScroll] = useState(true);
   const [largeText, setLargeText] = useState(false);
-  const [voiceOn, setVoiceOn] = useState(true);
+  const [voiceOn, setVoiceOn] = useState(false);
   const [voiceVolume, setVoiceVolume] = useState(0.85);
   const [voiceRate, setVoiceRate] = useState(0.95);
   const voiceRef = useRef({ enabled: true, volume: 0.85, rate: 0.95 });
@@ -1461,8 +1462,8 @@ export function Kronmark() {
       if ((saved as { showGrid?: boolean }).showGrid != null) setShowGridState(Boolean((saved as { showGrid?: boolean }).showGrid));
       if ((saved as { edgeScroll?: boolean }).edgeScroll != null) setEdgeScroll(Boolean((saved as { edgeScroll?: boolean }).edgeScroll));
       if ((saved as { largeText?: boolean }).largeText != null) setLargeText(Boolean((saved as { largeText?: boolean }).largeText));
-      const sv = saved as { voiceOn?: boolean; voiceVolume?: number; voiceRate?: number };
-      if (sv.voiceOn != null) setVoiceOn(Boolean(sv.voiceOn));
+      const sv = saved as { voiceVolume?: number; voiceRate?: number };
+      setVoiceOn(readStoredVoiceEnabled(localStorage));
       if (typeof sv.voiceVolume === "number") setVoiceVolume(Math.max(0, Math.min(1, sv.voiceVolume)));
       if (typeof sv.voiceRate === "number") setVoiceRate(Math.max(0.6, Math.min(1.4, sv.voiceRate)));
       if ((saved as { yieldLens?: boolean }).yieldLens != null) {
@@ -1481,7 +1482,7 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
+          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voicePicked: true, voiceVolume, voiceRate }),
         );
       } catch {
         /* ignore quota errors */
@@ -3122,7 +3123,8 @@ export function Kronmark() {
                       setShowGridState(false);
                       setEdgeScroll(true);
                       setLargeText(false);
-                      setVoiceOn(true);
+                      setVoiceOn(false);
+                      stopNarration();
                       setVoiceVolume(0.85);
                       setVoiceRate(0.95);
                     }}
