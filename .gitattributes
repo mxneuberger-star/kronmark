@@ -1,5 +1,4 @@
-# Reine Anhängelisten: Bei parallelen Zweigen beide Seiten behalten statt Konflikt.
+# Nur der Changelog ist eine reine Anhängeliste. Entscheidungen und Lehren werden auch geändert,
+# dort würde "union" alte und neue Fassung still nebeneinander stehen lassen.
 CHANGELOG.md merge=union
-decisions.md merge=union
-lessons-kronmark.md merge=union
 public/game/km-texts.bin binary
