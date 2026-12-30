@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kronmark Fortschritt</title>
+<meta name="claude:search" content="Fortschrittsseite für das Rundenstrategiespiel Kronmark. Zeigt je Bereich den Anteil fertiger Meilensteine in Prozent, alle Meilensteine mit Stand und Beleg, Messwerte und Erkenntnisse. Gemaltes Titelbild mit Burg, darunter Balken und Listen. Auch: Roadmap, Projektstatus, Meilensteinliste.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#170d12);--ink:light-dark(#241318,#f3e9dc);--dim:light-dark(#66535a,#c0aeb0);--line:light-dark(#dccfc6,#46323a);--red:light-dark(#8c1c2c,#d5495b);--sand:light-dark(#f1e0bd,#3a2629);--track:light-dark(#e9dfd6,#38262d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Source Sans 3","Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Fraunces,Palatino,serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:22px}h3{font-size:22px}p{margin:0}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.band>*{max-width:1160px;margin-inline:auto}
+#kopf{height:clamp(190px,36vw,400px);background:url(titel.jpg) center 38%/cover}
+#haupt{background:#8c1c2c;color:#fff}#haupt p{margin-top:12px;padding-right:max(0px,100% - 62ch)}
+#werte{display:grid;gap:14px;margin-top:28px}
+.w{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.2em;gap:4px 18px;align-items:center;color:inherit;text-decoration:none;min-height:44px}
+.w b{font-size:24px;text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:16px;border-radius:8px;background:#0000004d;display:flex;overflow:hidden}
+.bar i{background:#f7c948}.bar u{background:repeating-linear-gradient(135deg,#ffffffa8 0 4px,#ffffff38 4px 8px)}
+.w:focus-visible{outline:3px solid #f7c948;outline-offset:4px}
+.key{font-size:15px;margin-top:20px!important}
+.ber{display:grid;grid-template-columns:minmax(0,17em) minmax(0,1fr);gap:14px 40px;padding-block:28px;border-top:1px solid var(--line)}
+.ber p,.b{color:var(--dim)}ul{list-style:none;margin:0;padding:0}
+.ber li{display:grid;grid-template-columns:6.6em minmax(0,1fr);gap:12px;padding:8px 0}
+.s{font-weight:700;color:var(--dim)}.fertig .s{color:var(--red)}.offen{color:var(--dim)}.b{display:block;font-size:15px}
+.sand{background:var(--sand)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:28px 36px}
+.zahl{font:600 40px/1.1 Fraunces,serif;font-variant-numeric:tabular-nums}.zahl small{font-size:20px}
+.m{height:10px;border-radius:5px;background:var(--track);margin:12px 0 8px;overflow:hidden}.sand .m{background:light-dark(#d9c69c,#20140f)}.m i{display:block;height:100%;background:var(--red)}
+.grid h3{margin-bottom:6px}
+@media(max-width:640px){.w{grid-template-columns:minmax(0,1fr) auto}.w .bar{grid-row:2;grid-column:1/-1}.ber{grid-template-columns:minmax(0,1fr)}.ber li{grid-template-columns:5.6em minmax(0,1fr)}}
+</style></head><body>
+<div id="kopf" role="img" aria-label="Gemälde einer Burg über einem Flusstal mit dem Schriftzug Kronmark"></div>
+<section class="band" id="haupt"><h1 id="titel">Fortschritt wird geladen</h1><p id="unter"></p><div id="werte"></div>
+<p class="key">Gelb: fertig, geprüft und auf dem Hauptstand. Gestreift: in Arbeit, zählt noch nicht in die Prozentzahl. Alle Meilensteine zählen gleich viel, deshalb sagt die Zahl nichts über die Restzeit.</p></section>
+<section class="band"><h2>Meilensteine</h2><div id="liste"></div></section>
+<section class="band sand"><h2>Gemessen am Spiel</h2><div class="grid" id="mess"></div></section>
+<section class="band"><h2>Was wir gelernt haben</h2><div class="grid" id="lern"></div></section>
+<section class="band sand"><h2>Womit du uns hilfst</h2><div class="grid" id="hilfe"></div></section>
+<script>{
+const $=i=>document.getElementById(i),e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const N={fertig:'Fertig',arbeit:'In Arbeit',offen:'Offen'};
+// Fertig zählt nur mit Beleg. Prozente werden immer berechnet, nie eingetragen.
+const st=p=>p.s==='fertig'&&!p.beleg?'arbeit':p.s in N?p.s:'offen';
+const z=(l,s)=>l.filter(p=>st(p)===s).length;
+fetch('fortschritt.json').then(r=>{if(!r.ok)throw r.status;return r.json()}).then(d=>{
+ const alle=d.bereiche.flatMap(b=>b.punkte),f=z(alle,'fertig'),a=z(alle,'arbeit');
+ $('titel').textContent=`${f} von ${alle.length} Meilensteinen fertig`;
+ const [t,u]=d.stand.split(' '),[y,m,g]=t.split('-');
+ $('unter').textContent=`Das sind ${Math.round(100*f/alle.length)} %. ${a} weitere sind in Arbeit. Stand: ${+g}.${+m}.${y}, ${u} Uhr.`;
+ $('werte').innerHTML=d.bereiche.map((b,i)=>{const n=b.punkte.length,x=100*z(b.punkte,'fertig')/n,v=100*z(b.punkte,'arbeit')/n;
+  return `<a class="w" href="#bereich-${i+1}"><span>${e(b.name)}</span><span class="bar"><i style="width:${x}%"></i><u style="width:${v}%"></u></span><b>${Math.round(x)} %</b></a>`}).join('');
+ $('liste').innerHTML=d.bereiche.map((b,i)=>`<div class="ber" id="bereich-${i+1}"><div><h3>${e(b.name)}</h3><p>${e(b.ziel)}</p><p>${z(b.punkte,'fertig')} von ${b.punkte.length} fertig</p></div><ul>${b.punkte.map(p=>`<li class="${st(p)}"><span class="s">${N[st(p)]}</span><span>${e(p.t)}${p.beleg?`<span class="b">${e(p.beleg)}</span>`:''}</span></li>`).join('')}</ul></div>`).join('');
+ $('mess').innerHTML=d.messwerte.map(w=>`<div><div class="zahl">${e(w.ist)} <small>von ${e(w.von)}</small></div><div class="m"><i style="width:${Math.min(100,100*w.ist/w.von)}%"></i></div><p><strong>${e(w.n)}</strong></p><p>Ziel: ${e(w.ziel)}. ${w.gut?'Erreicht.':'Noch nicht erreicht.'}</p></div>`).join('');
+ $('lern').innerHTML=d.erkenntnisse.map(x=>`<div><h3>${e(x.t)}</h3><p>${e(x.x)}</p><p class="b">${e(x.d)}</p></div>`).join('');
+ $('hilfe').innerHTML=d.hilfe.map(x=>`<div><h3>${e(x.t)}</h3><p>${e(x.x)}</p></div>`).join('');
+}).catch(()=>{$('titel').textContent='Die Fortschrittsdaten konnten nicht geladen werden';$('unter').textContent='Bitte lade die Seite neu.'});
+}</script></body></html>
