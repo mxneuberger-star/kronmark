@@ -1,5 +1,6 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Ziel sichtbar, Rückfragen im Spielstil
+- **Rat auf der Karte:** „Hinreiten“ bringt den Helden zu wartenden Truppen, auch über mehrere Tage. Der Rat nennt den nächsten schlagbaren Gegner mit Namen und zeigt ihn, sagt beim Wachturm, dass erst die Kaserne Truppen bringt, und erklärt, wie man eine besetzte Festung befreit, in der man steht (P-05). Gehaltenes Enter auf „Zug beenden“ beendet nur noch einen Tag.
 - **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, „Auf der Karte zeigen“ markiert das Feld samt Weg (P-23). Der Schritt nennt nur, was jetzt möglich ist, etwa den Bau vor den Truppen (P-20); hält Calder deine Festung, steht die Rückeroberung zuerst. Auch Prolog und Kampagne nennen das Ziel (P-05).
 - **Fenster:** Knöpfe in Kampagne, Reich, Forschung und Kronrat sind mindestens 32 px hoch (P-17).
 - **Rückfragen:** eigenes Fenster im Spielstil statt Browserfenster. Esc bricht nur die Rückfrage ab, Tab bleibt darin (P-21).
