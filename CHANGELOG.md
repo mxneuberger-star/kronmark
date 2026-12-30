@@ -1,7 +1,7 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Die Welt handelt nach „Zug beenden“ (nicht veröffentlicht)
 - **Händler** reisen bis zu 3 Felder am Tag von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer 80 Gold Marktgeld. Vorher liefen sie ziellos ein Feld.
-- **Streifzüge:** Ab Tag 8 (Entspannt: Tag 15) ziehen bis zu 1 / 2 / 3 Rudel je Grad gegen Minen der Spieler. Späher warnen mindestens eine Nacht vorher. Steht das Rudel neben der Mine, ist sie verloren, bis man sie zurückholt. Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern, es brechen nur Rudel auf, die dein Held schlagen kann.
+- **Streifzüge:** Ab Tag 9 (Entspannt: Tag 18, seltener) ziehen höchstens 1 / 2 / 3 Rudel je Grad zugleich gegen Minen der Spieler. Die Meldung „Späher melden“ steht mindestens eine Nacht vorher auf der Karte, mit Ziel, Frist und Sprung zur Mine. Nach dem Überfall kehrt das Rudel in sein Lager zurück, jeder weitere braucht eine neue Warnung. Ein Held auf der Mine hält sie, Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern. Es brechen nur Rudel bis 80 % der Heldenmacht auf. Zu zweit erfährt nur der Betroffene davon.
 - **Nebelwehr (nur Solo)** schickt alle 3 Tage einen Trupp zur nächsten freien Mine auf seiner Seite. Je mehr Minen es hält, desto mehr Verteidiger mustert es (70 % ohne Mine, 100 % mit drei, höchstens 120 %). Wer ihm Minen nimmt, schwächt es.
 - **Anzeige:** `npcMovesFor(g, side)` liefert Weg und Wirkung aller Figuren des letzten Tageswechsels, im Nebel verborgene Züge ausgenommen. Die Animation baut der Karten-Thread.
 - **Behoben:** Der Hinweis auf die Hofhaltung fehlte bei negativem Tagesgold.

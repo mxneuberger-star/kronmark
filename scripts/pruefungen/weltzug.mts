@@ -1,6 +1,6 @@
 // Züge der Figuren nach "Zug beenden": Händler, Streifzüge, Trupps aus Nebelwehr, Calder. Anzeige und Wirkung müssen zusammenpassen.
 import {
-  DIFFICULTY_RULES, NPC_TURN_SPEC, courtLevyWarning, deserializeSave, endTurn, endTurnPreview, incomeOf, newGame, npcMovesFor, serializeSave, type Game, type NpcMove,
+  DIFFICULTY_RULES, NPC_TURN_SPEC, courtLevyWarning, deserializeSave, endTurn, endTurnPreview, heroSight, inSight, incomeOf, newGame, npcAlertsFor, npcMovesFor, serializeSave, type Game, type NpcMove,
 } from "../../src/game/engine";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
@@ -74,26 +74,92 @@ export default function (check: Check) {
     rich.gold - poor.gold === NPC_TURN_SPEC.merchantGold && rich.move?.effect?.type === "trade" && rich.move.effect.textDe.includes(`+${NPC_TURN_SPEC.merchantGold} Gold`),
     `${rich.gold}-${poor.gold} ${JSON.stringify(rich.move)}`);
 
-  // 3. Streifzug: erst Warnung, dann Weg, dann Verlust der Mine. Wachturm und Entspannt schützen.
-  const run = (g0: Game, days: number) => {
+  // 3. Streifzug: Warnung auf der Karte, dann Weg, dann Verlust, dann Rückweg. Jeder weitere Überfall braucht eine neue Warnung.
+  const run = (g0: Game, days: number, each: (g: Game) => void = () => {}) => {
     let g = g0;
-    const log: { day: number; warned: boolean; lost: boolean; note: string; moves: NpcMove[] }[] = [];
+    const log: { day: number; warned: boolean; chronicle: boolean; lost: boolean; active: number; alerts: string[]; moves: NpcMove[] }[] = [];
     for (let i = 0; i < days; i++) {
+      each(g);
       g = day(g);
-      log.push({ day: g.day, warned: g.log.some((l) => l.startsWith("Späher warnen: Wolfsrudel")) || g.note.includes("Wolfsrudel auf Streifzug"), lost: g.mines[0].owner == null, note: g.note, moves: npcMovesFor(g, 0) });
+      const alerts = npcAlertsFor(g, 0).map((a) => a.textDe);
+      const moves = npcMovesFor(g, 0);
+      log.push({
+        day: g.day, alerts, moves, warned: alerts.some((a) => a.includes("auf Streifzug")), chronicle: g.log.some((l) => l.startsWith("Späher warnen: Wolfsrudel")),
+        lost: moves.some((m) => m.effect?.type === "captureMine" && m.side === 0), active: g.monsters.filter((m) => m.raid).length,
+      });
     }
     return { g, log };
   };
-  const hit = run(raidScene("kronmark"), 6);
-  const warnedAt = hit.log.findIndex((l) => l.warned), lostAt = hit.log.findIndex((l) => l.lost);
-  const loss = hit.log[lostAt]?.moves.find((m) => m.effect?.type === "captureMine");
+  const hit = run(raidScene("kronmark"), 9);
+  const lostAt = hit.log.findIndex((l) => l.lost);
+  check("Weltzug: Streifzug steht mindestens eine Nacht vorher auf der Karte und in der Chronik, der Verlust auch ohne Sicht",
+    hit.log[0].warned && hit.log[0].chronicle && lostAt > 0 && hit.log[lostAt].alerts.some((a) => a.includes("verloren")), JSON.stringify(hit.log));
+  check("Weltzug: Nach dem Überfall kehrt das Rudel in sein Lager zurück",
+    hit.g.monsters[0].raid == null && dist(hit.g.monsters[0], raidScene("kronmark").monsters[0]) === 0, JSON.stringify(hit.g.monsters));
+  // Der Spieler holt die Mine jeden Tag zurück: Vor jedem Verlust muss am Vortag eine Warnung auf der Karte gestanden haben.
+  const again = run(raidScene("kronmark"), 30, (g) => { g.mines[0].owner = 0; });
+  const losses = again.log.map((l, i) => ({ l, i })).filter((x) => x.l.lost);
+  check("Weltzug: Jeder Überfall hat seine eigene Warnung am Vortag, auch bei täglich zurückgeholter Mine",
+    losses.length >= 2 && losses.length <= 6 && losses.every((x) => x.i > 0 && again.log[x.i - 1].warned && again.log[x.i - 1].alerts.length === 1), losses.map((x) => x.l.day).join());
+
+  // Schwacher Held (kann das Rudel nicht vertreiben) steht auf der Mine und hält sie; daneben genügt nicht.
+  const guard = (onMine: boolean) => run(raidScene("kronmark", 40), 8, (g) => {
+    const m = g.mines[0];
+    if (g.monsters[0].raid) Object.assign(g.players[0].hero, { x: m.x, y: m.y + (onMine ? 0 : 2), army: [{ unitId: "pike", count: 6 }] });
+  });
+  check("Weltzug: Ein Held auf der Mine hält sie", guard(true).g.mines[0].owner === 0 && !guard(true).log.some((l) => l.lost) && guard(false).log.some((l) => l.lost));
+
   const tower = raidScene("kronmark");
   tower.towns.find((t) => t.owner === 0)!.buildings.push("watch");
-  check("Weltzug: Streifzug warnt mindestens eine Nacht vorher, nimmt dann die Mine und meldet es auch ohne Sicht",
-    warnedAt === 0 && lostAt > warnedAt && !!loss && loss.effect!.textDe.includes("verloren") && hit.log[lostAt].note.includes(loss.effect!.textDe) && hit.log[0].note.includes("Wolfsrudel auf Streifzug"), JSON.stringify(hit.log));
-  check("Weltzug: Wachturm schützt, Entspannt beginnt später, übermächtige Rudel bleiben stehen",
-    !run(tower, 6).log.some((l) => l.lost || l.warned) && !run(raidScene("relaxed"), 6 - 3).log.some((l) => l.warned) &&
-      DIFFICULTY_RULES.relaxed.raidFromDay > DIFFICULTY_RULES.kronmark.raidFromDay && !run(raidScene("kronmark", 5000), 6).log.some((l) => l.warned));
+  // Macht des Rudels knapp unter und knapp über 80 % des Helden.
+  const share = (part: number) => {
+    const g = raidScene("kronmark");
+    g.players[0].hero.army = [{ unitId: "wolf", count: 100 }];
+    g.monsters[0].army = [{ unitId: "wolf", count: Math.round(100 * part) }];
+    return day(g).monsters[0].raid != null;
+  };
+  check("Weltzug: Wachturm schützt, Entspannt beginnt später, nur Rudel bis 80 % der Heldenmacht brechen auf",
+    !run(tower, 6).log.some((l) => l.lost || l.warned || l.active) && !run(raidScene("relaxed"), 3).log.some((l) => l.warned) && share(0.75) && !share(0.85), `${share(0.75)} ${share(0.85)}`);
+
+  // Obergrenze: zehn Minen, zehn Rudel, trotzdem nie mehr Streifzüge zugleich als erlaubt, die Grenze wird aber erreicht.
+  const peak = (["relaxed", "kronmark", "iron"] as const).map((d) => {
+    const g = raidScene(d);
+    const m = g.mines[0], p = g.monsters[0], dir = Math.sign(p.x - m.x);
+    g.day = 20;
+    g.mines = Array.from({ length: 6 }, (_, i) => ({ ...m, x: m.x - (i % 2) * 2 * dir, y: m.y - 2 + 2 * Math.floor(i / 2) }));
+    g.monsters = Array.from({ length: 6 }, (_, i) => ({ ...p, x: m.x + (10 + (i % 2)) * dir, y: m.y - 2 + 2 * Math.floor(i / 2), army: [{ unitId: "wolf" as const, count: 5 }] }));
+    return Math.max(...run(g, 20, (n) => n.mines.forEach((x) => { x.owner = 0; })).log.map((l) => l.active));
+  });
+  check("Weltzug: Nie mehr Rudel zugleich unterwegs als der Grad erlaubt", peak.join() === [1, 2, 3].join() && DIFFICULTY_RULES.iron.raids === 3, peak.join());
+
+  // Zu zweit: Die gemeinsame Chronik verrät weder Ziel noch Verlust noch Marktgeld, die eigene Meldung schon.
+  const duel = raidScene("kronmark");
+  duel.solo = false;
+  duel.day = 11;
+  const home = duel.towns.find((t) => t.owner === 0)!;
+  duel.merchants = [{ id: "m1", name: "Prüfhändler", x: home.x, y: home.y + 3, stock: [], discountPct: 0, toTownId: home.id, tourUntil: 99 }];
+  const secret: string[] = [];
+  let own = 0, leaked = 0;
+  let gd: Game = duel;
+  for (let i = 0; i < 6; i++) {
+    gd = day(gd);
+    secret.push(...gd.log.filter((l) => l.includes("Wolfsrudel") || l.includes("Prüfhändler")));
+    own += npcAlertsFor(gd, 0).length;
+    leaked += npcAlertsFor(gd, 1).length + npcMovesFor(gd, 1).filter((m) => m.effect?.type === "captureMine").length;
+  }
+  check("Weltzug: Zu zweit erfährt nur der Betroffene von Streifzug und Marktgeld", secret.length === 0 && leaked === 0 && own > 0, `${secret[0]} leaked=${leaked} own=${own}`);
+
+  // Händler enden nie auf Truhen, Minen oder Fundorten.
+  const loot = raidScene("relaxed");
+  loot.monsters = [];
+  const t0 = loot.towns.find((t) => t.owner === 0)!;
+  const away = t0.x < loot.w / 2 ? 1 : -1;
+  loot.merchants = [{ id: "m1", name: "Prüfhändler", x: t0.x + 8 * away, y: t0.y + 1, stock: [], discountPct: 0, toTownId: t0.id, tourUntil: 99 }];
+  const freeEnd = endTurn({ ...structuredClone(loot), turn: 1 }).merchants![0];
+  loot.chests = [{ x: freeEnd.x, y: freeEnd.y, gold: 100 }];
+  const spared = endTurn({ ...loot, turn: 1 });
+  check("Weltzug: Händler bleibt nicht auf einer Truhe stehen",
+    dist(freeEnd, { x: t0.x + 8 * away, y: t0.y + 1 }) === 3 && dist(spared.merchants![0], freeEnd) > 0 && spared.chests.some((c) => c.x === freeEnd.x && c.y === freeEnd.y));
 
   // 4. Nebelwehrs Aufrüstung hängt an seinen Minen.
   const muster = (n: number) => {
@@ -115,6 +181,11 @@ export default function (check: Check) {
   ];
   const h = dark.players[0].hero;
   dark.dayMoves.push({ kind: "roamer", name: "nah", path: [{ x: h.x, y: h.y + 1 }, { x: h.x, y: h.y + 2 }] });
+  // Ein Weg, der halb im Nebel liegt, wird auf den sichtbaren Teil gekürzt.
+  const long = Array.from({ length: 30 }, (_, i) => ({ x: h.x, y: h.y + 1 + i }));
+  const cut = npcMovesFor({ ...dark, dayMoves: [{ kind: "worldBoss", name: "Boss", path: long }] }, 0)[0]?.path ?? [];
+  const sight = heroSight(dark, 0);
+  check("Weltzug: Weg endet an der Sichtgrenze", cut.length >= sight && cut.length < 30 && cut[0].y === h.y + 1 && cut.every((p) => inSight({ ...dark, turn: 0 }, p.x, p.y)), JSON.stringify(cut));
   const seen = npcMovesFor(dark, 0).map((m) => m.effect?.textDe ?? m.name);
   const back = deserializeSave(serializeSave(dark));
   const old = { ...dark, dayMoves: undefined };
