@@ -1,8 +1,10 @@
 /**
  * C0 Balance-Messlauf (nur Messung, aendert keine Balance-Werte).
  *
- * Start:  npx tsx scripts/measure-balance.mts [--size=84] [--log]
+ * Start:  npx tsx scripts/measure-balance.mts [--size=84] [--seeds=1,2] [--difficulty=iron] [--trace] [--log]
  *   --size  Kartengroesse (Standard = Spielvorgabe MAP_W)
+ *   --seeds Seeds mit Komma getrennt (Standard 3,11,27,42,77), z. B. fuer Gegenproben
+ *   --trace Kampfprotokoll der ersten Calder-Schlacht und Goldquellen an Tag 14/20/30/40
  *   --log   zusaetzlich Bau- und Kampftagebuch je Lauf
  *
  * Steuert nur exportierte Engine-Funktionen, ohne Zufall und ohne Uhr: gleiche Engine => gleiche Ausgabe.
@@ -61,7 +63,9 @@ import {
 } from "../src/game/engine.ts";
 import { ARTS, BUILDINGS, MARKET, UNITS, type BuildingId, type ResKey, type SkillId } from "../src/game/content.ts";
 
-const SEEDS = [3, 11, 27, 42, 77] as const;
+/** Vorgabe sind die fuenf festen Seeds; --seeds=1,2,5 fuer Gegenproben. */
+const argSeeds = process.argv.find((a) => a.startsWith("--seeds="));
+const SEEDS: readonly number[] = argSeeds ? argSeeds.slice(8).split(",").map(Number) : [3, 11, 27, 42, 77];
 const LAST_DAY = 40;
 const RES_DAYS = [1, 3, 7, 14, 20, 30, 40];
 const ARMY_DAYS = [7, 12, 15, 20, 30, 40];
@@ -72,7 +76,10 @@ const GUARD_FROM_DAY = 11;
 
 const argSize = process.argv.find((a) => a.startsWith("--size="));
 const SIZE = argSize ? Number(argSize.slice(7)) : MAP_W;
+/** --difficulty=relaxed|kronmark|iron, Standard kronmark. */
+const DIFF = (process.argv.find((a) => a.startsWith("--difficulty="))?.slice(13) ?? "kronmark") as "relaxed" | "kronmark" | "iron";
 const LOG = process.argv.includes("--log");
+const TRACE = process.argv.includes("--trace");
 
 interface Strategy {
   id: string;
@@ -136,6 +143,7 @@ interface Run {
   endDay: number;
   winner: number | null;
   notes: string[];
+  trace: string[];
 }
 
 const manhattan = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
@@ -154,7 +162,7 @@ interface BattleResult {
   lost: number;
 }
 
-function fight(start: Game, useBolt = true): BattleResult {
+function fight(start: Game, useBolt = true, onAction?: (line: string) => void): BattleResult {
   const c0 = start.combat!;
   const armyOfSide = (side: 0 | 1): Stack[] =>
     c0.units.filter((u) => u.side === side).map((u) => ({ unitId: u.unitId, count: u.count, upgraded: u.upgraded }));
@@ -163,6 +171,15 @@ function fight(start: Game, useBolt = true): BattleResult {
   const before = c0.units.filter((u) => u.side === 0).reduce((s, u) => s + u.count, 0);
   const seq0 = start.lastCombatSummary?.battleId;
   let g = start;
+  let seen = 0;
+  const report = (before: Game) => {
+    const a = g.combat?.lastAction ?? g.lastCombatSummary?.finalAction;
+    if (!onAction || !a || !before.combat || (a.seq ?? 0) === seen) return;
+    seen = a.seq ?? 0;
+    const who = before.combat.units[a.actorIdx];
+    const aim = a.targetIdx != null ? before.combat.units[a.targetIdx] : null;
+    onAction(`R${before.combat.round} ${a.kind} S${who?.side} ${who?.count} ${who?.unitId} -> ${aim ? `${aim.count} ${aim.unitId}` : "-"}: ${a.dmg} Schaden, ${a.killed} tot, zurueck ${a.backDmg}`);
+  };
   for (let step = 0; step < 600 && g.mode === "combat" && g.combat; step++) {
     const c = g.combat;
     const unit = activeUnit(c);
@@ -189,6 +206,7 @@ function fight(start: Game, useBolt = true): BattleResult {
           const after = castSpell(g, "bolt", best);
           if (after.combat?.spellUsed || after.mode !== "combat") {
             g = after;
+            report(prev);
             continue;
           }
         }
@@ -198,6 +216,7 @@ function fight(start: Game, useBolt = true): BattleResult {
       g = act.kind === "ability" ? useUnitAbility(g, act.targetIdx) : attackTarget(g, act.targetIdx);
     }
     if (g === prev) break;
+    report(prev);
   }
   const sum = g.lastCombatSummary;
   const done = !!sum && sum.battleId !== seq0;
@@ -215,6 +234,14 @@ function fight(start: Game, useBolt = true): BattleResult {
   };
 }
 
+/** Protokolliert die erste Calder-Schlacht Schlag fuer Schlag (gleiche Regeln wie fight). */
+function traceFight(g: Game, run: Run): void {
+  const show = (side: 0 | 1) => g.combat!.units.filter((u) => u.side === side).map((u) => `${u.count} ${u.unitId}${u.upgraded ? "+" : ""} (${u.count * UNITS[u.unitId].health} LP)`).join(", ");
+  const h = me(g).hero;
+  run.trace.push(`Seed ${run.seed} ${run.strat.id} T${g.day}: ${show(0)} gegen ${show(1)}; Held ANG ${h.attack} DEF ${h.defense} St. ${h.level} ${JSON.stringify(h.skills)} ${JSON.stringify(h.worn)}`);
+  fight(g, true, (line) => run.trace.push(`  ${line}`));
+}
+
 // ── Bot ──
 
 function settle(g0: Game, run: Run, by: "Bot" | "Calder"): Game {
@@ -222,6 +249,7 @@ function settle(g0: Game, run: Run, by: "Bot" | "Calder"): Game {
   for (let guard = 0; guard < 60 && g.winner == null; guard++) {
     if (g.mode === "combat" && g.combat) {
       const kind = g.combat.kind;
+      if (TRACE && kind === "lord" && !run.calder.length) traceFight(g, run);
       const r = fight(g);
       const entry: Fight = { day: g.day, kind, by, mine: r.mine, foe: r.foe, victor: r.victor, rounds: r.rounds, loss: r.loss };
       (kind === "lord" ? run.calder : run.lairs).push(entry);
@@ -498,9 +526,9 @@ function probeNebelwehr(g: Game): { victor: string; rounds: number; loss: number
 function play(seed: number, strat: Strategy): Run {
   const run: Run = {
     seed, strat, res: new Map(), army: new Map(), income: null, goldMines: 0, woodDays: [], woodOnlyDays: [], built: new Map(),
-    lairs: [], calder: [], sighted: null, townFalls: [], probes: new Map(), endDay: 0, winner: null, notes: [],
+    lairs: [], calder: [], sighted: null, townFalls: [], probes: new Map(), endDay: 0, winner: null, notes: [], trace: [],
   };
-  let g = startGame(newGame(seed, "foe", SIZE, "kronmark", { gameMode: "solo" }));
+  let g = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo" }));
   let held = false;
   const watch = () => {
     const now = !!g.towns[0].lordHold;
@@ -519,17 +547,26 @@ function play(seed: number, strat: Strategy): Run {
       run.income = incomeOf(g, 0);
       run.goldMines = g.mines.filter((m) => m.owner === 0 && !m.lordHold && m.resource === "gold").length;
     }
+    if (TRACE && PROBE_DAYS.includes(g.day)) {
+      const own = g.mines.filter((m) => m.owner === 0 && !m.lordHold);
+      run.trace.push(`Gold Seed ${seed} ${strat.id} T${g.day}: Kasse ${me(g).resources.gold}, Tagesgold ${incomeOf(g, 0).gold}, Goldminen ${own.filter((m) => m.resource === "gold").length}, Staedte ${g.towns.filter((t) => t.owner === 0).length}, Heer ${power(me(g).hero.army)} (${me(g).hero.army.map((x) => `${x.count} ${x.unitId}`).join(", ")}), Bauten ${g.towns[0].buildings.length}`);
+    }
     if (PROBE_DAYS.includes(g.day) && g.winner == null) run.probes.set(g.day, probeNebelwehr(g));
     if (g.winner != null || g.day >= LAST_DAY) break;
+    const purse = [me(g).resources.gold];
     g = settle(g, run, "Bot");
+    purse.push(me(g).resources.gold);
     g = townPhase(g, run);
+    purse.push(me(g).resources.gold);
     g = heroPhase(g, run);
+    purse.push(me(g).resources.gold);
     watch();
     if (g.winner != null) break;
     if (g.mode === "town") g = closeTown(g);
     const day = g.day;
     // Tageswechsel: Calder kann den Zustand direkt in einen Kampf oder eine Besetzung ueberfuehren.
     g = endTurn(g);
+    if (TRACE) run.trace.push(`Kasse Seed ${seed} ${strat.id} T${day}: Ereignisse ${purse[1] - purse[0]}, Stadt ${purse[2] - purse[1]}, Marsch ${purse[3] - purse[2]}, Tageswechsel ${me(g).resources.gold - purse[3]}, Kasse ${me(g).resources.gold}, Minen ${g.mines.filter((m) => m.owner === 0 && !m.lordHold && m.resource === "gold").length}`);
     if (g.day === day) throw new Error(`Zugende blockiert: Seed ${seed}, Tag ${day}, ${g.note}`);
   }
   run.winner = g.winner;
@@ -562,7 +599,7 @@ const contactDay = (r: Run) => {
   return days.length ? Math.min(...days) : null;
 };
 
-console.log(`# C0 Balance-Messung: Solo, Schwierigkeit kronmark, Karte ${SIZE}x${SIZE}, Tag 1-${LAST_DAY}, Seeds ${SEEDS.join("/")}`);
+console.log(`# C0 Balance-Messung: Solo, Schwierigkeit ${DIFF}, Karte ${SIZE}x${SIZE}, Tag 1-${LAST_DAY}, Seeds ${SEEDS.join("/")}`);
 
 const runs = STRATEGIES.flatMap((s) => SEEDS.map((seed) => play(seed, s)));
 
@@ -598,15 +635,20 @@ for (const s of STRATEGIES) {
   }
 }
 
+if (TRACE) {
+  console.log("\n## Ablaufprotokoll");
+  for (const r of runs) for (const line of r.trace) console.log(line);
+}
+
 // ── Leerlauf: Calders Eintreffen ohne Zutun des Bots ──
 
 console.log("\n## Leerlauf (Held bleibt in Dornwacht, kein Bau, keine Rekruten; nur Zugende, Ereignisse wie oben)");
 head(["Seed", "Calder am Tor (Abstand <= 1)", "erster Kampf / Fall der Festung"]);
 for (const seed of SEEDS) {
-  let g = startGame(newGame(seed, "foe", SIZE, "kronmark", { gameMode: "solo" }));
+  let g = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo" }));
   const dummy: Run = {
     seed, strat: STRATEGIES[0], res: new Map(), army: new Map(), income: null, goldMines: 0, woodDays: [], woodOnlyDays: [], built: new Map(),
-    lairs: [], calder: [], sighted: null, townFalls: [], probes: new Map(), endDay: 0, winner: null, notes: [],
+    lairs: [], calder: [], sighted: null, townFalls: [], probes: new Map(), endDay: 0, winner: null, notes: [], trace: [],
   };
   let gate: number | null = null;
   while (g.day < LAST_DAY && !dummy.calder.length && !g.towns[0].lordHold && g.winner == null) {
@@ -630,7 +672,7 @@ const boltKills: number[] = [];
 const startStats = ARMIES.map(() => [[], []] as [BattleResult[], BattleResult[]]);
 head(["Seed", "Lager", ...ARMIES.flatMap(([n]) => [`${n}, ohne Blitz`, "mit Blitz"])]);
 for (const seed of SEEDS) {
-  const base = startGame(newGame(seed, "foe", SIZE, "kronmark", { gameMode: "solo" }));
+  const base = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo" }));
   const home = base.towns[0];
   const camps = base.monsters.map((m, i) => ({ m, i })).sort((a, b) => manhattan(a.m, home) - manhattan(b.m, home) || a.i - b.i).slice(0, 5);
   for (const { m, i } of camps) {
