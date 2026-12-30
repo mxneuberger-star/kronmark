@@ -246,6 +246,10 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   farGame.mines[0].owner = 0;
   farGame.players[0].resources = { ...farGame.players[0].resources, gold: 20000, wood: 50, ore: 50 };
   farTown.buildings = [...new Set([...farTown.buildings, "watch" as const])];
+  // Erster Kampf und erster Tag sind vorbei, damit auch in den „Ersten Schritten“ das Anwerben dran ist.
+  farGame.combatSeq = 1;
+  farGame.day = 2;
+  farGame.story = { picks: {}, lastDay: 2 };
   const p7 = await open(farGame);
   await p7.getByTestId("hud-goal-ride").click();
   await p7.getByTestId("hud-goal").waitFor({ state: "detached" }).catch(() => undefined);

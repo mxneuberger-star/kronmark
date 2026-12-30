@@ -39,6 +39,25 @@ export default function (check: Check) {
     firstSteps({ ...solo, towns: solo.towns.map((t) => (t.owner === 0 ? { ...t, lordHold: true } : t)) } as Game) === null,
     JSON.stringify({ dark: firstSteps(dark), tired: firstSteps(tired) }));
 
+  // Vierzig Karten mit kurzem bis vollem Marsch: Ohne `ride` muss das Ziel heute erreicht werden, mit `ride` das genannte Feld davor.
+  const missed: string[] = [];
+  let hints = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const s0 = startGame(newGame(seed, "foe", 84, "kronmark", { gameMode: "solo" }));
+    for (const mp of [1, 3, 6, 10, 99]) for (const own of [false, true]) {
+      const g = {
+        ...s0, towns: s0.towns.map((t) => (t.owner === 0 ? { ...t, buildings: [...t.buildings, "watch"] } : t)), mines: s0.mines.map((m, i) => (own && i === 0 ? { ...m, owner: 0 } : m)),
+        players: [{ ...s0.players[0], hero: { ...s0.players[0].hero, mp } }, s0.players[1]],
+      } as Game;
+      const s = firstSteps(g);
+      if (!s?.at) continue;
+      hints++;
+      const to = s.ride ?? s.at, n = tryMove(g, to.x, to.y), h = n.players[0].hero;
+      if (n.mode === "map" && (h.x !== to.x || h.y !== to.y)) missed.push(`Karte ${seed}, Marsch ${mp}: ${s.title}`);
+    }
+  }
+  check("Erste Schritte: kein Ziel gilt als heute erreichbar, das es nicht ist", missed.length === 0 && hints > 300, JSON.stringify({ hints, missed: missed.slice(0, 5) }));
+
   // Zwölf Karten, zehn Tage: wörtlich tun, was der Hinweis sagt. Jeder Ritt muss heute gelingen, kein Rat darf sich festfahren.
   const broken: string[] = [];
   let rides = 0, reached = 0;
