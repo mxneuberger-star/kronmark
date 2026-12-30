@@ -345,6 +345,11 @@ const Overworld3D = memo(function Overworld3D({
       const h = window.innerHeight;
       edgeDX = e.clientX <= EDGE ? -1 : e.clientX >= w - EDGE ? 1 : 0;
       edgeDY = e.clientY <= EDGE ? -1 : e.clientY >= h - EDGE ? 1 : 0;
+      // Zeiger auf Knopf oder Tafel am Rand bedient die Anzeige: Sonst bricht das Rand-Scrollen den Flug zum Helden sofort ab.
+      if ((edgeDX !== 0 || edgeDY !== 0) && e.target instanceof Element && e.target.closest("button, .km-medieval-panel, [data-zone-switcher]")) {
+        edgeDX = 0;
+        edgeDY = 0;
+      }
     };
     const onEdgeLeave = () => {
       edgeDX = 0;
