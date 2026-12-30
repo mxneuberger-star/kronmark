@@ -429,6 +429,8 @@ function mapRegions(game: Game) {
 function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, viewW: number, viewH: number, pad: number) {
   const top = staticBand ? staticBand.y0 : -pad;
   const height = staticBand ? staticBand.y1 - staticBand.y0 : viewH + pad * 2;
+  const left = staticBand ? staticBand.x0 : -pad;
+  const width = staticBand ? staticBand.x1 - staticBand.x0 : viewW + pad * 2;
   const biome = game.biome ?? "kronmark";
   inWorldUnits(ctx, cam, () =>
     paintGround(
@@ -441,9 +443,9 @@ function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number;
         water: mirrored(sheet("/game/water.png")),
         rock: sheet("/game/pbr/basalt_stone.webp"),
       },
-      (-pad - cam.x) / zoom - 1,
+      (left - cam.x) / zoom - 1,
       (top - cam.y) / zoom - 1,
-      (viewW + pad * 2) / zoom + 2,
+      width / zoom + 2,
       height / zoom + 24,
     ),
   );
@@ -1314,7 +1316,8 @@ function drawFogOverlay(
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
+  // Die Maske ist weichgezeichnet: Bilinear sieht gleich aus und kostet beim Vergroessern viel weniger.
+  ctx.imageSmoothingQuality = "low";
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
   // GB-78: Der Nebel-Overlay wurde fuer die Cache-Kamera (staticCam) gebaut. Bewegt sich die Kamera um
@@ -2348,8 +2351,10 @@ export function stackLabel(unitId: keyof typeof UNITS, count: number) {
 // ── M4B P0: Offscreen-Cache der statischen Weltebene (Boden, Terrain, Straßen, Nebelrand) ──
 const STATIC_PAD = 480;
 const STATIC_BANDS = 8;
+/** Ausschnitt des Kartengrunds in Bildpunkten der Ansicht. */
+interface Patch { x0: number; x1: number; y0: number; y1: number }
 let worldLayer: "all" | "static" | "dynamic" = "all";
-let staticBand: { y0: number; y1: number } | null = null;
+let staticBand: Patch | null = null;
 let staticCache: HTMLCanvasElement | null = null;
 let staticCacheCtx: CanvasRenderingContext2D | null = null;
 let staticBack: HTMLCanvasElement | null = null;
@@ -2373,6 +2378,9 @@ type StaticJob = {
   key: string;
   game: Game;
   band: number;
+  patches: Patch[];
+  /** Verschiebung des fertigen Bilds, das weiterverwendet wird; null nach einer Aenderung am Spiel. */
+  shift: { x: number; y: number } | null;
   dpr: number;
   viewW: number;
   viewH: number;
@@ -2396,6 +2404,37 @@ function ensureCanvas(
   return { canvas, ctx };
 }
 
+/**
+ * Aufteilung in Haeppchen fuer je ein Bild. Ohne `shift` der ganze Grund in Streifen; mit `shift` nur die Raender,
+ * die nach dem Verschieben des fertigen Bilds frei liegen.
+ */
+export function staticPatches(viewW: number, viewH: number, dpr: number, shift: { x: number; y: number } | null): Patch[] {
+  const all = { x0: -STATIC_PAD, x1: viewW + STATIC_PAD, y0: -STATIC_PAD, y1: viewH + STATIC_PAD };
+  // Kanten auf ganze Geraetepixel legen, sonst bleibt dort eine dunkle Haarlinie.
+  const snap = (v: number) => Math.round(v * dpr) / dpr;
+  const share = ((all.x1 - all.x0) * (all.y1 - all.y0)) / STATIC_BANDS;
+  const out: Patch[] = [];
+  const split = (r: Patch) => {
+    if (r.x1 - r.x0 < 0.01 || r.y1 - r.y0 < 0.01) return;
+    const n = Math.max(1, Math.round(((r.x1 - r.x0) * (r.y1 - r.y0)) / share));
+    const cut = (i: number) => (i === 0 ? r.y0 : i === n ? r.y1 : snap(r.y0 + ((r.y1 - r.y0) * i) / n));
+    for (let i = 0; i < n; i++) out.push({ x0: r.x0, x1: r.x1, y0: cut(i), y1: cut(i + 1) });
+  };
+  if (!shift || Math.abs(shift.x) >= all.x1 - all.x0 || Math.abs(shift.y) >= all.y1 - all.y0) {
+    split(all);
+    return out;
+  }
+  const keep = {
+    x0: snap(all.x0 + Math.max(0, shift.x)), x1: snap(all.x1 + Math.min(0, shift.x)),
+    y0: snap(all.y0 + Math.max(0, shift.y)), y1: snap(all.y1 + Math.min(0, shift.y)),
+  };
+  split({ ...all, x1: keep.x0 });
+  split({ ...all, x0: keep.x1 });
+  split({ ...keep, y0: all.y0, y1: keep.y0 });
+  split({ ...keep, y0: keep.y1, y1: all.y1 });
+  return out;
+}
+
 function paintStaticBand(
   target: CanvasRenderingContext2D,
   viewW: number,
@@ -2403,35 +2442,29 @@ function paintStaticBand(
   game: Game,
   cam: { x: number; y: number },
   dpr: number,
-  band: number,
-  bands: number,
+  patch: Patch | null,
   options?: { showCanvasMinimap?: boolean },
   flora: CanvasRenderingContext2D | null = null,
 ) {
-  const top = -STATIC_PAD;
-  const height = viewH + STATIC_PAD * 2;
-  // Streifen auf ganze Geraetepixel legen, sonst bleibt an jeder Kante eine dunkle Haarlinie.
-  const snap = (v: number) => Math.round(v * dpr) / dpr;
-  const y0 = snap(top + (height * band) / bands);
-  const y1 = snap(top + (height * (band + 1)) / bands);
+  const { x0, x1, y0, y1 } = patch ?? { x0: -STATIC_PAD, x1: viewW + STATIC_PAD, y0: -STATIC_PAD, y1: viewH + STATIC_PAD };
   target.setTransform(dpr, 0, 0, dpr, STATIC_PAD * dpr, STATIC_PAD * dpr);
   target.save();
   target.beginPath();
-  target.rect(-STATIC_PAD, y0, viewW + STATIC_PAD * 2, y1 - y0);
+  target.rect(x0, y0, x1 - x0, y1 - y0);
   target.clip();
   worldLayer = "static";
-  staticBand = bands > 1 ? { y0, y1 } : null;
+  staticBand = patch;
   try {
     renderWorldLayers(target, viewW, viewH, game, cam, null, EMPTY_REACH, EMPTY_PATH, 0, options);
     if (flora) {
       flora.setTransform(target.getTransform());
       flora.save();
       flora.beginPath();
-      flora.rect(-STATIC_PAD, y0, viewW + STATIC_PAD * 2, y1 - y0);
+      flora.rect(x0, y0, x1 - x0, y1 - y0);
       flora.clip();
-      flora.clearRect(-STATIC_PAD, y0, viewW + STATIC_PAD * 2, y1 - y0);
+      flora.clearRect(x0, y0, x1 - x0, y1 - y0);
       flora.imageSmoothingQuality = "high";
-      paintFloraLayer(flora, game, cam, -STATIC_PAD, viewW + STATIC_PAD, y0, y1);
+      paintFloraLayer(flora, game, cam, x0, x1, y0, y1);
       flora.restore();
     }
   } finally {
@@ -2495,7 +2528,7 @@ function rebuildStaticFull(
   staticCacheCtx = made.ctx;
   if (!staticCacheCtx) return;
   if (bakedFlora) ({ canvas: floraCache, ctx: floraCacheCtx } = ensureCanvas(floraCache, floraCacheCtx, cw, ch, true));
-  paintStaticBand(staticCacheCtx, viewW, viewH, game, cam, dpr, 0, 1, options, bakedFlora ? floraCacheCtx : null);
+  paintStaticBand(staticCacheCtx, viewW, viewH, game, cam, dpr, null, options, bakedFlora ? floraCacheCtx : null);
   staticKey = key;
   staticViewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
   staticCamX = cam.x;
@@ -2515,6 +2548,7 @@ function stepStaticJob(
   key: string,
   options?: { showCanvasMinimap?: boolean },
   finish = false,
+  scroll = false,
 ) {
   if (!staticJob || staticJob.key !== key || staticJob.game !== game) {
     // Zentrum etwas voraus in Bewegungsrichtung, damit der neue Cache die Fahrt abdeckt.
@@ -2522,7 +2556,11 @@ function stepStaticJob(
     const dirY = cam.y - staticCamY;
     const leadX = Math.abs(dirX) < 1 ? 0 : Math.sign(dirX) * STATIC_PAD * 0.42;
     const leadY = Math.abs(dirY) < 1 ? 0 : Math.sign(dirY) * STATIC_PAD * 0.42;
-    staticJob = { camX: cam.x + leadX, camY: cam.y + leadY, key, game, band: 0, dpr, viewW, viewH };
+    // Ganze Geraetepixel, damit das verschobene Bild scharf bleibt.
+    const shift = scroll ? { x: Math.round((dirX + leadX) * dpr) / dpr, y: Math.round((dirY + leadY) * dpr) / dpr } : null;
+    const camX = shift ? staticCamX + shift.x : cam.x + leadX;
+    const camY = shift ? staticCamY + shift.y : cam.y + leadY;
+    staticJob = { camX, camY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, shift), shift, dpr, viewW, viewH };
   }
   const job = staticJob;
   const cw = Math.ceil((viewW + STATIC_PAD * 2) * dpr);
@@ -2532,14 +2570,29 @@ function stepStaticJob(
   staticBackCtx = made.ctx;
   if (!staticBackCtx) return;
   if (bakedFlora) ({ canvas: floraBack, ctx: floraBackCtx } = ensureCanvas(floraBack, floraBackCtx, cw, ch, true));
-  // M5: Auch am Cache-Rand hoechstens zwei Streifen pro Frame, damit kein 4-Streifen-Spike entsteht.
-  const limit = job.band + 1;
-  while (job.band < limit && job.band < STATIC_BANDS) {
-    paintStaticBand(staticBackCtx, viewW, viewH, game, { x: job.camX, y: job.camY }, dpr, job.band, STATIC_BANDS, options, bakedFlora ? floraBackCtx : null);
+  if (job.band === 0 && job.shift) {
+    const move = (to: CanvasRenderingContext2D | null, from: HTMLCanvasElement | null) => {
+      if (!to || !from) return;
+      to.setTransform(1, 0, 0, 1, 0, 0);
+      to.globalCompositeOperation = "copy";
+      to.drawImage(from, Math.round(job.shift!.x * dpr), Math.round(job.shift!.y * dpr));
+      to.globalCompositeOperation = "source-over";
+    };
+    move(staticBackCtx, staticCache);
+    if (bakedFlora) move(floraBackCtx, floraCache);
+    job.shift = null;
+    if (!finish) return;
+  }
+  // Ein Haeppchen pro Bild; nur wenn der Rand schon ueberschritten ist, drei.
+  const limit = job.band + (finish ? 3 : 1);
+  const painted = job.band < job.patches.length;
+  while (job.band < limit && job.band < job.patches.length) {
+    paintStaticBand(staticBackCtx, viewW, viewH, game, { x: job.camX, y: job.camY }, dpr, job.patches[job.band], options, bakedFlora ? floraBackCtx : null);
     job.band++;
     staticCacheStats.bands++;
   }
-  if (job.band >= STATIC_BANDS) {
+  // Umschalten kostet selbst Zeit (Nebel neu bauen): erst im naechsten Bild, wenn noch Rand da ist.
+  if (job.band >= job.patches.length && (finish || !painted)) {
     const prev = staticCache;
     const prevCtx = staticCacheCtx;
     staticCache = staticBack;
@@ -2594,10 +2647,9 @@ export function renderWorld(
     const dy = cam.y - staticCamY;
     const edge = Math.max(Math.abs(dx), Math.abs(dy));
     const inside = edge <= STATIC_PAD - 2;
-    if (!inside) {
-      stepStaticJob(viewW, viewH, game, cam, dpr, key, options, true);
-    } else if (edge > STATIC_PAD * 0.08 || staticJob) {
-      stepStaticJob(viewW, viewH, game, cam, dpr, key, options, false);
+    // Deutlich mehr als der Vorlauf in stepStaticJob, sonst wird waehrend jeder Fahrt in jedem Bild nachgemalt.
+    if (edge > STATIC_PAD * 0.55 || staticJob) {
+      stepStaticJob(viewW, viewH, game, cam, dpr, key, options, !inside, true);
     } else {
       staticCacheStats.hits++;
     }

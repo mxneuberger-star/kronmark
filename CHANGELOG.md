@@ -4,8 +4,10 @@
 - **Tiefe:** Bäume, Berge und Gebäude werfen Schatten; Bäume vor dem Helden werden durchscheinend.
 - **Bewegung:** Brandung, Wellen, Wind in den Bäumen, Wolkenschatten, Vögel; Marschweg als goldenes Band.
 - **Anmarsch:** Vor Kampf, Stadt, Ort und Händler läuft der Held sichtbar hin, statt zu springen (`approachRoute` in `heroWalk.ts`); jede Eingabe kürzt ab.
+- **Kein verlorener Zug:** Solange der Held läuft, beendet die erste Taste oder der erste Klick nur den Lauf. Vorher konnte eine Tafel dazwischen den Zug verschlucken, oder Esc legte das Menü über den beginnenden Kampf.
 - **Sicht:** Auch die Burg wird durchscheinend, wenn der eigene Held dahinter steht (P-24).
 - **Tempo:** Auf „Leicht“ liegen Bäume und Gipfel fertig gemalt im Zwischenspeicher und stehen still; nur vor Figuren wird nachgezeichnet.
+- **Verschieben:** Der fertige Kartengrund wird weiterverwendet, nur die neuen Ränder werden gemalt (`staticPatches` in `draw.ts`). Messen mit `npx tsx scripts/measure-map-fps.mts`.
 - **Effekte:** Einsammeln, Erobern, Sieg und Tagesanbruch sind auf der Karte zu sehen (`src/game/mapFx.ts`); aus bei reduzierter Bewegung.
 - **Prüfung:** M4A.2 liest jetzt den neuen Bodenaufbau statt der alten Funktionsnamen.
 ## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte (nicht veröffentlicht)

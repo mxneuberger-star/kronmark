@@ -643,6 +643,9 @@ export function Kronmark() {
   const latestRef = useRef(state);
   latestRef.current = state;
   const marchRef = useRef<{ arrive: () => void; drop: () => void } | null>(null);
+  // Solange der Held laeuft, faengt eine unsichtbare Flaeche alle Eingaben ab: Der erste Klick oder Tastendruck beendet nur den Lauf.
+  // So kann keine Tafel mit dem alten Stand weiterrechnen und den Zug verschlucken.
+  const [marching, setMarching] = useState(false);
   const [dispatch] = useState(() => (action: Action) => {
     const march = marchRef.current;
     if (march) {
@@ -671,10 +674,22 @@ export function Kronmark() {
       window.clearTimeout(late);
       marchRef.current = null;
       endHeroApproach();
+      setMarching(false);
     };
     marchRef.current = { drop, arrive: () => { drop(); commit(action); } };
+    setMarching(true);
   });
   useEffect(() => () => marchRef.current?.drop(), []);
+  useEffect(() => {
+    if (!marching) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) marchRef.current?.arrive();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [marching]);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [canLoad, setCanLoad] = useState(false);
   const [menu, setMenu] = useState(true);
@@ -1812,6 +1827,7 @@ export function Kronmark() {
                 dispatch({ type: "end" });
               }}
             />
+            {marching && <div data-testid="hero-march" className="fixed inset-0 z-[90] cursor-pointer" onClick={() => marchRef.current?.arrive()} />}
           </>
         ) : null}
         {state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (

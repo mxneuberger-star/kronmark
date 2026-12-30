@@ -1,5 +1,6 @@
 // Weltkarte: Karteneffekte und Anmarsch.
 import { newGame, startGame } from "../../src/game/engine";
+import { staticPatches } from "../../src/game/draw";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
 import { approachRoute } from "../../src/game/heroWalk";
 
@@ -30,4 +31,11 @@ export default function (check: Check) {
     JSON.stringify(fight) === JSON.stringify([from, path[0], path[1]]) && event?.length === 4 && trade?.length === 4 &&
       approachRoute(map, map, from, path, path[2]) === null && approachRoute(map, { mode: "combat" }, from, path, from) === null,
     JSON.stringify({ fight, event, trade }));
+
+  // Nachmalen nach dem Verschieben: Die Stücke decken genau die frei gewordenen Ränder ab, ohne Überlappung.
+  const area = (shift: { x: number; y: number } | null) => staticPatches(1366, 768, 1, shift).reduce((n, r) => n + (r.x1 - r.x0) * (r.y1 - r.y0), 0);
+  const w = 1366 + 960, hh = 768 + 960;
+  const cases = [{ x: 400, y: 0 }, { x: -400, y: 0 }, { x: 0, y: 300 }, { x: -250, y: -120 }, { x: 5000, y: 0 }];
+  const off = cases.map((c) => area(c) - (w * hh - Math.max(0, w - Math.abs(c.x)) * Math.max(0, hh - Math.abs(c.y))));
+  check("Kartengrund: Nach dem Verschieben werden genau die freien Ränder nachgemalt", area(null) === w * hh && off.every((d) => Math.abs(d) < 1), off.join());
 }
