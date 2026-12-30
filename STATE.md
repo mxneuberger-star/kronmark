@@ -3,7 +3,9 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2026-12-30 · Zusammenarbeit:
 
 ## Aktueller Stand
 - **Auf `main`:** Paket A, Speichern/Laden, Solo-Niederlage, Paket B1 bis B5 (Eingabe, Kamera, Schrift, Rekrutieren), Messlauf C0, repariertes `npm ci`. Freigabe von Max für die Veröffentlichung: 2026-12-30.
-- **Prüfungen:** tsc 0 Fehler · verify 562/562 · Budgets 5/5 (Gzip 490.289 / 495.000 B = 99,0 %, Assets 98,2 %) · Browser: Bedienung 40/40, Schrift 22/22 Ansichten bei 1920×1080 und 1366×768.
+- **Prüfungen (`b151751` plus Teamworkflow):** ein Befehl `npm run gate`. verify 566/566 · tsc 0 Fehler · Budgets 5/5, gemessen an der veröffentlichten Fassung (Gzip 450.551 / 495.000 B = 91,0 %, Assets 87,7 %) · 25 Bot-Partien ohne Absturz oder Sackgasse.
+- **Altlasten (`team/bekannt.json`):** 125 Lint-Fehler, 16 rote Tests der alten Grok-App-Vorlage. Standen vorher nicht hier.
+- **Befunde der Spieltester:** `team/befunde.md`.
 - **Prüfung B3 bis B5 (Claude, anderer Chat):** ein Fehler gefunden und behoben. Umschalt+Pfeil, Umschalt zuerst losgelassen: Der Held marschierte 4 Felder weiter.
 - **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur.
 - **Rückweg:** letzter Live-Stand vor Paket B war `main` `9e9abe3` (`gh-pages` `bb0d6c6`).
@@ -27,18 +29,19 @@ Messung `scripts/measure-balance.mts`, Solo, 84×84, Seeds 3/11/27/42/77, Spielw
 | Grad | T20 vorher | T20 nachher | T40 vorher | T40 nachher | Startkampf 14 Piken mit Blitz, Verlust vorher → nachher |
 |---|---|---|---|---|---|
 | Entspannt | 5/5, 0 % | 5/5, 2 % | 5/5, 0 % | 5/5, 2 % | 6 % → 6 % |
-| Normal | 5/5, 0 % | 4/5, 8 % | 5/5, 0 % | 4/5, 21 % | 6 % → 14 % |
-| Eisern | 4/5, 1 % | 4/5, 19 % | 5/5, 0 % | 2/5, 100 % | 6 % → 20 % |
+| Normal | 5/5, 0 % | 4/5, 11 % | 5/5, 0 % | 3/5, 7 % | 6 % → 20 % |
+| Eisern | 4/5, 1 % | 4/5, 21 % | 5/5, 0 % | 3/5, 5 % | 6 % → 20 % |
 
-Nachher einschließlich Hofhaltung. Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 9/10 Siege, 6 % Verlust; Eisern 7/10 Siege, 18 % Verlust. Normal: erste Calder-Schlacht 9/0 gewonnen, Median 4 Runden. Erster Kontakt mit Calder an Tag 12–18: auf den fünf Seeds 3/5 statt 4/5 (auf Seed 27 kommt es bis Tag 40 zu keinem Kampf), auf den 10 frischen 9/10 statt 8/10. Koop und Spiel zu zweit sind nicht gemessen.
+Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 8/10 Siege, 13 % Verlust; Eisern 6/10 Siege, 44 % Verlust. Erste Calder-Schlacht dort: Normal 9 Siege, 0 Niederlagen, Median 4 Runden; Eisern 7 zu 3, Median 5 Runden. Erster Kontakt mit Calder an Tag 12–18 auf Normal: 3/5 statt 4/5, frische Seeds 7/10 statt 8/10. Hofhaltung ist enthalten: Goldvorrat an Tag 40 höchstens 24.133 statt bis zu 134.805.
+**Nicht gelöst (P-02):** Die Bot-Spieler gewinnen weiter 78 bis 85 % ihrer Kämpfe ohne Verlust (vorher 75 bis 79 %). Schwerer sind die Entscheidungsschlachten, nicht die Lager.
 
 ## Offen
 1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
-2. Hofhaltung ist eingebaut (Max hat am 2026-12-30 alle genannten Ideen freigegeben): Goldvorrat an Tag 40 auf allen Graden höchstens 24.583 statt bis zu 134.805.
-3. Startkämpfe: mit Langbogen und Blitz weiter meist ohne Verluste (Median 0 auf allen Graden).
+2. PR 2: Koop und Spiel zu zweit sind mit den neuen Schwierigkeitswerten nicht gemessen.
+3. Kämpfe sind zu leicht, jetzt gemessen: Befund P-02.
 4. Sektor Münster und Kepler-IX haben keine Karte. `src/game/rpg/` und `economySim.ts` sind nicht ins Spiel eingebunden.
 5. Neue Helden können ohne Schild oder Harnisch nicht verteidigen.
-6. Gzip-Budget überschritten: `main` `b151751` 495.726 B, mit den Schwierigkeitsgraden 496.130 B, Grenze 495.000 B. Menütexte 12 px statt 14 px.
+6. Menütexte 12 px statt 14 px. Three.js-Paket bei 97,9 % seiner Grenze.
 7. Zeittests (M1, Pass 17) schlagen unter Rechnerlast fehl.
 
 ---

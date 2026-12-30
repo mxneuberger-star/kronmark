@@ -1,9 +1,17 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte (nicht veröffentlicht)
 - **Lager der Wildnis:** Größe zu Spielbeginn ×1 / ×1,3 / ×1,6 (Entspannt / Normal / Eisern), dazu 4 / 8 / 12 % Zuwachs je Woche bis Tag 57. Vorher waren sie auf jedem Grad gleich und wuchsen nie.
-- **Nebelwehr (nur Solo):** Der Verteidiger wirbt jede Woche an (Faktor 0,5 / 1 / 1,5), in den ersten vier Wochen steigend. Vorher blieb er das ganze Spiel bei 44 Mann.
+- **Nebelwehr (nur Solo):** Der Verteidiger wirbt jede Woche an (Faktor 0,5 / 1 / 1,25), in den ersten vier Wochen steigend. Vorher blieb er das ganze Spiel bei 44 Mann.
 - **Hofhaltung:** Ab Tag 16 kosten Goldvorräte über 20.000 täglich 40 % des Überschusses. Rundenvorschau und Chronik nennen den Betrag.
 - **Texte:** Die Beschreibung jedes Grades nennt die neuen Regeln. Alle Werte stehen in `DIFFICULTY_RULES` (`src/game/engine.ts`).
+- **Wolfsrudel:** Auf Normal und Eisern begleiten Wegelagerer mit Bogen die reinen Wolfsrudel (0,2 / 0,25 je Wolf). Auf Entspannt unverändert.
+- **Stärke lesbar:** Der Zeiger nennt bei Lagern, Calder und Festungsheld „Gegner X · Du Y“ mit Urteil leicht, fordernd, gefährlich oder übermächtig (an 455 Probekämpfen geeicht). Späher melden Nebelwehrs Aufrüstung mit geschätzter Macht.
+- **Behoben:** Die Chronik zeigte die ältesten statt der neuesten Einträge zuerst. „Nicht erreichbar“ nennt jetzt den wirklichen Grund. Zu zweit sieht auch Spieler 1 die Hofhaltung vor dem Zugende.
+## 2026-12-30 — Teamworkflow, automatische Spieltester, ein Prüfbefehl (kein Spielcode geändert)
+- **Regelwerk:** `CLAUDE.md` als Leitanweisung für jeden Agenten, `TEAM.md` 3.0 mit Kreislauf aus Spielen, Auswerten und Verbessern, fünfstufiger Kontrollkette und kurzem Nachrichtenformat.
+- **Tester:** drei Browser-Tester mit eigenem Blickwinkel und fünf Bot-Spielertypen (`npm run playtest`), Ergebnisse in `team/befunde.md` und `playtest-report.md`.
+- **Prüfen:** `npm run gate` startet alles parallel, GitHub wiederholt es bei jedem Pull Request. `npm run wissen` durchsucht Lehren, Methoden und Entscheidungen.
+- **Tagesrunde:** `.claude/skills/kronmark-tagesrunde`.
 ## 2026-12-30 — Runde 2: Fehler aus dem Neulingstest, Calder-Schlacht
 - **Karte:** Kamera-Knopf zentriert den Helden; Klick trifft die sichtbare Figur; Mausrad-Zoom springt nicht mehr; Sektor Münster und Kepler-IX sind gesperrt und nennen den Grund statt Schwarz zu zeigen.
 - **Kampf:** Verteidigen, Warten und Reliquie nennen den Sperrgrund; Zustandsschilder verdecken sich nicht; Schlachtfeld springt beim Zielen nicht; Siegbericht nennt die Beute.

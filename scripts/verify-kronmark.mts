@@ -16480,6 +16480,21 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   );
 }
 
+// Prüfer 2026-12-30: Zu zweit gibt Spieler 1 nur weiter, sein Abzug faellt erst nach dem Zug von Spieler 2 an. Der Knopf muss ihn trotzdem vorher nennen.
+for (const gameMode of ["coop", "hotseat"] as const) {
+  const g = startGame(newGame(27, "foe", 36, "kronmark", { gameMode, coop: gameMode === "coop" }));
+  g.mode = "map";
+  g.day = 20;
+  g.players[0].resources.gold = g.players[1].resources.gold = 60000;
+  const frozen = serializeSave(g);
+  const night = endTurn({ ...structuredClone(g), turn: 1 });
+  const amount = (side: 0 | 1) => night.chronicle?.find((l) => l.includes(`Hofhaltung von ${g.players[side].name}: `))?.match(/−\d+ Gold/)?.[0] ?? "fehlt";
+  const first = courtLevyWarning(g), second = courtLevyWarning({ ...g, turn: 1 });
+  check(`Hofhaltung zu zweit (${gameMode}): beide Spieler sehen ihren Abzug vor dem Zugende`,
+    g.turn === 0 && !(g.solo && !g.coop) && (first ?? "").startsWith(`Hofhaltung: rund ${amount(0)}`) && (second ?? "").startsWith(`Hofhaltung: ${amount(1)}`) && serializeSave(g) === frozen,
+    JSON.stringify({ first, second, a: amount(0), b: amount(1) }));
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

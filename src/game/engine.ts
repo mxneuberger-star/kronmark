@@ -293,9 +293,9 @@ export type CrownDecree = "none" | "roads" | "tax" | "muster";
 export type Difficulty = "relaxed" | "kronmark" | "iron";
 
 export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> = {
-  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder. Lager wachsen kaum, Nebelwehr rüstet halb so schnell." },
-  kronmark: { name: "Kronmark", blurb: "Größere Lager, die jede Woche um 8 % wachsen. Nebelwehr rüstet im Solo-Feldzug wöchentlich auf." },
-  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer und schnellerer Fürst Calder. Sehr große Lager, +12 % je Woche, Nebelwehr rüstet anderthalbfach." },
+  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder. Lager wachsen bis Tag 57 um 4 % je Woche, Nebelwehr rüstet nur im Solo-Feldzug auf, halb so schnell." },
+  kronmark: { name: "Kronmark", blurb: "Größere Lager, die bis Tag 57 jede Woche um 8 % wachsen. Nebelwehr rüstet im Solo-Feldzug wöchentlich auf." },
+  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer und schnellerer Fürst Calder. Sehr große Lager, bis Tag 57 +12 % je Woche. Nebelwehr rüstet nur im Solo-Feldzug auf, um ein Viertel schneller." },
 };
 
 /**
@@ -10960,13 +10960,20 @@ function buildEndTurnPlayerPreview(
   };
 }
 
-/** Deterministische, pure Vorschau für endTurn(state) (Zugübergabe oder Tageswechsel). Single Source of Truth: simuliert endTurn() auf einer Kopie und garantiert 100 % Parität (endTurnPreview() === endTurn()). */
-/** Warnung am Knopf "Zug beenden", wenn die Hofhaltung ueber Nacht Gold kostet. Rechnet die Vorschau nur bei vollen Kassen. */
+/**
+ * Warnung am Knopf "Zug beenden", wenn die Hofhaltung ueber Nacht Gold kostet. Rechnet die Vorschau nur bei vollen Kassen.
+ * Spieler 1 gibt zu zweit nur weiter: Sein Abzug faellt erst nach dem Zug von Spieler 2 an, der ihn noch verschieben kann, daher "rund".
+ */
 export function courtLevyWarning(state: Game): string | null {
-  if (state.day + 1 < COURT_LEVY_SPEC.fromDay || state.players[state.turn].resources.gold + incomeOf(state, state.turn).gold * 1.5 <= COURT_LEVY_SPEC.freeGold) return null;
-  return endTurnPreview(state)?.warningsDe.find((w) => w.startsWith("Hofhaltung")) ?? null;
+  if (state.mode !== "map" || state.day + 1 < COURT_LEVY_SPEC.fromDay || state.players[state.turn].resources.gold + incomeOf(state, state.turn).gold * 1.5 <= COURT_LEVY_SPEC.freeGold) return null;
+  if (state.turn === 1 || (state.solo && !state.coop)) return endTurnPreview(state)?.warningsDe.find((w) => w.startsWith("Hofhaltung")) ?? null;
+  const night = endTurn({ ...state, turn: 1 });
+  const prefix = `Tag ${night.day}: Hofhaltung von ${state.players[0].name}: `;
+  const line = night.chronicle?.find((entry) => entry.startsWith(prefix));
+  return line ? `Hofhaltung: rund ${line.slice(prefix.length)}` : null;
 }
 
+/** Deterministische, pure Vorschau für endTurn(state) (Zugübergabe oder Tageswechsel). Single Source of Truth: simuliert endTurn() auf einer Kopie und garantiert 100 % Parität (endTurnPreview() === endTurn()). */
 export function endTurnPreview(state: Game): EndTurnPreviewResult | null {
   if (state.mode !== "map" || state.winner != null) return null;
 

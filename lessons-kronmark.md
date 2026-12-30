@@ -13,7 +13,7 @@
 | `[ENGINE]` | Spielregeln, Spielstand, Determinismus, Schnittstellen | L-03, L-14, F-10, F-16, F-18, F-26 |
 | `[PERF]` | Bundle, Speicher, GPU, Budgets | L-01, L-04, F-27 |
 | `[DEPLOY]` | Git, `main`/`gh-pages`, Publish, Assets, Connector | L-02, L-07, L-08, L-13, F-01, F-02, F-15 |
-| `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, L-12, F-03, F-04, F-05, F-13, F-14, F-25, F-29, L-15 |
+| `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, L-12, F-03, F-04, F-05, F-13, F-14, F-25, F-29, F-30, F-31, F-32, L-15 |
 
 **Eintragsformat (seit 2026-12-28):**
 `ID · [TAG] · Symptom → Ursache → Regel · Status · Datum`
@@ -81,6 +81,9 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **F-22 · [QA] ·** Harmlose Umbenennung einer Variable machte GB71 rot → Test sucht Text im Quellcode statt Verhalten zu prüfen → Bedienung künftig im Browser testen, Quelltext-Suche nur für reine Verdrahtung · Status: aktiv · 2026-12-30
 - **F-23 · [QA] ·** Prüfung auf abgeschnittene Texte meldete fälschlich „alles gut“ → 1 px Toleranz verdeckte genau den Fehler → jede neue Prüfung erst gegen einen absichtlich eingebauten Fehler laufen lassen · Status: aktiv · 2026-12-30
 - **F-24 · [UX] ·** Umschalt+Pfeil und Umschalt zuerst losgelassen: Held marschierte ungewollt → Tastenwiederholung ohne Umschalt zählte als neuer Befehl → Taste gehört bis zum neuen Druck der Aktion, mit der sie begann; Tests für Tastenkombinationen immer auch in umgekehrter Loslass-Reihenfolge · Status: behoben · 2026-12-30
+- **F-30 · [QA] ·** STATE.md meldete alle Prüfungen grün, auf main war das Gzip-Budget gerissen und 16 Tests rot → jede Prüfung war ein eigener Befehl, einzelne wurden ausgelassen → nur noch das Ergebnis von `npm run gate` berichten · Status: durch Test abgesichert (`scripts/gate.mjs`, GitHub-Prüfung) · 2026-12-30
+- **F-31 · [QA] ·** Neuer Prüfer meldete 25-mal „Spielstand weicht ab“, davon waren die meisten harmlos ergänzte Standardwerte → Vergleich der ganzen Datei statt der Bedeutung → bei Spielständen nur prüfen, ob ein vorhandener Wert verloren geht oder sich ändert · Status: aktiv · 2026-12-30
+- **F-32 · [QA] ·** Der neue Prüfbefehl meldete Grün trotz neuer Fehler (59 Tests liefen nie, Altlasten nur als Summe gezählt) → Prüfer selbst nie gegen eingebaute Fehler getestet, erst der Auditor tat es → jede neue Prüfung mit einem absichtlich eingebauten Fehler abnehmen; Altlasten einzeln nennen, nie als Summe (siehe F-23) · Status: durch Test abgesichert (`team/bekannt.json`, `mindestTests`) · 2026-12-30
 
 ### Rückblick auf die Arbeitsweise des Grok-Teams (18.–29.12.2026)
 - **F-25 · [QA] ·** Max nannte Animation, Menü und Balance schlecht, obwohl alle Prüfungen grün waren → 26 fast stündliche Engine-Commits (20.12. 13 Uhr bis 21.12. 23 Uhr) wählten, was leicht zu prüfen war, nicht was Spieler störte → jeder Lauf beginnt mit offener Kritik von Max oder einem Playtest-Befund und nennt, was man danach im Spiel sieht; ohne Befund kein Commit · Status: aktiv · 2026-12-30
@@ -99,6 +102,7 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **[ENGINE]** Speicherfehler nie still verschlucken (F-10).
 - **[BALANCE]** Keine Balance-Änderung ohne Seed-Messung vorher/nachher (F-12).
 - **[BALANCE]** Ein Schwierigkeitsgrad muss alle Gegner erfassen, nicht nur Calder: Lager und Nebelwehr waren auf jedem Grad gleich stark. Neue Gegnerwerte gehören in `DIFFICULTY_RULES` · Status: durch Test abgesichert · 2026-12-30
+- **[UX]** Warnung vor einem nächtlichen Abzug fehlte Spieler 1 zu zweit → die Zugvorschau meldet nur beim Tageswechsel, den löst Spieler 2 aus → jede Vorschau in Solo, Koop und zu zweit je Spieler testen · Status: durch Test abgesichert · 2026-12-30
 - **[QA]** Kernkritik nie als Kosmetik behandeln (F-14); nie den Memory-Loop überspringen.
 
 ---
