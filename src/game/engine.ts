@@ -6227,6 +6227,17 @@ export function autoResolvePreview(state: Game): AutoResolvePreview | null {
   };
 }
 
+/**
+ * Lagebericht vor dem Angriff: Ausgang des Schnellkampfs, wenn der Held jetzt auf (x, y) zieht.
+ * Spielt genau diesen Zug und diesen Kampf an einer Kopie durch. Null, wenn dort kein Kampf beginnt oder das Feld im Nebel liegt.
+ */
+export function battleOutlookPreview(state: Game, x: number, y: number): AutoResolvePreview | null {
+  if (state.mode !== "map" || !inSight(state, x, y)) return null;
+  const hostile = monsterAt(state, x, y) >= 0 || heroAt(state, x, y, state.turn) != null || townAt(state, x, y) != null ||
+    (state.lord?.alive === true && state.lord.x === x && state.lord.y === y);
+  return hostile ? autoResolvePreview(tryMove(state, x, y)) : null;
+}
+
 export function autoResolveCombat(state: Game): Game {
   if (state.mode !== "combat" || !state.combat) return state;
   return runAutoResolve(state).game;

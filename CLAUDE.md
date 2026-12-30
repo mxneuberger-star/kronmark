@@ -35,10 +35,11 @@ Aktuelle Anweisung von Max, dann diese Datei, dann `TEAM.md`, dann alles andere.
 | `npm run -s gate -- --nur=<rote Schritte>` | nach einem Fehler, nicht alles wiederholen |
 | `npm run -s gate -- --voll` | vor jeder Übergabe, mit allen Browser-Prüfungen |
 | `npm run -s nachziehen` | wenn main weiter ist: holt main in deinen Zweig und baut die Texttabelle neu |
+| `npm run -s probe` | vor dem Zusammenführen: prüft alle offenen Pull Requests gemeinsam, nennt Konflikte |
 | `npm run -s playtest -- --write` | nach Änderungen an Regeln, schreibt `playtest-report.md` |
 | `npx tsx scripts/measure-balance.mts` | vor und nach jeder Wertänderung, eine Stellschraube je Lauf |
 
-Spiel starten: `npx vite build --config vite.pages.config.ts`, dann `npx vite preview --config vite.pages.config.ts --port 4179` und `http://localhost:4179/kronmark/pages.html`. Sichtbares immer selbst im Browser ansehen, bei 1366×768 und 1920×1080. `public/game/km-texts.bin` entsteht beim Build und wird mit eingecheckt.
+Spiel starten: `npx vite build --config vite.pages.config.ts`, dann `npx vite preview --config vite.pages.config.ts --port 4179` und `http://localhost:4179/kronmark/pages.html`. Sichtbares immer selbst im Browser ansehen, bei 1366×768 und 1920×1080. `public/game/km-texts.bin` entsteht beim Build und wird mit eingecheckt. Neue Regelprüfungen als eigene Datei in `scripts/pruefungen/`, nicht ans Ende von `verify-kronmark.mts`.
 
 ## Abschluss
 Fertig heißt: im Spiel erreichbar, Test schlägt ohne die Änderung fehl, Gate voll grün, Auditor sagt APPROVE, der meldende Tester hat nachgespielt. Was fehlt, heißt „nicht geprüft“.
