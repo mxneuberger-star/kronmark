@@ -1345,6 +1345,17 @@ export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
   return nodes;
 }
 
+/** Heutiges Marschziel auf dem Weg nach (x, y): das Ziel selbst oder das weiteste Feld davor. Der eigene Standort heißt „heute kein Marsch mehr“, null „kein Weg“. */
+export function marchStep(g: Game, x: number, y: number): { x: number; y: number } | null {
+  const hero = current(g).hero;
+  if (!inMap(x, y, g.w, g.h) || blocked(g, x, y, { x, y }, g.turn)) return null;
+  const { dist, prev, w } = spread(g, { x, y }, PATH_DIAGNOSE_MAX_MP);
+  let cell = y * w + x;
+  if (dist[cell] >= PATH_INF) return null;
+  while (dist[cell] > Math.max(0, Math.floor(hero.mp))) cell = prev[cell];
+  return { x: cell % w, y: Math.floor(cell / w) };
+}
+
 export function reachable(g: Game): Map<string, number> {
   const map = new Map<string, number>();
   if (g.mode !== "map") return map;
@@ -2455,8 +2466,12 @@ export function power(army: Stack[]) {
 export function threatDe(foe: Stack[], mine: Stack[]): string {
   const f = power(foe);
   const own = power(mine);
-  const r = f / Math.max(1, own);
-  return `Gegner ${f} · Du ${own} · ${r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig"}`;
+  return `Gegner ${f} · Du ${own} · ${threatWord(foe, mine)}`;
+}
+
+export function threatWord(foe: Stack[], mine: Stack[]): "leicht" | "fordernd" | "gefährlich" | "übermächtig" {
+  const r = power(foe) / Math.max(1, power(mine));
+  return r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig";
 }
 
 function xpNeed(level: number) {

@@ -1497,7 +1497,11 @@ export function Kronmark() {
       }
       const ctx = currentInputContext(blocking || panelOpen);
       // Ein mit der Tastatur gewählter Knopf bekommt Enter und Leertaste selbst, der Tag läuft weiter.
-      if (ctx === "welt" && stK.mode === "map" && (e.key === "Enter" || e.key === " ") && document.activeElement?.closest("button, summary, a[href]")) return;
+      if (ctx === "welt" && stK.mode === "map" && (e.key === "Enter" || e.key === " ") && document.activeElement?.closest("button, summary, a[href]")) {
+        // Gehalten zählt die Taste nur einmal, sonst liefen mit „Zug beenden“ mehrere Tage durch.
+        if (e.repeat) e.preventDefault();
+        return;
+      }
       if (ctx !== "welt") guardWindowFocus(e);
       // Ein nach Mausklick noch fokussierter Knopf darf auf der Karte nicht zusätzlich zum Tagesende auslösen.
       // Gehaltenes Tab darf den Fokus nicht unbemerkt auf „Zug beenden“ schieben.
@@ -1753,6 +1757,10 @@ export function Kronmark() {
                 dispatch({ type: "heroStance", stance: st });
               }}
               onShowGoal={(x, y) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true }))}
+              onRide={(x, y) => {
+                sfx("step");
+                dispatch({ type: "move", x, y });
+              }}
               onMinimapSelect={(gx, gy) => {
                 focus3dTile(gx, gy);
               }}
