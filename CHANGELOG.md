@@ -1,4 +1,7 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Kampf wirkt auf das Reich
+- **Verknüpfung:** Ein Sieg über ein Lager im Umkreis von 7 Feldern hebt die Ordnung der nächsten eigenen Festung um 6, ein Sieg über Aufständische die ihrer Herkunftsfestung um 20. Der Kartenhinweis nennt den Wert vor dem Angriff, der Siegbericht danach.
+- **Fortschritt:** `fortschritt/fortschritt.json` ist die Quelle der Fortschrittsseite; die Prozente rechnet die Seite selbst.
 ## 2026-12-30 — Runde 2: Fehler aus dem Neulingstest, Calder-Schlacht
 - **Karte:** Kamera-Knopf zentriert den Helden; Klick trifft die sichtbare Figur; Mausrad-Zoom springt nicht mehr; Sektor Münster und Kepler-IX sind gesperrt und nennen den Grund statt Schwarz zu zeigen.
 - **Kampf:** Verteidigen, Warten und Reliquie nennen den Sperrgrund; Zustandsschilder verdecken sich nicht; Schlachtfeld springt beim Zielen nicht; Siegbericht nennt die Beute.

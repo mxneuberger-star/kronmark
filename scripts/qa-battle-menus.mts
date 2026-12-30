@@ -170,6 +170,9 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await loot.waitFor({ timeout: 9000 }).catch(() => {});
     const text = (await loot.count()) ? await loot.innerText() : "fehlt";
     check(`${tag} Siegbericht nennt Beute (${name}${bag.length ? ", Beutel voll" : ""})`, want.test(text), text);
+    const calm = p.getByTestId("combat-order-gain");
+    const calmText = (await calm.count()) ? await calm.innerText() : "fehlt";
+    check(`${tag} Siegbericht nennt die Ordnung der nahen Festung (${name})`, /atmet auf: Ordnung \+6, jetzt \d+\./.test(calmText), calmText);
     await shot(p, "beute-" + name);
     await p.close();
   }
