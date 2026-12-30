@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Der Held reitet rund und ohne Stottern
+- **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Lauf schneidet Treppenstufen, echte Ecken bleiben.
+- **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten, Wenden statt Umklappen.
+- **Stottern:** Jeder Schritt und jeder neue Tag malte den ganzen Kartengrund neu. Jetzt nur noch neu aufgedecktes Gebiet und geänderte Orte (`groundChange` in `draw.ts`).
 ## 2026-12-30 — Überfälle zeigen Ort und Folge
 - **Karte:** Bei einer Bedrohung fährt die Kamera an den Ort der Wirkung statt zum Startpunkt; eine rote Fahne steht über allem, auch hinter der Burg. Ein geplünderter Konvoi nennt Ort, Ware und die Tage Ausfall.
 - **Nachlesen:** Von Calder oder Nebelwehrs Trupps genommene Städte und Minen sowie geplünderte Konvois stehen am nächsten Tag unter „Späher melden“, mit „Zeigen“.

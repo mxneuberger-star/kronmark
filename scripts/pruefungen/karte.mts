@@ -1,9 +1,11 @@
 // Weltkarte: Karteneffekte und Anmarsch.
 import { existsSync } from "node:fs";
 import { RUNE_SMITH } from "../../src/game/content";
-import { evaluateSupplyRouteStatus, getSupplyConvoyPos, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
+import { evaluateSupplyRouteStatus, findPath, getSupplyConvoyPos, marchStep, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
-import { staticPatches } from "../../src/game/draw";
+import { groundChange, staticPatches } from "../../src/game/draw";
+import { legSwing } from "../../src/game/heroGait";
+import { softRoute } from "../../src/game/heroWalk";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
 import { approachRoute } from "../../src/game/heroWalk";
 import { endNpcShow, npcActorsAt, npcSpotlight, planNpcSteps, startNpcShow } from "../../src/game/npcShow";
@@ -131,4 +133,29 @@ export default function (check: Check) {
   const cases = [{ x: 400, y: 0 }, { x: -400, y: 0 }, { x: 0, y: 300 }, { x: -250, y: -120 }, { x: 5000, y: 0 }];
   const off = cases.map((c) => area(c) - (w * hh - Math.max(0, w - Math.abs(c.x)) * Math.max(0, hh - Math.abs(c.y))));
   check("Kartengrund: Nach dem Verschieben werden genau die freien Ränder nachgemalt", area(null) === w * hh && off.every((d) => Math.abs(d) < 1), off.join());
+
+  // Marschweg: Bei gleichen Kosten geht es geradeaus aufs Ziel, nicht im rechten Winkel; heutiger Halt liegt auf demselben Weg.
+  const flat = startGame(newGame(3, "off", 84, "kronmark", { gameMode: "solo" }));
+  Object.assign(flat, { mode: "map", monsters: [], mines: [], towns: [], terrain: flat.terrain.map(() => "grass" as const), lord: null });
+  flat.seen[0].fill(true);
+  const me = flat.players[0].hero;
+  Object.assign(me, { x: 40, y: 40, mp: 60 });
+  const far = findPath(flat, 47, 47)!;
+  const bow = Math.max(...far.map((n) => Math.abs(n.x - n.y)));
+  const smooth = softRoute([me, ...far]);
+  me.mp = Math.floor(far[7].cost);
+  const halt = marchStep(flat, 47, 47)!;
+  check("Marsch: Schräg gegenüber läuft der Held gerade hin, gleich teuer, und hält unterwegs auf demselben Weg",
+    bow <= 1 && far.length === 14 && smooth.every((q) => Math.abs(q.x - q.y) <= 0.5) && far.some((n) => n.x === halt.x && n.y === halt.y), JSON.stringify({ bow, smooth, halt }));
+  const elbow = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }, { x: 3, y: 2 }, { x: 3, y: 3 }];
+  check("Marsch: Echte Ecken bleiben Ecken, Start und Ziel bleiben genau", JSON.stringify(softRoute(elbow)) === JSON.stringify([elbow[0], elbow[3], elbow[6]]));
+  const swing = (beat: number) => Array.from({ length: 12 }, (_, i) => legSwing(beat, i / 12, 1).hip);
+  check("Marsch: Die Beine schwingen gegengleich und ruhen im Stand", swing(0).every((v, i) => Math.abs(v + swing(0.5)[i]) < 1e-9) && Math.max(...swing(0)) > 0.3 && [0, 0.3, 0.7].every((q) => Math.abs(legSwing(0, q, 0).hip) + legSwing(0, q, 0).knee === 0));
+
+  // Kartengrund: Ein Schritt ohne neues Gebiet, ein Besitzerwechsel oder ein neuer Tag malen nichts neu, neues Gebiet nur dort.
+  const calm = { ...flat, day: flat.day + 1, players: flat.players.map((q, i) => (i ? q : { ...q, hero: { ...q.hero, x: 41 } })) } as Game;
+  const lit = { ...flat, seen: [flat.seen[0].slice(), flat.seen[1]] } as Game;
+  lit.seen[0][10 * flat.w + 20] = false;
+  check("Kartengrund: Nur aufgedecktes Gebiet wird nachgemalt, ein Marsch oder ein neuer Tag allein nicht",
+    groundChange(flat, calm) === null && JSON.stringify(groundChange(lit, flat)) === JSON.stringify({ sx0: 10, sx1: 10, sy0: 30, sy1: 30 }), JSON.stringify([groundChange(flat, calm), groundChange(lit, flat)]));
 }
