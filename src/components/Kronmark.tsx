@@ -2034,7 +2034,7 @@ export function Kronmark() {
             aria-labelledby="act1-prologue-title"
             className="fixed inset-0 z-[115] flex items-center justify-center bg-black/75 px-4"
           >
-            <section className="km-medieval-panel w-full max-w-[680px] rounded-lg px-8 py-7 text-parchment shadow-[0_18px_60px_rgba(0,0,0,0.75)]">
+            <section className="km-medieval-panel w-full max-w-[680px] px-8 py-7 text-parchment">
               <p className="font-serif text-[13px] font-semibold tracking-[0.24em] text-gold/90 uppercase">{ACT1_PROLOGUE.kicker}</p>
               <h2 id="act1-prologue-title" className="mt-2 font-serif text-3xl font-bold tracking-wide text-amber-100">
                 {ACT1_PROLOGUE.title}
@@ -2104,7 +2104,7 @@ export function Kronmark() {
                   {sc.kicker}
                 </span>
                 <button
-                  className="btn btn-tiny border-gold/60 bg-black/75 text-parchment"
+                  className="btn btn-tiny"
                   onClick={(e) => { e.stopPropagation(); closeIntro(); }}
                 >
                   Überspringen (Esc)
@@ -2248,7 +2248,7 @@ export function Kronmark() {
           const lastTransfer = coopInfo ? state.log.find((l) => l.startsWith("Koop-Transfer:")) : null;
           return (
             <div className="absolute inset-0 flex items-center justify-center bg-ink/85 p-4">
-              <div className={`frame w-full max-w-md p-6 text-center ${coopInfo ? "border-sky-400/70" : ""}`}>
+              <div className="frame w-full max-w-md p-6 text-center">
                 <p className={`text-xs uppercase tracking-[0.18em] ${coopInfo ? "text-sky-300" : "text-muted"}`}>
                   {coopInfo ? `Koop-Übergabe · Tag ${state.day}` : "Spielerwechsel"}
                 </p>
@@ -2356,7 +2356,7 @@ export function Kronmark() {
           const branches: TechBranch[] = ["economy", "warfare", "elemental"];
           return (
             <div role="dialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3">
-              <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]">
+              <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto frame p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
                   <div>
                     <h2 className="font-display text-lg text-gold">Forschungsbaum & Hermetische Gnosis</h2>
@@ -2367,7 +2367,7 @@ export function Kronmark() {
                   <div className="flex items-center gap-2">
                     {rs.active && (
                       <button
-                        className="btn btn-tiny border-red-500/60 text-red-200"
+                        className="btn btn-tiny text-red-200"
                         onClick={() => { dispatch({ type: "cancelTech" }); }}
                       >
                         ✕ {TECH_TREE[rs.active.id].name} abbrechen
@@ -3019,7 +3019,7 @@ export function Kronmark() {
           );
           return (
             <div ref={focusDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Spielende" className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4 outline-none">
-              <div className={`frame w-full ${coop ? "max-w-2xl border-sky-400/70" : lines.length > 0 ? "max-w-2xl" : "max-w-md"} flex max-h-full flex-col overflow-y-auto p-6 text-center [&>*]:shrink-0`}>
+              <div className={`frame w-full ${coop || lines.length > 0 ? "max-w-2xl" : "max-w-md"} flex max-h-full flex-col overflow-y-auto p-6 text-center [&>*]:shrink-0`}>
                 {coop && summary ? (
                   <>
                     <p className="text-xs uppercase tracking-[0.2em] text-sky-300">
