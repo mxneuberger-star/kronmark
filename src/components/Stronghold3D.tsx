@@ -494,14 +494,13 @@ export default function Stronghold3D({
                         return (
                           <div
                             key={key}
-                            className="flex items-center justify-between border border-amber-900/60 bg-black/30 px-2 py-1 text-[12px]"
+                            className="flex flex-wrap items-center justify-between gap-x-2 border border-amber-900/60 bg-black/30 px-2 py-1 text-[12px]"
                           >
                             <span className="text-stone-200">
                               {RES_LABEL[key]}
                               <span className="block text-stone-400">Regional: {rate.regionalBuy} Gold je Stück</span>
-                              {rate.limitDe && <span className="block text-amber-200">{rate.limitDe}</span>}
                             </span>
-                            <div className="flex gap-1">
+                            <div className="ml-auto flex gap-1">
                               <button
                                 className="km-medieval-btn px-1.5 py-0.5 text-[12px] text-amber-100 disabled:opacity-40"
                                 disabled={player.resources.gold < rate.buyGold}
@@ -523,6 +522,7 @@ export default function Stronghold3D({
                                 -{rate.sellQty} (+{rate.sellGold} Gold)
                               </button>
                             </div>
+                            {rate.limitDe && <span className="basis-full text-amber-200">{rate.limitDe}</span>}
                           </div>
                         );
                       })}
