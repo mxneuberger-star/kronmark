@@ -22,6 +22,7 @@ Aktuelle Anweisung von Max, dann diese Datei, dann `TEAM.md`, dann alles andere.
 - Alte Spielstände `kronmark-v2` laden weiter. Die Oberfläche ändert den Spielzustand nie direkt.
 - Tests nie abschwächen, löschen oder überspringen. Grenzen in `budgets.json` und Altlasten in `team/bekannt.json` nie lockern. Ausnahmen entscheidet Max, Eintrag in `decisions.md`.
 - Max hat am 2026-12-30 freie Hand gegeben, Ideen aus den Vorbildern einzubauen. Bedingung: Die Funktion verknüpft vorhandene Systeme, löst einen Befund oder eine Kritik und durchläuft die Kontrollkette. Geld ausgeben, löschen, was andere gebaut haben, und veröffentlichen bleibt Max’ Entscheidung.
+- Fachfragen (Werte, Regeln, Bedienung, Grafik, Technik) entscheidet das Team selbst, so will es Max. Erst recherchieren und messen, dann entscheiden, Grund in `decisions.md`, Ergebnis Max in einfachen Worten nennen. Keine Fachfrage an ihn zurückgeben.
 - Stil gemalt und düster wie Heroes III und Die Siedler, keine Pixel-Art, kein Hochglanz. Jede fremde Datei mit Lizenz in `CREDITS.md`.
 - Spieltexte in natürlichem Deutsch. Informationstext ab 12 px, Menütext ab 14 px. Jedes Fenster trägt `role="dialog"` und `aria-modal="true"`.
 - Zielrechner: Lenovo V15 mit Radeon 610M und 8 GB RAM.
