@@ -2,6 +2,10 @@
 
 **Regel:** Nur Assets mit klarer, kommerziell nutzbarer Lizenz (CC0 1.0 / Eigenproduktion Projekt Kronmark) übernehmen. Jedes neue Asset sofort hier eintragen; unklare Herkunft nicht verwenden und in `HUMAN-TODO.md` notieren.
 
+## Musik (2026-12-30)
+
+Acht eigene Stücke (Startbild, Karte, Stadt, Kampf, Calder, Blutmond, Erzählung, Bunker): Noten in `src/game/music.ts`, Klänge in `src/game/musicPlayer.ts`. Eigenproduktion Projekt Kronmark, im Browser erzeugt, keine Audiodateien und keine fremden Aufnahmen.
+
 ## Grafik-Offensive Welle 3A (2026-12-20) — Neue & reparierte Assets
 
 | Pfad / Asset | Typ & Maße | Quelle | Lizenz | Autor | Datum | Status |

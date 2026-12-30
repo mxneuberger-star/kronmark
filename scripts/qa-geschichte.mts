@@ -56,6 +56,18 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
       localStorage.setItem("kronmark-gfx", "low");
       if (s && !localStorage.getItem("kronmark-v2")) localStorage.setItem("kronmark-v2", s);
     }, save);
+    // Horcht am Lautsprecher mit: So fällt auf, wenn ein Stück gewählt, aber stumm ist.
+    await page.addInitScript(() => {
+      const connect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown;
+      AudioNode.prototype.connect = function (this: AudioNode, ...a: unknown[]) {
+        if (a[0] instanceof AudioDestinationNode) {
+          const ear = this.context.createAnalyser();
+          connect.call(this, ear);
+          (window as unknown as { ear: AnalyserNode }).ear = ear;
+        }
+        return connect.apply(this, a);
+      } as typeof AudioNode.prototype.connect;
+    });
     await page.goto(base);
     return page;
   };
@@ -69,6 +81,14 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
     check(`${name}: Schrift ab 12 px, nichts abgeschnitten`, bad.length === 0, bad);
     if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}-${tag}.png`) });
   };
+  const plays = (page: P, track: string) => page.waitForFunction((t) => document.documentElement.dataset.music === t, track, { timeout: 5000 }).then(() => true, () => false);
+  const loud = (page: P) => page.waitForFunction(() => {
+    const ear = (window as unknown as { ear?: AnalyserNode }).ear;
+    if (!ear) return false;
+    const d = new Float32Array(ear.fftSize);
+    ear.getFloatTimeDomainData(d);
+    return d.some((v) => Math.abs(v) > 0.01);
+  }, undefined, { timeout: 8000, polling: 50 }).then(() => true, () => false);
   const resume = async (page: P) => { await page.getByTestId("kronmark-continue-btn").click(); };
 
   // 1. Einstieg: der Hinweis führt zum Wachturm und rückt danach weiter.
@@ -86,6 +106,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await page.getByRole("button", { name: /^Stadt/ }).click();
   await page.getByRole("button", { name: /Wachturm/ }).first().waitFor();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `stadt-${tag}.png`) });
+  check("In der Stadt wechselt die Musik", await plays(page, "town"));
   // Nummer 0 ist der Reiter „Bauen“, Nummer 1 der Knopf am Wachturm.
   await page.getByRole("button", { name: "Bauen", exact: true }).nth(1).click();
   await page.getByRole("button", { name: /Zur Weltkarte/ }).first().click();
@@ -95,6 +116,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await page.waitForTimeout(900);
   await shot(page, "mine");
   await goal.getByRole("button", { name: "Hilfe ausblenden" }).click();
+  check("Auf der Karte spielt das Kartenstück hörbar", await plays(page, "world") && await loud(page));
   check("Hilfe lässt sich ausblenden", await page.getByTestId("first-steps").count() === 0 && /Nächster Schritt/.test(await goal.innerText()));
   check("Es führt nur eine Stimme, ohne Hilfe", await guides() === 1, await guides());
   await page.context().close();
@@ -105,6 +127,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   const dialog = page.getByTestId("story-dialog");
   await dialog.waitFor();
   await shot(page, "calder");
+  check("Ein Gespräch hat eigene Musik", await plays(page, "story"));
   check("Calders Brief ist ein echtes Fenster", await dialog.getAttribute("aria-modal") === "true" && (await dialog.innerText()).includes("Fürst Calder"));
   await page.keyboard.press("Enter");
   check("Enter trifft keine Wahl aus Versehen", await page.getByTestId("story-choice-defy").count() === 1);
@@ -123,6 +146,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await page.getByTestId("story-choice-on").click();
   await page.getByTestId("story-choice-seize_bunker_grid").waitFor();
   await shot(page, "bunker");
+  check("Der Bunker hat eigene Musik", await plays(page, "bunker"));
   check("Bunker verdeckt die Karte ganz", await page.locator(".km-story-bunker, [data-testid=story-dialog] > div[aria-hidden]").first().evaluate((e) => { const r = e.getBoundingClientRect(); return r.left <= 0 && r.top <= 0 && r.right >= innerWidth && r.bottom >= innerHeight; }));
   check("Bunker nennt die Erfolgsaussicht vor dem Wurf", /Würfelprobe .+ \d+ %/.test(await page.getByTestId("story-dialog").innerText()));
   await page.getByTestId("story-choice-seize_bunker_grid").click();
