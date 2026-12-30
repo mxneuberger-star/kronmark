@@ -96,7 +96,6 @@ import {
   type HeroSpec,
   setCrownDecree,
   setHeroStance,
-  DIFFICULTIES,
   type CrownDecree,
   type Difficulty,
   type HeroStance,
@@ -147,7 +146,7 @@ import {
   moveOf,
   newGame,
   openTown,
-  power,
+  threatDe,
   preview,
   reachable,
   recruit,
@@ -505,7 +504,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const hero = state.players[turn].hero;
   const march = path.length ? `Marsch ${path[path.length - 1].cost}`
     : hero.x === hover.x && hero.y === hover.y ? `Hier steht dein Held, noch ${Math.max(0, Math.floor(hero.mp))} Marsch`
-    : "nicht erreichbar";
+    : diagnoseTileReach(state, hover.x, hover.y).labelDe;
   const mine = state.mines.find((m) => m.x === hover.x && m.y === hover.y);
   if (mine) {
     const who = mine.lordHold ? "vom Fürsten besetzt" : mine.owner == null ? "frei" : mine.owner === turn ? "dein Anspruch" : "gegnerisch";
@@ -516,7 +515,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const monster = live && state.monsters.find((m) => m.x === hover.x && m.y === hover.y);
   if (monster) {
     const calm = victoryOrderPreview(state, monster.x, monster.y, turn);
-    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · Macht ${power(monster.army)} gegen ${power(state.players[turn].hero.army)}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army)}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
   }
   const chest = live && state.chests.find((c) => c.x === hover.x && c.y === hover.y);
   if (chest) {
@@ -525,7 +524,11 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
     return `${terrain} ${hover.x},${hover.y} · ${[gold, loot].filter(Boolean).join(" · ") || "Truhe"} · ${march}`;
   }
   const town = state.towns.find((t) => t.x === hover.x && t.y === hover.y);
-  if (town) return `${terrain} ${hover.x},${hover.y} · ${town.name} · ${march}`;
+  if (town) {
+    const foe = state.players[turn === 0 ? 1 : 0].hero;
+    const guard = live && !state.coop && foe.x === hover.x && foe.y === hover.y ? ` · ${threatDe(foe.army, hero.army)}` : "";
+    return `${terrain} ${hover.x},${hover.y} · ${town.name}${guard} · ${march}`;
+  }
   const merch = state.merchants?.find((m) => m.x === hover.x && m.y === hover.y);
   if (merch) return `${terrain} ${hover.x},${hover.y} · ${merch.name} (-${merch.discountPct}%) · ${march}`;
   const evSite = state.eventSites?.find((ev) => !ev.visited && ev.x === hover.x && ev.y === hover.y);
@@ -533,7 +536,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const site = state.sites.find((s) => s.x === hover.x && s.y === hover.y && !s.used);
   if (site) return `${terrain} ${hover.x},${hover.y} · ${site.title} · ${march}`;
   if (state.lord?.alive && (live || state.lord.stance !== "foe") && state.lord.x === hover.x && state.lord.y === hover.y) {
-    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · Macht ${power(state.lord.army)} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army)} · ${march}`;
   }
   return `${terrain} ${hover.x},${hover.y} · ${march}`;
 }
@@ -2806,7 +2809,7 @@ export function Kronmark() {
                   <section className="grid gap-2">
                     <h3 className="font-display text-xl text-gold">Chronik ({state.chronicle.length})</h3>
                     <ul className="max-h-28 space-y-1 overflow-auto text-xs text-muted">
-                      {[...state.chronicle].reverse().slice(0, 15).map((entry, idx) => (
+                      {state.chronicle.slice(0, 15).map((entry, idx) => (
                         <li key={idx}>{entry}</li>
                       ))}
                     </ul>

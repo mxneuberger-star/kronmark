@@ -297,10 +297,31 @@ export type CrownDecree = "none" | "roads" | "tax" | "muster";
 export type Difficulty = "relaxed" | "kronmark" | "iron";
 
 export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> = {
-  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder." },
-  kronmark: { name: "Kronmark", blurb: "Ausgewogene Standard-Balance der Mark." },
-  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer & schnellerer Fürst Calder." },
+  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder. Lager wachsen bis Tag 57 um 4 % je Woche, Nebelwehr rüstet nur im Solo-Feldzug auf, halb so schnell." },
+  kronmark: { name: "Kronmark", blurb: "Größere Lager, die bis Tag 57 jede Woche um 8 % wachsen. Nebelwehr rüstet im Solo-Feldzug wöchentlich auf." },
+  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer und schnellerer Fürst Calder. Sehr große Lager, bis Tag 57 +12 % je Woche. Nebelwehr rüstet nur im Solo-Feldzug auf, um ein Viertel schneller." },
 };
+
+/**
+ * Stellschrauben je Schwierigkeitsgrad, gemessen mit scripts/measure-balance.mts.
+ * campStart: Groesse der neutralen Lager zu Spielbeginn. campGrowth: ihr Zuwachs je Woche (wie in Heroes III), bis Tag GROWTH_LAST_DAY.
+ * packArchers: Wegelagerer (Fernkampf) je Wolf in reinen Wolfsrudeln, damit Langbogen den Startkampf nicht allein entscheiden.
+ * defenderMuster: Faktor auf den Wochenzuwachs des Solo-Verteidigers der Gegnerfestung.
+ */
+export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number; packArchers: number }> = {
+  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5, packArchers: 0 },
+  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1, packArchers: 0.2 },
+  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.25, packArchers: 0.25 },
+};
+/** Letzter Wochenbeginn, an dem Lager und Solo-Verteidiger noch wachsen. */
+export const GROWTH_LAST_DAY = 57;
+/** Zuwachs des Solo-Verteidigers in der ersten Woche bei Faktor 1; steigt bis zur DEFENDER_MUSTER_MAX_WEEK auf das Vierfache. */
+export const DEFENDER_MUSTER_MAX_WEEK = 4;
+export const DEFENDER_WEEKLY_MUSTER: readonly { unitId: UnitId; count: number }[] = [
+  { unitId: "pike", count: 10 },
+  { unitId: "bow", count: 6 },
+  { unitId: "rider", count: 3 },
+];
 
 export type HeroSpec = "tactician" | "archmage" | "warlord";
 
@@ -2405,6 +2426,17 @@ export function power(army: Stack[]) {
     n += s.count * (u.min + u.max) * (u.attack + u.defense + (s.upgraded ? UPGRADE_PREVIEW_SPEC.powerStatBonus : 0));
   }
   return Math.round(n / 10);
+}
+
+/**
+ * Staerke-Urteil vor dem Angriff. Grenzen aus 455 Probekaempfen ohne Zauber auf Kartenlagern (Normal, 5 Seeds):
+ * unter 0,2 fast ohne Verluste, bis 0,6 immer gewonnen, bis 1 teils verloren, darueber 1 Sieg in 60 Kaempfen.
+ */
+export function threatDe(foe: Stack[], mine: Stack[]): string {
+  const f = power(foe);
+  const own = power(mine);
+  const r = f / Math.max(1, own);
+  return `Gegner ${f} · Du ${own} · ${r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig"}`;
 }
 
 function xpNeed(level: number) {
@@ -9474,6 +9506,22 @@ export function getSupplyNetworkSummary(g: Game, player: 0 | 1): SupplyNetworkSu
   };
 }
 
+/** Paket C2: Hofhaltung zehrt ab Tag 16 täglich am Goldvorrat über dem Freibetrag. Wer weniger hortet, zahlt nichts. */
+export const COURT_LEVY_SPEC = {
+  fromDay: 16,
+  freeGold: 20000,
+  rate: 0.4,
+} as const;
+
+/** Abzug der Hofhaltung für einen Goldvorrat am Tagesbeginn (nach dem Einkommen). Nicht in incomeOf, weil er am Vorrat hängt, nicht am Ertrag. */
+export function courtLevy(gold: number, day: number): number {
+  return day >= COURT_LEVY_SPEC.fromDay ? Math.max(0, Math.round((gold - COURT_LEVY_SPEC.freeGold) * COURT_LEVY_SPEC.rate)) : 0;
+}
+
+function courtLevyText(name: string, levy: number): string {
+  return `Hofhaltung von ${name}: −${levy} Gold (täglich ${Math.round(COURT_LEVY_SPEC.rate * 100)} % des Vorrats über ${COURT_LEVY_SPEC.freeGold}).`;
+}
+
 export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   const out = blankRes();
   const routes = g.supplyRoutes;
@@ -10114,6 +10162,41 @@ function tuneCalderActivity(g: Game, lord: Lord, field: ReturnType<typeof lordFi
   }
 }
 
+/** Wochenbeginn: Lager der Wildnis wachsen. Bruchteile verteilt ein Feld-Hash, damit auch 3 Oger im Schnitt genau um den Prozentsatz wachsen. */
+function growCampsWeekly(g: Game): void {
+  const rate = DIFFICULTY_RULES[g.difficulty ?? "kronmark"].campGrowth;
+  if (rate <= 0 || g.day > GROWTH_LAST_DAY) return;
+  let grown = false;
+  for (const m of g.monsters) {
+    if (m.rebelTownId != null) continue;
+    m.army = m.army.map((s, i) => {
+      const add = s.count * rate;
+      const dice = ((Math.imul(m.x, 73856093) ^ Math.imul(m.y, 19349663) ^ Math.imul(g.day + i, 83492791) ^ Math.imul(g.seed, 2654435761)) >>> 0) % 1000;
+      const n = Math.floor(add) + (dice < (add % 1) * 1000 ? 1 : 0);
+      if (n > 0) grown = true;
+      return n > 0 ? { ...s, count: s.count + n } : s;
+    });
+  }
+  if (grown) pushLog(g, `Die Lager der Wildnis wachsen (rund +${Math.round(rate * 100)} % je Woche).`);
+}
+
+/** Wochenbeginn im Solo-Spiel: Der Verteidiger der Gegnerfestung wirbt an, solange er seine Festung haelt. */
+function musterSoloDefender(g: Game): void {
+  if (!g.solo || g.coop || g.day > GROWTH_LAST_DAY) return;
+  const town = g.towns.find((t) => t.owner === 1 && !t.lordHold);
+  if (!town) return;
+  const mul = DIFFICULTY_RULES[g.difficulty ?? "kronmark"].defenderMuster * Math.min(DEFENDER_MUSTER_MAX_WEEK, Math.floor((g.day - 1) / 7));
+  const army = g.players[1].hero.army.map((s) => ({ ...s }));
+  for (const { unitId, count } of DEFENDER_WEEKLY_MUSTER) {
+    const n = Math.round(count * mul);
+    const own = army.find((s) => s.unitId === unitId && !s.upgraded);
+    if (own) own.count += n;
+    else army.push({ unitId, count: n });
+  }
+  g.players[1].hero.army = army;
+  pushLog(g, `${town.name} mustert neue Verteidiger. Späher schätzen das Heer auf Macht ${power(army)}.`);
+}
+
 function actLord(g: Game, clash: [boolean]): number {
   const lord = g.lord;
   if (!lord) return 0;
@@ -10629,6 +10712,11 @@ export function endTurn(state: Game): Game {
     if (g.players[side].decree === "tax") goldMul += 0.2;
     const deltaGold = inc.gold >= 0 ? Math.round(inc.gold * goldMul) : inc.gold;
     bag.gold += deltaGold;
+    const levy = courtLevy(bag.gold, g.day);
+    if (levy > 0) {
+      bag.gold -= levy;
+      if (!(g.solo && side === 1)) pushLog(g, courtLevyText(g.players[side].name, levy));
+    }
     bag.wood = Math.max(0, bag.wood + inc.wood);
     bag.ore = Math.max(0, bag.ore + inc.ore);
     bag.crystal = Math.max(0, bag.crystal + inc.crystal);
@@ -10721,6 +10809,8 @@ export function endTurn(state: Game): Game {
   const aiT0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   if (g.day > 1 && (g.day - 1) % 7 === 0) {
     tickFactionMemoryWeekly(g);
+    growCampsWeekly(g);
+    musterSoloDefender(g);
   }
   const clash: [boolean] = [false];
   const fieldsComputed = actLord(g, clash);
@@ -10920,6 +11010,19 @@ function buildEndTurnPlayerPreview(
   };
 }
 
+/**
+ * Warnung am Knopf "Zug beenden", wenn die Hofhaltung ueber Nacht Gold kostet. Rechnet die Vorschau nur bei vollen Kassen.
+ * Spieler 1 gibt zu zweit nur weiter: Sein Abzug faellt erst nach dem Zug von Spieler 2 an, der ihn noch verschieben kann, daher "rund".
+ */
+export function courtLevyWarning(state: Game): string | null {
+  if (state.mode !== "map" || state.day + 1 < COURT_LEVY_SPEC.fromDay || state.players[state.turn].resources.gold + incomeOf(state, state.turn).gold * 1.5 <= COURT_LEVY_SPEC.freeGold) return null;
+  if (state.turn === 1 || (state.solo && !state.coop)) return endTurnPreview(state)?.warningsDe.find((w) => w.startsWith("Hofhaltung")) ?? null;
+  const night = endTurn({ ...state, turn: 1 });
+  const prefix = `Tag ${night.day}: Hofhaltung von ${state.players[0].name}: `;
+  const line = night.chronicle?.find((entry) => entry.startsWith(prefix));
+  return line ? `Hofhaltung: rund ${line.slice(prefix.length)}` : null;
+}
+
 /** Deterministische, pure Vorschau für endTurn(state) (Zugübergabe oder Tageswechsel). Single Source of Truth: simuliert endTurn() auf einer Kopie und garantiert 100 % Parität (endTurnPreview() === endTurn()). */
 export function endTurnPreview(state: Game): EndTurnPreviewResult | null {
   if (state.mode !== "map" || state.winner != null) return null;
@@ -11058,6 +11161,11 @@ export function endTurnPreview(state: Game): EndTurnPreviewResult | null {
     warningsDe.push(
       `Schatzkammer erschöpft: Unterhalt unbezahlt (−${END_TURN_PREVIEW_SPEC.bankruptcyOrderPenalty} Ordnung, Bau-Stopp).`,
     );
+  }
+  if (advancesDay) {
+    const levyPrefix = `Tag ${after.day}: Hofhaltung von ${after.players[state.turn].name}: `;
+    const levyLine = after.chronicle?.find((entry) => entry.startsWith(levyPrefix));
+    if (levyLine) warningsDe.push(`Hofhaltung: ${levyLine.slice(levyPrefix.length)}`);
   }
   for (const tl of townsLost) {
     if (tl.previousOwner === state.turn || Boolean(state.coop)) {
@@ -11788,6 +11896,12 @@ export function newGame(
       : [],
   };
   game.difficulty = difficulty;
+  const { campStart, packArchers } = DIFFICULTY_RULES[difficulty];
+  for (const m of game.monsters) {
+    const archers = m.army.length === 1 && m.army[0].unitId === "wolf" ? Math.round(m.army[0].count * packArchers) : 0;
+    m.army = m.army.map((s) => ({ ...s, count: Math.max(1, Math.round(s.count * campStart)) }));
+    if (archers > 0) m.army.push({ unitId: "bandit", count: archers });
+  }
   if (difficulty === "relaxed") {
     for (const p of game.players) {
       p.resources.gold += 1000;
