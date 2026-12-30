@@ -78,6 +78,8 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await page.getByTestId("act1-prologue-skip").click();
   const goal = page.getByTestId("hud-goal");
   check("Erste Schritte beginnen mit dem Wachturm", /0 von 7[\s\S]*Wachturm/.test(await goal.innerText()), await goal.innerText());
+  const guides = async () => ((await page.locator("body").innerText()).match(/Nächster Schritt/g) ?? []).length;
+  check("Es führt nur eine Stimme, mit Hilfe", await guides() === 1, await guides());
   await shot(page, "einstieg");
   const lit = await page.locator('[aria-current=step]').allTextContents();
   check("Es leuchtet genau der Knopf, der dran ist: Stadt", lit.length === 1 && lit[0].includes("Stadt"), lit);
@@ -94,6 +96,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await shot(page, "mine");
   await goal.getByRole("button", { name: "Hilfe ausblenden" }).click();
   check("Hilfe lässt sich ausblenden", await page.getByTestId("first-steps").count() === 0 && /Nächster Schritt/.test(await goal.innerText()));
+  check("Es führt nur eine Stimme, ohne Hilfe", await guides() === 1, await guides());
   await page.context().close();
 
   // 2. Szene: Wahl per Taste, Antwort, danach wieder Karte.
