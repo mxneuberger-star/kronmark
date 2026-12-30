@@ -705,6 +705,7 @@ export function Kronmark() {
   const replaceGame = async (game: Game) => {
     if ((state.mode !== "title" || canLoad) && !(await ask(`Spielstand von Tag ${game.day} laden? Dein aktueller Spielstand wird überschrieben.`, "Laden"))) return false;
     dispatch({ type: "replace", game });
+    setLoadNo((n) => n + 1);
     setShowMainMenu(false);
     return true;
   };
@@ -714,7 +715,7 @@ export function Kronmark() {
     const res = loadNewestSave(window.localStorage);
     if (res.ok) {
       // „Fortsetzen“ im Startmenü lädt genau den vorhandenen Stand, dort geht nichts verloren.
-      if (state.mode === "title") dispatch({ type: "replace", game: res.game });
+      if (state.mode === "title") { dispatch({ type: "replace", game: res.game }); setLoadNo((n) => n + 1); }
       else if (!(await replaceGame(res.game))) return;
       if (res.noticeDe) {
         setSlotNotice(res.noticeDe);
@@ -858,6 +859,8 @@ export function Kronmark() {
   // GB-71: ueberspringbarer Tag-1-Akt-I-Prolog (genau einmal, in localStorage vermerkt)
   const [prologueOpen, setPrologueOpen] = useState(false);
   const [storyOpen, setStoryOpen] = useState(false);
+  /** Zählt Ladevorgänge: Ein halb geführtes Gespräch endet mit dem Stand, zu dem es gehört. */
+  const [loadNo, setLoadNo] = useState(0);
   const prologueOpenRef = useRef(false);
   prologueOpenRef.current = prologueOpen;
   const [introIdx, setIntroIdx] = useState(0);
@@ -1511,7 +1514,11 @@ export function Kronmark() {
       }
       const ctx = currentInputContext(blocking || panelOpen);
       // Ein mit der Tastatur gewählter Knopf bekommt Enter und Leertaste selbst, der Tag läuft weiter.
-      if (ctx === "welt" && stK.mode === "map" && (e.key === "Enter" || e.key === " ") && document.activeElement?.closest("button, summary, a[href]")) return;
+      if (ctx === "welt" && stK.mode === "map" && (e.key === "Enter" || e.key === " ") && document.activeElement?.closest("button, summary, a[href]")) {
+        // Gehalten zählt die Taste nur einmal, sonst liefen mit „Zug beenden“ mehrere Tage durch.
+        if (e.repeat) e.preventDefault();
+        return;
+      }
       if (ctx !== "welt") guardWindowFocus(e);
       // Ein nach Mausklick noch fokussierter Knopf darf auf der Karte nicht zusätzlich zum Tagesende auslösen.
       // Gehaltenes Tab darf den Fokus nicht unbemerkt auf „Zug beenden“ schieben.
@@ -1768,6 +1775,10 @@ export function Kronmark() {
                 dispatch({ type: "heroStance", stance: st });
               }}
               onShowGoal={(x, y) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true }))}
+              onRide={(x, y) => {
+                sfx("step");
+                dispatch({ type: "move", x, y });
+              }}
               onMinimapSelect={(gx, gy) => {
                 focus3dTile(gx, gy);
               }}
@@ -1918,6 +1929,7 @@ export function Kronmark() {
           </div>
         )}
         <StoryDialog
+          key={loadNo}
           state={state}
           free={state.mode === "map" && !introOpen && !showMainMenu && !prologueOpen && !state.lastCombatSummary && !showSet && !showTechTree && !showCouncil && !showEco &&
             !showReliquary && !showHeroSheet && !showWorldIntel && !showCampaign}

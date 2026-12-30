@@ -1,6 +1,6 @@
 import { BUILDINGS, RES_LABEL } from "./content";
 import {
-  buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, nearTown, power, recruitDiscountOf, townCanRecruitUnit, type Game,
+  buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, nearTown, power, recruitDiscountOf, townCanRecruitUnit, type Game,
 } from "./engine";
 
 /** Knopf der Kartenleiste, der den Schritt auslöst. Er pulsiert, solange der Schritt dran ist. */
@@ -13,6 +13,8 @@ export interface FirstStep {
   /** Wo man klickt und was es bringt. */
   how: string;
   at?: { x: number; y: number };
+  /** Heutiges Marschziel, falls `at` heute zu weit weg ist oder der Held an der Stadt gebraucht wird. */
+  ride?: { x: number; y: number };
   button?: StepButton;
 }
 
@@ -36,9 +38,19 @@ export function firstSteps(g: Game): FirstStep | null {
   if (!town) return null;
   const has = (id: (typeof town.buildings)[number]) => own.some((t) => t.buildings.includes(id));
   const far = (p: { x: number; y: number }) => Math.max(Math.abs(p.x - h.x), Math.abs(p.y - h.y));
-  const near = <T extends { x: number; y: number }>(list: T[]) => [...list].sort((a, b) => far(a) - far(b))[0];
   const can = (id: (typeof town.buildings)[number]) => Boolean(buildPreview({ ...g, mode: "town", focusTown: town.id }, id)?.allowed);
-  const marching = h.mp >= 1;
+  /** Weg zum Ziel: heute erreichbar, ein Stück heute, erst ab morgen. Null heißt: kein Weg. */
+  const way = (p: { x: number; y: number }) => {
+    const ride = marchStep(g, p.x, p.y);
+    if (!ride) return null;
+    return { ride, today: ride.x === p.x && ride.y === p.y, stuck: ride.x === h.x && ride.y === h.y };
+  };
+  /** Nächstes Ziel aus der Liste, das überhaupt erreichbar ist. Heute Erreichbares geht vor. */
+  const target = <T extends { x: number; y: number }>(list: T[]) => {
+    const open = [...list].sort((a, b) => far(a) - far(b)).slice(0, 6).flatMap((p) => { const w = way(p); return w ? [{ p, ...w }] : []; });
+    return open.find((o) => o.today) ?? open[0];
+  };
+  const tomorrow = (what: string): Open => ({ title: "Beende den Zug", how: `${what} ist heute zu weit weg. Morgen reitet ${h.name} weiter.`, button: "end" });
 
   const buildStep = (id: "watch" | "barracks", why: string): Open | null => {
     if (!can(id)) return null;
@@ -49,13 +61,19 @@ export function firstSteps(g: Game): FirstStep | null {
   const steps: Array<[done: boolean, open: () => Open | null]> = [
     [has("watch"), () => buildStep("watch", "Er ist die Voraussetzung für Truppen. Jede Stadt baut einmal am Tag.")],
     [g.mines.some((m) => m.owner === 0 && !m.lordHold), () => {
-      const m = marching ? near(g.mines.filter((x) => x.owner == null && !x.lordHold && explored(g, x.x, x.y))) : undefined;
-      return m ? { title: `Besetze eine Mine (${RES_LABEL[m.resource]})`, how: `Klick auf die Mine, dann reitet ${h.name} hin. Sie bringt dir jeden Tag ${m.yield} ${RES_LABEL[m.resource]}.`, at: { x: m.x, y: m.y } } : null;
+      const o = target(g.mines.filter((x) => x.owner == null && !x.lordHold && explored(g, x.x, x.y))), m = o?.p;
+      if (!m) return null;
+      if (o.stuck) return tomorrow("Die nächste Mine");
+      if (!o.today) return { title: `Reite in Richtung der Mine (${RES_LABEL[m.resource]})`, how: `Sie ist weiter als ein Tagesmarsch entfernt. Klick auf „Hinreiten“ und besetze sie an einem der nächsten Tage.`, at: { x: m.x, y: m.y }, ride: o.ride };
+      return { title: `Besetze eine Mine (${RES_LABEL[m.resource]})`, how: `Klick auf die Mine, dann reitet ${h.name} hin. Sie bringt dir jeden Tag ${m.yield} ${RES_LABEL[m.resource]}.`, at: { x: m.x, y: m.y } };
     }],
     [(g.combatSeq ?? 0) > 0, () => {
       const mine = power(h.army);
-      const camp = marching ? near(g.monsters.filter((x) => explored(g, x.x, x.y) && inSight(g, x.x, x.y) && power(x.army) <= mine * FIRST_FIGHT_MAX_RATIO)) : undefined;
-      return camp ? { title: `Besiege ein schwaches Lager: ${camp.name}`, how: `Macht ${power(camp.army)} gegen deine ${mine}. Klick auf das Lager, um anzugreifen. Ein Sieg bringt Erfahrung.`, at: { x: camp.x, y: camp.y } } : null;
+      const o = target(g.monsters.filter((x) => explored(g, x.x, x.y) && inSight(g, x.x, x.y) && power(x.army) <= mine * FIRST_FIGHT_MAX_RATIO)), camp = o?.p;
+      if (!camp) return null;
+      if (o.stuck) return tomorrow(`Das Lager „${camp.name}“`);
+      if (!o.today) return { title: `Reite in Richtung des Lagers: ${camp.name}`, how: `Macht ${power(camp.army)} gegen deine ${mine}. Es ist weiter als ein Tagesmarsch entfernt.`, at: { x: camp.x, y: camp.y }, ride: o.ride };
+      return { title: `Besiege ein schwaches Lager: ${camp.name}`, how: `Macht ${power(camp.army)} gegen deine ${mine}. Klick auf das Lager, um anzugreifen. Ein Sieg bringt Erfahrung.`, at: { x: camp.x, y: camp.y } };
     }],
     [g.day > 1, () => ({ title: "Beende den Zug", how: "Am nächsten Tag kommt neues Einkommen, dein Held kann wieder marschieren und die Stadt wieder bauen.", button: "end" })],
     [getCampaignState(g).pendingAct == null, () => ({ title: "Entscheide über die Asche-Charta", how: "Klick unten rechts auf „Kampagne“. Beide Wege haben Vorteile, und die Mark erinnert sich an deine Wahl.", button: "quest" })],
@@ -65,7 +83,9 @@ export function firstSteps(g: Game): FirstStep | null {
         canPay(me.resources, effectiveRecruitCost(b.recruits, 1, recruitDiscountOf(x)))));
       if (!t) return null;
       if (nearTown(g, t)) return { title: "Wirb Truppen an", how: "Klick auf „Stadt“ und dort auf „Truppen“. Neue Rekruten kommen jede Woche nach.", button: "town" };
-      return marching ? { title: `Reite nach ${t.name} zurück`, how: "Truppen anwerben geht nur, wenn dein Held an der Stadt steht.", at: { x: t.x, y: t.y } } : null;
+      const w = way(t);
+      if (!w) return null;
+      return w.stuck ? tomorrow(t.name) : { title: `Reite nach ${t.name} zurück`, how: "Truppen anwerben geht nur, wenn dein Held an der Stadt steht.", at: { x: t.x, y: t.y }, ride: w.ride };
     }],
   ];
 
@@ -77,6 +97,8 @@ export function firstSteps(g: Game): FirstStep | null {
   }
   return {
     done, total, title: "Beende den Zug", button: "end",
-    how: marching ? "Für den nächsten Schritt fehlen noch Gold oder Rohstoffe. Morgen kommt neues Einkommen, bis dahin lohnt sich Erkunden." : `${h.name} ist heute genug marschiert. Morgen geht es weiter.`,
+    how: town.builtToday
+      ? `${town.name} hat heute schon gebaut. Morgen geht es weiter, bis dahin lohnt sich Erkunden.`
+      : "Heute ist für den nächsten Schritt nichts mehr zu tun. Morgen kommt neues Einkommen, bis dahin lohnt sich Erkunden.",
   };
 }

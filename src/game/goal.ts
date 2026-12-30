@@ -1,6 +1,6 @@
 import { BUILDINGS, RES_LABEL, type BuildingId, type ResKey } from "./content";
 import {
-  buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, nearTown, recruitDiscountOf, townCanRecruitUnit, type Game,
+  buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, nearTown, recruitDiscountOf, threatWord, townCanRecruitUnit, type Game,
 } from "./engine";
 
 export interface GoalHint {
@@ -10,10 +10,14 @@ export interface GoalHint {
   step: string;
   /** Feld auf der Karte, zu dem der Schritt führt. */
   at?: { x: number; y: number };
+  /** Heutiges Marschziel, wenn der Held selbst zu `at` muss. */
+  ride?: { x: number; y: number };
 }
 
 export function goalHint(g: Game): GoalHint {
   const me = g.turn;
+  const h = g.players[me].hero;
+  const far = (m: { x: number; y: number }) => Math.max(Math.abs(m.x - h.x), Math.abs(m.y - h.y));
   const targets = g.towns.filter((t) => t.owner !== me).map((t) => t.name).join(" und ");
   const goal = g.coop ? "Besiegt gemeinsam Fürst Calder" : `Erobere die Festung ${targets}`;
   // Hält Calder eine eigene Festung, läuft die Verlustfrist: Das geht allem anderen vor.
@@ -21,13 +25,13 @@ export function goalHint(g: Game): GoalHint {
   if (lost) {
     const left = g.coopCapitalCountdown?.daysLeft;
     const until = left == null ? "" : `: noch ${left} ${left === 1 ? "Tag" : "Tage"}, sonst ist der Feldzug verloren`;
-    return { goal, step: `Erobere ${lost.name} zurück${until}`, at: { x: lost.x, y: lost.y } };
+    // Drinnen befreit der Held nichts: Erst das Hineinziehen zählt.
+    const out = h.x === lost.x && h.y === lost.y ? ". Verlasse sie dafür und zieh wieder hinein" : "";
+    return { goal, step: `Erobere ${lost.name} zurück${until}${out}`, at: { x: lost.x, y: lost.y } };
   }
   if (getCampaignState(g).pendingAct != null) return { goal, step: "Triff deine Wahl unter „Kampagne“" };
 
   if (!g.mines.some((m) => m.owner === me && !m.lordHold)) {
-    const h = g.players[me].hero;
-    const far = (m: { x: number; y: number }) => Math.max(Math.abs(m.x - h.x), Math.abs(m.y - h.y));
     const mine = g.mines.filter((m) => m.owner == null && explored(g, m.x, m.y)).sort((a, b) => far(a) - far(b))[0];
     return mine
       ? { goal, step: `Besetze die nächste Mine (${RES_LABEL[mine.resource]})`, at: { x: mine.x, y: mine.y } }
@@ -43,16 +47,30 @@ export function goalHint(g: Game): GoalHint {
       const pv = canBuild(house);
       const name = pv?.buildingName ?? "";
       const missing = Object.entries(pv?.missingResources ?? {}).map(([k, v]) => `${v} ${RES_LABEL[k as ResKey]}`).join(" und ");
-      if (missing) return { goal, step: `Für neue Truppen fehlt in ${town.name} der Bau „${name}“. Sammle dafür noch ${missing}`, at };
-      if (town.builtToday) return { goal, step: `Beende den Zug. Morgen kannst du in ${town.name} „${name}“ bauen, das bringt neue Truppen` };
-      if (pv?.allowed) return { goal, step: `Baue in ${town.name} „${name}“, das bringt neue Truppen`, at };
+      // Der Wachturm bringt selbst keine Truppen, er erlaubt erst die Kaserne.
+      const why = house === "watch" ? "danach die Kaserne für neue Truppen" : "das bringt neue Truppen";
+      if (missing) return { goal, step: `Für neue Truppen fehlt in ${town.name} der Bau „${name}“${house === "watch" ? ", danach die Kaserne" : ""}. Sammle dafür noch ${missing}`, at };
+      if (town.builtToday) return { goal, step: `Beende den Zug. Morgen kannst du in ${town.name} „${name}“ bauen, ${why}` };
+      if (pv?.allowed) return { goal, step: `Baue in ${town.name} „${name}“, ${why}`, at };
     }
     const recruits = BUILDINGS.some(
       (b) => b.recruits && (town.pool[b.recruits] ?? 0) > 0 && townCanRecruitUnit(town, b.recruits) &&
         canPay(g.players[me].resources, effectiveRecruitCost(b.recruits, 1, recruitDiscountOf(town))),
     );
-    if (recruits) return { goal, step: nearTown(g, town) ? `Wirb in ${town.name} neue Truppen an` : `Reite nach ${town.name} zurück, dort warten neue Truppen`, at };
+    if (recruits && nearTown(g, town)) return { goal, step: `Wirb in ${town.name} neue Truppen an`, at };
+    const ride = recruits ? marchStep(g, town.x, town.y) : null;
+    if (ride) {
+      return ride.x === h.x && ride.y === h.y
+        ? { goal, step: `Beende den Zug. Morgen reitest du weiter nach ${town.name}, dort warten neue Truppen`, at }
+        : { goal, step: `Reite nach ${town.name} zurück, dort warten neue Truppen`, at, ride };
+    }
     if (BUILDINGS.some((b) => canBuild(b.id)?.allowed)) return { goal, step: `Baue in ${town.name}, heute ist noch ein Bau möglich`, at };
   }
-  return { goal, step: g.coop ? "Besiegt Lager, sammelt Erfahrung und stellt Calder" : `Besiege Lager, sammle Erfahrung und zieh dann gegen ${targets}` };
+  // Das nächste sichtbare Lager, das dieses Heer nach den Probekämpfen hinter `threatWord` sicher schlägt.
+  const camp = g.monsters
+    .filter((m) => inSight(g, m.x, m.y) && ["leicht", "fordernd"].includes(threatWord(m.army, h.army)))
+    .sort((a, b) => far(a) - far(b))
+    .find((m) => marchStep(g, m.x, m.y));
+  if (camp) return { goal, step: `Besiege „${camp.name}“ (${threatWord(camp.army, h.army)}), das bringt Erfahrung`, at: { x: camp.x, y: camp.y } };
+  return { goal, step: g.coop ? "Erkundet die Karte, sucht schlagbare Gegner und stellt dann Calder" : `Erkunde die Karte und suche Gegner, die dein Heer schlagen kann. Danach zieh gegen ${targets}` };
 }

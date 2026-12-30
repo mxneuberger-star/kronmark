@@ -57,6 +57,7 @@ export interface OverworldHudProps {
   onOpenMainMenu: () => void;
   onChangeStance: (stance: HeroStance) => void;
   onShowGoal: (gx: number, gy: number) => void;
+  onRide: (gx: number, gy: number) => void;
   onMinimapSelect: (gx: number, gy: number) => void;
   onOpenTown: () => void;
   onOpenResearch: () => void;
@@ -84,6 +85,7 @@ export const OverworldHud = memo(function OverworldHud({
   onOpenMainMenu,
   onChangeStance,
   onShowGoal,
+  onRide,
   onMinimapSelect,
   onOpenTown,
   onOpenResearch,
@@ -108,8 +110,8 @@ export const OverworldHud = memo(function OverworldHud({
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
   const [stepsOff, setStepsOff] = useState(() => { try { return localStorage.getItem("kronmark-steps-off") === "1"; } catch { return false; } });
   const lesson = useMemo(() => (stepsOff ? null : firstSteps(state)), [state, stepsOff]);
-  const goal = goalHint(state);
-  const hint = lesson ? { goal: goal.goal, step: lesson.title, at: lesson.at } : goal;
+  const goal = useMemo(() => goalHint(state), [state]);
+  const hint = lesson ? { goal: goal.goal, step: lesson.title, at: lesson.at, ride: lesson.ride } : goal;
   const [goalOpen, setGoalOpen] = useState(() => {
     try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
   });
@@ -312,6 +314,16 @@ export const OverworldHud = memo(function OverworldHud({
             onClick={() => onShowGoal(hint.at!.x, hint.at!.y)}
           >
             Auf der Karte zeigen
+          </button>
+        )}
+        {hint.ride && (
+          <button
+            type="button"
+            data-testid="hud-goal-ride"
+            className="km-medieval-btn mt-1.5 ml-1.5 rounded px-2.5 py-1 font-semibold text-amber-200"
+            onClick={() => onRide(hint.ride!.x, hint.ride!.y)}
+          >
+            Hinreiten
           </button>
         )}
         {lesson && (

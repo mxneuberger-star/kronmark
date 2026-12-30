@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium } from "playwright";
-import { exportSaveJson, getCampaignState, newGame, startGame, type Game } from "../src/game/engine";
+import { deserializeSave, exportSaveFileJson, exportSaveJson, getCampaignState, newGame, startGame, type Game } from "../src/game/engine";
 import { STORY_SCENES } from "../src/game/story";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -134,6 +134,16 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await page.keyboard.press("2");
   await page.getByTestId("story-choice-on").waitFor();
   check("Antwort folgt auf die Wahl", (await page.getByTestId("story-text").innerText()).includes("alte Frau"));
+  // Mitten in der Antwort einen Stand laden, in dem noch nichts gewählt ist: Die alte Antwort darf nicht stehen bleiben.
+  await page.keyboard.press("Escape");
+  await page.getByTestId("menu-saves").click();
+  await page.getByTestId("menu-file").click();
+  await page.locator("[data-testid=kronmark-main-menu] input[type=file], [role=dialog] input[type=file]").first()
+    .setInputFiles({ name: "tag-8.json", mimeType: "application/json", buffer: Buffer.from(exportSaveFileJson(deserializeSave(saveAt(8, "calder_letter")))) });
+  await page.getByTestId("game-confirm-yes").click();
+  check("Nach dem Laden steht wieder die Frage da, nicht die alte Antwort", await page.getByTestId("story-choice-defy").waitFor({ timeout: 6000 }).then(() => true, () => false));
+  await page.keyboard.press("2");
+  await page.getByTestId("story-choice-on").waitFor();
   await page.keyboard.press("Enter");
   await dialog.waitFor({ state: "detached" });
   check("Danach ist die Karte frei", await page.getByRole("button", { name: /Zug beenden/ }).isEnabled());

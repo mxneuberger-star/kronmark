@@ -1352,6 +1352,17 @@ export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
   return nodes;
 }
 
+/** Heutiges Marschziel auf dem Weg nach (x, y): das Ziel selbst oder das weiteste Feld davor. Der eigene Standort heißt „heute kein Marsch mehr“, null „kein Weg“. */
+export function marchStep(g: Game, x: number, y: number): { x: number; y: number } | null {
+  const hero = current(g).hero;
+  if (!inMap(x, y, g.w, g.h) || blocked(g, x, y, { x, y }, g.turn)) return null;
+  const { dist, prev, w } = spread(g, { x, y }, PATH_DIAGNOSE_MAX_MP);
+  let cell = y * w + x;
+  if (dist[cell] >= PATH_INF) return null;
+  while (dist[cell] > Math.max(0, Math.floor(hero.mp))) cell = prev[cell];
+  return { x: cell % w, y: Math.floor(cell / w) };
+}
+
 export function reachable(g: Game): Map<string, number> {
   const map = new Map<string, number>();
   if (g.mode !== "map") return map;
@@ -2444,8 +2455,12 @@ export function power(army: Stack[]) {
 export function threatDe(foe: Stack[], mine: Stack[]): string {
   const f = power(foe);
   const own = power(mine);
-  const r = f / Math.max(1, own);
-  return `Gegner ${f} · Du ${own} · ${r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig"}`;
+  return `Gegner ${f} · Du ${own} · ${threatWord(foe, mine)}`;
+}
+
+export function threatWord(foe: Stack[], mine: Stack[]): "leicht" | "fordernd" | "gefährlich" | "übermächtig" {
+  const r = power(foe) / Math.max(1, power(mine));
+  return r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig";
 }
 
 function xpNeed(level: number) {
@@ -12390,7 +12405,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   g.lord ??= null;
   if (g.story !== undefined) {
     const picks = Object.entries(g.story?.picks ?? {}).filter(([, v]) => typeof v === "string");
-    g.story = { picks: Object.fromEntries(picks), lastDay: Number.isFinite(g.story?.lastDay) ? g.story!.lastDay : 0 };
+    g.story = { picks: Object.fromEntries(picks), lastDay: Number.isFinite(g.story?.lastDay) ? Math.max(0, Math.min(g.day, g.story!.lastDay)) : 0 };
   }
   for (const p of g.players) {
     const h = p.hero;
@@ -13602,6 +13617,19 @@ export function canAffordStory(g: Game, fx: StoryEffect): boolean {
 }
 
 /** Hält die Wahl fest und wendet ihre Folgen an. Jede Szene zählt einmal. */
+/** Was von Ordnung und Ansehen wirklich ankommt: Beide Skalen enden bei 100. Ordnung als kleinste und größte Änderung über alle eigenen Städte. */
+export function storyShift(g: Game, fx: StoryEffect): { order: [min: number, max: number]; guild: number; keepers: number } {
+  const orders = fx.order
+    ? g.towns.filter((t) => t.owner === g.turn).map((t) => {
+        const now = (t.economy ?? defaultTownEconomy()).order;
+        return Math.max(-100, Math.min(100, now + fx.order!)) - now;
+      })
+    : [];
+  const memory = getFactionMemory(g);
+  const moved = (id: string, by = 0) => (by ? clampFactionAttitude(memory[id].attitude + by) - memory[id].attitude : 0);
+  return { order: orders.length ? [Math.min(...orders), Math.max(...orders)] : [0, 0], guild: moved("guild", fx.guild), keepers: moved("order", fx.keepers) };
+}
+
 export function applyStory(state: Game, scene: string, pick: string, fx: StoryEffect, line: string): Game {
   if (state.mode !== "map" || state.winner != null || state.story?.picks[scene] != null) return state;
   if (!canAffordStory(state, fx)) return noted(state, "Dafür reicht die Kasse nicht.");
