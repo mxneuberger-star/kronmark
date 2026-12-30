@@ -9407,6 +9407,22 @@ export function getSupplyNetworkSummary(g: Game, player: 0 | 1): SupplyNetworkSu
   };
 }
 
+/** Paket C2: Hofhaltung zehrt ab Tag 16 täglich am Goldvorrat über dem Freibetrag. Wer weniger hortet, zahlt nichts. */
+export const COURT_LEVY_SPEC = {
+  fromDay: 16,
+  freeGold: 20000,
+  rate: 0.4,
+} as const;
+
+/** Abzug der Hofhaltung für einen Goldvorrat am Tagesbeginn (nach dem Einkommen). Nicht in incomeOf, weil er am Vorrat hängt, nicht am Ertrag. */
+export function courtLevy(gold: number, day: number): number {
+  return day >= COURT_LEVY_SPEC.fromDay ? Math.max(0, Math.round((gold - COURT_LEVY_SPEC.freeGold) * COURT_LEVY_SPEC.rate)) : 0;
+}
+
+function courtLevyText(name: string, levy: number): string {
+  return `Hofhaltung von ${name}: −${levy} Gold (täglich ${Math.round(COURT_LEVY_SPEC.rate * 100)} % des Vorrats über ${COURT_LEVY_SPEC.freeGold}).`;
+}
+
 export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
   const out = blankRes();
   const routes = g.supplyRoutes;
@@ -10562,6 +10578,11 @@ export function endTurn(state: Game): Game {
     if (g.players[side].decree === "tax") goldMul += 0.2;
     const deltaGold = inc.gold >= 0 ? Math.round(inc.gold * goldMul) : inc.gold;
     bag.gold += deltaGold;
+    const levy = courtLevy(bag.gold, g.day);
+    if (levy > 0) {
+      bag.gold -= levy;
+      if (!(g.solo && side === 1)) pushLog(g, courtLevyText(g.players[side].name, levy));
+    }
     bag.wood = Math.max(0, bag.wood + inc.wood);
     bag.ore = Math.max(0, bag.ore + inc.ore);
     bag.crystal = Math.max(0, bag.crystal + inc.crystal);
@@ -10991,6 +11012,11 @@ export function endTurnPreview(state: Game): EndTurnPreviewResult | null {
     warningsDe.push(
       `Schatzkammer erschöpft: Unterhalt unbezahlt (−${END_TURN_PREVIEW_SPEC.bankruptcyOrderPenalty} Ordnung, Bau-Stopp).`,
     );
+  }
+  if (advancesDay) {
+    const levyPrefix = `Tag ${after.day}: Hofhaltung von ${after.players[state.turn].name}: `;
+    const levyLine = after.chronicle?.find((entry) => entry.startsWith(levyPrefix));
+    if (levyLine) warningsDe.push(`Hofhaltung: ${levyLine.slice(levyPrefix.length)}`);
   }
   for (const tl of townsLost) {
     if (tl.previousOwner === state.turn || Boolean(state.coop)) {
