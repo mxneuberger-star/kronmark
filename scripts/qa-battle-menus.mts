@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
 import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -216,6 +216,18 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     });
     check(`${tag} Heldenbogen: nichts abgeschnitten`, cut.length === 0, JSON.stringify(cut.slice(0, 4)));
     await shot(p, "heldenbogen");
+    await p.close();
+  }
+
+  // 8. Krisen-Schilder behalten ihre Farben.
+  if (run("8")) {
+    const g = baseGame();
+    g.activeCrisisEvent = Object.keys(CRISIS_EVENTS)[0] as Game["activeCrisisEvent"];
+    const p = await open(g, "hud-hero-sheet-btn");
+    const chips = await p.locator(".km-crisis-chip, [class*='km-crisis-chip-']").evaluateAll((els) => els.map((e) => [e.className.split("-").pop(), getComputedStyle(e).color]));
+    const tones = new Map(chips as [string, string][]);
+    check(`${tag} Krisen-Schilder: je Art eine eigene Farbe`, tones.size >= 2 && new Set(tones.values()).size === tones.size, JSON.stringify([...tones]));
+    await shot(p, "krise");
     await p.close();
   }
 

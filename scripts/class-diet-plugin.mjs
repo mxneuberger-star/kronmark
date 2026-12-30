@@ -4,6 +4,22 @@ import { join } from "node:path";
 // Deterministic post-build class shortening.
 // Renames long hyphenated/arbitrary Tailwind classes to short tokens in CSS selectors
 // and in JS class strings. Plain word classes (absolute, relative, ...) stay unchanged.
+// Zusammengesetzte Namen ("km-crisis-chip-" + ton) lassen sich im fertigen Code nicht ersetzen.
+// Klassen, deren Anfang so vorkommt, behalten deshalb in CSS und JS ihren vollen Namen.
+export function dynamicClassPrefixes(sources) {
+  const found = new Set();
+  for (const src of sources) for (const m of src.matchAll(/(?<![\w-])([A-Za-z][\w-]*-)(?=["'`]|\$\{|$)/g)) found.add(m[1]);
+  return [...found];
+}
+
+export function readTexts(file) {
+  if (!existsSync(file)) return null;
+  const stored = readFileSync(file);
+  const gzBytes = stored.length >= 2 && stored[0] === 0x1f && stored[1] === 0x8b ? stored : Buffer.from(stored.toString("ascii").replace(/\s+/g, ""), "base64");
+  const list = JSON.parse(gunzipSync(gzBytes).toString("utf8"));
+  return Array.isArray(list) ? list : null;
+}
+
 export function classDietPlugin() {
   return {
     name: "kronmark-class-diet",
@@ -29,7 +45,15 @@ export function classDietPlugin() {
         existing.add(n);
         return n;
       };
+      const textFile = join(process.cwd(), "public", "game", "km-texts.bin");
+      const texts = readTexts(textFile);
+      const prefixes = dynamicClassPrefixes([
+        ...Object.values(bundle).filter((b) => b.type === "chunk").map((b) => b.code),
+        ...(texts ?? []).filter((v) => typeof v === "string"),
+      ]).filter((p) => [...classes].some((c) => c.startsWith(p)));
+      if (prefixes.length) console.log("[class-diet] zusammengesetzte Namen bleiben lang:", prefixes.join(", "));
       for (const c of [...classes].sort()) {
+        if (prefixes.some((p) => c.startsWith(p))) continue;
         if (c.length >= 6 && /[-\[:.]/.test(c)) map.set(c, short());
       }
       const entries = [...map.entries()].sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
@@ -81,16 +105,10 @@ export function classDietPlugin() {
       };
 
       // GB-67: ausgelagerte Klassennamen in km-texts.bin genauso kürzen wie im JS.
-      const rewriteTexts = (file) => {
-        if (!existsSync(file)) return;
-        const stored = readFileSync(file);
-        const gzBytes = stored.length >= 2 && stored[0] === 0x1f && stored[1] === 0x8b ? stored : Buffer.from(stored.toString("ascii").replace(/\s+/g, ""), "base64");
-        const list = JSON.parse(gunzipSync(gzBytes).toString("utf8"));
-        if (!Array.isArray(list)) return;
-        const next = list.map((v) => (typeof v === "string" ? replaceJs(v) : v));
-        writeFileSync(file, gzipSync(Buffer.from(JSON.stringify(next)), { level: 9 }).toString("base64") + "\n");
-      };
-      rewriteTexts(join(process.cwd(), "public", "game", "km-texts.bin"));
+      if (texts) {
+        const next = texts.map((v) => (typeof v === "string" ? replaceJs(v) : v));
+        writeFileSync(textFile, gzipSync(Buffer.from(JSON.stringify(next)), { level: 9 }).toString("base64") + "\n");
+      }
 
       for (const item of Object.values(bundle)) {
         if (item.type === "asset" && item.fileName.endsWith(".css")) {
