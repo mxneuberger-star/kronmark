@@ -103,6 +103,7 @@ import {
   activeUnit,
   maxManaOf,
   autoResolveCombat,
+  battleOutlookPreview,
   combatTerrainNote,
   currentWeekEvent,
   diplomacyAction,
@@ -488,6 +489,16 @@ const ICONS = {
   crystal: Sparkles,
   gems: Gem,
 } as const;
+
+// Große Heere kosten je Lagebericht bis zu 45 ms: jedes Ziel je Spielstand nur einmal rechnen.
+const outlooks = new WeakMap<Game, Map<number, ReturnType<typeof battleOutlookPreview>>>();
+function outlookAt(state: Game, x: number, y: number) {
+  const known = outlooks.get(state) ?? new Map<number, ReturnType<typeof battleOutlookPreview>>();
+  outlooks.set(state, known);
+  const key = y * state.w + x;
+  if (!known.has(key)) known.set(key, battleOutlookPreview(state, x, y));
+  return known.get(key) ?? null;
+}
 
 function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1) {
   const terrain = tileName(state.terrain[hover.y * state.w + hover.x]);
@@ -1142,6 +1153,7 @@ export function Kronmark() {
     () => (state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] ? [0, 1, 2].map((ci) => crisisEventPreview(state, ci)) : null),
     [state],
   );
+  const outlook = hover ? outlookAt(state, hover.x, hover.y) : null;
   const path: PathNode[] = useMemo(() => {
     if (!hover || state.mode !== "map") return NO_PATH;
     return findPath(state, hover.x, hover.y) ?? NO_PATH;
@@ -2099,6 +2111,11 @@ export function Kronmark() {
         {hover && !reachToast && state.mode === "map" && explored(state, hover.x, hover.y) && (
           <div data-testid="kronmark-hover-info" className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-gold-dim/70 bg-[#120c0e]/95 px-4 py-1.5 text-sm font-semibold text-parchment shadow-xl">
             {describeTile(state, hover, path, state.turn)}
+            {outlook && (
+              <p data-testid="battle-outlook" className={`mt-0.5 text-center text-[13px] ${outlook.victor === "player" ? "text-emerald-300" : "text-red-300"}`}>
+                Schnellkampf jetzt: {outlook.summaryDe}
+              </p>
+            )}
           </div>
         )}
         {reachToast && state.mode === "map" && (

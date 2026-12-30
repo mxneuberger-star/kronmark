@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Lagebericht vor dem Angriff, Probe aller offenen Pakete
+- **Karte:** Zeigt man auf einen erreichbaren Gegner, nennt der Hinweis den Ausgang des Schnellkampfs samt Verlusten. Es ist derselbe Kampf, den der Knopf „Schnellkampf“ danach austrägt (`battleOutlookPreview`).
+- **Werkzeug:** `npm run probe` führt main und alle offenen Pull Requests in einem Wegwerf-Ordner zusammen, nennt Konflikte und prüft den gemeinsamen Stand, rund 40 Sekunden.
+- **Prüfungen:** Neue Regelprüfungen liegen einzeln in `scripts/pruefungen/`. Am Ende von `verify-kronmark.mts` stießen am 30.12. vier Pakete an derselben Stelle zusammen.
 ## 2026-12-30 — Menü als Verzeichnis
 - **Startmenü:** Titelbild mit vier bis fünf Einträgen statt der ganzen Heldenerstellung auf einmal.
 - **Neuer Feldzug:** links Ordner (Feldzug, Held, bei zwei Spielern je einer), rechts eine Seite. Die gewählten Werte stehen neben dem Eintrag, „Feldzug starten“ ist immer erreichbar.
