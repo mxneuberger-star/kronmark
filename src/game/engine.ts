@@ -834,6 +834,8 @@ export interface Combat {
   initialPlayerArmy?: Stack[];
   initialEnemyArmy?: Stack[];
   coopFlankingBonus?: boolean;
+  /** Nachschub bei Kampfbeginn je Seite; fehlt in alten Spielständen. */
+  supplied?: [boolean, boolean];
   psyResonance?: Record<Side, number>;
   psyMoraleDelta?: Record<Side, number>;
   firstSpellCast?: Record<Side, boolean>;
@@ -1634,25 +1636,43 @@ export function startGame(state: Game): Game {
   return g;
 }
 
-export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
-  let m = moraleOf(armyOf(c.units, side));
+export const SUPPLY_LINE_RANGE = 3;
+export const SUPPLY_LINE_MIN_DAYS = 2;
+
+/** Nachschub: Eine eigene Minenroute, die seit zwei Tagen ungestört läuft, versorgt Heere in ihrer Nähe. */
+export function isSuppliedAt(g: Pick<Game, "supplyRoutes">, owner: 0 | 1, x: number, y: number): boolean {
+  return (g.supplyRoutes ?? []).some((r) => r.owner === owner && r.status === "active" && r.unbrokenDays >= SUPPLY_LINE_MIN_DAYS &&
+    r.path.some((p) => Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) <= SUPPLY_LINE_RANGE));
+}
+
+/** Alle Gründe für die Moral einer Seite. Anzeige und Kampf lesen dieselbe Liste. */
+export function combatMoraleParts(g: Game, c: Combat, side: 0 | 1): { label: string; n: number }[] {
+  const troops = moraleOf(armyOf(c.units, side));
+  const parts = [{ label: troops > 0 ? "ein Volk" : "gemischtes Heer", n: troops }];
   const ownerSide: 0 | 1 | null = side === 0 ? g.turn : c.kind === "hero" ? (g.turn === 0 ? 1 : 0) : null;
   if (ownerSide != null) {
-    if (g.players[ownerSide].hero.marchStance === "march") m -= 1;
-    if (provinceControl(g, ownerSide).active) m += 1;
-    if (g.players[ownerSide].council?.includes("war3")) m += 1;
-    if (g.players[ownerSide].hero.traits?.includes("ironwill")) m += 1;
-    const ownerDerived = computeHeroDerivedStats(g.players[ownerSide].hero);
-    m += Math.floor(ownerDerived.attrs.command / 2);
-    if (ownerDerived.activeSets.includes("iron_crown")) m += 1;
-    if (side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, ownerSide)) {
-      m += COOP_FLANKING_MORALE_BONUS;
-    }
+    const { hero, council } = g.players[ownerSide];
+    const derived = computeHeroDerivedStats(hero);
+    parts.push(
+      { label: "Eilmarsch", n: hero.marchStance === "march" ? -1 : 0 },
+      { label: "Provinz", n: provinceControl(g, ownerSide).active ? 1 : 0 },
+      { label: "Kronrat", n: council?.includes("war3") ? 1 : 0 },
+      { label: "Eiserner Wille", n: hero.traits?.includes("ironwill") ? 1 : 0 },
+      { label: "Führung", n: Math.floor(derived.attrs.command / 2) },
+      { label: "Eiserne Krone", n: derived.activeSets.includes("iron_crown") ? 1 : 0 },
+      { label: "Verbündeter nah", n: side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, ownerSide) ? COOP_FLANKING_MORALE_BONUS : 0 },
+      { label: "Nachschub", n: c.supplied?.[side] ? 1 : 0 },
+    );
   }
-  if (currentWeekEvent(g).id === "bloodmoon") m -= 1;
-  const psyDelta = c.psyMoraleDelta?.[side] ?? 0;
-  if (psyDelta !== 0) m += psyDelta;
-  return m;
+  parts.push(
+    { label: "Blutmond", n: currentWeekEvent(g).id === "bloodmoon" ? -1 : 0 },
+    { label: "Geistangriff", n: c.psyMoraleDelta?.[side] ?? 0 },
+  );
+  return parts.filter((p) => p.n !== 0);
+}
+
+export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
+  return combatMoraleParts(g, c, side).reduce((sum, p) => sum + p.n, 0);
 }
 
 export const EXPLORATION_MILESTONES = [
@@ -6325,6 +6345,10 @@ function beginCombat(
     });
   }
   const coopFlankingBonus = hasCoopFlankingBonus(g, destX, destY, g.turn);
+  const supplied: [boolean, boolean] = [
+    isSuppliedAt(g, g.turn, destX, destY),
+    kind === "hero" && isSuppliedAt(g, otherIndex(g.turn), destX, destY),
+  ];
   const enemyName =
     kind === "monster" && monsterIndex != null
       ? (g.monsters[monsterIndex]?.name ?? "Gegner")
@@ -6363,6 +6387,8 @@ function beginCombat(
         : "Das Feld ist offen.";
   const combatLog = [
     ...(coopFlankingBonus ? ["Flankierende Verbündete (+1 Moral): Partner steht in Gefechtsnähe."] : []),
+    ...(supplied[0] ? ["Nachschub (+1 Moral): Eine deiner Routen versorgt das Heer."] : []),
+    ...(supplied[1] ? ["Der Gegner hat Nachschub (+1 Moral)."] : []),
     ...(fortressContext?.summaryLabels.length
       ? [`Festungs-Einfluss (${fortressContext.townName}): ${fortressContext.summaryLabels.join(" · ")}`]
       : []),
@@ -6402,6 +6428,7 @@ function beginCombat(
     initialPlayerArmy: g.players[g.turn].hero.army.map((s) => ({ ...s })),
     initialEnemyArmy: enemy.map((s) => ({ ...s })),
     coopFlankingBonus,
+    supplied,
     ...((myHero.keystones?.includes("pleroma_channel") || foeHero?.keystones?.includes("pleroma_channel"))
       ? {
           psyResonance: {
@@ -12437,16 +12464,17 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   }
   if (g.factionMemory != null && (typeof g.factionMemory !== "object" || Array.isArray(g.factionMemory))) delete g.factionMemory;
   if (g.factionMemory && typeof g.factionMemory === "object") {
+    const fresh = getFactionMemory({ ...g, factionMemory: undefined });
     for (const [fid, fm] of Object.entries(g.factionMemory)) {
       if (!fm || typeof fm !== "object") {
         delete g.factionMemory[fid];
         continue;
       }
-      fm.attitude = clampFactionAttitude(typeof fm.attitude === "number" ? fm.attitude : 0);
+      fm.attitude = clampFactionAttitude(typeof fm.attitude === "number" ? fm.attitude : (fresh[fid]?.attitude ?? 0));
       fm.stance = stanceForAttitude(fm.attitude);
       fm.entries = Array.isArray(fm.entries) ? fm.entries.filter((e) => e && typeof e === "object").slice(-PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES) : [];
     }
-    g.factionMemory = { ...getFactionMemory({ ...g, factionMemory: undefined }), ...g.factionMemory };
+    g.factionMemory = { ...fresh, ...g.factionMemory };
   }
   if (g.worldTicker && !Array.isArray(g.worldTicker)) {
     g.worldTicker = [];

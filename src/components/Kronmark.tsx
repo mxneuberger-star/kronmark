@@ -144,7 +144,8 @@ import {
   MAP_SIZES,
   MAP_W,
   loadGame,
-  moraleOf,
+  combatMoraleParts,
+  isSuppliedAt,
   moveOf,
   newGame,
   openTown,
@@ -2131,6 +2132,9 @@ export function Kronmark() {
             {outlook && (
               <p data-testid="battle-outlook" className={`mt-0.5 text-center text-[13px] ${outlook.victor === "player" ? "text-emerald-300" : "text-red-300"}`}>
                 Schnellkampf jetzt: {outlook.summaryDe}
+                {hover && isSuppliedAt(state, state.turn, hover.x, hover.y) && (
+                  <span className="block text-[12px] text-gold">Nachschub: +1 Moral</span>
+                )}
               </p>
             )}
           </div>
@@ -3516,10 +3520,12 @@ export function Kronmark() {
                   <div className="grid gap-1.5 border-t border-gold-dim/30 pt-1.5">
                     {[0, 1].map((side) => (
                       <div key={side}>
-                        <p className="mb-1 text-[12px] font-semibold text-gold">
+                        <p className="mb-1 text-[12px] font-semibold text-gold" data-testid={`morale-${side}`}>
                           {side === 0 ? player.hero.name : "Gegner"} · Moral {(() => {
-                            const m = moraleOf(combat.units.filter((x) => x.side === side && x.count > 0).map((x) => ({ unitId: x.unitId, count: x.count })));
-                            return m > 0 ? `+${m}` : m;
+                            const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace("-", "−"));
+                            const parts = combatMoraleParts(state, combat, side as 0 | 1);
+                            const total = signed(parts.reduce((sum, p) => sum + p.n, 0));
+                            return parts.length ? `${total} (${parts.map((p) => `${p.label} ${signed(p.n)}`).join(", ")})` : total;
                           })()}
                         </p>
                         <ul className="grid gap-1">

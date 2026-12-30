@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { combatMoraleOf, CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
 import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -299,7 +299,34 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
       await p.getByTestId("sell-sword").click();
       paid.push(`${label}=${(await read(p)).players[0].resources.gold - before}`);
     }
+    const poor = structuredClone(g);
+    poor.players[0].hero.gearUpgrades = { sword: 1 };
+    poor.players[0].resources = { gold: 9000, wood: 0, ore: 0, crystal: 0, gems: 0 };
+    const q = await open(poor, "stronghold-3d-root");
+    await q.getByRole("button", { name: "Schmiede" }).first().click();
+    const why = await q.getByTestId("forge-missing-sword").innerText();
+    await shot(q, "schmiede-fehlt");
+    check(`${tag} Schmiede: Gesperrter Ausbau nennt, was fehlt`, /fehlen: \d+ (Erz|Kristall)/.test(why), why);
+    await q.close();
     check(`${tag} Schmiede: Verkaufsknopf nennt den bezahlten Betrag, Zweitstück und Ausbau`, paid.every((x) => x.split("=")[0] === x.split("=")[1]) && paid[0] !== paid[1], paid.join(" "));
+    await p.close();
+  }
+
+  if (run("12")) {
+    // Moral: Der Kampf nennt den Wert, mit dem die Engine rechnet, samt Gründen.
+    const fight = combatGame((g) => {
+      const { x, y } = g.players[0].hero;
+      g.supplyRoutes = [{
+        id: "qa", owner: 0, townId: 0, mineX: x, mineY: y, resource: "ore", baseYield: 2, tier: 1, path: [{ x, y }],
+        progress: 0, direction: 1, status: "active", blockaded: false, plunderCooldown: 0, unbrokenDays: 2,
+      }];
+    });
+    const want = combatMoraleOf(fight, fight.combat!, 0);
+    const p = await open(fight, "combat-command-bar");
+    await p.getByRole("button", { name: /Details/ }).click();
+    const text = await p.getByTestId("morale-0").innerText();
+    await shot(p, "moral");
+    check(`${tag} Kampf: Angezeigte Moral = Moral der Engine, Nachschub steht dabei`, text.includes(`Moral ${want > 0 ? "+" : ""}${want}`) && text.includes("Nachschub +1"), text);
     await p.close();
   }
 

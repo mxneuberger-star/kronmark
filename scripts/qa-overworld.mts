@@ -186,6 +186,11 @@ for (const viewport of viewports) {
   g3.monsters.push({ x: hx + 8, y: hy - 8, name: "Schattengegner", army: [{ unitId: "ogre", count: 1 }] });
   g3.monsters.find((m) => m.x === hx + 2 && m.y === hy)!.rebelTownId = g3.towns.find((t) => t.owner === 0)!.id;
   if (inSight(g3, hx - 8, hy + 8)) throw new Error("Aufbau: Nebelgegner muss ausser Sicht stehen");
+  // Eine ruhige Versorgungsroute reicht bis zum Vordermann.
+  g3.supplyRoutes = [{
+    id: "qa", owner: 0, townId: 0, mineX: hx + 5, mineY: hy + 3, resource: "ore", baseYield: 2, tier: 1, path: [{ x: hx + 5, y: hy + 3 }],
+    progress: 0, direction: 1, status: "active", blockaded: false, plunderCooldown: 0, unbrokenDays: 2,
+  }];
   const p3 = await open(g3);
   if (SHOTS) await p3.screenshot({ path: join(SHOTS, `klickziele-${tag}.png`) });
   const targets: Array<[string, number, number, number, string]> = [
@@ -201,6 +206,7 @@ for (const viewport of viewports) {
   check(`${tag} Hinweis nennt die Ordnung nach dem Sieg`, rebels.includes(`Sieg: Ordnung in ${g3.towns.find((t) => t.owner === 0)!.name} +20`), rebels);
   const says = battleOutlookPreview(g3, hx + 2, hy)?.summaryDe;
   check(`${tag} Lagebericht nennt den Ausgang des Schnellkampfs`, !!says && rebels.includes(`Schnellkampf jetzt: ${says}`), rebels);
+  check(`${tag} Lagebericht nennt den Nachschub`, rebels.includes("Nachschub: +1 Moral"), rebels);
   if (SHOTS) await p3.screenshot({ path: `${SHOTS}/lagebericht-${viewport.width}.png` });
   // Kopf des Vordermanns liegt auf dem Fußpunkt des Hintermanns: Die vordere Figur gewinnt.
   const front = await hover(p3, at(g3, hx + 2, hy, 0.95));

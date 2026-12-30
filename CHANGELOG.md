@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)
+- **Verknüpfung:** Läuft eine eigene Minenroute seit mindestens zwei Tagen ungestört, kämpft jedes eigene Heer im Umkreis von 3 Feldern mit +1 Moral. Lagebericht und Kampfchronik nennen den Bonus. Blockierte und geplünderte Routen geben nichts.
+- **Fehler:** Der Kampf zeigte als Moral nur den Anteil aus der Truppenmischung, gerechnet wurde mit Führung, Provinz, Kronrat, Marsch und mehr. Jetzt stehen der wirkliche Wert und seine Gründe da (`combatMoraleParts`).
+- **Schmiede:** Der Ausbau nennt alle Kosten und bei einem gesperrten Knopf, was fehlt.
+- **Spielstände:** Ein unlesbarer Rufwert fällt auf den Startwert zurück statt auf 0.
 ## 2026-12-30 — Ruf bei der Hanse verändert den Handel
 - **Verknüpfung:** Das Fenster „Diplomatie-Gedächtnis“ versprach „Handel +10 %“, ohne dass sich irgendwo ein Preis änderte. Jetzt wirkt der Ruf bei der Hanse auf die Ausrüstung der Karawanen: gewogen 10 % günstiger, misstrauisch 10 % und feindselig 20 % teurer. Jeder Handel hebt den Ruf um 4, Tauschpakete kosten weiter dasselbe. Hohe Steuern schaden dem Ruf höchstens einmal am Tag.
 - **Fehler:** Ein zweites, frisch gekauftes Stück ließ sich zum Wert des ausgebauten verkaufen und brachte so Gold aus dem Nichts. Die Knöpfe der Schmiede nennen jetzt genau die Beträge, die abgezogen und gutgeschrieben werden.
