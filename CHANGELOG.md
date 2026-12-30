@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Platz im Spiel geschaffen (nicht veröffentlicht)
+- **Größe:** Aus Three.js fallen der Teil für VR-Brillen und die Shader nie benutzter Materialien weg, rund 6.000 Byte gzip. Das Titelbild bleibt gleich. Benutzt später jemand ein gestrichenes Material, bricht der Bau mit Hinweis ab (`scripts/three-diet-plugin.mjs`).
 ## 2026-12-30 — Knöpfe und Fenster aus Eisen, Messing und Stein
 - **Bedienung:** Karte, Menü, alle Fenster, Stadt und Kampf nutzen eine Bauart: gebürstetes Eisen mit Messingkante, roter Lack für das Wichtigste, blauer Lack für Zauber, Stein für Fenster. Die Kartenleiste trägt gegossene Messingzeichen. Alle Flächen rechnet `scripts/ui-metall.py`, fremde Bilder sind nicht dabei.
 ## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)

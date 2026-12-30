@@ -1,5 +1,5 @@
 {
-  "stand": "2026-12-30 17:00",
+  "stand": "2026-12-30 22:05",
   "bereiche": [
     {
       "name": "Karte und Animationen",
@@ -12,17 +12,18 @@
         },
         {
           "t": "Kartenstil überarbeitet: Ufer, Wasser, Fels, Waldboden, Straßen, Schatten",
-          "s": "arbeit",
-          "beleg": "Pull Request 6, geprüft und freigegeben, wird als Nächstes übernommen"
+          "s": "fertig",
+          "beleg": "Pull Request 6, veröffentlicht"
         },
         {
           "t": "Bewegung auf der Karte: Wind, Wellen, Nebel, Kreaturen",
-          "s": "arbeit"
+          "s": "arbeit",
+          "beleg": "Weltfiguren und Wagen ziehen sichtbar, der Rest ist noch nicht einzeln nachgeprüft"
         },
         {
           "t": "Bildrate vorher und nachher gemessen",
           "s": "arbeit",
-          "beleg": "nur ohne Grafikkarte gemessen, beim Verschieben jetzt mindestens so flüssig wie vorher"
+          "beleg": "nur ohne Grafikkarte gemessen, dein Lenovo und dein Handy fehlen noch"
         },
         {
           "t": "Zusammenhängende gemalte Stadt statt Kacheln",
@@ -52,6 +53,16 @@
         {
           "t": "Menütexte mindestens 14 Pixel groß",
           "s": "offen"
+        },
+        {
+          "t": "Touch-Steuerung fürs Handy: erst antippen zum Ansehen, dann zum Ausführen",
+          "s": "fertig",
+          "beleg": "Pull Request 21, vom Handytester nachgespielt, veröffentlicht"
+        },
+        {
+          "t": "Knöpfe und Fenster aus Eisen, Messing und Stein",
+          "s": "fertig",
+          "beleg": "Pull Request 15, veröffentlicht"
         }
       ]
     },
@@ -106,13 +117,13 @@
         },
         {
           "t": "Konvois fahren sichtbar über die Karte",
-          "s": "arbeit",
-          "beleg": "gebaut, kommt nach dem neuen Kartenstil"
+          "s": "fertig",
+          "beleg": "Pull Request 22, veröffentlicht"
         },
         {
           "t": "Nachschub wirkt auf das Heer im Kampf",
-          "s": "arbeit",
-          "beleg": "Pull Request 16, in der Nachprüfung"
+          "s": "fertig",
+          "beleg": "Pull Request 16, vom Taktiktester nachgespielt, veröffentlicht"
         },
         {
           "t": "Lagebericht vor dem Angriff",
@@ -125,14 +136,19 @@
           "beleg": "Ruf bei der Hanse ändert Karawanenpreise, Pull Request 11, veröffentlicht"
         },
         {
-          "t": "Weltfiguren ziehen: Händler, Räuber auf Minen, Trupps aus Nebelwehr",
+          "t": "Weltfiguren ziehen sichtbar: Händler, Räuber auf Minen, Trupps aus Nebelwehr",
           "s": "fertig",
-          "beleg": "Pull Request 12, veröffentlicht"
+          "beleg": "Pull Requests 12 und 22, veröffentlicht"
         },
         {
           "t": "Geführter Einstieg und Szenen, die auf deine Entscheidungen reagieren",
           "s": "fertig",
           "beleg": "Pull Request 13, ein Neulingstester spielte 15 Tage, veröffentlicht"
+        },
+        {
+          "t": "Schwüre vor dem Feldzug, Wertung und Bestmarke am Ende",
+          "s": "fertig",
+          "beleg": "Pull Request 19, veröffentlicht"
         }
       ]
     },
@@ -158,7 +174,7 @@
         {
           "t": "Eine Prüfkette für alles, auch auf GitHub",
           "s": "fertig",
-          "beleg": "21 Schritte lokal, 7 Prüfungen auf GitHub"
+          "beleg": "22 Schritte lokal, 8 Prüfungen auf GitHub"
         },
         {
           "t": "Tagesroutine um 6:41 Uhr",
@@ -171,8 +187,8 @@
   "messwerte": [
     {
       "n": "Regelprüfungen bestanden",
-      "ist": 626,
-      "von": 626,
+      "ist": 659,
+      "von": 659,
       "ziel": "alle",
       "gut": true
     },
@@ -192,13 +208,18 @@
     },
     {
       "n": "Genutzte Größe des Spiels in Kilobyte",
-      "ist": 474,
+      "ist": 490,
       "von": 495,
       "ziel": "höchstens 495",
       "gut": true
     }
   ],
   "erkenntnisse": [
+    {
+      "d": "30.12.",
+      "t": "Der Platz wird knapp",
+      "x": "Das Spiel nutzt 490 von erlaubten 495 Kilobyte. Mehr als ein Drittel davon ist die 3D-Bühne des Titelbilds, dort sparen wir zuerst."
+    },
     {
       "d": "30.12.",
       "t": "Eine Summe kann in die Irre führen",
