@@ -589,7 +589,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   if (state.lord?.alive && (live || state.lord.stance !== "foe") && state.lord.x === hover.x && state.lord.y === hover.y) {
     return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army, outlook)}${rough} · ${march}`;
   }
-  if (supply) return `Wagen mit ${RES_LABEL[supply.resource]} · ${note || "unterwegs"} · ${march}`;
+  if (supply) return `${supply.owner === turn ? "Dein Wagen" : `Wagen von ${state.players[supply.owner].name}`} mit ${RES_LABEL[supply.resource]} nach ${state.towns.find((t) => t.id === supply.townId)?.name} · ${note || "unterwegs"} · ${march}`;
   return `${terrain} ${hover.x},${hover.y} · ${march}`;
 }
 
@@ -717,8 +717,7 @@ export function Kronmark() {
       if (!show) return commit(action);
       const timers = show.steps.filter((s) => s.move.effect).map((s) => window.setTimeout(() => {
         const e = s.move.effect!;
-        const near = s.move.path[0];
-        if (npcThreat(s.move)) setFocus3dTarget((prev) => ({ x: near.x, y: near.y, seq: (prev?.seq ?? 0) + 1, follow: false }));
+        if (npcThreat(s.move)) setFocus3dTarget((prev) => ({ x: e.x, y: e.y, seq: (prev?.seq ?? 0) + 1, follow: false }));
         setNpcNews({ stage: show.stage, text: e.textDe });
       }, s.at));
       timers.push(window.setTimeout(() => marchRef.current?.arrive(), show.total));
@@ -3396,8 +3395,7 @@ export function Kronmark() {
                       className={(smith ? "h-36 w-[7.5rem]" : "size-16") + " shrink-0 rounded-xs border border-gold/60 bg-ink/80 object-contain p-1 shadow-[0_0_16px_rgba(251,191,36,0.28)]"}
                     />
                     <div>
-                      <p className="text-xs uppercase tracking-[0.2em] text-gold">{smith ? "Wandernder Runenschmied" : "Wandernde Karawane"} · -{merch.discountPct}% Rabatt</p>
-                      <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · {discountDe(merch.discountPct)}</p>
+                      <p className="text-xs uppercase tracking-[0.2em] text-gold">{smith ? "Wandernder Runenschmied" : "Wandernde Karawane"} · {discountDe(merch.discountPct)}</p>
                       <h2 className="mt-1 font-display text-2xl text-parchment">{merch.name}</h2>
                       {smith && <p data-testid="smith-quote" className="mt-2 text-sm italic text-parchment">„{RUNE_SMITH.quotes[state.day % RUNE_SMITH.quotes.length]}“</p>}
                     </div>
