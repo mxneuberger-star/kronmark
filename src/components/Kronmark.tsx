@@ -172,6 +172,7 @@ import {
   toggleDebug,
   trade,
   tryMove,
+  victoryOrderPreview,
   turnQueue,
   spendAttributePoint,
   spendTalentPoint,
@@ -519,7 +520,8 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const live = inSight(state, hover.x, hover.y);
   const monster = live && state.monsters.find((m) => m.x === hover.x && m.y === hover.y);
   if (monster) {
-    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army)} · ${march}`;
+    const calm = victoryOrderPreview(state, monster.x, monster.y, turn);
+    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army)}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
   }
   const chest = live && state.chests.find((c) => c.x === hover.x && c.y === hover.y);
   if (chest) {

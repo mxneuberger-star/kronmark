@@ -63,6 +63,8 @@ import {
   COOP_TRADE_MAX_GOLD_PER_DAY,
   REBEL_ORDER_THRESHOLD,
   REBEL_ORDER_RESET,
+  VICTORY_ORDER_CAMP,
+  VICTORY_ORDER_REBELS,
   REBEL_COOLDOWN_DAYS,
   type ChainId,
   type BuildingTier,
@@ -262,6 +264,8 @@ export interface CombatSummary {
   flankingBonus?: boolean;
   turnCount: number;
   quickCombat?: boolean;
+  /** Ordnung, die der Sieg über ein Lager in der nächsten eigenen Festung bewirkt hat. */
+  orderGain?: VictoryOrderPreview;
   /** Letzte ausgeführte Kampfaktion vor Kampfende (für vollständige Todesanimation vor Ergebnis-Overlay). */
   finalAction?: CombatAction;
 }
@@ -2878,6 +2882,32 @@ function nextBattleId(g: Game): string {
   return `b-${g.seed}-${g.day}-${seq}`;
 }
 
+export interface VictoryOrderPreview {
+  townId: number;
+  townName: string;
+  gain: number;
+  orderAfter: number;
+}
+
+/**
+ * Welche eigene Festung ein Sieg über das Lager auf (x, y) beruhigt und um wie viel.
+ * Aufständische wirken auf ihre Herkunftsfestung, andere Lager auf die nächste eigene Festung im Umkreis.
+ * finishCombat wendet genau diesen Wert an.
+ */
+export function victoryOrderPreview(g: Game, x: number, y: number, player: 0 | 1 = g.turn): VictoryOrderPreview | null {
+  const camp = g.monsters.find((m) => m.x === x && m.y === y);
+  if (!camp) return null;
+  const own = g.towns.filter((t) => t.owner === player && !t.lordHold);
+  const origin = camp.rebelTownId != null ? own.find((t) => t.id === camp.rebelTownId) : undefined;
+  const town = origin ?? own
+    .filter((t) => manhattan(t, camp) <= FORTRESS_BATTLEFIELD_RADIUS)
+    .sort((a, b) => manhattan(a, camp) - manhattan(b, camp) || a.id - b.id)[0];
+  if (!town) return null;
+  const order = getTownEconomy(g, town.id).order;
+  const orderAfter = Math.min(100, order + (origin ? VICTORY_ORDER_REBELS : VICTORY_ORDER_CAMP));
+  return orderAfter > order ? { townId: town.id, townName: town.name, gain: orderAfter - order, orderAfter } : null;
+}
+
 function finishCombat(g: Game, result: "win" | "lose" | "flee") {
   const c = g.combat;
   if (!c) return;
@@ -2953,6 +2983,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     let lootGold = 0;
     let lootArtifactName: string | undefined;
     let lootArtifactLeft = false;
+    let orderGain: VictoryOrderPreview | null = null;
     const addLootGold = (amt: number, msg: string) => { myP.resources.gold += amt; lootGold += amt; pushLog(g, msg); };
     const claimTown = (clearGarrison: boolean, verb: string) => {
       const town = townAt(g, c.destX, c.destY);
@@ -2965,9 +2996,16 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       pushLog(g, `${town.name} ${verb}.`);
     };
     if (c.kind === "monster" && c.monsterIndex != null) {
-      const name = g.monsters[c.monsterIndex]?.name ?? "Gegner";
+      const camp = g.monsters[c.monsterIndex];
+      const name = camp?.name ?? "Gegner";
+      orderGain = camp ? victoryOrderPreview(g, camp.x, camp.y, me) : null;
       g.monsters.splice(c.monsterIndex, 1);
       pushLog(g, `${name} ist geschlagen.`);
+      const calmed = orderGain && g.towns.find((t) => t.id === orderGain!.townId);
+      if (orderGain && calmed) {
+        ensureTownEconomy(calmed).order = orderGain.orderAfter;
+        pushLog(g, `${orderGain.townName} atmet auf: Ordnung +${orderGain.gain}.`);
+      }
       const art = grantTrophy(g, name, c.destX, c.destY);
       if (art) {
         lootArtifactName = ARTS[art].name;
@@ -3022,6 +3060,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       },
       ...(summaryGateBreached !== undefined ? { gateBreached: summaryGateBreached } : {}),
       flankingBonus: summaryFlanking,
+      ...(orderGain ? { orderGain } : {}),
       turnCount: summaryTurnCount,
       ...(c.lastAction ? { finalAction: { ...c.lastAction } } : {}),
     };
