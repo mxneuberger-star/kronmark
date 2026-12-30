@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ARTS,
   BUILDINGS,
@@ -34,10 +34,7 @@ import {
   type Player,
   type Town,
 } from "@/game/engine";
-const SH_ASSET_BASE = (((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ?? "/").replace(/\/?$/, "/");
-function shAsset(rel: string): string {
-  return SH_ASSET_BASE + rel.replace(/^\/+/, "");
-}
+import { TownScene } from "@/components/TownScene";
 
 function costDe(cost: Partial<Record<ResKey, number>>): string {
   return RES_KEYS.filter((k) => (cost[k] ?? 0) > 0).map((k) => `${cost[k]} ${RES_LABEL[k]}`).join(", ");
@@ -54,20 +51,6 @@ function computeBuildingVisualTier(town: Town, id: BuildingId): 0 | 1 | 2 | 3 {
   if (!town.buildings.includes(id)) return 0;
   return computeStrongholdTier(town);
 }
-
-const CITADEL_HOTSPOTS: ReadonlyArray<{ id: BuildingId; left: string; top: string }> = [
-  { id: "citadel", left: "34%", top: "24%" },
-  { id: "hall", left: "48%", top: "30%" },
-  { id: "watch", left: "18%", top: "34%" },
-  { id: "spire", left: "61%", top: "25%" },
-  { id: "barracks", left: "22%", top: "54%" },
-  { id: "range", left: "36%", top: "56%" },
-  { id: "stable", left: "50%", top: "55%" },
-  { id: "foundry", left: "63%", top: "52%" },
-  { id: "sawmill", left: "11%", top: "64%" },
-  { id: "market", left: "42%", top: "72%" },
-  { id: "silo", left: "57%", top: "70%" },
-];
 
 export type StrongholdAction =
   | { type: "leave" }
@@ -185,6 +168,13 @@ export default function Stronghold3D({
     !town.builtToday &&
     canPay(player.resources, activeBuilding.cost);
 
+  const buildableNow = useCallback(
+    (id: BuildingId) => {
+      const b = BUILDINGS.find((x) => x.id === id);
+      return !!b && !town.buildings.includes(id) && !town.builtToday && b.requires.every((r) => town.buildings.includes(r)) && canPay(player.resources, b.cost);
+    },
+    [town.buildings, town.builtToday, player.resources],
+  );
   const garrisonCount = (town.garrison ?? []).reduce((a, s) => a + s.count, 0);
 
   return (
@@ -192,79 +182,20 @@ export default function Stronghold3D({
       className="fixed inset-0 z-30 overflow-hidden bg-[#090e18] select-none"
       data-testid="stronghold-3d-root"
     >
-      <img
-        src={shAsset("game/town-bg.jpg")}
-        alt={town.name}
-        className="pointer-events-none absolute inset-0 size-full object-cover object-center"
+      <TownScene
+        town={town}
+        selectedId={selectedId}
+        hoveredId={hoveredId}
+        buildable={buildableNow}
+        lite={gfxQuality === "perf"}
+        still={reducedMotion}
+        onHover={setHoveredId}
+        onSelect={(id) => {
+          setSelectedId(id);
+          setTab("build");
+          setDockOpen(true);
+        }}
       />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08060a]/80 via-transparent to-[#08060a]/55" />
-
-      {/* Interactive 2.5D HoMM Citadel Building Hotspots */}
-      <div className="absolute inset-0 z-10 pr-0 lg:pr-[390px]">
-        {CITADEL_HOTSPOTS.map((spot) => {
-          const b = BUILDINGS.find((x) => x.id === spot.id);
-          if (!b) return null;
-          const owned = town.buildings.includes(b.id);
-          const isSel = selectedId === b.id;
-          const prereqOk = !b.requires || b.requires.every((req) => town.buildings.includes(req));
-          const buildableNow = !owned && !town.builtToday && prereqOk && canPay(player.resources, b.cost);
-          return (
-            <button
-              key={b.id}
-              type="button"
-              style={{ left: spot.left, top: spot.top }}
-              onMouseEnter={() => setHoveredId(b.id)}
-              onMouseLeave={() => setHoveredId(null)}
-              onClick={() => {
-                setSelectedId(b.id);
-                setTab("build");
-                setDockOpen(true);
-              }}
-              className={`group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 transition-transform duration-150 hover:scale-105 ${
-                isSel ? "scale-105" : ""
-              }`}
-            >
-              <div
-                className={`relative ${owned ? "" : "overflow-hidden"} rounded-[2px] border p-0.5 shadow-[0_8px_24px_rgba(0,0,0,0.9)] ${
-                  owned
-                    ? isSel
-                      ? "border-amber-300 bg-[#1a130b]/95 ring-1 ring-amber-400/70"
-                      : "border-amber-500/80 bg-[#140f12]/90 group-hover:border-amber-300"
-                    : buildableNow
-                      ? "border-amber-400/65 bg-[#151116]/92 opacity-95 group-hover:opacity-100 group-hover:border-amber-300"
-                      : "border-amber-200/30 bg-[#120e14]/88 opacity-90 group-hover:opacity-100 group-hover:border-amber-300/80"
-                }`}
-              >
-                <img
-                  src={shAsset(`game/buildings/${b.id}.webp`)}
-                  alt={b.name}
-                  className={`h-14 w-20 object-cover ${owned ? "" : "grayscale brightness-90 contrast-110"}`}
-                />
-                {owned && (
-                  <span className={`km-sh-live pointer-events-none absolute inset-0 ${reducedMotion ? "km-sh-still" : ""}`} aria-hidden="true" data-built="1">
-                    <span className="km-sh-glow" />
-                    <span className={`km-sh-banner ${town.owner === 1 ? "km-sh-banner-blue" : ""}`} />
-                    <span className="km-sh-smoke" />
-                    <span className="km-sh-smoke km-sh-smoke-b" />
-                  </span>
-                )}
-              </div>
-              <span
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2.5 py-0.5 text-[12px] font-semibold tracking-wide shadow-[0_3px_12px_rgba(0,0,0,0.92)] ${
-                  owned
-                    ? "border-amber-400/80 bg-[#1a120b]/95 text-amber-100"
-                    : buildableNow
-                      ? "border-amber-400/60 bg-[#171216]/95 text-[#f7e9cb]"
-                      : "border-amber-200/35 bg-[#141016]/95 text-[#e6dac3]"
-                }`}
-              >
-                {buildableNow && <span className="inline-block size-1.5 rounded-full bg-amber-400" />}
-                {b.name}
-              </span>
-            </button>
-          );
-        })}
-      </div>
 
       <div
         className="pointer-events-none fixed inset-0"
