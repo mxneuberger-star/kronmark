@@ -70,9 +70,9 @@ Alle 7 Legacy-Einheiten-Sprites vollständig durch moderne Sci-Fi-Grimdark-HD-Sp
 
 ### 3D-Assets, PBR-Texturen & Rigged GLB-Modelle (Kampfarena)
 - **Poly Haven** (`aerial_grass_rock` PBR Diffuse/Normal/Roughness, `boulder_01` Photogrammetry Rock PBR, `Barrel_01` 3D GLTF Prop, `blaubeuren_night` Night-Sky Environment) — Lizenz: **CC0 1.0** (https://polyhaven.com/)
-- **Three.js Examples — Soldier.glb** (mrdoob/three.js, Mixamo-Rig) — Lizenz: **MIT** (https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Soldier.glb)
+- **Three.js Examples — Soldier.glb** (mrdoob/three.js, Mixamo-Rig) — Lizenz: **MIT** (https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Soldier.glb), optimiert mit `gltf-transform` (resample, quantize, WebP)
 - **Three.js Examples — RobotExpressive.glb** (Tomás Laulhé / Don McCurdy) — Lizenz: **CC0 1.0** (https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/RobotExpressive/)
-- **KhronosGroup glTF Sample Assets — Fox.glb** (Low-Poly Rigged Canine, Tom / PixelMannen, angepasst als Schattenwolf) — Lizenz: **CC-BY 4.0** (https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox)
+- **KhronosGroup glTF Sample Assets — Fox.glb** (Low-Poly Rigged Canine, Tom / PixelMannen, angepasst als Schattenwolf) — Lizenz: **CC-BY 4.0** (https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox), optimiert mit `gltf-transform` (resample, quantize, WebP)
 
 ### Stage 2 CC0 Environment Pack (PBR Textures, Twilight IBL & Sculpted GLBs)
 - **Poly Haven — `leafy_grass`** (`public/game/pbr/forest_grass/{albedo,normal,roughness}.webp`, 512×512 WebP) — Lizenz: **CC0 1.0** (https://polyhaven.com/a/leafy_grass)
