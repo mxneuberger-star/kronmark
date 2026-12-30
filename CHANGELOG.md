@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Knöpfe und Fenster aus Eisen, Messing und Stein
+- **Bedienung:** Karte, Menü, alle Fenster, Stadt und Kampf nutzen eine Bauart: gebürstetes Eisen mit Messingkante, roter Lack für das Wichtigste, blauer Lack für Zauber, Stein für Fenster. Die Kartenleiste trägt gegossene Messingzeichen. Alle Flächen rechnet `scripts/ui-metall.py`, fremde Bilder sind nicht dabei.
 ## 2026-12-30 — Ruf bei der Hanse verändert den Handel
 - **Verknüpfung:** Das Fenster „Diplomatie-Gedächtnis“ versprach „Handel +10 %“, ohne dass sich irgendwo ein Preis änderte. Jetzt wirkt der Ruf bei der Hanse auf die Ausrüstung der Karawanen: gewogen 10 % günstiger, misstrauisch 10 % und feindselig 20 % teurer. Jeder Handel hebt den Ruf um 4, Tauschpakete kosten weiter dasselbe. Hohe Steuern schaden dem Ruf höchstens einmal am Tag.
 - **Fehler:** Ein zweites, frisch gekauftes Stück ließ sich zum Wert des ausgebauten verkaufen und brachte so Gold aus dem Nichts. Die Knöpfe der Schmiede nennen jetzt genau die Beträge, die abgezogen und gutgeschrieben werden.

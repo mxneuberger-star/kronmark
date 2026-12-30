@@ -36,6 +36,7 @@
 | Pfad / Asset | Typ | Quelle | Lizenz | Autor | Datum | Status |
 |---|---|---|---|---|---|---|
 | `public/game/fx/*.webp` (15 Bestands-Sheets + `fx-manifest.json`) | FX-Spritesheets | Projekt Kronmark / CC0-Pipeline | CC0 1.0 | Projekt Kronmark | 2026-12-19 | aktiv |
+| `public/game/ui/*.webp` | Flächen für Knöpfe und Fenster, Messingzeichen der Kartenleiste (13 Dateien, zusammen rund 75 KB) | Eigenproduktion, gerechnet mit `scripts/ui-metall.py` | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-30 | aktiv |
 | `public/game/*.png`, `*.jpg` (Bestands-Sprites, Hintergründe & Icons) | Sprites / BG / Icons | Projekt Kronmark (Voll-Audit gem. Befehl C Punkt 6 offen) | Projekt Kronmark | Projekt Kronmark | 2026-12-19 | Audit offen |
 
 ### Welle 4A — Moderne Sci-Fi-Grimdark HD-Einheiten-Sprites (2026-12-20)
