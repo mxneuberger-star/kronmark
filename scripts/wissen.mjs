@@ -23,7 +23,7 @@ const findings = () => read("team/befunde.md").split("\n").filter((l) => /^\| P-
 if (mode === "lage") {
   const open = read("STATE.md").match(/## Offen\n([\s\S]*?)(?=\n---|\n## |$)/)?.[1].trim() ?? "nichts gefunden";
   console.log(`# Offen (STATE.md)\n${open}\n`);
-  console.log(`# Offene Befunde (team/befunde.md)\n${findings().filter((l) => !/\| (?:zu|abgelehnt) \|\s*$/.test(l)).join("\n") || "keine"}\n`);
+  console.log(`# Offene Befunde (team/befunde.md)\n${findings().filter((l) => !/\| (?:zu|abgelehnt)\b[^|]*\|\s*$/.test(l)).join("\n") || "keine"}\n`);
   console.log("# Letzte Funksprüche (team/funk/)");
   for (const m of funk().slice(-10)) console.log(cut(JSON.stringify(m)));
 } else if (mode === "suche" && words.length) {
