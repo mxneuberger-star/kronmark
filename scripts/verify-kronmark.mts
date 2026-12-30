@@ -3380,7 +3380,7 @@ function totalHp(u: Combatant) {
   // Tie-Break-Test: Pfad von (1,2) nach (2,1) kann über (1,1) [idx 10] oder (2,2) [idx 20] -> muss kleineren Index (10) wählen!
   const tiePath = getCombatPath(gGrid, 2, 1, 0);
   check(
-    "Pass 14 9×5-Grid: 4er-BFS-Reichweite, kleinster Zellen-Index Tie-Break & Bewegung + MP-Verbrauch",
+    "Pass 14 9×5-Hexfeld: 6er-BFS-Reichweite, kleinster Zellen-Index Tie-Break & Bewegung + MP-Verbrauch",
     reach0.length > 0 &&
       pathTo32 !== null &&
       pathTo32.length === 2 &&
@@ -3401,7 +3401,7 @@ function totalHp(u: Combatant) {
     { side: 1, unitId: "ogre", count: 4, topHp: 40, acted: false, retaliated: false, waited: false, haste: 0, guard: false, x: 5, y: 2, mp: 3, maxMp: 3 },
   ];
   gPar.combat!.order = [0, 1, 2];
-  // Feuer auf (4,2) -> pickApproachCell muss feuerfreies Nachbarfeld (5,1) [idx 14] statt Feuerfeld (4,2) wählen!
+  // Feuer auf (4,2) -> pickApproachCell muss feuerfreies Nachbarfeld (4,1) [idx 13] statt Feuerfeld (4,2) wählen!
   gPar.combat!.grid![2 * 9 + 4].surface = "fire";
   gPar.combat!.grid![2 * 9 + 4].ttl = 2;
   const apPick = pickApproachCell(gPar.combat!, gPar.combat!.units[0], gPar.combat!.units[2]);
@@ -3411,13 +3411,13 @@ function totalHp(u: Combatant) {
   check(
     "Pass 14 9×5-Grid: preview() === strike() Parität mit gemeinsamem Anmarsch (meidet Feuer) & Grid-Flanke",
     apPick !== null &&
-      apPick.x === 5 &&
+      apPick.x === 4 &&
       apPick.y === 1 &&
       prevPar !== null &&
       prevPar.hit === actPar.dmg &&
       (prevPar.back ?? 0) === actPar.backDmg &&
       actPar.flanking === true &&
-      gAfterPar.combat!.units[0].x === 5 &&
+      gAfterPar.combat!.units[0].x === 4 &&
       gAfterPar.combat!.units[0].y === 1,
     "ap=(" + apPick?.x + "," + apPick?.y + "), prev=" + prevPar?.hit + ", dmg=" + actPar.dmg + ", flank=" + actPar.flanking
   );
@@ -8517,7 +8517,7 @@ function totalHp(u: Combatant) {
   const pickFireKb = pickApproachCell(gKbFire.combat!, gKbFire.combat!.units[0], gKbFire.combat!.units[1]);
   const scFireKb = pickFireKb ? scoreApproachCell(gKbFire.combat!, gKbFire.combat!.units[0], gKbFire.combat!.units[1], pickFireKb) : null;
 
-  // Guarded Ziel ist immun gegen Rückstoß -> direkter kürzerer Weg (3,0) statt Umweg (4,1)
+  // Guarded Ziel ist immun gegen Rückstoß -> direkter kürzerer Weg (3,0) statt Umweg (3,1)
   gKbWall.combat!.units[1].guard = true;
   const pickWallGuarded = pickApproachCell(gKbWall.combat!, gKbWall.combat!.units[0], gKbWall.combat!.units[1]);
   const scWallGuarded = pickWallGuarded
@@ -8525,17 +8525,17 @@ function totalHp(u: Combatant) {
     : null;
 
   check(
-    "Taktischer Anmarsch: Rückstoß-Winkel wählt Wand (4,1), Einheit (4,1), Prop (4,1) & Feuer (4,1); guard=immun",
-    pickWall?.x === 4 &&
+    "Taktischer Anmarsch: Rückstoß-Winkel wählt Wand (3,1), Einheit (3,1), Prop (3,1) & Feuer (3,1); guard=immun",
+    pickWall?.x === 3 &&
       pickWall?.y === 1 &&
       scWall?.knockbackKind === "wall" &&
-      pickUnit?.x === 4 &&
+      pickUnit?.x === 3 &&
       pickUnit?.y === 1 &&
       scUnit?.knockbackKind === "unit" &&
-      pickProp?.x === 4 &&
+      pickProp?.x === 3 &&
       pickProp?.y === 1 &&
       scProp?.knockbackKind === "prop" &&
-      pickFireKb?.x === 4 &&
+      pickFireKb?.x === 3 &&
       pickFireKb?.y === 1 &&
       scFireKb?.knockbackKind === "fire" &&
       pickWallGuarded?.x === 3 &&
@@ -8551,20 +8551,20 @@ function totalHp(u: Combatant) {
       { side: 0, unitId: "pike", count: 8, topHp: 12, x: 5, y: 0, mp: 3 },
       { side: 1, unitId: "ogre", count: 5, topHp: 40, x: 4, y: 0, mp: 3 },
     ],
-    surfaces: [{ x: 4, y: 1, surface: "fire" }],
+    surfaces: [{ x: 3, y: 1, surface: "fire" }, { x: 4, y: 1, surface: "fire" }],
   });
   const pickSafeOverFire = pickApproachCell(gFireGuard.combat!, gFireGuard.combat!.units[0], gFireGuard.combat!.units[2]);
   // Wenn ALLE Nachbarfelder brennen, wird dennoch deterministisch das beste Feuerfeld gewählt
   gFireGuard.combat!.grid![0 * 9 + 3].surface = "fire";
   const pickAllFire = pickApproachCell(gFireGuard.combat!, gFireGuard.combat!.units[0], gFireGuard.combat!.units[2]);
   check(
-    "Taktischer Anmarsch: Sicheres Nachbarfeld (3,0) schlägt Feuerfeld (4,1) trotz Wand-Rückstoß; All-Fire-Fallback ok",
+    "Taktischer Anmarsch: Sicheres Nachbarfeld (3,0) schlägt Feuerfelder (3,1) und (4,1) trotz Wand-Rückstoß; All-Fire-Fallback ok",
     pickSafeOverFire !== null &&
       pickSafeOverFire.x === 3 &&
       pickSafeOverFire.y === 0 &&
       pickSafeOverFire.hazard === false &&
       pickAllFire !== null &&
-      pickAllFire.x === 4 &&
+      pickAllFire.x === 3 &&
       pickAllFire.y === 1 &&
       pickAllFire.hazard === true,
     JSON.stringify({ pickSafeOverFire, pickAllFire })
@@ -9211,20 +9211,20 @@ function totalHp(u: Combatant) {
 
   // 309. Gefahren- & Deckungswertung: meidet Feuer/Öl/Fass, bevorzugt Dampf-Deckung bei gleicher Distanz
   const gTac = mkBlockedAdv({ x: 4, y: 2, mp: 1 }, "kronmark", (g) => {
-    // (3,2) und (4,1) haben beide Distanz 5 zu (0,0):
-    // (3,2) ist Öl + neben Fass auf (3,3), (4,1) hat Dampf-Deckung!
+    // (3,2) und (3,1) haben beide Distanz 4 zu (0,0):
+    // (3,2) ist Öl + neben Fass auf (3,3), (3,1) hat Dampf-Deckung!
     g.combat!.grid![2 * 9 + 3].surface = "oil";
     g.combat!.grid![3 * 9 + 3].propId = "barrel-1";
     g.combat!.props!.push({ id: "barrel-1", kind: "oil_barrel", x: 3, y: 3, hp: 1, maxHp: 1, intact: true });
-    g.combat!.grid![1 * 9 + 4].surface = "steam";
+    g.combat!.grid![1 * 9 + 3].surface = "steam";
   });
   const advTac = aiChooseAdvance(gTac);
   check(
-    "KI-Advance Taktik: bevorzugt Dampf-Deckung (4,1) über Öl+Fass (3,2) bei gleicher Zieldistanz",
+    "KI-Advance Taktik: bevorzugt Dampf-Deckung (3,1) über Öl+Fass (3,2) bei gleicher Zieldistanz",
     advTac !== null &&
-      advTac.to.x === 4 &&
+      advTac.to.x === 3 &&
       advTac.to.y === 1 &&
-      advTac.distAfter === 5 &&
+      advTac.distAfter === 4 &&
       advTac.reasons.includes("Distanz verkürzen") &&
       advTac.reasons.includes("Dampf-Deckung"),
     JSON.stringify(advTac)
@@ -9233,15 +9233,11 @@ function totalHp(u: Combatant) {
   // 310. Schwierigkeits-Hysterese: relaxed ignoriert kleinen Seitwärtsschritt für Dampf (+15 < 18), kronmark/iron nutzen ihn
   const gHystBase = (diff: "relaxed" | "kronmark" | "iron") =>
     mkBlockedAdv({ x: 2, y: 0, mp: 1 }, diff, (g) => {
-      // Ziel (0,0) blockiert an (1,0) & (0,1). Von (2,0) (Dist 2) sind (3,0) und (2,1) Dist 3 (schlechter),
-      // aber setzen wir att auf (2,1) (Dist 3) und blockieren (1,1) & (2,0): nur (3,1) Dist 4? Nein, einfacher:
-      // Ziel (0,0), att (2,2) (Dist 4), (1,2) & (2,1) blockiert durch Barrikaden -> nur (2,3) & (3,2) erreichbar? Dist 5.
-      // Noch sauberer: Ziel auf (0,2), Barrikaden auf (0,1),(1,2),(0,3). att auf (2,1) (Dist 3):
-      // (2,2) ist Dist 2 (+24), aber blockiert; (3,1) Dist 4; (1,1) Dist 2 blockiert.
-      // Beste Konstellation für gleiche Distanz (0 Distanz-Delta): att auf (2,1), Ziel auf (0,0) -> (1,2) ist Dist 3 (gleich wie (2,1))!
+      // Ziel (0,0), Angreifer auf (2,1) mit Distanz 3. Die näheren Nachbarn (1,1) und (2,0) sind versperrt,
+      // (2,2) liegt gleich weit weg: ein reiner Seitwärtsschritt, der nur Deckung bringt.
       g.combat!.units[0].x = 2;
       g.combat!.units[0].y = 1;
-      g.combat!.units[0].mp = 2;
+      g.combat!.units[0].mp = 1;
       // Blockiere alle näheren Felder (1,1) [Dist 2] und (2,0) [Dist 2] per Barrikade
       g.combat!.grid![1 * 9 + 1].propId = "bar-h1";
       g.combat!.grid![0 * 9 + 2].propId = "bar-h2";
@@ -9249,9 +9245,8 @@ function totalHp(u: Combatant) {
         { id: "bar-h1", kind: "barricade", x: 1, y: 1, hp: 30, maxHp: 30, intact: true },
         { id: "bar-h2", kind: "barricade", x: 2, y: 0, hp: 30, maxHp: 30, intact: true },
       );
-      // (1,2) hat Distanz 3 (gleich wie (2,1)) und Dampf (+16 - 2*1 = +14 Gain: >= 5 kronmark, < 18 relaxed)
-      g.combat!.grid![2 * 9 + 1].surface = "steam";
-      // Blockiere (3,1) und (2,2) nicht — sie haben Dist 4 (-24)
+      // (2,2) hat Distanz 3 (gleich wie (2,1)) und Dampf (+16 minus Wegkosten: >= 5 kronmark, < 18 relaxed)
+      g.combat!.grid![2 * 9 + 2].surface = "steam";
     });
   const advRel = aiChooseAdvance(gHystBase("relaxed"));
   const advKron = aiChooseAdvance(gHystBase("kronmark"));
@@ -9260,10 +9255,10 @@ function totalHp(u: Combatant) {
     "KI-Advance Hysterese: relaxed ignoriert reinen Deckungs-Seitwärtsschritt, kronmark/iron beziehen Dampf-Deckung",
     advRel === null &&
       advKron !== null &&
-      advKron.to.x === 1 &&
+      advKron.to.x === 2 &&
       advKron.to.y === 2 &&
       advIron !== null &&
-      advIron.to.x === 1 &&
+      advIron.to.x === 2 &&
       advIron.to.y === 2,
     JSON.stringify({ advRel, advKron, advIron })
   );
@@ -9271,7 +9266,7 @@ function totalHp(u: Combatant) {
   // 311. Tödlicher Feuerpfad-Guard & Stellung-Halten: keine Suizid-Bewegung, aiStrike hält Stellung + Schutzstellung
   const gHold = mkBlockedAdv({ x: 2, y: 1, mp: 1, count: 1, topHp: 1 }, "iron", (g) => {
     // Alle Nachbarfelder von (2,1) sind Feuer (tödlich für 1 LP)
-    for (const [fx, fy] of [[1, 1], [3, 1], [2, 0], [2, 2]]) {
+    for (const [fx, fy] of [[1, 1], [3, 1], [2, 0], [3, 0], [2, 2], [3, 2]]) {
       g.combat!.grid![fy * 9 + fx].surface = "fire";
     }
   });
@@ -9493,7 +9488,7 @@ function totalHp(u: Combatant) {
       { id: "b1", kind: "barricade", x: 1, y: 0, hp: 30, maxHp: 30, intact: true },
       { id: "b2", kind: "barricade", x: 0, y: 1, hp: 30, maxHp: 30, intact: true },
     ];
-    for (const [fx, fy] of [[1, 1], [3, 1], [2, 0], [2, 2]]) {
+    for (const [fx, fy] of [[1, 1], [3, 1], [2, 0], [3, 0], [2, 2], [3, 2]]) {
       g.combat!.grid![fy * 9 + fx].surface = "fire";
     }
   });
@@ -13416,7 +13411,6 @@ function makeCombatFixture(
 // ── Phase 2 M3C: Rasterfreies organisches Karten-/Kampfbild + Option "Raster anzeigen" ──
 {
   const drawSrc = readFileSync(join(process.cwd(), "src/game/draw.ts"), "utf8");
-  const battleSrc = readFileSync(join(process.cwd(), "src/game/combat25d.ts"), "utf8");
   const uiSrc = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
   const draw = await import("../src/game/draw.ts");
   const defaultOff = draw.getShowGrid() === false;
@@ -13427,7 +13421,21 @@ function makeCombatFixture(
     (drawSrc.match(/if \(showGrid\) \{/g) ?? []).length >= 3 &&
     drawSrc.includes("groundClip(ctx, px, py, tw(), th())") &&
     drawSrc.includes("ctx.ellipse(hcx, hcy, tw() * 0.3, th() * 0.3");
-  const battleGated = battleSrc.includes("const gridOn = getShowGrid();") && battleSrc.includes("ctx.ellipse(mx, my, erx * 1.25, ery * 1.25");
+  // Gezeichnete Umrisse zählen: ohne Raster nur erreichbare Felder, mit Raster alle 45.
+  const { CombatArena25D } = await import("../src/game/combat25d.ts");
+  const outlines = (reachable: Map<string, number>) => {
+    let n = 0;
+    const ctx = { beginPath() {}, lineTo() {}, closePath() {}, fill() {}, stroke() { n++; } };
+    const arena = Object.assign(Object.create(CombatArena25D.prototype), { width: 1366, height: 640, hoverCell: null, reachable });
+    arena.renderGrid(ctx, 0);
+    return n;
+  };
+  const three = new Map([["1,1", 1], ["2,1", 1], ["2,2", 1]]);
+  const offLines = [outlines(new Map()), outlines(three)];
+  draw.setShowGrid(true);
+  const onLines = outlines(new Map());
+  draw.setShowGrid(false);
+  const battleGated = offLines[0] === 0 && offLines[1] === 3 && onLines === 45;
   const optionWired =
     uiSrc.includes('data-testid="opt-show-grid"') &&
     uiSrc.includes("Raster anzeigen") &&
