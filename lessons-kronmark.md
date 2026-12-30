@@ -80,6 +80,7 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **F-21 · [UX] ·** Neues Fenster lässt Tasten auf die Karte durch → Fensterliste wurde von Hand gepflegt, Händler und Kampfauswertung fehlten → jedes Fenster trägt `role="dialog"` und `aria-modal="true"`, die Eingabeprüfung erkennt es dann selbst · Status: durch Test abgesichert (B2) · 2026-12-30
 - **F-22 · [QA] ·** Harmlose Umbenennung einer Variable machte GB71 rot → Test sucht Text im Quellcode statt Verhalten zu prüfen → Bedienung künftig im Browser testen, Quelltext-Suche nur für reine Verdrahtung · Status: aktiv · 2026-12-30
 - **F-23 · [QA] ·** Prüfung auf abgeschnittene Texte meldete fälschlich „alles gut“ → 1 px Toleranz verdeckte genau den Fehler → jede neue Prüfung erst gegen einen absichtlich eingebauten Fehler laufen lassen · Status: aktiv · 2026-12-30
+- **F-24 · [UX] ·** Umschalt+Pfeil und Umschalt zuerst losgelassen: Held marschierte ungewollt → Tastenwiederholung ohne Umschalt zählte als neuer Befehl → Taste gehört bis zum neuen Druck der Aktion, mit der sie begann; Tests für Tastenkombinationen immer auch in umgekehrter Loslass-Reihenfolge · Status: behoben · 2026-12-30
 
 ## 3. Was wir künftig strikt vermeiden
 - **[DEPLOY]** Nie von einem `main` arbeiten, der nicht mit `origin/main` und dem Live-Stand abgeglichen ist (F-01, L-07).

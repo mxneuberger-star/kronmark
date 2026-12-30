@@ -1408,6 +1408,8 @@ export function Kronmark() {
   };
 
   useEffect(() => {
+    // Pfeiltaste, die zuletzt mit Umschalt die Kamera schwenkte: Ihre Wiederholung darf nach dem Loslassen von Umschalt nicht marschieren.
+    let panArrow: string | null = null;
     const onKey = (e: KeyboardEvent) => {
       const stK = stateRef.current;
       // Paket B1/B2: Eine Taste gehört dem Textfeld, dem offenen Fenster oder der Karte, nie mehreren zugleich.
@@ -1602,7 +1604,9 @@ export function Kronmark() {
       }
       const dir =
         e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : e.key === "ArrowDown" ? [0, 1] : null;
-      if (!dir || e.shiftKey || stateRef.current.mode !== "map") return;
+      if (dir && e.shiftKey) panArrow = e.key;
+      else if (dir && !e.repeat) panArrow = null;
+      if (!dir || e.shiftKey || e.key === panArrow || stateRef.current.mode !== "map") return;
       const h = stateRef.current.players[stateRef.current.turn].hero;
       dispatch({ type: "move", x: h.x + dir[0], y: h.y + dir[1] });
     };

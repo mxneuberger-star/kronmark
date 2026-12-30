@@ -1,12 +1,12 @@
 # STATE — Projekt Kronmark
-Verantwortlich: Claude-Team (Integrator) · Stand: 2026-12-30 · Basis `origin/main` `9e9abe3` · Zusammenarbeit: siehe `TEAM.md`
+Verantwortlich: Claude-Team (Integrator) · Stand: 2026-12-30 · Zusammenarbeit: siehe `TEAM.md`
 
 ## Aktueller Stand
-- **Fertig und live laut `gh-pages`-Commit `bb0d6c6`:** alles bis `9e9abe3` (Paket A, Speichern/Laden, Solo-Niederlage).
-- **Lokal auf `claude/paket-b`, nicht veröffentlicht:** Paket B1 bis B5 (Eingabe, Kamera, Schrift, Rekrutieren), Messlauf C0, repariertes `npm ci`.
-- **Prüfungen:** tsc 0 Fehler · verify 562/562 · Budgets 5/5 (Gzip 486.841 / 495.000 B = 98,4 %, Assets 98,2 %) · Browser: Bedienung 36/36, Schrift 22/22 Ansichten bei 1920×1080 und 1366×768.
-- **Unabhängig geprüft:** B1/B2 (Urteil CONCERNS, alle 4 Befunde behoben). B3 bis B5 und die Nachbesserungen noch nicht.
-- **Nicht geprüft:** Live-Seite mit diesem Stand, Bildrate auf dem Lenovo V15.
+- **Auf `main`:** Paket A, Speichern/Laden, Solo-Niederlage, Paket B1 bis B5 (Eingabe, Kamera, Schrift, Rekrutieren), Messlauf C0, repariertes `npm ci`. Freigabe von Max für die Veröffentlichung: 2026-12-30.
+- **Prüfungen:** tsc 0 Fehler · verify 562/562 · Budgets 5/5 (Gzip 490.289 / 495.000 B = 99,0 %, Assets 98,2 %) · Browser: Bedienung 40/40, Schrift 22/22 Ansichten bei 1920×1080 und 1366×768.
+- **Prüfung B3 bis B5 (Claude, anderer Chat):** ein Fehler gefunden und behoben. Umschalt+Pfeil, Umschalt zuerst losgelassen: Der Held marschierte 4 Felder weiter.
+- **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur.
+- **Rückweg:** letzter Live-Stand vor Paket B war `main` `9e9abe3` (`gh-pages` `bb0d6c6`).
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
 | Ziel | Ist beim vernünftigen Aufbau |
@@ -19,8 +19,10 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2026-12-30 · Basis `origin/m
 Gold, Kontakt und Rundenzahl hängen von der Spielweise des Mess-Bots ab.
 
 ## Offen
-1. Unabhängige Prüfung von B3 bis B5. Menütexte sind mindestens 12 px, das Ziel 14 px ist noch nicht erreicht.
-2. Paket C (Schlachtdauer gegen Calder zuerst)
+1. Gzip-Reserve schaffen (nur rund 4,7 KB frei), bevor neue Funktionen dazukommen.
+2. Paket C (Schlachtdauer gegen Calder zuerst).
+3. Menütexte sind mindestens 12 px, das Ziel 14 px ist noch nicht erreicht.
+4. Kampf: Zustandsschilder (Schild, Blutung, Brand) benachbarter Einheiten verdecken sich. Schmiede: Wirkung der Händlerware ist abgeschnitten.
 
 ---
 # Archiv (Stand bis 2026-12-28)

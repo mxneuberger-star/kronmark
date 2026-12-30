@@ -192,6 +192,16 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   const b3 = await read(p4);
   for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft"]) await p4.keyboard.press("Shift+" + k);
   check(`${tag} Umschalt+Pfeil schwenkt nur die Kamera`, (await read(p4)).pos === b3.pos);
+  // Umschalt vor dem Pfeil losgelassen: Die weiter gehaltene Taste (Wiederholung) darf den Helden nicht loslaufen lassen.
+  await p4.keyboard.down("Shift");
+  await p4.keyboard.down("ArrowRight");
+  await p4.keyboard.up("Shift");
+  for (let i = 0; i < 4; i++) await p4.keyboard.down("ArrowRight");
+  await p4.keyboard.up("ArrowRight");
+  check(`${tag} Umschalt vor dem Pfeil losgelassen: Held bleibt stehen`, (await read(p4)).pos === b3.pos, (await read(p4)).pos);
+  let marched = false;
+  for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await p4.keyboard.press(k); if ((await read(p4)).pos !== b3.pos) { marched = true; break; } }
+  check(`${tag} Neuer Pfeildruck nach dem Schwenk bewegt den Helden wieder`, marched);
   await p4.close();
 
   // B5: Rekrutieren neben der Stadt mit einem Klick, aus der Ferne mit sichtbarem Grund gesperrt.
