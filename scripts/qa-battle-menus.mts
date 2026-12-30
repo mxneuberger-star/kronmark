@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
-import { GNOSIS_CORE_IDS, SPELLS, type SpellId } from "../src/game/content";
+import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -199,6 +199,23 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await p.keyboard.press("e");
     await p.getByRole("button", { name: /Reliquiar-Schmiede/ }).click();
     await probe("Reliquiar", "core-" + GNOSIS_CORE_IDS[0], "Fehlt: ");
+    await p.close();
+  }
+
+  // 6. Heldenbogen: Vorschau-Karte und Beschreibungen vollständig sichtbar.
+  if (run("6")) {
+    const g = baseGame();
+    g.players[0].hero.bag = (Object.keys(ARTS) as ArtId[]).sort((a, b) => ARTS[b].blurb.length - ARTS[a].blurb.length).slice(0, 6);
+    const p = await open(g, "hud-hero-sheet-btn");
+    await p.keyboard.press("h");
+    await p.getByTestId("hero-tab-gear").click();
+    await p.getByTestId("bag-item-0").hover();
+    const cut = await p.getByTestId("hero-panel-gear").evaluate((el) => {
+      const right = el.getBoundingClientRect().right + 1;
+      return [...el.querySelectorAll<HTMLElement>("*")].filter((x) => x.getBoundingClientRect().right > right || (getComputedStyle(x).textOverflow === "ellipsis" && x.scrollWidth > x.clientWidth)).map((x) => x.innerText?.slice(0, 40));
+    });
+    check(`${tag} Heldenbogen: nichts abgeschnitten`, cut.length === 0, JSON.stringify(cut.slice(0, 4)));
+    await shot(p, "heldenbogen");
     await p.close();
   }
 

@@ -376,7 +376,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
         )}
 
         {tab === "gear" && (
-          <div data-testid="hero-panel-gear" className="mt-2.5 grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[330px_1fr_310px]">
+          <div data-testid="hero-panel-gear" className="mt-2.5 grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[330px_minmax(0,1fr)_310px]">
             <section className="flex flex-col justify-between rounded-sm border border-gold/25 bg-[#090c14] p-3">
               <div>
                 <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
@@ -496,7 +496,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                               <span className="rounded-xs bg-white/6 px-1.5 py-0.5 text-[12px] text-muted">{art.sourceTag}</span>
                             )}
                           </div>
-                          <p className="mt-0.5 truncate text-[12px] text-parchment/75">{art.blurb}</p>
+                          <p className="mt-0.5 text-[12px] text-parchment/75">{art.blurb}</p>
                         </div>
                         <span className="shrink-0 rounded-xs border border-gold/50 bg-gold/12 px-2 py-1 text-[12px] font-bold uppercase text-gold">
                           {hero.worn[art.slot] ? "Tauschen" : "Anlegen"}
