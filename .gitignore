@@ -14,3 +14,5 @@ screenshots
 .node_modules.lock
 AGENTS.md
 dist-pages/
+# Texttabelle, entsteht bei jedem Build neu. Eingecheckt erzeugte sie bei jedem Zusammenführen einen Konflikt in allen offenen Paketen.
+public/game/km-texts.bin

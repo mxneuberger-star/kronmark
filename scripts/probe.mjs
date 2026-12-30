@@ -34,8 +34,7 @@ export function mergeAll(cwd, heads) {
     const real = files.filter((f) => f !== TEXTS);
     if (files.length && !real.length) {
       // Die Texttabelle entsteht beim Build neu, ihr Konflikt ist keiner.
-      git("checkout", "--ours", "--", TEXTS);
-      git("add", TEXTS);
+      git("rm", "-q", "-f", "--", TEXTS);
       git("-c", "user.name=Probe", "-c", "user.email=probe@localhost", "commit", "--no-edit");
       return { name, conflicts: [] };
     }
@@ -72,14 +71,12 @@ function main() {
       if (conflicts.length) conflicted = true;
     }
     symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
-    // Erst bauen: Die Texttabelle eines gemeinsamen Stands ist immer neu.
     const run = (cmd, ...args) => spawnSync(cmd, args, { cwd: dir, stdio: "inherit" }).status ?? 1;
     const build = spawnSync("npm", ["run", "-s", "build"], { cwd: dir, encoding: "utf8" });
     if (build.status !== 0) {
       console.log(`ROT build\n${(build.stdout + build.stderr).slice(-2000)}`);
       return code;
     }
-    spawnSync("git", ["add", TEXTS], { cwd: dir });
     const green = run("node", "scripts/gate.mjs", ...(voll ? ["--voll"] : [])) === 0;
     if (green && !conflicted) code = 0;
     return code;
