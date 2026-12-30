@@ -1157,7 +1157,7 @@ export interface MerchantBundleDef {
 
 export const MERCHANT_BUNDLES: Record<MerchantBundleId, MerchantBundleDef> = {
   ore_cart: { id: "ore_cart", name: "Erz-Fuhre", blurb: "Ab 600 Gold, bei hohem Marktkurs mehr: +6 Erz & +4 Holz.", pay: { gold: 600 }, gain: { ore: 6, wood: 4 } },
-  crystal_chest: { id: "crystal_chest", name: "Kristall-Truhe", blurb: "Ab 750 Gold, bei hohem Marktkurs mehr: +3 Kristall & +2 Edelsteine.", pay: { gold: 750 }, gain: { crystal: 3, gems: 2 } },
+  crystal_chest: { id: "crystal_chest", name: "Kristall-Truhe", blurb: "Ab 850 Gold, bei hohem Marktkurs mehr: +3 Kristall & +2 Edelsteine.", pay: { gold: 750 }, gain: { crystal: 3, gems: 2 } },
   war_chest: { id: "war_chest", name: "Kriegskasse", blurb: "Tausche 6 Erz & 6 Holz gegen +480 Gold.", pay: { ore: 6, wood: 6 }, gain: { gold: 480 } },
 };
 

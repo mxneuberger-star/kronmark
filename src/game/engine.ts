@@ -9808,7 +9808,8 @@ export interface TradePreviewResult {
 const TRADE_NO_MARKET_NOTE = "Diese Stadt hat keinen Marktplatz.";
 const TRADE_NEED_GOLD_NOTE = "Der Markt will mehr Gold.";
 const tradeNeedResourceNote = (resource: MarketGood) => `Zu wenig ${RES_LABEL[resource]}.`;
-const tradeDailyLimitNote = (resource: MarketGood) => `${RES_LABEL[resource]}: Die Tagesmenge ist verkauft, morgen kauft der Markt wieder an.`;
+const tradeDailyLimitNote = (resource: MarketGood, left: number) =>
+  `${RES_LABEL[resource]}: heute noch ${left} von ${MARKET_DAILY_UNIT_CAP} Einheiten handelbar (Käufe im Regionalmarkt zählen mit), nötig sind ${MARKET[resource].sellQty}. Morgen wieder.`;
 
 /**
  * Preise des Marktplatzes. Gekauft wird zum Festpreis ohne Tageslimit. Verkauft wird zum Kurs des
@@ -9817,7 +9818,7 @@ const tradeDailyLimitNote = (resource: MarketGood) => `${RES_LABEL[resource]}: D
 export function townMarketRate(g: Game, townId: number, resource: MarketGood) {
   const rate = MARKET[resource];
   const q = getMarketQuotes(g, g.turn, townId)[resource];
-  return { ...rate, sellGold: Math.min(rate.sellGold, q.sellPrice * rate.sellQty), sellsLeft: Math.floor(q.dailyRemaining / rate.sellQty), regionalBuy: q.buyPrice };
+  return { ...rate, sellGold: Math.min(rate.sellGold, q.sellPrice * rate.sellQty), sellsLeft: Math.floor(q.dailyRemaining / rate.sellQty), regionalBuy: q.buyPrice, limitDe: q.dailyRemaining < rate.sellQty ? tradeDailyLimitNote(resource, q.dailyRemaining) : null };
 }
 
 export function trade(state: Game, resource: MarketGood, dir: TradeDirection): Game {
@@ -9845,7 +9846,7 @@ export function trade(state: Game, resource: MarketGood, dir: TradeDirection): G
       return g;
     }
     if (rate.sellsLeft < 1) {
-      g.note = tradeDailyLimitNote(resource);
+      g.note = rate.limitDe ?? "";
       return g;
     }
     const ms = ensureMarketState(g);
@@ -9900,7 +9901,7 @@ export function tradePreview(
     missingResources[resource] = rate.sellQty - res[resource];
   } else if (dir === "sell" && rate.sellsLeft < 1) {
     status = "daily_limit";
-    reasonDe = tradeDailyLimitNote(resource);
+    reasonDe = rate.limitDe;
   }
 
   if (status !== "ready") {
@@ -14743,12 +14744,16 @@ export function enchantGear(state: Game, artId: ArtId, runeId: GearRuneId): Game
 
 /**
  * Heutiger Preis eines Rohstoffpakets, für Fenster und Tausch. Pakete gegen Gold kosten mindestens
- * etwas mehr, als der Regionalmarkt heute für die Ware zahlt.
+ * etwas mehr, als der Regionalmarkt für die Ware zahlt: zum heutigen Kurs, mindestens zum üblichen.
+ * Sonst drückt der Spieler den Kurs mit eigenen Verkäufen, kauft billig nach und verkauft nach der Erholung.
  */
 export function merchantBundlePay(g: Game, bundleId: MerchantBundleId): Partial<Record<ResKey, number>> {
   const { pay, gain } = MERCHANT_BUNDLES[bundleId];
   if (!pay.gold) return pay;
-  const quotes = getMarketQuotes(g);
+  const ms = g.marketState;
+  const priceIndex = { ...ms?.priceIndex } as Record<MarketGood, number>;
+  for (const k of MARKET_GOODS) priceIndex[k] = Math.max(1, priceIndex[k] ?? 1);
+  const quotes = getMarketQuotes(ms ? { ...g, marketState: { ...ms, priceIndex } } : g);
   const worth = MARKET_GOODS.reduce((sum, k) => sum + (gain[k] ?? 0) * quotes[k].sellPrice, 0);
   return { ...pay, gold: Math.max(pay.gold, (Math.floor(worth / 10) + 1) * 10) };
 }
