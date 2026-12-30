@@ -204,6 +204,17 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   }
   const behindHero = await hover(p3, at(g3, hx - 1, hy - 1));
   check(`${tag} Freies Feld hinter dem Helden bleibt wählbar`, behindHero.includes(` ${hx - 1},${hy - 1} `), behindHero);
+  // Zoom-Tasten: − verkleinert, 0 stellt zurück; der Held bleibt dabei zentrierbar.
+  for (let i = 0; i < 4; i++) await p3.keyboard.press("-");
+  await p3.keyboard.press("Home");
+  await p3.waitForTimeout(1300);
+  const keyZoom = await hover(p3, at(g3, hx - 2, hy + 2, 0, 0.42, 1.42 * 0.92 ** 4));
+  check(`${tag} Taste − zoomt heraus`, keyZoom.includes(` ${hx - 2},${hy + 2} `), keyZoom);
+  await p3.keyboard.press("0");
+  await p3.keyboard.press("Home");
+  await p3.waitForTimeout(1300);
+  const keyReset = await hover(p3, at(g3, hx - 2, hy + 2, 0, 0.42));
+  check(`${tag} Taste 0 stellt den Zoom zurück`, keyReset.includes(` ${hx - 2},${hy + 2} `), keyReset);
   // Nebel: weit herauszoomen, dann den Helden zentrieren.
   let zoom = 1.42;
   await p3.mouse.move(viewport.width / 2, viewport.height / 2);

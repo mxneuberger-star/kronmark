@@ -1569,23 +1569,6 @@ export function Kronmark() {
           focus3dTile(own.x, own.y);
         }
       }
-      if (e.key === "+" || e.key === "=") {
-        const next = Math.min(1.75, Math.round((zoomRef.current + 0.1) * 100) / 100);
-        zoomRef.current = next;
-        setZoom(next);
-        
-      }
-      if (e.key === "-") {
-        const next = Math.max(0.35, Math.round((zoomRef.current - 0.1) * 100) / 100);
-        zoomRef.current = next;
-        setZoom(next);
-        
-      }
-      if (e.key === "0") {
-        zoomRef.current = 1;
-        setZoom(1);
-        
-      }
       if (e.key === "Home") {
         lookRef.current = false;
         const el = wrapRef.current;
@@ -2916,7 +2899,7 @@ export function Kronmark() {
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pos1 / T</span><span>Kamera auf Held bzw. eigene Stadt zentrieren</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">M / Enter</span><span>Seitenleiste umschalten / Tag beenden</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">+ / − / 0</span><span>Rein-, Rauszoomen oder 100 %-Ansicht</span></li>
-                    <li className="flex justify-between gap-2"><span className="text-parchment">Mausrad</span><span>Zoomen (35 % – 175 % für 256×256-Karten)</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Mausrad</span><span>Zoomen, auch mit + und −; 0 stellt zurück</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Ziehen / Minikarte</span><span>Weltkarte frei verschieben oder direkt springen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Seitenleiste ziehen</span><span>Breite der Seitenleiste stufenlos anpassen</span></li>
                   </ul>

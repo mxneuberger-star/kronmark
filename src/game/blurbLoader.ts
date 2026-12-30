@@ -52,7 +52,7 @@ export function __kmT(index: number): string {
 async function loadKmTexts(): Promise<void> {
   if (typeof window === "undefined" || typeof fetch !== "function") return;
   try {
-    const r = await fetch(BASE + "game/km-texts.bin");
+    const r = await fetch(BASE + "game/km-texts.bin", { cache: "no-cache" }); // nach einem Update nie alte Texte zum neuen Code
     if (!r.ok) return;
     let buf = await r.arrayBuffer();
     let bytes = new Uint8Array(buf);
