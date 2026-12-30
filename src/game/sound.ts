@@ -1034,6 +1034,50 @@ export function playSound(kind: SoundKind, settings: SoundSettings): void {
   }
 }
 
+// ── Früherer Klang: Hintergrundbrummen, wählbar in den Einstellungen ──
+let ambientNodes: { osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
+
+export function setAmbient(enabled: boolean, volume = 0.25, mode: "normal" | "bloodmoon" | "combat" = "normal") {
+  if (typeof window === "undefined") return;
+  if (!enabled) {
+    if (ambientNodes) {
+      try {
+        ambientNodes.osc1.stop();
+        ambientNodes.osc2.stop();
+        ambientNodes.gain.disconnect();
+      } catch { /* Knoten schon beendet oder Ton gesperrt */ }
+      ambientNodes = null;
+    }
+    return;
+  }
+  const audio = getAudioContext();
+  if (!audio) return;
+  if (ambientNodes) {
+    ambientNodes.gain.gain.setTargetAtTime(Math.max(0.01, Math.min(0.12, volume * 0.08)), audio.currentTime, 0.4);
+    return;
+  }
+  try {
+    const filter = audio.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = mode === "bloodmoon" ? 190 : mode === "combat" ? 260 : 210;
+    const gain = audio.createGain();
+    gain.gain.value = Math.max(0.01, Math.min(0.12, volume * 0.08));
+    const osc1 = audio.createOscillator();
+    osc1.type = "sawtooth";
+    osc1.frequency.value = mode === "bloodmoon" ? 55 : 65.4;
+    const osc2 = audio.createOscillator();
+    osc2.type = "triangle";
+    osc2.frequency.value = mode === "bloodmoon" ? 77.8 : 98.0;
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(getBus(audio, "amb"));
+    osc1.start();
+    osc2.start();
+    ambientNodes = { osc1, osc2, gain };
+  } catch { /* Knoten schon beendet oder Ton gesperrt */ }
+}
+
 // ── Musik: läuft erst nach der ersten Eingabe, schweigt im verdeckten Fenster und weicht der Erzählerstimme ──
 let music: { track: MusicTrack | null; volume: number } = { track: null, volume: 0 };
 let musicWired = false;
@@ -1175,7 +1219,7 @@ interface ActiveDrone {
 }
 let activeDrone: ActiveDrone | null = null;
 
-export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void {
+export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25, classicBeat = false): void {
   if (typeof window === "undefined") return;
   const audio = getAudioContext();
   if (!audio) return;
@@ -1295,6 +1339,101 @@ export function setBattleZone(zone: ArenaZoneInput | null, volume = 0.25): void 
       g.connect(droneGain);
       src.start(now);
       stoppers.push(() => src.stop());
+    }
+
+    // Früherer Klang: gleichbleibender Kampftakt, wählbar in den Einstellungen
+    if (classicBeat) {
+    const lofiChords = [
+      [146.83, 174.61, 220.0, 261.63, 329.63], // Dm9
+      [116.54, 174.61, 220.0, 293.66],         // Bbmaj7
+      [196.0, 233.08, 293.66, 349.23],         // Gm7
+      [110.0, 164.81, 207.65, 261.63],         // A7#5
+    ];
+    const lofiBus = audio.createBiquadFilter();
+    lofiBus.type = "lowpass";
+    lofiBus.frequency.value = 920;
+    lofiBus.Q.value = 0.7;
+    const lofiGain = audio.createGain();
+    lofiGain.gain.value = 0.55;
+    lofiBus.connect(lofiGain);
+    lofiGain.connect(droneGain);
+
+    let lofiStep = 0;
+    const stepMs = 405; // ~74 BPM eighth-note chill groove
+    const playLofiStep = () => {
+      if (audio.state !== "running") return;
+      const t = audio.currentTime + 0.02;
+      const bar = Math.floor(lofiStep / 8) % lofiChords.length;
+      const beat = lofiStep % 8;
+      // Warm Rhodes / Pad chord on beat 0
+      if (beat === 0) {
+        for (const freq of lofiChords[bar]) {
+          const o = audio.createOscillator();
+          const g = audio.createGain();
+          o.type = "triangle";
+          o.frequency.setValueAtTime(freq, t);
+          o.detune.setValueAtTime((Math.random() - 0.5) * 9, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.09, t + 0.09);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 3.1);
+          o.connect(g);
+          g.connect(lofiBus);
+          o.start(t);
+          o.stop(t + 3.15);
+        }
+      }
+      // Soft lo-fi kick on 0 and 5
+      if (beat === 0 || beat === 5) {
+        const ko = audio.createOscillator();
+        const kg = audio.createGain();
+        ko.type = "sine";
+        ko.frequency.setValueAtTime(112, t);
+        ko.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+        kg.gain.setValueAtTime(0.24, t);
+        kg.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+        ko.connect(kg);
+        kg.connect(lofiBus);
+        ko.start(t);
+        ko.stop(t + 0.22);
+      }
+      // Brushed lo-fi snare on 2 and 6
+      if (beat === 2 || beat === 6) {
+        const ns = audio.createBufferSource();
+        ns.buffer = getNoiseBuffer(audio);
+        const nf = audio.createBiquadFilter();
+        nf.type = "bandpass";
+        nf.frequency.value = 1150;
+        nf.Q.value = 0.9;
+        const ng = audio.createGain();
+        ng.gain.setValueAtTime(0.09, t);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+        ns.connect(nf);
+        nf.connect(ng);
+        ng.connect(lofiBus);
+        ns.start(t);
+        ns.stop(t + 0.13);
+      }
+      // Subtle dusty hi-hat tick
+      if (beat % 2 === 1) {
+        const hs = audio.createBufferSource();
+        hs.buffer = getNoiseBuffer(audio);
+        const hf = audio.createBiquadFilter();
+        hf.type = "highpass";
+        hf.frequency.value = 4200;
+        const hg = audio.createGain();
+        hg.gain.setValueAtTime(0.025, t);
+        hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+        hs.connect(hf);
+        hf.connect(hg);
+        hg.connect(lofiBus);
+        hs.start(t);
+        hs.stop(t + 0.05);
+      }
+      lofiStep = (lofiStep + 1) % 32;
+    };
+    playLofiStep();
+    const lofiTimer = window.setInterval(playLofiStep, stepMs);
+    stoppers.push(() => { window.clearInterval(lofiTimer); try { lofiGain.disconnect(); } catch { /* Knoten schon getrennt */ } });
     }
 
     activeDrone = { zone: targetZone, gain: droneGain, stoppers };

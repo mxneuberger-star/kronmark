@@ -8,8 +8,19 @@
 - **Zugende:** Die ersten Schritte raten erst dann dazu, wenn heute kein späterer Schritt mehr geht.
 ## 2026-12-30 — Eigene Musik (nicht veröffentlicht)
 - **Musik:** Acht eigene Stücke für Startbild, Karte, Stadt, Kampf, die Schlacht gegen Calder, Blutmond, Gespräche und den Dom-Bunker. Sie teilen ein Motiv, blenden beim Ortswechsel über und setzen später fort, statt neu zu beginnen.
-- **Vorher:** ein leises Brummen aus zwei Tönen, ab Werk aus. In jedem Kampf lief derselbe Takt.
+- **Vorher:** ein leises Brummen aus zwei Tönen, ab Werk aus. In Kämpfen auf besonderem Boden lief immer derselbe Takt. Beides bleibt unter „Ton & Musik“ wählbar und ersetzt dort die Musik.
 - **Einstellungen:** Musik hat Schalter und Lautstärke für sich, unabhängig von den Effekten. Ab Werk an. Im verdeckten Fenster schweigt sie, unter der Erzählerstimme wird sie leiser.
+## 2026-12-30 — Weltkarte neu gemalt, Kartenanimationen
+- **Boden:** Wasser war durch einen Maskenfehler unsichtbar und ist jetzt zu sehen. Ufer, Wald, Sand und Fels haben glatte Umrisse statt Rautenkanten; vier Landschaften mit eigenen Farben (`src/game/worldArt.ts`).
+- **Tiefe:** Bäume, Berge und Gebäude werfen Schatten; Bäume vor dem Helden werden durchscheinend.
+- **Bewegung:** Brandung, Wellen, Wind in den Bäumen, Wolkenschatten, Vögel; Marschweg als goldenes Band.
+- **Anmarsch:** Vor Kampf, Stadt, Ort und Händler läuft der Held sichtbar hin, statt zu springen (`approachRoute` in `heroWalk.ts`); jede Eingabe kürzt ab.
+- **Kein verlorener Zug:** Solange der Held läuft, beendet die erste Taste oder der erste Klick nur den Lauf. Vorher konnte eine Tafel dazwischen den Zug verschlucken, oder Esc legte das Menü über den beginnenden Kampf.
+- **Sicht:** Auch die Burg wird durchscheinend, wenn der eigene Held dahinter steht (P-24).
+- **Tempo:** Auf „Leicht“ liegen Bäume und Gipfel fertig gemalt im Zwischenspeicher und stehen still; nur vor Figuren wird nachgezeichnet.
+- **Verschieben:** Der fertige Kartengrund wird weiterverwendet, nur die neuen Ränder werden gemalt (`staticPatches` in `draw.ts`). Messen mit `npx tsx scripts/measure-map-fps.mts`.
+- **Effekte:** Einsammeln, Erobern, Sieg und Tagesanbruch sind auf der Karte zu sehen (`src/game/mapFx.ts`); aus bei reduzierter Bewegung.
+- **Prüfung:** M4A.2 liest jetzt den neuen Bodenaufbau statt der alten Funktionsnamen.
 ## 2026-12-30 — Die Welt handelt nach „Zug beenden“ (nicht veröffentlicht)
 - **Händler** reisen bis zu 3 Felder am Tag von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer 80 Gold Marktgeld. Vorher liefen sie ziellos ein Feld.
 - **Streifzüge:** Ab Tag 9 (Entspannt: Tag 18, seltener) ziehen höchstens 1 / 2 / 3 Rudel je Grad zugleich gegen Minen der Spieler. Die Meldung „Späher melden“ steht mindestens eine Nacht vorher auf der Karte, mit Ziel, Frist und Sprung zur Mine. Nach dem Überfall kehrt das Rudel in sein Lager zurück, jeder weitere braucht eine neue Warnung. Ein Held auf der Mine hält sie, Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern. Es brechen nur Rudel bis 80 % der Heldenmacht auf. Zu zweit erfährt nur der Betroffene davon.

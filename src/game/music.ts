@@ -154,3 +154,13 @@ export function trackFor(s: MusicScene): MusicTrack | null {
   if (s.mode === "map") return s.bloodmoon ? "bloodmoon" : "world";
   return "title";
 }
+
+/**
+ * Was klingt, wenn der frühere Klang gewählt ist. Brummen und Kampftakt ersetzen die Musik dort, wo sie laufen,
+ * damit nie zwei Tonarten gegeneinander spielen. `arena`: Im Kampfgebiet liegt schon der Grundton des Bodens.
+ */
+export function soundMix(o: { sound: boolean; music: boolean; hum: boolean; beat: boolean; title: boolean; arena: boolean }): { music: boolean; hum: boolean; beat: boolean } {
+  const beat = o.sound && o.beat && o.arena;
+  const hum = o.sound && o.hum && !o.title && (!o.arena || beat || !o.music);
+  return { music: o.music && !beat && !hum, hum, beat };
+}

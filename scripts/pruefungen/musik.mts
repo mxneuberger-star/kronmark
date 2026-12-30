@@ -1,5 +1,5 @@
 // Musik: gleiche Noten bei gleicher Nummer, spielbare Tonlagen, gemeinsames Motiv, jede Lage hat ihr Stück.
-import { composePhrase, MOTIF_DEGREES, MUSIC_TRACKS, trackFor, type MusicScene } from "../../src/game/music";
+import { composePhrase, MOTIF_DEGREES, MUSIC_TRACKS, soundMix, trackFor, type MusicScene } from "../../src/game/music";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -25,4 +25,10 @@ export default function musik(check: Check) {
     trackFor({ ...map, mode: "combat", calder: true }), trackFor({ ...map, bloodmoon: true }), trackFor({ ...map, story: true, bloodmoon: true }), trackFor({ ...map, story: true, bunker: true }),
   ];
   check("MUSIK jede Lage hat ihr eigenes Stück", got.join() === "title,world,town,combat,calder,bloodmoon,story,bunker", got.join());
+
+  const flags = [false, true];
+  const cases = flags.flatMap((sound) => flags.flatMap((music) => flags.flatMap((hum) => flags.flatMap((beat) => flags.flatMap((title) => flags.map((arena) => ({ sound, music, hum, beat, title, arena })))))));
+  const base = { sound: true, music: true, hum: false, beat: false, title: false, arena: false };
+  check("MUSIK früherer Klang ist wählbar, ab Werk aus und spielt nie gegen die Musik", cases.every((c) => { const m = soundMix(c); return !(m.music && (m.hum || m.beat)) && (c.sound || (!m.hum && !m.beat)) && (c.hum || c.beat || m.music === c.music); }) &&
+    soundMix({ ...base, hum: true }).hum && soundMix({ ...base, beat: true, arena: true }).beat && soundMix({ ...base, hum: true, arena: true }).music && soundMix({ ...base, beat: true }).music);
 }

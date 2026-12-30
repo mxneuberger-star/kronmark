@@ -13480,7 +13480,11 @@ function makeCombatFixture(
     owSrc.includes('window.addEventListener("pointermove", onEdgeMove') &&
     owSrc.includes('document.documentElement.addEventListener("pointerleave", onEdgeLeave)');
   const noLabels = !drawSrc.includes("yieldBadge(") && !drawSrc.includes("nameplate(") && !drawSrc.includes("deferredLabels");
-  const continuousGround = drawSrc.includes("createPattern(g ? c : img, \"repeat\")") && !drawSrc.includes("grass2.png") && !drawSrc.includes("if (reach.has(key)) {\n          ctx.fillStyle");
+  // Boden: einmal pro Ausschnitt durchgehend gemalt, kein Fuellen je Feld; nicht nahtlose Texturen gespiegelt gekachelt.
+  const continuousGround =
+    (drawSrc.match(/drawGround\(ctx, game, cam, viewW, viewH, bgPad\);/g) ?? []).length === 1 &&
+    drawSrc.includes('mirrored(sheet("/game/water.png"))') &&
+    !/fillPattern|paintBase|paintTerrainWash/.test(drawSrc) && !drawSrc.includes("grass2.png") && !drawSrc.includes("if (reach.has(key)) {\n          ctx.fillStyle");
   check(
     "M4A.1 edgeScroll & largeText Optionen vorhanden, in kronmark-ui gespeichert & per Standard zurueckgesetzt; 0 backdrop-filter: blur in src/",
     blurHits.length === 0 && persisted && sections,

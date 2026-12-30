@@ -1,7 +1,7 @@
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
-import { rememberHeroWalk } from "@/game/heroWalk";
+import { approachRoute, endHeroApproach, getHeroDisplayPos, rememberHeroWalk, startHeroApproach, walkDurationMs } from "@/game/heroWalk";
 const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";
 /** GB-83 A5: Fallback-Obergrenze fuer den Gegnerzug, falls kein Animationsende gemeldet wird. */
 const COMBAT_AI_FALLBACK_MS = 4200;
@@ -35,8 +35,8 @@ import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft }
 import { HeroSheetModal } from "@/components/HeroSheetModal";
 import { DEFAULT_ZONE_ID, ZONE_BY_ID, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { Coins, Crown, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, X, Zap } from "lucide-react";
-import { trackFor } from "@/game/music";
-import { playSound, PSY_SPELL_SOUND, setBattleZone, setMusic, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
+import { soundMix, trackFor } from "@/game/music";
+import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, setMusic, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
 
 function spellSfxOf(sid: SpellId): SoundKind {
   return (
@@ -675,7 +675,58 @@ export function Kronmark() {
       alive = false;
     };
   }, []);
-  const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  const [state, commit] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  // Oeffnet ein Zug Kampf, Stadt, Ort oder Haendler, laeuft der Held erst hin. Jede Eingabe unterwegs kuerzt ab.
+  const latestRef = useRef(state);
+  latestRef.current = state;
+  const marchRef = useRef<{ arrive: () => void; drop: () => void } | null>(null);
+  // Solange der Held laeuft, faengt eine unsichtbare Flaeche alle Eingaben ab: Der erste Klick oder Tastendruck beendet nur den Lauf.
+  // So kann keine Tafel mit dem alten Stand weiterrechnen und den Zug verschlucken.
+  const [marching, setMarching] = useState(false);
+  const [dispatch] = useState(() => (action: Action) => {
+    const march = marchRef.current;
+    if (march) {
+      if (action.type === "replace" || action.type === "fresh") march.drop();
+      else {
+        march.arrive();
+        if (action.type === "move") return;
+      }
+    }
+    const cur = latestRef.current;
+    if (action.type !== "move" || cur.mode !== "map" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return commit(action);
+    const hero = cur.players[cur.turn].hero;
+    const next = tryMove(cur, action.x, action.y);
+    const route = approachRoute(cur, next, hero, findPath(cur, action.x, action.y), next.players[cur.turn].hero);
+    if (!route) return commit(action);
+    startHeroApproach(cur.turn, route);
+    const goal = route[route.length - 1];
+    const poll = window.setInterval(() => {
+      const at = getHeroDisplayPos();
+      if (at && !at.moving && at.x === goal.x && at.y === goal.y) marchRef.current?.arrive();
+    }, 40);
+    // Im Hintergrund-Tab ruht die Karte; der Zug darf trotzdem nicht haengen bleiben.
+    const late = window.setTimeout(() => marchRef.current?.arrive(), walkDurationMs(route) * 2 + 1500);
+    const drop = () => {
+      window.clearInterval(poll);
+      window.clearTimeout(late);
+      marchRef.current = null;
+      endHeroApproach();
+      setMarching(false);
+    };
+    marchRef.current = { drop, arrive: () => { drop(); commit(action); } };
+    setMarching(true);
+  });
+  useEffect(() => () => marchRef.current?.drop(), []);
+  useEffect(() => {
+    if (!marching) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) marchRef.current?.arrive();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [marching]);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [canLoad, setCanLoad] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -811,6 +862,9 @@ export function Kronmark() {
   const [combatSfx, setCombatSfx] = useState(true);
   const [musicOn, setMusicOn] = useState(true);
   const [musicVolume, setMusicVolume] = useState(0.6);
+  // Früherer Klang, auf Wunsch statt der Musik.
+  const [ambientOn, setAmbientOn] = useState(false);
+  const [classicBeat, setClassicBeat] = useState(false);
   const [smoothAnim, setSmoothAnim] = useState(true);
   const [showGrid, setShowGridState] = useState(false);
   const [edgeScroll, setEdgeScroll] = useState(true);
@@ -1139,20 +1193,20 @@ export function Kronmark() {
     bloodmoon: state.mode !== "title" && currentWeekEvent(state).id === "bloodmoon",
     calder: state.combat?.kind === "lord",
   });
-  useEffect(() => { setMusic(musicOn ? musicTrack : null, musicVolume); }, [musicOn, musicTrack, musicVolume]);
+  const arena = introOpen ? "intro" : state.mode === "combat" ? (state.combat?.arenaMod ?? null) : null;
+  const bloodmoon = state.mode !== "title" && currentWeekEvent(state).id === "bloodmoon";
+  const mix = soundMix({ sound: soundOn, music: musicOn, hum: ambientOn, beat: classicBeat, title: state.mode === "title" || showMainMenu, arena: arena != null });
+  useEffect(() => { setMusic(mix.music ? musicTrack : null, musicVolume); }, [mix.music, musicTrack, musicVolume]);
+  useEffect(() => {
+    setAmbient(mix.hum, Math.min(0.45, volume * 0.45), state.mode === "combat" ? "combat" : bloodmoon ? "bloodmoon" : "normal");
+    return () => setAmbient(false);
+  }, [mix.hum, volume, state.mode, bloodmoon]);
   useEffect(() => () => setMusic(null), []);
 
   useEffect(() => {
-    const zone = !soundOn
-      ? null
-      : introOpen
-        ? "intro"
-        : state.mode === "combat"
-          ? (state.combat?.arenaMod ?? null)
-          : null;
-    setBattleZone(zone, Math.min(0.38, volume * 0.38));
+    setBattleZone(soundOn ? arena : null, Math.min(0.38, volume * 0.38), mix.beat);
     return () => setBattleZone(null, 0);
-  }, [soundOn, volume, introOpen, state.mode, state.combat?.arenaMod]);
+  }, [soundOn, volume, arena, mix.beat]);
 
   useEffect(() => {
     if (!introOpen || !soundOn) return;
@@ -1237,6 +1291,8 @@ export function Kronmark() {
         soundOn?: boolean;
         musicOn?: boolean;
         musicVolume?: number;
+        ambientOn?: boolean;
+        classicBeat?: boolean;
         volume?: number;
         uiSfx?: boolean;
         combatSfx?: boolean;
@@ -1251,6 +1307,8 @@ export function Kronmark() {
       if (saved.alpha) setPanelAlpha(saved.alpha);
       if (saved.soundOn != null) setSoundOn(saved.soundOn);
       if (saved.musicOn != null) setMusicOn(saved.musicOn);
+      if (saved.ambientOn != null) setAmbientOn(saved.ambientOn);
+      if (saved.classicBeat != null) setClassicBeat(saved.classicBeat);
       if (typeof saved.musicVolume === "number") setMusicVolume(Math.max(0, Math.min(1, saved.musicVolume)));
       if (saved.volume != null) setVolume(saved.volume);
       if (saved.uiSfx != null) setUiSfx(saved.uiSfx);
@@ -1279,14 +1337,14 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
+          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [zoom, uiScale, panelAlpha, soundOn, musicOn, musicVolume, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
+  }, [zoom, uiScale, panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
 
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
@@ -1849,6 +1907,7 @@ export function Kronmark() {
                 dispatch({ type: "end" });
               }}
             />
+            {marching && <div data-testid="hero-march" className="fixed inset-0 z-[90] cursor-pointer" onClick={() => marchRef.current?.arrive()} />}
           </>
         ) : null}
         {!storyOpen && state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
@@ -2773,6 +2832,14 @@ export function Kronmark() {
                     <span>Lautstärke der Musik ({Math.round(musicVolume * 100)}%)</span>
                     <input data-testid="opt-music-volume" type="range" min={0} max={1} step={0.05} value={musicVolume} onChange={(e) => setMusicVolume(Number(e.target.value))} />
                   </label>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Früheres Hintergrundbrummen<small className="block text-sm text-muted">Statt der Musik auf Karte und in der Stadt</small></span>
+                    <OnOff data-testid="opt-hum" on={ambientOn} set={setAmbientOn} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Früherer Kampftakt<small className="block text-sm text-muted">Statt der Musik in Kämpfen auf besonderem Boden</small></span>
+                    <OnOff data-testid="opt-beat" on={classicBeat} set={setClassicBeat} />
+                  </div>
                   <label className="flex items-center justify-between gap-3">
                     <span>Lautstärke der Effekte ({Math.round(volume * 100)}%)</span>
                     <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
@@ -2927,6 +2994,8 @@ export function Kronmark() {
                       setSoundOn(true);
                       setMusicOn(true);
                       setMusicVolume(0.6);
+                      setAmbientOn(false);
+                      setClassicBeat(false);
                       setVolume(0.7);
                       setUiSfx(true);
                       setCombatSfx(true);

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium } from "playwright";
-import { deserializeSave, exportSaveFileJson, exportSaveJson, getCampaignState, newGame, startGame, type Game } from "../src/game/engine";
+import { deserializeSave, exportSaveFileJson, exportSaveJson, getCampaignState, newGame, startGame, tryMove, type Game } from "../src/game/engine";
 import { STORY_SCENES } from "../src/game/story";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -35,6 +35,18 @@ function saveAt(day: number, open: string, extra: Partial<Game> = {}): string {
   } as Game);
 }
 
+/** Kampf auf dem Feld neben dem Helden. */
+function fight(): string {
+  const g = deserializeSave(saveAt(4, "")), h = g.players[0].hero;
+  const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: h.x + dx, y: h.y + dy })).find((q) => !["water", "mountain"].includes(g.terrain[q.y * g.w + q.x]))!;
+  const at = (o: { x: number; y: number }) => o.x === spot.x && o.y === spot.y;
+  h.mp = 20;
+  const c = tryMove({ ...g, chests: g.chests.filter((o) => !at(o)), mines: g.mines.filter((o) => !at(o)), monsters: [{ ...spot, name: "Bande", army: [{ unitId: "bandit", count: 40 }] }] } as Game, spot.x, spot.y);
+  if (!c.combat) throw new Error("Kampf startet nicht: " + c.note);
+  c.combat.arenaMod = "ruins"; // Der frühere Takt lief nur auf besonderem Boden.
+  return exportSaveJson(c);
+}
+
 let passed = 0;
 let failed = 0;
 const executablePath = process.env.KM_CHROME ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
@@ -47,7 +59,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
     console.log(`${ok ? "PASS" : "FAIL"}: ${tag} ${name}${ok ? "" : " " + JSON.stringify(detail)}`);
   };
   const errors: string[] = [];
-  const open = async (save?: string) => {
+  const open = async (save?: string, ui?: Record<string, unknown>) => {
     const page = await (await browser.newContext({ viewport })).newPage();
     page.setDefaultTimeout(20000);
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -56,6 +68,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
       localStorage.setItem("kronmark-gfx", "low");
       if (s && !localStorage.getItem("kronmark-v2")) localStorage.setItem("kronmark-v2", s);
     }, save);
+    if (ui) await page.addInitScript((u) => localStorage.setItem("kronmark-ui", u), JSON.stringify(ui));
     // Horcht am Lautsprecher mit: So fällt auf, wenn ein Stück gewählt, aber stumm ist.
     await page.addInitScript(() => {
       const connect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown;
@@ -82,13 +95,13 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
     if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}-${tag}.png`) });
   };
   const plays = (page: P, track: string) => page.waitForFunction((t) => document.documentElement.dataset.music === t, track, { timeout: 5000 }).then(() => true, () => false);
-  const loud = (page: P) => page.waitForFunction(() => {
+  const loud = (page: P, floor = 0.01) => page.waitForFunction((min) => {
     const ear = (window as unknown as { ear?: AnalyserNode }).ear;
     if (!ear) return false;
     const d = new Float32Array(ear.fftSize);
     ear.getFloatTimeDomainData(d);
-    return d.some((v) => Math.abs(v) > 0.01);
-  }, undefined, { timeout: 8000, polling: 50 }).then(() => true, () => false);
+    return d.some((v) => Math.abs(v) > min);
+  }, floor, { timeout: 8000, polling: 50 }).then(() => true, () => false);
   const resume = async (page: P) => { await page.getByTestId("kronmark-continue-btn").click(); };
 
   // 1. Einstieg: der Hinweis führt zum Wachturm und rückt danach weiter.
@@ -187,6 +200,30 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await shot(page, "wagnis");
   await page.keyboard.press("1");
   check("Danach steht da, wie das Wagnis ausging", await page.getByText(/Das Wagnis (gelingt|misslingt): /).waitFor({ timeout: 4000 }).then(() => true, () => false));
+  await page.context().close();
+
+  // Früherer Klang: in den Einstellungen wählbar, ersetzt die Musik und ist zu hören.
+  page = await open(saveAt(4, ""));
+  await resume(page);
+  await page.getByTestId("hud-goal").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("menu-settings").click();
+  await page.getByTestId("menu-sound").click();
+  await page.getByTestId("opt-hum").click();
+  await page.getByTestId("opt-beat").click();
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `ton-${tag}.png`) });
+  for (let i = 0; i < 5 && await page.getByTestId("kronmark-main-menu").count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(250); }
+  check("Früheres Brummen ersetzt die Musik auf der Karte und ist zu hören", await plays(page, "") && (await page.waitForTimeout(4000), await loud(page, 0.002)));
+  const saved = await page.evaluate(() => localStorage.getItem("kronmark-ui"));
+  check("Die Wahl des früheren Klangs bleibt gespeichert", /"ambientOn":true/.test(saved ?? "") && /"classicBeat":true/.test(saved ?? ""), saved);
+  await page.context().close();
+  page = await open(fight(), { classicBeat: true });
+  await resume(page);
+  check("Früherer Kampftakt ersetzt die Musik im Kampf und ist zu hören", await page.getByTestId("combat-command-bar").waitFor().then(() => true, () => false) && await plays(page, "") && (await page.waitForTimeout(4000), await loud(page, 0.002)));
+  await page.context().close();
+  page = await open(fight());
+  await resume(page);
+  check("Ab Werk spielt im Kampf die neue Musik", await plays(page, "combat"));
   await page.context().close();
 
   // Ruf: Die Antwort nennt den Ort, und dort steht er.
