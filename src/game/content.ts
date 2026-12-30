@@ -2355,6 +2355,7 @@ export type MemoryReason =
   | "trade_pact"
   | "common_enemy"
   | "tribute_paid"
+  | "caravan_trade"
   | "shared_defense";
 
 export const MEMORY_REASON_SPEC: Record<
@@ -2368,6 +2369,7 @@ export const MEMORY_REASON_SPEC: Record<
   trade_pact: { label: "Handelsabkommen", delta: 15, decayPerWeek: 0, loreKey: "loyal_trade" },
   common_enemy: { label: "Gemeinsamer Feind", delta: 25, decayPerWeek: 0, loreKey: "common_enemy" },
   tribute_paid: { label: "Tribut / Reliquie", delta: 12, decayPerWeek: -3, loreKey: "loyal_trade" },
+  caravan_trade: { label: "Karawanenhandel", delta: 4, decayPerWeek: 0, loreKey: "loyal_trade" },
   shared_defense: { label: "Entsatz", delta: 18, decayPerWeek: -2, loreKey: "common_enemy" },
 };
 

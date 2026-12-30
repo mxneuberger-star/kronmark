@@ -21,10 +21,10 @@ import {
   BRANCH_COST,
   canPay,
   FORGE_COST,
-  GEAR_PRICES,
   GEAR_RUNE_IDS,
   GEAR_RUNES,
-  GEAR_UPGRADE_COSTS,
+  gearSellValue,
+  gearUpgradeCost,
   MAX_GEAR_TIER,
   recruitPreview,
   townMerchantOffer,
@@ -770,19 +770,14 @@ export default function Stronghold3D({
                         const art = ARTS[artId];
                         const tier = player.hero.gearUpgrades?.[artId] ?? 0;
                         const runeId = player.hero.gearRunes?.[artId];
-                        const nextCost = tier < MAX_GEAR_TIER ? GEAR_UPGRADE_COSTS[tier] : null;
-                        const goldCost = nextCost
-                          ? player.hero.faction === "ironpact"
-                            ? Math.round(nextCost.gold * 0.8)
-                            : nextCost.gold
-                          : 0;
+                        const nextCost = gearUpgradeCost(state, artId);
                         const canUp =
                           nextCost != null &&
-                          player.resources.gold >= goldCost &&
+                          player.resources.gold >= nextCost.gold &&
                           player.resources.ore >= nextCost.ore &&
                           player.resources.crystal >= nextCost.crystal;
                         const inBag = player.hero.bag.includes(artId);
-                        const sellVal = Math.round(GEAR_PRICES[artId] * 0.5) + tier * 200;
+                        const sellVal = gearSellValue(player.hero, artId);
                         return (
                           <div key={artId} className="border border-slate-700/60 bg-[#0d121d]/80 p-2">
                             <div className="flex items-center justify-between gap-2">
@@ -799,12 +794,13 @@ export default function Stronghold3D({
                                       onDispatch({ type: "upgradeGear", artId });
                                     }}
                                   >
-                                    +{tier + 1} ({goldCost} Gold)
+                                    +{tier + 1} ({nextCost.gold} Gold)
                                   </button>
                                 )}
                                 {inBag && (
                                   <button
                                     className="border border-slate-600 px-1.5 py-0.5 text-[12px] text-slate-300"
+                                    data-testid={`sell-${artId}`}
                                     onClick={() => {
                                       onSfx("gold");
                                       onDispatch({ type: "sellGear", artId });
