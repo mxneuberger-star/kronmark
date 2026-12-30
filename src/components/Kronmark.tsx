@@ -102,6 +102,7 @@ import {
   activeUnit,
   maxManaOf,
   autoResolveCombat,
+  battleOutlookPreview,
   combatTerrainNote,
   currentWeekEvent,
   diplomacyAction,
@@ -1122,6 +1123,7 @@ export function Kronmark() {
     () => (state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] ? [0, 1, 2].map((ci) => crisisEventPreview(state, ci)) : null),
     [state],
   );
+  const outlook = useMemo(() => (hover ? battleOutlookPreview(state, hover.x, hover.y) : null), [state, hover]);
   const path: PathNode[] = useMemo(() => {
     if (!hover || state.mode !== "map") return NO_PATH;
     return findPath(state, hover.x, hover.y) ?? NO_PATH;
@@ -2155,6 +2157,11 @@ export function Kronmark() {
         {hover && !reachToast && state.mode === "map" && explored(state, hover.x, hover.y) && (
           <div data-testid="kronmark-hover-info" className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded border border-gold-dim/70 bg-[#120c0e]/95 px-4 py-1.5 text-sm font-semibold text-parchment shadow-xl">
             {describeTile(state, hover, path, state.turn)}
+            {outlook && (
+              <p data-testid="battle-outlook" className={`mt-0.5 text-center text-[13px] ${outlook.victor === "player" ? "text-emerald-300" : "text-red-300"}`}>
+                Schnellkampf jetzt: {outlook.summaryDe}
+              </p>
+            )}
           </div>
         )}
         {reachToast && state.mode === "map" && (

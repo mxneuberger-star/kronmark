@@ -16417,6 +16417,11 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     JSON.stringify({ near, far, rebelFar, cap, foreign }));
 }
 
+// Neue Prüfungen gehören in eine eigene Datei unter scripts/pruefungen, nicht ans Ende dieser Datei:
+// Hier hängte jedes Paket seinen Block an dieselbe Stelle, das ergab bei jedem Zusammenführen einen Konflikt.
+for (const f of readdirSync(new URL("./pruefungen/", import.meta.url)).filter((n) => n.endsWith(".mts")).sort())
+  await (await import(`./pruefungen/${f}`)).default(check);
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

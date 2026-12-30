@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { cameraOn, iso, setViewZoom } from "../src/game/draw";
-import { deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
+import { battleOutlookPreview, deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
 
 const DIST = process.env.KM_DIST ?? join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -199,6 +199,9 @@ for (const viewport of viewports) {
   // Aufständische: Der Hinweis nennt schon vor dem Angriff, welche Festung der Sieg beruhigt.
   const rebels = await hover(p3, at(g3, hx + 2, hy, 0.8));
   check(`${tag} Hinweis nennt die Ordnung nach dem Sieg`, rebels.includes(`Sieg: Ordnung in ${g3.towns.find((t) => t.owner === 0)!.name} +20`), rebels);
+  const says = battleOutlookPreview(g3, hx + 2, hy)?.summaryDe;
+  check(`${tag} Lagebericht nennt den Ausgang des Schnellkampfs`, !!says && rebels.includes(`Schnellkampf jetzt: ${says}`), rebels);
+  if (SHOTS) await p3.screenshot({ path: `${SHOTS}/lagebericht-${viewport.width}.png` });
   // Kopf des Vordermanns liegt auf dem Fußpunkt des Hintermanns: Die vordere Figur gewinnt.
   const front = await hover(p3, at(g3, hx + 2, hy, 0.95));
   check(`${tag} Überlappung: vorderste Figur gewinnt`, front.includes("Vordermann"), front);
