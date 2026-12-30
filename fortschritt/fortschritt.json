@@ -1,55 +1,273 @@
 {
- "stand": "2026-12-30 07:15",
- "bereiche": [
-  {"name": "Karte und Animationen", "ziel": "Karte stilvoller, Animationen spürbar besser", "punkte": [
-   {"t": "Held läuft seinen echten Weg, die Kamera folgt, im Kampf stehen gemalte Einheiten", "s": "fertig", "beleg": "Paket A, 28.12.2026"},
-   {"t": "Kartenstil überarbeitet: Ufer, Wasser, Fels, Waldboden, Straßen, Schatten", "s": "arbeit", "beleg": "gebaut, noch nicht zusammengeführt"},
-   {"t": "Bewegung auf der Karte: Wind, Wellen, Nebel, Kreaturen", "s": "arbeit"},
-   {"t": "Bildrate vorher und nachher gemessen", "s": "offen"},
-   {"t": "Zusammenhängende gemalte Stadt statt Kacheln", "s": "arbeit", "beleg": "Entwurf liegt vor"},
-   {"t": "Eigene Kampfanimation für jede Einheit", "s": "offen"}]},
-  {"name": "Menü", "ziel": "Nicht mehr alles auf einmal sehen", "punkte": [
-   {"t": "Titelbild, Heldenerstellung und Hauptmenü mit aufklappbaren Verzeichnissen", "s": "arbeit", "beleg": "112 von 112 Prüfpunkten im Browser bestanden, noch nicht zusammengeführt"},
-   {"t": "Wirkung des Schwierigkeitsgrads steht direkt unter der Auswahl", "s": "arbeit"},
-   {"t": "Menütexte mindestens 14 Pixel groß", "s": "offen"}]},
-  {"name": "Schwierigkeit und Balance", "ziel": "Fordernd, aber fair", "punkte": [
-   {"t": "Messlauf über 40 Tage auf fünf festen Karten", "s": "fertig", "beleg": "scripts/measure-balance.mts"},
-   {"t": "Schlacht gegen Calder dauert 4 bis 6 Runden", "s": "fertig", "beleg": "Median 5 Runden, vorher 2"},
-   {"t": "Drei Schwierigkeitsgrade verändern Lager und Nebelwehr", "s": "arbeit", "beleg": "Pull Request 2, 570 von 570 Prüfungen"},
-   {"t": "Höchstens 25.000 Gold an Tag 40 auf allen fünf Karten", "s": "arbeit", "beleg": "im Hauptstand 3 von 5, Lösung gebaut"},
-   {"t": "Startkämpfe kosten Verluste", "s": "offen"},
-   {"t": "Ein Neulingstester hat alle drei Grade gespielt", "s": "arbeit"}]},
-  {"name": "Mechaniken verknüpfen", "ziel": "Karte, Kampf und Reich wirken aufeinander", "punkte": [
-   {"t": "Konzept aus deinen Vorbildern, samt Die Siedler", "s": "arbeit", "beleg": "liegt dir zur Durchsicht vor"},
-   {"t": "Siege beruhigen die nahe Festung", "s": "arbeit", "beleg": "gebaut und geprüft, noch nicht zusammengeführt"},
-   {"t": "Konvois fahren sichtbar über die Karte", "s": "offen"},
-   {"t": "Nachschub wirkt auf das Heer im Kampf", "s": "offen"},
-   {"t": "Lagebericht vor dem Angriff", "s": "offen"},
-   {"t": "Ruf bei den Fraktionen verändert den Handel", "s": "offen"}]},
-  {"name": "Team und Qualität", "ziel": "Professioneller Ablauf, der sich selbst prüft", "punkte": [
-   {"t": "Lehren aus der Arbeit des Grok-Teams festgehalten", "s": "fertig", "beleg": "Pull Request 1"},
-   {"t": "Automatische Prüfung gegen unverbundene Funktionen und gelöschte Tests", "s": "fertig", "beleg": "scripts/check-process.mjs"},
-   {"t": "Feste Spieletester und Auswertung durch die Entwickler", "s": "arbeit"},
-   {"t": "Eine Prüfkette für alles, auch auf GitHub", "s": "arbeit"},
-   {"t": "Tagesroutine um 7 Uhr", "s": "offen"}]}
- ],
- "messwerte": [
-  {"n": "Regelprüfungen bestanden", "ist": 566, "von": 566, "ziel": "alle", "gut": true},
-  {"n": "Allgemeine Tests bestanden", "ist": 188, "von": 204, "ziel": "alle", "gut": false},
-  {"n": "Karten ohne Goldüberfluss", "ist": 3, "von": 5, "ziel": "alle fünf", "gut": false},
-  {"n": "Genutzte Größe des Spiels in Kilobyte", "ist": 449, "von": 495, "ziel": "höchstens 495", "gut": true}
- ],
- "erkenntnisse": [
-  {"d": "30.12.", "t": "Die Konvois sind unsichtbar", "x": "Blockierte Wege halbieren den Ertrag deiner Minen, auf der Karte ist davon nichts zu sehen. Das wird die nächste Verknüpfung."},
-  {"d": "30.12.", "t": "Fertig heißt im Spiel erreichbar", "x": "20 geprüfte Vorschau-Funktionen des Grok-Teams waren im Spiel nie eingebaut. Das wird jetzt automatisch geprüft."},
-  {"d": "30.12.", "t": "Grüne Tests ersetzen keinen Spieler", "x": "Der Neulingstest fand Kamera-, Klick- und Textfehler, die kein automatischer Test gezeigt hatte."},
-  {"d": "30.12.", "t": "Wasser war auf der Karte unsichtbar", "x": "Das fiel erst beim Vergleich der Vorher-Bilder auf und wird mit dem neuen Kartenstil behoben."},
-  {"d": "30.12.", "t": "Die Schwierigkeitsgrade wirkten kaum", "x": "Gegnerlager waren auf jedem Grad gleich stark und wuchsen nie."},
-  {"d": "30.12.", "t": "Viele Systeme, wenige Verbindungen", "x": "Ein gewonnener Kampf änderte bisher weder die Ordnung in der Festung noch das Verhältnis zu den Fraktionen."}
- ],
- "hilfe": [
-  {"t": "Zehn Minuten selbst spielen", "x": "Schreib danach einfach auf, was dich gestört hat. Ob es Spaß macht, können Tester-Agenten nicht verlässlich beurteilen."},
-  {"t": "Einmal auf deinem Laptop testen", "x": "Ruckelt die Karte beim Verschieben? Auf dem Lenovo V15 wurde die Bildrate noch nie gemessen."},
-  {"t": "Bilder, die dir gefallen", "x": "Zwei oder drei Bildschirmfotos aus deinen Vorbildern zeigen uns die gewünschte Richtung für Karte und Menü genauer als Worte."}
- ]
+  "stand": "2026-12-30 22:05",
+  "bereiche": [
+    {
+      "name": "Karte und Animationen",
+      "ziel": "Karte stilvoller, Animationen spürbar besser",
+      "punkte": [
+        {
+          "t": "Held läuft seinen echten Weg, die Kamera folgt, im Kampf stehen gemalte Einheiten",
+          "s": "fertig",
+          "beleg": "Paket A, 28.12.2026"
+        },
+        {
+          "t": "Kartenstil überarbeitet: Ufer, Wasser, Fels, Waldboden, Straßen, Schatten",
+          "s": "fertig",
+          "beleg": "Pull Request 6, veröffentlicht"
+        },
+        {
+          "t": "Bewegung auf der Karte: Wind, Wellen, Nebel, Kreaturen",
+          "s": "arbeit",
+          "beleg": "Weltfiguren und Wagen ziehen sichtbar, der Rest ist noch nicht einzeln nachgeprüft"
+        },
+        {
+          "t": "Bildrate vorher und nachher gemessen",
+          "s": "arbeit",
+          "beleg": "nur ohne Grafikkarte gemessen, dein Lenovo und dein Handy fehlen noch"
+        },
+        {
+          "t": "Zusammenhängende gemalte Stadt statt Kacheln",
+          "s": "arbeit",
+          "beleg": "Entwurf liegt vor"
+        },
+        {
+          "t": "Eigene Kampfanimation für jede Einheit",
+          "s": "offen"
+        }
+      ]
+    },
+    {
+      "name": "Menü",
+      "ziel": "Nicht mehr alles auf einmal sehen",
+      "punkte": [
+        {
+          "t": "Titelbild, Heldenerstellung und Hauptmenü mit aufklappbaren Verzeichnissen",
+          "s": "fertig",
+          "beleg": "seit 30.12.2026 veröffentlicht"
+        },
+        {
+          "t": "Wirkung des Schwierigkeitsgrads steht direkt unter der Auswahl",
+          "s": "fertig",
+          "beleg": "seit 30.12.2026 veröffentlicht"
+        },
+        {
+          "t": "Menütexte mindestens 14 Pixel groß",
+          "s": "offen"
+        },
+        {
+          "t": "Touch-Steuerung fürs Handy: erst antippen zum Ansehen, dann zum Ausführen",
+          "s": "fertig",
+          "beleg": "Pull Request 21, vom Handytester nachgespielt, veröffentlicht"
+        },
+        {
+          "t": "Knöpfe und Fenster aus Eisen, Messing und Stein",
+          "s": "fertig",
+          "beleg": "Pull Request 15, veröffentlicht"
+        }
+      ]
+    },
+    {
+      "name": "Schwierigkeit und Balance",
+      "ziel": "Fordernd, aber fair",
+      "punkte": [
+        {
+          "t": "Messlauf über 40 Tage auf fünf festen Karten",
+          "s": "fertig",
+          "beleg": "scripts/measure-balance.mts"
+        },
+        {
+          "t": "Schlacht gegen Calder dauert 4 bis 6 Runden",
+          "s": "fertig",
+          "beleg": "Median 5 Runden, vorher 2"
+        },
+        {
+          "t": "Drei Schwierigkeitsgrade verändern Lager und Nebelwehr",
+          "s": "fertig",
+          "beleg": "Pull Request 2, veröffentlicht"
+        },
+        {
+          "t": "Höchstens 25.000 Gold an Tag 40 auf allen fünf Karten",
+          "s": "fertig",
+          "beleg": "alle 15 Messläufe auf fünf Karten zwischen 0 und 23.547 Gold"
+        },
+        {
+          "t": "Startkämpfe kosten Verluste",
+          "s": "arbeit",
+          "beleg": "Lager in mehreren Haufen seit Pull Request 12 veröffentlicht, zwei schwache Lager fallen noch ohne Verluste"
+        },
+        {
+          "t": "Ein Neulingstester hat alle drei Grade gespielt",
+          "s": "arbeit"
+        }
+      ]
+    },
+    {
+      "name": "Mechaniken verknüpfen",
+      "ziel": "Karte, Kampf und Reich wirken aufeinander",
+      "punkte": [
+        {
+          "t": "Konzept aus deinen Vorbildern, samt Die Siedler",
+          "s": "fertig",
+          "beleg": "von dir am 30.12.2026 pauschal freigegeben"
+        },
+        {
+          "t": "Siege beruhigen die nahe Festung",
+          "s": "fertig",
+          "beleg": "Pull Request 4, veröffentlicht"
+        },
+        {
+          "t": "Konvois fahren sichtbar über die Karte",
+          "s": "fertig",
+          "beleg": "Pull Request 22, veröffentlicht"
+        },
+        {
+          "t": "Nachschub wirkt auf das Heer im Kampf",
+          "s": "fertig",
+          "beleg": "Pull Request 16, vom Taktiktester nachgespielt, veröffentlicht"
+        },
+        {
+          "t": "Lagebericht vor dem Angriff",
+          "s": "fertig",
+          "beleg": "Pull Request 8, veröffentlicht"
+        },
+        {
+          "t": "Ruf bei den Fraktionen verändert den Handel",
+          "s": "fertig",
+          "beleg": "Ruf bei der Hanse ändert Karawanenpreise, Pull Request 11, veröffentlicht"
+        },
+        {
+          "t": "Weltfiguren ziehen sichtbar: Händler, Räuber auf Minen, Trupps aus Nebelwehr",
+          "s": "fertig",
+          "beleg": "Pull Requests 12 und 22, veröffentlicht"
+        },
+        {
+          "t": "Geführter Einstieg und Szenen, die auf deine Entscheidungen reagieren",
+          "s": "fertig",
+          "beleg": "Pull Request 13, ein Neulingstester spielte 15 Tage, veröffentlicht"
+        },
+        {
+          "t": "Schwüre vor dem Feldzug, Wertung und Bestmarke am Ende",
+          "s": "fertig",
+          "beleg": "Pull Request 19, veröffentlicht"
+        }
+      ]
+    },
+    {
+      "name": "Team und Qualität",
+      "ziel": "Professioneller Ablauf, der sich selbst prüft",
+      "punkte": [
+        {
+          "t": "Lehren aus der Arbeit des Grok-Teams festgehalten",
+          "s": "fertig",
+          "beleg": "Pull Request 1"
+        },
+        {
+          "t": "Automatische Prüfung gegen unverbundene Funktionen und gelöschte Tests",
+          "s": "fertig",
+          "beleg": "scripts/check-process.mjs"
+        },
+        {
+          "t": "Feste Spieletester und Auswertung durch die Entwickler",
+          "s": "fertig",
+          "beleg": "Pull Request 3, Tester haben Menü und Schwierigkeit gespielt"
+        },
+        {
+          "t": "Eine Prüfkette für alles, auch auf GitHub",
+          "s": "fertig",
+          "beleg": "22 Schritte lokal, 8 Prüfungen auf GitHub"
+        },
+        {
+          "t": "Tagesroutine um 6:41 Uhr",
+          "s": "arbeit",
+          "beleg": "eingerichtet, erster Lauf morgen"
+        }
+      ]
+    }
+  ],
+  "messwerte": [
+    {
+      "n": "Regelprüfungen bestanden",
+      "ist": 659,
+      "von": 659,
+      "ziel": "alle",
+      "gut": true
+    },
+    {
+      "n": "Allgemeine Tests bestanden",
+      "ist": 191,
+      "von": 207,
+      "ziel": "alle",
+      "gut": false
+    },
+    {
+      "n": "Karten ohne Goldüberfluss",
+      "ist": 5,
+      "von": 5,
+      "ziel": "alle fünf",
+      "gut": true
+    },
+    {
+      "n": "Genutzte Größe des Spiels in Kilobyte",
+      "ist": 490,
+      "von": 495,
+      "ziel": "höchstens 495",
+      "gut": true
+    }
+  ],
+  "erkenntnisse": [
+    {
+      "d": "30.12.",
+      "t": "Der Platz wird knapp",
+      "x": "Das Spiel nutzt 490 von erlaubten 495 Kilobyte. Mehr als ein Drittel davon ist die 3D-Bühne des Titelbilds, dort sparen wir zuerst."
+    },
+    {
+      "d": "30.12.",
+      "t": "Eine Summe kann in die Irre führen",
+      "x": "Bei Kettenreaktionen stand der ganze Schaden beim ersten Trupp, eigene Verluste fehlten. Künftig zeigt jeder Trupp seine eigenen Verluste."
+    },
+    {
+      "d": "30.12.",
+      "t": "Anzeige und Regel müssen dieselbe Rechnung nutzen",
+      "x": "In der Schmiede stand 925 Gold auf dem Verkaufsknopf, gutgeschrieben wurden 325. Beide rechnen jetzt gemeinsam."
+    },
+    {
+      "d": "30.12.",
+      "t": "Die Konvois sind unsichtbar",
+      "x": "Blockierte Wege halbieren den Ertrag deiner Minen, auf der Karte ist davon nichts zu sehen. Das wird die nächste Verknüpfung."
+    },
+    {
+      "d": "30.12.",
+      "t": "Fertig heißt im Spiel erreichbar",
+      "x": "20 geprüfte Vorschau-Funktionen des Grok-Teams waren im Spiel nie eingebaut. Das wird jetzt automatisch geprüft."
+    },
+    {
+      "d": "30.12.",
+      "t": "Grüne Tests ersetzen keinen Spieler",
+      "x": "Der Neulingstest fand Kamera-, Klick- und Textfehler, die kein automatischer Test gezeigt hatte."
+    },
+    {
+      "d": "30.12.",
+      "t": "Wasser war auf der Karte unsichtbar",
+      "x": "Das fiel erst beim Vergleich der Vorher-Bilder auf und wird mit dem neuen Kartenstil behoben."
+    },
+    {
+      "d": "30.12.",
+      "t": "Viele Systeme, wenige Verbindungen",
+      "x": "Ein gewonnener Kampf änderte bisher weder die Ordnung in der Festung noch das Verhältnis zu den Fraktionen."
+    }
+  ],
+  "hilfe": [
+    {
+      "t": "Zehn Minuten selbst spielen",
+      "x": "Schreib danach einfach auf, was dich gestört hat. Ob es Spaß macht, können Tester-Agenten nicht verlässlich beurteilen."
+    },
+    {
+      "t": "Einmal auf deinem Laptop testen",
+      "x": "Ruckelt die Karte beim Verschieben? Auf dem Lenovo V15 wurde die Bildrate noch nie gemessen."
+    },
+    {
+      "t": "Bilder, die dir gefallen",
+      "x": "Zwei oder drei Bildschirmfotos aus deinen Vorbildern zeigen uns die gewünschte Richtung für Karte und Menü genauer als Worte."
+    }
+  ]
 }

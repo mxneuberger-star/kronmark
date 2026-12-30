@@ -44,6 +44,7 @@ import type { SoundKind } from "@/game/sound";
 interface RealmModalProps {
   state: Game;
   onClose: () => void;
+  onOpenWorld: () => void;
   onReplaceGame: (game: Game) => void;
   sfx: (kind: SoundKind) => void;
 }
@@ -51,6 +52,7 @@ interface RealmModalProps {
 export const RealmModal = memo(function RealmModal({
   state,
   onClose,
+  onOpenWorld,
   onReplaceGame,
   sfx,
 }: RealmModalProps) {
@@ -91,7 +93,7 @@ export const RealmModal = memo(function RealmModal({
           return (
             <div role="dialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-3" onClick={() => { onClose(); setEcoPickSlot(null); }}>
               <div
-                className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]"
+                className="max-h-[90vh] w-full max-w-5xl overflow-y-auto frame p-4"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
@@ -119,6 +121,9 @@ export const RealmModal = memo(function RealmModal({
                       onClick={() => { setEcoTab("warchest"); }}
                     >
                       Kriegskasse ({state.players[state.turn].resources.gold} Gold)
+                    </button>
+                    <button className="btn btn-tiny" data-testid="realm-world" onClick={() => { setEcoPickSlot(null); onOpenWorld(); }}>
+                      Weltlage und Ruf [D]
                     </button>
                     <button className="btn btn-tiny" onClick={() => { onClose(); setEcoPickSlot(null); }}>
                       Schließen [W]

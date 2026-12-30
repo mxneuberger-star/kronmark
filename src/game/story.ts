@@ -1,5 +1,6 @@
 import { applyStory, storyShift, canAffordStory, getCampaignState, type Game, type HeroLook, type StoryEffect } from "./engine";
 import { RES_LABEL, UNITS, type ResKey } from "./content";
+import { SEKTOR_MUENSTER_RELAIS_SCENE as BUNKER, type DialogueChoice } from "./rpg/dialogueEngine";
 
 /**
  * Erzählte Szenen des Feldzugs. Grundlage ist die Lore von Max; ihre offenen Rätsel bleiben offen.
@@ -101,6 +102,16 @@ export const STORY_SCENES: StoryScene[] = [
     ],
   },
   {
+    // Kündigt den Funkruf an: Die Mark hat eine zweite Schicht, und jemand trägt ein Stück davon vorbei.
+    id: "courier", speaker: "varek", title: "Der Kurier mit der Kiste", day: 4,
+    when: (g) => g.day < 12,
+    text: () => "Ein Kurier der Eisenkrone will ein frisches Pferd. Er trägt eine schwarze Kiste, die brummt, und fragt nach der alten Bahntrasse nach Westen. Nach Münster, sagt er. Ich habe gelacht. Er nicht. Die Stadt stehe noch, sagt er, nur wohne man dort jetzt unter der Erde, bei elektrischem Licht. Was soll ich ihm geben?",
+    choices: () => [
+      { id: "horse", text: "„Das beste Pferd. Schreib es auf meine Rechnung.“", fx: { res: { gold: -100 }, guild: 10 }, reply: "Er reitet noch in derselben Nacht. Ein Fährmann schwört später, die Kiste habe lauter gebrummt, je weiter sie nach Westen kam." },
+      { id: "look", text: "„Halt ihn auf. Ich will die Kiste sehen.“", fx: { xp: 50 }, reply: "Kein Schloss, keine Naht. Auf dem Boden steht in Buchstaben, die keine Hand geschrieben hat: RELAIS MÜNSTER, DOM. Er nimmt sie dir ab wie ein schlafendes Kind und geht zu Fuß nach Westen." },
+    ],
+  },
+  {
     id: "act1_echo", speaker: "varek", title: "Die Rechnung der Hanse", day: 5,
     when: (g) => act(g, 1) === "iron_confiscation",
     text: () => "Vierzig Kisten. So viel haben deine Soldaten aus unseren Lagern getragen, und einer hat sogar quittiert. Mit einem Kreuz. Die Hanse vergisst nichts, aber sie lässt mit sich rechnen.",
@@ -121,7 +132,7 @@ export const STORY_SCENES: StoryScene[] = [
   {
     id: "calder_letter", speaker: "calder", title: "Ein Brief mit warmem Siegel", day: 8,
     when: (g) => Boolean(g.lord?.alive),
-    text: (g) => `Ich führe Buch, ${g.players[0].hero.name}. In meiner Spalte stehen ${men(g.lord?.army ?? [])} Mann, in deiner ${men(g.players[0].hero.army)}. Der Demiurg schweigt zu beiden Zahlen, also deute ich sie. Komm und knie, solange das Eisen noch redet.`,
+    text: (g) => `Ich führe Buch, ${g.players[0].hero.name}. In meiner Spalte stehen ${men(g.lord?.army ?? [])} Mann, in deiner ${men(g.players[0].hero.army)}. Seit ein paar Nächten rauscht der alte Altar auf dem Hügel, und meine Priester hören Zahlen darin, die nicht von hier sind. Komm und knie, solange das Eisen noch mit uns beiden redet.`,
     choices: (g) => [
       { id: "defy", text: "„Schreib mich als offene Schuld ein.“", fx: { xp: 60 }, reply: `Der Bote reitet mit deiner Antwort. Am Lagerfeuer sprechen sie den Satz schon nach. ${g.players[0].hero.name} hört es und sagt nichts.` },
       { id: "read_aloud", text: "Den Brief auf dem Marktplatz verlesen lassen.", fx: { order: 6 }, reply: "Zuerst ist es still. Dann lacht eine alte Frau, und danach hat Calder in dieser Stadt ein wenig Schrecken verloren." },
@@ -172,7 +183,7 @@ export const STORY_SCENES: StoryScene[] = [
   {
     id: "radio_call", speaker: "voss", title: "Der tote Altar spricht", day: 12,
     when: () => true,
-    text: () => "Der Altar auf dem Hügel schweigt seit hundert Jahren. Jetzt rauscht er. „…hört da oben jemand? Hier ist Münster, zwei Stockwerke unter dem Dom. Ich habe einen von euren Leuten hier. Kommandant Max, laut Akte vermisst seit dem Aschegrat. Er lebt. Er zielt gerade auf mich. Bleibt in der Leitung, dann hört ihr, wie es ausgeht.“",
+    text: () => "Hundert Jahre lang hat der Altar auf dem Hügel geschwiegen, dann hat er wochenlang gerauscht. Heute Nacht spricht er. „…hört da oben jemand? Hier ist Münster, zwei Stockwerke unter dem Dom. Ich habe einen von euren Leuten hier. Kommandant Max, laut Akte vermisst seit dem Aschegrat. Er lebt. Er zielt gerade auf mich. Bleibt in der Leitung, dann hört ihr, wie es ausgeht.“",
     choices: () => [
       { id: "listen", text: "In der Leitung bleiben. (Du spielst Max)", fx: {}, opensBunker: true, reply: "Das Rauschen wird zu Regen. Irgendwo frisst sich ein Schneidbrenner durch Stahl." },
       { id: "silence", text: "Den Altar abschalten und die Spule ausbauen.", fx: { res: { crystal: 1 } }, reply: "Die Stimme bricht mitten im Wort ab. Die Spule ist noch warm." },
@@ -300,11 +311,25 @@ export function storyChips(g: Game, fx: StoryEffect): StoryChip[] {
   add(fx.defense, "Verteidigung");
   add(fx.xp, "Erfahrung");
   add(fx.mp, "Marsch");
-  add(real.guild, "Ansehen bei der Hanse");
-  add(real.keepers, "Ansehen bei den Siegelwächtern");
+  add(real.guild, "Ruf bei der Hanse");
+  add(real.keepers, "Ruf bei den Siegelwächtern");
   if (fx.scout) chips.push({ label: "Zeigt die Gegend um Calders Lager", tone: "good" });
   return chips;
 }
+
+export interface BunkerRow { lead: string; chips: StoryChip[] }
+
+/** Was eine Wahl im Bunker auslöst: die Folgen des Ausgangs, zu dem sie direkt führt, sonst dass weitergeredet wird. */
+export function bunkerRows(g: Game, choice: DialogueChoice): BunkerRow[] {
+  const row = (when: string, nodeId: string): BunkerRow => {
+    const tag = BUNKER.nodes[nodeId]?.outcomeTag as BunkerOutcome | undefined;
+    return tag ? { lead: `${when}Das Gespräch endet, Folgen:`, chips: storyChips(g, BUNKER_OUTCOMES[tag].fx) } : { lead: `${when}Das Gespräch geht weiter.`, chips: [] };
+  };
+  return choice.skillCheck ? [row("Gelingt: ", choice.nextNodeId), row("Misslingt: ", choice.failNodeId ?? choice.nextNodeId)] : [row("", choice.nextNodeId)];
+}
+
+/** Wo sich eine Rufänderung nachsehen lässt. Null, wenn die Wahl keinen Ruf bewegt. */
+export const reputationNote = (fx: StoryEffect): string | null => (fx.guild || fx.keepers ? "Deinen Ruf siehst du unter „Reich“, dann „Weltlage und Ruf“ (Taste D)." : null);
 
 export function storyBlocked(g: Game, choice: StoryChoice): string | null {
   return canAffordStory(g, choice.fx) ? null : "Dafür reicht die Kasse nicht.";

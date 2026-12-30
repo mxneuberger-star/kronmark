@@ -2,9 +2,12 @@
 // Prozess-Prüfung: vergleicht den Arbeitsstand mit origin/main und meldet Fehler, die im Verlauf mehrfach vorkamen:
 //   1. Budget-Grenze angehoben oder entfernt   2. Prüfung aus verify-kronmark.mts oder pruefungen/ verschwunden
 //   3. neues Modul, das kein Bildschirm lädt   4. neue ...Preview-Funktion, die das Spiel nie aufruft
+//   5. Bild, Ton oder Spielwert (z. B. UNITS.pike) entfernt oder umbenannt   6. Datei zu über 60 % neu geschrieben
+//   5 und 6 sind Sicherheitsregeln von Max: Die Zeile in decisions.md nennt seine Zustimmung.
 // Ausnahme: eine neue Zeile in decisions.md nennt den gemeldeten Namen. Altbestand wird nur gezählt.
 // Aufruf: node scripts/check-process.mjs [Vergleichsstand]   Exit 0 = gut, 1 = Befund, 2 = nicht prüfbar.
 import { execFileSync } from "node:child_process";
+import ts from "typescript";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -75,6 +78,69 @@ export function verifyNames(root) {
   return ["scripts/verify-kronmark.mts", ...parts].flatMap((f) => checkNames(read(root, f)));
 }
 
+/** Spielwerte aus exportierten GROSS geschriebenen Tabellen in src/game: Name, Schlüssel und deren Felder, bei Listen die id. */
+export function gameValues(root) {
+  const out = new Set();
+  const label = (n) => (n && (ts.isIdentifier(n) || ts.isStringLiteralLike(n) || ts.isNumericLiteral(n)) ? n.text : null);
+  const bare = (n) => (n && (ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isParenthesizedExpression(n)) ? bare(n.expression) : n);
+  const walk = (raw, path, depth) => {
+    const node = bare(raw);
+    if (!node || depth > 2) return;
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const p of node.properties) {
+        const key = label(p.name);
+        if (key === null) continue;
+        out.add(`${path}.${key}`);
+        walk(p.initializer, `${path}.${key}`, depth + 1);
+      }
+    } else if (ts.isArrayLiteralExpression(node) && depth === 1) {
+      for (const e of node.elements.map(bare)) {
+        const id = ts.isObjectLiteralExpression(e) ? bare(e.properties.find((p) => label(p.name) === "id")?.initializer) : e;
+        if (!id || !ts.isStringLiteralLike(id)) continue;
+        out.add(`${path}.${id.text}`);
+        walk(e, `${path}.${id.text}`, depth + 1);
+      }
+    }
+  };
+  for (const file of sourceFiles(root).filter((f) => f.startsWith("src/game/"))) {
+    for (const st of ts.createSourceFile(file, read(root, file), ts.ScriptTarget.Latest).statements) {
+      if (!ts.isVariableStatement(st) || !st.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+      for (const d of st.declarationList.declarations) {
+        const name = label(d.name);
+        if (!name || !/^[A-Z][A-Z0-9_]+$/.test(name)) continue;
+        out.add(name);
+        walk(d.initializer, name, 1);
+      }
+    }
+  }
+  return [...out];
+}
+
+/** Fehlt ein ganzer Eintrag, genügt eine Meldung für ihn statt einer je Feld. */
+export function removedValues(baseRoot, headRoot) {
+  const now = new Set(gameValues(headRoot));
+  const gone = new Set(gameValues(baseRoot).filter((v) => !now.has(v)));
+  return [...gone].filter((v) => !gone.has(v.slice(0, v.lastIndexOf("."))));
+}
+
+function assetFiles(root, dir = "public") {
+  if (!existsSync(join(root, dir))) return [];
+  return readdirSync(join(root, dir)).flatMap((n) => (statSync(join(root, dir, n)).isDirectory() ? assetFiles(root, `${dir}/${n}`) : [`${dir}/${n}`])).filter((f) => !f.endsWith("/km-texts.bin")); // entsteht beim Build
+}
+
+/** Dateien ab 200 Zeilen, von denen über 60 % der alten Zeilen nicht mehr vorkommen. Gelöschte Dateien zählen mit. */
+export function rewrittenFiles(baseRoot, headRoot) {
+  const files = new Set(sourceFiles(headRoot));
+  const fresh = [...files].filter((f) => !existsSync(join(baseRoot, f)));
+  return sourceFiles(baseRoot).filter((f) => {
+    const old = read(baseRoot, f).split("\n").map((l) => l.trim()).filter((l) => l.length > 3);
+    if (old.length < 200) return false;
+    // Umgezogen oder aufgeteilt ist nicht neu geschrieben: neue Dateien zählen mit.
+    const now = new Set([f, ...fresh].map((p) => read(headRoot, p)).join("\n").split("\n").map((l) => l.trim()));
+    return old.filter((l) => !now.has(l)).length > old.length * 0.6;
+  });
+}
+
 export function loosenedBudgets(before, after) {
   return Object.keys(before.metrics).filter((k) => {
     const old = before.metrics[k].limit;
@@ -87,8 +153,7 @@ export function compare(baseRoot, headRoot) {
   const oldDecisions = new Set(read(baseRoot, "decisions.md").split("\n"));
   const approved = read(headRoot, "decisions.md")
     .split("\n")
-    .filter((l) => !oldDecisions.has(l))
-    .join("\n");
+    .filter((l) => !oldDecisions.has(l));
   const added = (fn) => {
     const old = new Set(fn(baseRoot));
     return fn(headRoot).filter((x) => !old.has(x));
@@ -99,8 +164,13 @@ export function compare(baseRoot, headRoot) {
     ...verifyNames(baseRoot).filter((n) => !nowNames.has(n)).map((name) => ({ kind: "Prüfung entfernt oder umbenannt", name })),
     ...added(unconnectedModules).map((name) => ({ kind: "Neues Modul ohne Anschluss ans Spiel", name })),
     ...added(unusedPreviews).map((name) => ({ kind: "Neue Vorschau, die das Spiel nie aufruft", name })),
+    ...assetFiles(baseRoot).filter((f) => !existsSync(join(headRoot, f))).map((name) => ({ kind: "Bild oder Ton entfernt oder umbenannt", max: true, name })),
+    ...removedValues(baseRoot, headRoot).map((name) => ({ kind: "Spielwert entfernt oder umbenannt", max: true, name })),
+    ...rewrittenFiles(baseRoot, headRoot).map((name) => ({ kind: "Datei weitgehend neu geschrieben oder gelöscht", max: true, name })),
   ];
-  return findings.filter((f) => !approved.includes(f.name));
+  // Ganzer Name, damit UNITS.pikeman nicht UNITS.pike freigibt. Die Sicherheitsregeln von Max hebt nur eine Zeile auf, die sein Ja nennt.
+  const named = (line, name) => line.split(name).some((_, i, parts) => i > 0 && !/^[\w.]*\w/.test(parts[i]) && !/[\w.]$/.test(parts[i - 1]));
+  return findings.filter((f) => !approved.some((l) => named(l, f.name) && (!f.max || (/\bMax\b/.test(l) && /\bJa\b|Freigabe|freigegeben/.test(l)))));
 }
 
 function main() {
@@ -110,7 +180,7 @@ function main() {
   try {
     // Gemeinsamer Vorfahr statt Spitze: Fortschritt anderer auf main gilt nicht als eigener Rückschritt.
     const base = git("merge-base", process.argv[2] ?? "origin/main", "HEAD").toString().trim();
-    execFileSync("tar", ["-x", "-C", tmp], { input: git("archive", base, "src", "scripts", "budgets.json", "decisions.md") });
+    execFileSync("tar", ["-x", "-C", tmp], { input: git("archive", base, "src", "scripts", "public", "budgets.json", "decisions.md") });
     const findings = compare(tmp, root);
     for (const f of findings) console.log(`FAIL ${f.kind}: ${f.name}`);
     console.log(`Altbestand: ${unconnectedModules(root).length} Module ohne Anschluss, ${unusedPreviews(root).length} ungenutzte Vorschauen`);

@@ -36,6 +36,8 @@ export interface CombatPropSync {
 }
 
 export interface CombatActionTrigger {
+  /** Laufende Nummer der Aktion; wird mit onImpact zurueckgemeldet, sobald der Schlag sitzt. */
+  seq?: number;
   actorKey: string;
   targetKey: string | null;
   kind: "melee" | "ranged" | "ability" | "spell" | "wait" | "prop";
@@ -63,6 +65,8 @@ export interface CombatArena25DOptions {
   reducedMotion?: boolean;
   onCameraPresetChange?: (preset: CombatCameraPreset) => void;
   onFrameProject?: (positions: UnitScreenPos[]) => void;
+  /** Genau einmal je Aktion, im Augenblick des Einschlags. */
+  onImpact?: (seq: number) => void;
 }
 
 const ASSET_BASE = (((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ?? "/").replace(/\/?$/, "/");
@@ -259,7 +263,7 @@ interface ActiveProjectile {
 }
 
 interface ImpactBurst {
-  kind: ProjKind | "melee" | "synergy";
+  kind: ProjKind | "melee" | "synergy" | "morale";
   x: number;
   y: number;
   dir: 1 | -1;
@@ -343,6 +347,8 @@ export class CombatArena25D {
   private quality: GfxQuality;
   private reducedMotion: boolean;
   private onFrameProject?: (positions: UnitScreenPos[]) => void;
+  private onImpact?: (seq: number) => void;
+  private impact: { seq: number; left: number; shakeT: number; shakeAmp: number } | null = null;
 
   private width = 1280;
   private height = 720;
@@ -389,6 +395,7 @@ export class CombatArena25D {
     this.quality = opts.quality;
     this.reducedMotion = Boolean(opts.reducedMotion);
     this.onFrameProject = opts.onFrameProject;
+    this.onImpact = opts.onImpact;
 
     loadImg(backdropForTerrain(this.terrain, this.isSiege));
     preloadAllSpriteSheets();
@@ -595,7 +602,29 @@ export class CombatArena25D {
     return "arrow";
   }
 
+  /** Treffer melden und Bild erschuettern: beides erst, wenn Pfeil oder Klinge ankommt. */
+  private land(): void {
+    const hit = this.impact;
+    if (!hit) return;
+    this.impact = null;
+    if (hit.shakeT > 0) {
+      this.shakeT = hit.shakeT;
+      this.shakeAmp = hit.shakeAmp;
+    }
+    this.onImpact?.(hit.seq);
+  }
+
+  /** Goldener Ring um einen Haufen, der durch gute Moral sofort noch einmal zieht. */
+  public celebrateExtraTurn(key: string): void {
+    const u = this.units.find((x) => x.key === key);
+    if (!u || !u.alive || this.reducedMotion) return;
+    const p = this.cellCenter(u.col, u.row);
+    this.bursts.push({ kind: "morale", x: p.x, y: p.y, dir: 1, t: 0, dur: 1.2, color: "#fde047" });
+  }
+
   public triggerCombatAction(act: CombatActionTrigger): void {
+    this.land();
+    this.impact = { seq: act.seq ?? -1, left: 0, shakeT: 0, shakeAmp: 0 };
     const actor = this.units.find((u) => u.key === act.actorKey);
     const target = act.targetKey ? this.units.find((u) => u.key === act.targetKey) : null;
 
@@ -718,26 +747,6 @@ export class CombatArena25D {
       tAnim.hitDelay = impactDelay;
       tAnim.recoilDir = attackDir;
 
-      if ((act.dmg ?? 0) > 0) {
-        const killPart = act.killedAll
-          ? " · VERNICHTET!"
-          : (act.killed ?? 0) > 0
-            ? ` · ${act.killed} TOT`
-            : "";
-        const label = act.crit
-          ? `KRIT! -${act.dmg}${killPart}`
-          : `-${act.dmg}${killPart}`;
-        this.floaters.push({
-          text: label,
-          color: act.killedAll || act.crit ? "#fde047" : (act.killed ?? 0) > 0 ? "#fb923c" : "#f87171",
-          x: toPos.x,
-          y: toPos.y - this.height * 0.23,
-          t: -impactDelay,
-          dur: 1.18,
-          big: Boolean(act.isCritOrKill || act.crit || act.killedAll),
-        });
-      }
-
       // Floating tactical combo / synergy callout banner + starburst ring VFX
       const tagMap: Record<string, { label: string; color: string; burstColor: string }> = {
         crossfire: { label: "KREUZFEUER!", color: "#38bdf8", burstColor: "#38bdf8" },
@@ -778,6 +787,8 @@ export class CombatArena25D {
       });
     }
 
+    this.impact.left = act.kind === "wait" ? 0 : impactDelay;
+
     // Retaliation floater & grounded hit-recoil on attacker at melee contact point
     if (actor && (contactPos ?? fromPos) && (act.backDmg ?? 0) > 0) {
       const retPos = contactPos ?? fromPos!;
@@ -802,19 +813,19 @@ export class CombatArena25D {
       const isOilExplosion = act.kind === "prop" && act.propKind === "oil_barrel";
       const isHeavyImpact = Boolean(act.crit || act.killedAll || (act.killed ?? 0) > 0 || isLightning || isOilExplosion);
       if (isHeavyImpact) {
-        this.shakeT = act.killedAll || isOilExplosion ? 0.30 : isLightning ? 0.26 : 0.21;
-        this.shakeAmp = act.killedAll || isOilExplosion ? 6.4 : isLightning ? 5.8 : 4.2;
+        this.impact.shakeT = act.killedAll || isOilExplosion ? 0.30 : isLightning ? 0.26 : 0.21;
+        this.impact.shakeAmp = act.killedAll || isOilExplosion ? 6.4 : isLightning ? 5.8 : 4.2;
         // Tactile 45-68ms impact hitstop triggered right at impactDelay
         this.hitstopDelay = Math.max(0.01, impactDelay);
         this.hitstopPending = act.killedAll || isOilExplosion ? 0.068 : isLightning ? 0.056 : 0.044;
         if (act.killedAll) {
-          this.shakeT = 0.4;
-          this.shakeAmp = 8.4;
+          this.impact.shakeT = 0.4;
+          this.impact.shakeAmp = 8.4;
           this.hitstopPending = 0.075;
         }
       } else if (act.kind === "melee") {
-        this.shakeT = 0.14;
-        this.shakeAmp = 2.8;
+        this.impact.shakeT = 0.14;
+        this.impact.shakeAmp = 2.8;
       }
       // GB-83 A4: Trefferpause 35-90 ms bei jedem Einschlag mit Schaden (leichte Treffer kurz, schwere laenger).
       if (this.hitstopPending <= 0 && ((act.dmg ?? 0) > 0 || (act.backDmg ?? 0) > 0)) {
@@ -826,7 +837,7 @@ export class CombatArena25D {
 
   /** GB-83 A5: laeuft noch eine Kampfanimation (Bewegung, Angriff, Treffer, Gegenangriff, Tod, Projektil, Trefferpause)? */
   public isPresentationBusy(): boolean {
-    if (this.hitstopT > 0 || this.hitstopPending > 0 || this.hitstopDelay > 0) return true;
+    if (this.impact || this.hitstopT > 0 || this.hitstopPending > 0 || this.hitstopDelay > 0) return true;
     for (const a of this.unitAnims.values()) {
       if (a.move || a.attack || a.hitT > 0 || a.hitDelay > 0) return true;
     }
@@ -857,6 +868,7 @@ export class CombatArena25D {
   };
 
   private update(dt: number): void {
+    if (this.impact && (this.impact.left -= dt) <= 0) this.land();
     if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
     if (this.hitstopDelay > 0) {
       this.hitstopDelay -= dt;
@@ -1759,6 +1771,28 @@ export class CombatArena25D {
           ctx.moveTo(Math.cos(ang) * r0, Math.sin(ang) * r0);
           ctx.lineTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
           ctx.stroke();
+        }
+      } else if (b.kind === "morale") {
+        // Zwei Lichtwellen am Boden und aufsteigende Funken: Zuspruch, kein Fadenkreuz.
+        ctx.globalCompositeOperation = "lighter";
+        for (const lag of [0, 0.25]) {
+          const w = (u - lag) / (1 - lag);
+          if (w <= 0) continue;
+          ctx.globalAlpha = Math.max(0, 1 - w) * 0.9;
+          ctx.strokeStyle = b.color ?? "#fde047";
+          ctx.lineWidth = 4 * (1 - w) + 1;
+          ctx.beginPath();
+          ctx.ellipse(b.x, b.y + 4, 24 + w * 62, (24 + w * 62) * 0.3, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#fff3b0";
+        for (let i = 0; i < 12; i++) {
+          const w = Math.min(1, u * 1.35 - (i % 4) * 0.09);
+          if (w <= 0) continue;
+          ctx.globalAlpha = Math.max(0, 1 - w);
+          ctx.beginPath();
+          ctx.arc(b.x + Math.cos(i * 2.4) * (18 + (i % 3) * 13), b.y + Math.sin(i * 2.4) * 9 - w * this.height * 0.17, 2.6 - w, 0, Math.PI * 2);
+          ctx.fill();
         }
       } else if (b.kind === "synergy") {
         // Golden / cyan tactical synergy starburst ring + 8-point rays + crisp spark burst

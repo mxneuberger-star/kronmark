@@ -1,0 +1,94 @@
+/* Handy und Tablet. Nur Anordnung und Größe: Kein Bedienelement fehlt, am Rechner ändert sich nichts.
+   "Kompakt" gilt nach Platz (auch schmale Fenster), Fingergrößen gelten nach Eingabeart. */
+.km-touch-only { display: none; }
+
+@media (pointer: coarse) {
+  html { touch-action: manipulation; overscroll-behavior: none; }
+  .km-touch-only { display: block; }
+  /* Farbkreise ausgenommen, sie würden zu Ovalen (F-13). */
+  :root button:not(.rounded-full), summary, select { min-height: 44px; }
+  :where(button:not(.rounded-full)) { min-width: 44px; }
+  summary { align-content: center; }
+}
+
+@media (max-width: 1023px), (max-height: 480px) {
+  [data-overworld-hud] { --km-top: 92px; }
+  [data-hud-wide] { display: none; }
+
+  /* Kopf: Datum und Werkzeuge, darunter die Rohstoffe */
+  [data-hud-anchor="top"] { height: auto; flex-wrap: wrap; gap: 4px 8px; padding: 4px 8px; }
+  [data-hud-anchor="top"] > div:first-child > span { display: none; }
+  [data-hud-anchor="top"] > div:first-child > div { flex-direction: column; align-items: flex-start; gap: 0; }
+  [data-hud-anchor="top"] > ul { display: flex; order: 3; width: 100%; justify-content: space-between; gap: 2px; }
+  [data-hud-anchor="top"] > ul > li { padding-right: 6px; gap: 3px; }
+  [data-zone-switcher] { position: absolute; top: calc(100% + 8px); right: 8px; }
+  [data-testid="hud-goal"] { top: calc(var(--km-top) + 4px); left: 8px; max-width: calc(100vw - 16px); max-height: 45dvh; overflow-y: auto; }
+  [data-testid="hud-goal"]:not([open]) { width: auto; padding-block: 0; }
+  [data-testid="hud-goal"][open], [data-testid="npc-alerts"] { top: calc(var(--km-top) + 58px); }
+
+  /* Fuß: alles Wichtige in Reichweite des Daumens */
+  [data-hud-anchor^="bottom"] { pointer-events: none; }
+  [data-hud-anchor^="bottom"] > * { pointer-events: auto; }
+  [data-hud-anchor="bottom-right"] { inset: auto 0 0; flex-wrap: wrap; justify-content: flex-end; padding: 0 8px 6px; }
+  [data-hud-anchor="bottom-right"] > div { order: 2; width: 100%; padding: 2px; }
+  [data-hud-anchor="bottom-right"] > div > button { flex: 1 1 0; min-width: 0; min-height: 52px; padding-inline: 2px; }
+  [data-hud-anchor="bottom-right"] > button { max-width: calc(100vw - 274px); min-height: 56px; }
+  [data-hud-anchor="bottom-left"] { left: 8px; bottom: 74px; }
+  [data-hud-anchor="bottom-left"] > div:first-child { width: 250px; padding: 6px; }
+  [data-hud-anchor="bottom-left"] > div:last-child { position: fixed; right: 8px; bottom: 140px; }
+  [aria-label="Marschhaltung"] svg { display: none; }
+  [data-testid="kronmark-hover-info"], [data-testid="kronmark-reach-toast"] { bottom: 276px; width: max-content; max-width: calc(100vw - 16px); text-align: center; }
+
+  /* Kampf: Werte, dann wischbare Zauber, dann Befehle */
+  [data-testid="combat-command-bar"] { padding: 6px; }
+  [data-testid="combat-command-bar"] > div { gap: 6px; }
+  [data-testid="combat-command-bar"] > div > div:first-child { width: 100%; }
+  [data-testid="combat-spellbook-bar"] { flex: 1 0 100%; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
+  [data-testid="combat-spellbook-bar"] > button { flex-shrink: 0; }
+  [data-testid="combat-spellbook-bar"] > button[aria-label] > span { display: inline; }
+  [data-testid="combat-command-bar"] > div > div:last-child { width: 100%; }
+  [data-testid="combat-command-bar"] > div > div:last-child > button { flex: 1 1 auto; padding-inline: 4px; }
+
+  /* Stadt: Rohstoffe in eigener Zeile, Baumenü als Blatt von unten, Gebäude bleiben darüber sichtbar */
+  [data-testid="stronghold-3d-root"] > header { height: auto; flex-wrap: wrap; gap: 4px 8px; padding: 4px 8px; }
+  [data-testid="stronghold-3d-root"] > header > div:first-child { flex: 1; min-width: 0; }
+  [data-testid="stronghold-3d-root"] > header > div:first-child > div { min-width: 0; flex-wrap: wrap; gap: 0 8px; }
+  [data-testid="stronghold-3d-root"] > header > div:nth-child(2) { display: flex; order: 3; width: 100%; overflow-x: auto; gap: 4px; }
+  [data-testid="stronghold-3d-root"] > header > div:nth-child(2) > div { white-space: nowrap; }
+  [data-testid="stronghold-3d-root"] > div:nth-of-type(2) img { width: 48px; height: 34px; }
+  [data-testid="stronghold-3d-root"] > div:nth-of-type(2) > button > span { padding-inline: 4px; letter-spacing: 0; }
+  /* Bei offenem Baumenü steht dieselbe Auskunft dort; zugeklappt ist die Tafel wieder da. */
+  [data-testid="stronghold-3d-root"]:has(> aside) > div:nth-of-type(4) { display: none; }
+  div:has(> [data-kronmark-3d-stage="combat"]) { min-height: 0; }
+}
+
+@media (max-width: 639px) {
+  /* Ziel und erste Schritte enden über dem Helden in der Bildmitte */
+  [data-testid="hud-goal"][open] { width: calc(100vw - 16px); max-height: calc(50dvh - var(--km-top) - 78px); padding-block: 0 4px; }
+  [data-testid="hud-goal"][open] > p { margin-top: 2px; padding-top: 2px; }
+  [data-testid="hud-goal"][open] > button { margin-top: 0; }
+  [data-testid="stronghold-3d-root"] > aside { inset: auto 0 0; width: auto; height: 50dvh; }
+  [data-testid="stronghold-3d-root"] > div:nth-of-type(2) { top: 84px; right: -28%; }
+  [data-testid="stronghold-3d-root"]:has(> aside) > div:nth-of-type(2) { bottom: 50dvh; }
+}
+
+/* Handy quer: Höhe ist knapp, Breite nicht */
+@media (max-height: 480px) and (min-width: 640px) {
+  [data-overworld-hud] { --km-top: 54px; }
+  [data-testid="hud-goal"][open] { top: calc(var(--km-top) + 4px); max-height: calc(100dvh - var(--km-top) - 144px); }
+  [data-hud-anchor="top"] { flex-wrap: nowrap; }
+  [data-hud-anchor="top"] > ul { order: 0; width: auto; }
+  [data-hud-anchor="bottom-right"] { left: auto; flex-wrap: nowrap; padding-right: 8px; }
+  [data-hud-anchor="bottom-right"] > div { order: 0; width: auto; }
+  [data-hud-anchor="bottom-right"] > div > button { flex: 1 0 auto; min-width: 44px; padding-inline: 4px; }
+  [data-hud-anchor="bottom-left"] { bottom: 6px; }
+  [data-hud-anchor="bottom-left"] > div:last-child { bottom: 76px; }
+  [data-testid="kronmark-hover-info"], [data-testid="kronmark-reach-toast"] { bottom: 76px; max-width: calc(100vw - 520px); }
+  [data-testid="stronghold-3d-root"] > header { flex-wrap: nowrap; }
+  [data-testid="stronghold-3d-root"] > header > div:nth-child(2) { order: 0; flex: 1 1 0; width: auto; }
+
+  [data-testid="combat-command-bar"] > div { flex-wrap: nowrap; }
+  [data-testid="combat-command-bar"] > div > div:first-child { width: 180px; }
+  [data-testid="combat-spellbook-bar"] { flex: 1 1 0; }
+  [data-testid="combat-command-bar"] > div > div:last-child { width: auto; flex-wrap: nowrap; }
+}

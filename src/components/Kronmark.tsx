@@ -1,7 +1,8 @@
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
-import { BLURB_ROOTS as CONTENT_BLURB_ROOTS } from "@/game/content";
+import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
-import { rememberHeroWalk } from "@/game/heroWalk";
+import { endNpcShow, npcThreat, startNpcShow } from "@/game/npcShow";
+import { approachRoute, endHeroApproach, getHeroDisplayPos, rememberHeroWalk, startHeroApproach, walkDurationMs } from "@/game/heroWalk";
 const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";
 /** GB-83 A5: Fallback-Obergrenze fuer den Gegnerzug, falls kein Animationsende gemeldet wird. */
 const COMBAT_AI_FALLBACK_MS = 4200;
@@ -26,16 +27,18 @@ import {
   nextVoiceToggle,
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
+import { RunScore } from "@/components/RunScore";
 import { GameConfirm, type Question } from "@/components/GameConfirm";
-import { goalHint } from "@/game/goal";
+import { goalHint, outlookAt } from "@/game/goal";
 import { StoryDialog } from "@/components/StoryDialog";
-import { chooseStory, epilogue, finishBunker } from "@/game/story";
+import { bunkerPending, chooseStory, epilogue, finishBunker } from "@/game/story";
 import { MenuTree, type MenuNode } from "@/components/MenuTree";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
 import { DEFAULT_ZONE_ID, ZONE_BY_ID, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { Coins, Crown, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, X, Zap } from "lucide-react";
-import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
+import { soundMix, trackFor } from "@/game/music";
+import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, setMusic, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
 
 function spellSfxOf(sid: SpellId): SoundKind {
   return (
@@ -88,6 +91,9 @@ import {
   bagLimitOf,
   CRISIS_EVENTS,
   crisisEventPreview,
+  crisisGamble,
+  CRISIS_GAMBLE_PCT,
+  type CrisisEventPreviewResult,
   MAP_EVENTS,
   chooseUnitBranch,
   resolveCrisisEvent,
@@ -106,7 +112,6 @@ import {
   activeUnit,
   maxManaOf,
   autoResolveCombat,
-  battleOutlookPreview,
   combatTerrainNote,
   currentWeekEvent,
   diplomacyAction,
@@ -146,7 +151,11 @@ import {
   MAP_SIZES,
   MAP_W,
   loadGame,
-  moraleOf,
+  combatMoraleParts,
+  isSuppliedAt,
+  getSupplyRoutes,
+  SUPPLY_LINE_MIN_DAYS,
+  SUPPLY_LINE_RANGE,
   moveOf,
   newGame,
   openTown,
@@ -178,6 +187,7 @@ import {
   toggleDebug,
   trade,
   tryMove,
+  npcMovesFor,
   victoryOrderPreview,
   turnQueue,
   spendAttributePoint,
@@ -239,6 +249,7 @@ import {
   getFactionTradeBonusPct,
   merchantGearPrice,
   buildExpeditionChronicleEntry,
+  encodeShareSeed,
   decodeShareSeed,
   evaluateRouteSafety,
   getReliquaryDiscount,
@@ -267,6 +278,7 @@ import {
   type PathNode,
   type Stance,
 } from "@/game/engine";
+import { supplyAt, supplyNote } from "@/game/supplyArt";
 import { setShowGrid, type GfxQuality, type MapLens } from "@/game/draw";
 import { artifactIconSrc } from "@/game/artifactIcons";
 import { gfxQualityToPreset, loadSavedQuality, presetToGfxQuality, saveQuality, type QualityPreset } from "@/game/three/quality";
@@ -274,6 +286,7 @@ import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
 import { CampaignModal } from "@/components/CampaignModal";
+import { firstSteps } from "@/game/firstSteps";
 import { CAMPAIGN_DAY1_HINT, shouldAutoOpenCampaign } from "@/components/campaignAutoOpen";
 import { currentInputContext, gameOwnsKey, guardWindowFocus, isEditable } from "@/game/inputContext";
 import { CombatSummaryModal } from "@/components/CombatSummaryModal";
@@ -500,14 +513,19 @@ const ICONS = {
   gems: Gem,
 } as const;
 
-// Große Heere kosten je Lagebericht bis zu 45 ms: jedes Ziel je Spielstand nur einmal rechnen.
-const outlooks = new WeakMap<Game, Map<number, ReturnType<typeof battleOutlookPreview>>>();
-function outlookAt(state: Game, x: number, y: number) {
-  const known = outlooks.get(state) ?? new Map<number, ReturnType<typeof battleOutlookPreview>>();
-  outlooks.set(state, known);
-  const key = y * state.w + x;
-  if (!known.has(key)) known.set(key, battleOutlookPreview(state, x, y));
-  return known.get(key) ?? null;
+interface CrisisChip { label: string; tone: "good" | "bad" | "gold" }
+function crisisChips(pv: CrisisEventPreviewResult): CrisisChip[] {
+  if (!pv.allowed) return [];
+  const rows: [number, (n: string) => string, boolean?][] = [
+    [pv.goldDelta, (n) => `${n} Gold`], [pv.armyCountDelta, (n) => `${n} Truppen`], [pv.calderArmyDelta, (n) => `Calder ${n}`, true], [pv.attackDelta, (n) => `${n} Angriff`],
+    [pv.defenseDelta, (n) => `${n} Verteidigung`], [pv.mpDelta, (n) => `${n} Marsch`], [pv.manaDelta, (n) => `${n} Mana`], [pv.xpDelta, (n) => `${n} EP`],
+  ];
+  return rows.filter(([n]) => n !== 0).map(([n, label, foe], i) => ({ label: label(n > 0 ? `+${n}` : `−${-n}`), tone: (n > 0) === Boolean(foe) ? "bad" : i === 0 && pv.goldDelta > 0 ? "gold" : "good" }));
+}
+
+/** An Tag 1 führt nur eine Stimme: Laufen die ersten Schritte, schweigt der Hinweis auf die Kampagne. */
+function guidedByFirstSteps(state: Game): boolean {
+  try { return localStorage.getItem("kronmark-steps-off") !== "1" && firstSteps(state) != null; } catch { return firstSteps(state) != null; }
 }
 
 const discountDe = (pct: number) => (pct > 0 ? `${pct} % Rabatt` : "voller Preis");
@@ -516,23 +534,39 @@ function guildPriceDe(state: Game) {
   return pct ? `, durch deinen Ruf ${Math.abs(pct)} % ${pct > 0 ? "günstiger" : "teurer"}` : "";
 }
 
-function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1) {
+function supplyDe(state: Game, turn: 0 | 1, mine: { x: number; y: number }) {
+  const r = getSupplyRoutes(state).find((q) => q.owner === turn && q.mineX === mine.x && q.mineY === mine.y);
+  if (!r || !r.path.length) return "";
+  if (r.status === "plundered") return " · Nachschub geplündert";
+  if (r.status === "blockaded") return " · Nachschub blockiert";
+  return r.unbrokenDays >= SUPPLY_LINE_MIN_DAYS
+    ? ` · Nachschub: +1 Moral im Umkreis von ${SUPPLY_LINE_RANGE} Feldern um den Weg zur Festung`
+    : ` · Nachschub ab dem ${SUPPLY_LINE_MIN_DAYS}. ruhigen Tag`;
+}
+
+function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1, outlook: ReturnType<typeof outlookAt>) {
   const terrain = tileName(state.terrain[hover.y * state.w + hover.x]);
   const hero = state.players[turn].hero;
   const march = path.length ? `Marsch ${path[path.length - 1].cost}`
     : hero.x === hover.x && hero.y === hover.y ? `Hier steht dein Held, noch ${Math.max(0, Math.floor(hero.mp))} Marsch`
     : diagnoseTileReach(state, hover.x, hover.y).labelDe;
+  // Ohne Lagebericht (außer Reichweite) beruht das Urteil nur auf der Macht.
+  const rough = outlook ? "" : " (geschätzt)";
+  const supply = supplyAt(state, hover.x, hover.y);
+  const note = supply && supplyNote(supply);
   const mine = state.mines.find((m) => m.x === hover.x && m.y === hover.y);
   if (mine) {
     const who = mine.lordHold ? "vom Fürsten besetzt" : mine.owner == null ? "frei" : mine.owner === turn ? "dein Anspruch" : "gegnerisch";
-    return `${terrain} ${hover.x},${hover.y} · ${RES_LABEL[mine.resource]} +${mine.yield}/Tag · ${who} · ${march}`;
+    // Nur bedroht heißt: Der Weg versorgt noch, also bleibt die Moral genannt.
+    if (note) return `${RES_LABEL[mine.resource]} · ${note}${note.startsWith("bedroht") ? supplyDe(state, turn, mine) : ""} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${RES_LABEL[mine.resource]} +${mine.yield}/Tag · ${who}${mine.owner === turn && !mine.lordHold ? supplyDe(state, turn, mine) : ""} · ${march}`;
   }
   // Im Nebel wird nur beschrieben, was die Karte auch zeichnet.
   const live = inSight(state, hover.x, hover.y);
   const monster = live && state.monsters.find((m) => m.x === hover.x && m.y === hover.y);
   if (monster) {
     const calm = victoryOrderPreview(state, monster.x, monster.y, turn);
-    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army)}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${monster.name} · ${threatDe(monster.army, hero.army, outlook)}${rough}${calm ? ` · Sieg: Ordnung in ${calm.townName} +${calm.gain}` : ""} · ${march}`;
   }
   const chest = live && state.chests.find((c) => c.x === hover.x && c.y === hover.y);
   if (chest) {
@@ -543,7 +577,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const town = state.towns.find((t) => t.x === hover.x && t.y === hover.y);
   if (town) {
     const foe = state.players[turn === 0 ? 1 : 0].hero;
-    const guard = live && !state.coop && foe.x === hover.x && foe.y === hover.y ? ` · ${threatDe(foe.army, hero.army)}` : "";
+    const guard = live && !state.coop && foe.x === hover.x && foe.y === hover.y ? ` · ${threatDe(foe.army, hero.army, outlook)}${rough}` : "";
     return `${terrain} ${hover.x},${hover.y} · ${town.name}${guard} · ${march}`;
   }
   const merch = state.merchants?.find((m) => m.x === hover.x && m.y === hover.y);
@@ -553,8 +587,9 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const site = state.sites.find((s) => s.x === hover.x && s.y === hover.y && !s.used);
   if (site) return `${terrain} ${hover.x},${hover.y} · ${site.title} · ${march}`;
   if (state.lord?.alive && (live || state.lord.stance !== "foe") && state.lord.x === hover.x && state.lord.y === hover.y) {
-    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army)} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · ${threatDe(state.lord.army, hero.army, outlook)}${rough} · ${march}`;
   }
+  if (supply) return `Wagen mit ${RES_LABEL[supply.resource]} · ${note || "unterwegs"} · ${march}`;
   return `${terrain} ${hover.x},${hover.y} · ${march}`;
 }
 
@@ -655,7 +690,101 @@ export function Kronmark() {
       alive = false;
     };
   }, []);
-  const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  const [state, commit] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  // Oeffnet ein Zug Kampf, Stadt, Ort oder Haendler, laeuft der Held erst hin. Jede Eingabe unterwegs kuerzt ab.
+  const latestRef = useRef(state);
+  latestRef.current = state;
+  const marchRef = useRef<{ arrive: () => void; drop: () => void } | null>(null);
+  // Nach "Zug beenden" laufen die anderen Figuren ueber dem alten Stand, danach gilt der neue.
+  const [npcNews, setNpcNews] = useState<{ stage: Game; text: string } | null>(null);
+  const paceRef = useRef(1);
+  // Solange der Held laeuft, faengt eine unsichtbare Flaeche alle Eingaben ab: Der erste Klick oder Tastendruck beendet nur den Lauf.
+  // So kann keine Tafel mit dem alten Stand weiterrechnen und den Zug verschlucken.
+  const [marching, setMarching] = useState(false);
+  const [dispatch] = useState(() => (action: Action) => {
+    const march = marchRef.current;
+    if (march) {
+      if (action.type === "replace" || action.type === "fresh") march.drop();
+      else {
+        march.arrive();
+        if (action.type === "move") return;
+      }
+    }
+    const cur = latestRef.current;
+    if (action.type === "end" && !march && cur.mode === "map" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      const next = endTurn(cur);
+      const show = next.day > cur.day ? startNpcShow(cur, npcMovesFor(next, cur.turn), next.dayMoves ?? [], performance.now(), paceRef.current) : null;
+      if (!show) return commit(action);
+      const timers = show.steps.filter((s) => s.move.effect).map((s) => window.setTimeout(() => {
+        const e = s.move.effect!;
+        const near = s.move.path[0];
+        if (npcThreat(s.move)) setFocus3dTarget((prev) => ({ x: near.x, y: near.y, seq: (prev?.seq ?? 0) + 1, follow: false }));
+        setNpcNews({ stage: show.stage, text: e.textDe });
+      }, s.at));
+      timers.push(window.setTimeout(() => marchRef.current?.arrive(), show.total));
+      const drop = () => {
+        timers.forEach((t) => window.clearTimeout(t));
+        marchRef.current = null;
+        endNpcShow();
+        setNpcNews(null);
+        const home = cur.players[cur.turn].hero;
+        if (show.steps.some((s) => npcThreat(s.move))) setFocus3dTarget((prev) => ({ x: home.x, y: home.y, seq: (prev?.seq ?? 0) + 1, follow: false }));
+      };
+      setNpcNews({ stage: show.stage, text: "" });
+      marchRef.current = { drop, arrive: () => { drop(); commit(action); } };
+      return;
+    }
+    if (action.type !== "move" || cur.mode !== "map" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return commit(action);
+    const hero = cur.players[cur.turn].hero;
+    const next = tryMove(cur, action.x, action.y);
+    const route = approachRoute(cur, next, hero, findPath(cur, action.x, action.y), next.players[cur.turn].hero);
+    if (!route) return commit(action);
+    startHeroApproach(cur.turn, route);
+    const goal = route[route.length - 1];
+    const poll = window.setInterval(() => {
+      const at = getHeroDisplayPos();
+      if (at && !at.moving && at.x === goal.x && at.y === goal.y) marchRef.current?.arrive();
+    }, 40);
+    // Im Hintergrund-Tab ruht die Karte; der Zug darf trotzdem nicht haengen bleiben.
+    const late = window.setTimeout(() => marchRef.current?.arrive(), walkDurationMs(route) * 2 + 1500);
+    const drop = () => {
+      window.clearInterval(poll);
+      window.clearTimeout(late);
+      marchRef.current = null;
+      endHeroApproach();
+      setMarching(false);
+    };
+    marchRef.current = { drop, arrive: () => { drop(); commit(action); } };
+    setMarching(true);
+  });
+  useEffect(() => () => marchRef.current?.drop(), []);
+  // Klick oder Taste ueberspringt die Zuege der anderen; ein versehentlicher Doppelklick auf "Zug beenden" nicht.
+  const showingNpcs = npcNews !== null;
+  const npcShownAtRef = useRef(0);
+  const skipNpcShow = () => {
+    if (performance.now() - npcShownAtRef.current > 350) marchRef.current?.arrive();
+  };
+  useEffect(() => {
+    if (!showingNpcs) return;
+    npcShownAtRef.current = performance.now();
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) skipNpcShow();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [showingNpcs]);
+  useEffect(() => {
+    if (!marching) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) marchRef.current?.arrive();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [marching]);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [canLoad, setCanLoad] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -767,8 +896,82 @@ export function Kronmark() {
       const attrs = sameHero ? d.attrs : h.attrs;
       return { name: h.name, faction: h.faction, origin: h.origin, traits: i === 0 ? h.traits : undefined, portrait: h.portrait, doctrine: h.doctrine, crest: h.crest, epithet: h.epithet, classId: h.classId, look: h.look, attrs };
     };
-    const heroCfg: HeroConfig = { ...pick(0), biome: state.biome, gameMode: mode, solo: mode === "solo", coop: mode === "coop" };
+    const heroCfg: HeroConfig = { ...pick(0), biome: state.biome, oaths: state.oaths, gameMode: mode, solo: mode === "solo", coop: mode === "coop" };
     return mode === "solo" ? { heroCfg } : { heroCfg, heroCfgP2: { ...pick(1), coop: mode === "coop" } };
+  };
+  // Helden aus der Feldzugvorbereitung, für "Feldzug starten" und Karten-Codes am Titelbild.
+  const draftCfg = (mode: GameMode, vows: ExpeditionOathId[], biome: MapBiome): { heroCfg: HeroConfig; heroCfgP2?: HeroConfig } => ({
+    heroCfg: {
+      name: p1Draft.name.trim() || undefined,
+      faction: p1Draft.faction,
+      origin: p1Draft.origin,
+      classId: p1Draft.classId,
+      attrs: p1Draft.attrs,
+      traits: startTraits,
+      doctrine: startDoctrine,
+      crest: p1Draft.crest,
+      look: p1Draft.look,
+      biome,
+      oaths: mode === "hotseat" ? [] : vows,
+      gameMode: mode,
+      solo: mode === "solo",
+      coop: mode === "coop",
+    },
+    heroCfgP2:
+      mode !== "solo"
+        ? {
+            name: p2Draft.name.trim() || "Seraphina Aschevogt",
+            faction: p2Draft.faction,
+            origin: p2Draft.origin,
+            classId: p2Draft.classId,
+            attrs: p2Draft.attrs,
+            doctrine: p2Doctrine,
+            crest: p2Draft.crest,
+            look: p2Draft.look,
+            coop: mode === "coop",
+          }
+        : undefined,
+  });
+  // Der neue Code trägt Schwierigkeit, Koop, Schwüre und Landschaft. Das Duell am selben PC und andere Haltungen Calders kennt nur der alte.
+  const mapCode = (g: Game) =>
+    getGameMode(g) === "hotseat" || g.lord?.stance !== "foe"
+      ? exportSeedCode(g)
+      : encodeShareSeed({ size: g.w, seed: g.seed, difficulty: g.difficulty ?? "kronmark", coop: Boolean(g.coop), oaths: g.oaths ?? [], biome: g.biome });
+  const startFromCode = async (code: string) => {
+    const full = decodeShareSeed(code);
+    const parsed = full ? { ...full, stance: "foe" as Stance } : parseSeedCode(code);
+    if (!parsed) {
+      setSeedMsg("Diesen Code kennt das Spiel nicht. Er sieht so aus: KM2-84-3VE3-K-S-0 oder KM-42-84-foe.");
+      return;
+    }
+    if (!(await confirmRestart())) return;
+    const title = state.mode === "title";
+    const grade = full?.difficulty ?? (title ? difficulty : state.difficulty ?? "kronmark");
+    const mode: GameMode = full ? (full.coop ? "coop" : "solo") : gameMode;
+    // Am Titelbild und bei anderer Spielweise zählt der vorbereitete Held, sonst der laufende.
+    const cfg: { heroCfg?: HeroConfig; heroCfgP2?: HeroConfig } = {
+      ...(state.mode === "title" ? {} : restartCfg()),
+      ...(title || (full && mode !== getGameMode(state)) ? draftCfg(mode, oaths, mapBiome) : {}),
+    };
+    if (full) cfg.heroCfg = { ...cfg.heroCfg, oaths: full.oaths, biome: full.biome ?? "kronmark" };
+    setStance(parsed.stance);
+    setMapSize(parsed.size);
+    dispatch({ type: "fresh", seed: parsed.seed, play: true, stance: parsed.stance, size: parsed.size, difficulty: grade, ...cfg });
+    setSeedMsg(`Karte ${code.trim()} gestartet.`);
+    setShowMainMenu(false);
+  };
+  /** Zurück zur Feldzugvorbereitung, alles wie eben: gleiche Karte, Grad, Landschaft und Schwüre. */
+  const replayMap = () => {
+    const grade = state.difficulty ?? "kronmark";
+    const lordStance = state.lord?.stance ?? "off";
+    setGameMode(getGameMode(state));
+    setStance(lordStance);
+    setMapSize(state.w);
+    setDifficulty(grade);
+    setMapBiome(state.biome ?? "kronmark");
+    setOaths(state.oaths ?? []);
+    setCreating(true);
+    dispatch({ type: "fresh", seed: state.seed, stance: lordStance, size: state.w, difficulty: grade });
   };
   const confirmRestart = () =>
     state.mode === "title"
@@ -789,7 +992,11 @@ export function Kronmark() {
   const [volume, setVolume] = useState(0.7);
   const [uiSfx, setUiSfx] = useState(true);
   const [combatSfx, setCombatSfx] = useState(true);
+  const [musicOn, setMusicOn] = useState(true);
+  const [musicVolume, setMusicVolume] = useState(0.6);
+  // Früherer Klang, auf Wunsch statt der Musik.
   const [ambientOn, setAmbientOn] = useState(false);
+  const [classicBeat, setClassicBeat] = useState(false);
   const [smoothAnim, setSmoothAnim] = useState(true);
   const [showGrid, setShowGridState] = useState(false);
   const [edgeScroll, setEdgeScroll] = useState(true);
@@ -863,6 +1070,7 @@ export function Kronmark() {
   prologueOpenRef.current = prologueOpen;
   const [introIdx, setIntroIdx] = useState(0);
   const [fastAnim, setFastAnim] = useState(false);
+  paceRef.current = fastAnim ? 0.55 : 1;
   const [mapLens, setMapLensState] = useState<MapLens>("normal");
   const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() => presetToGfxQuality("low"));
   useEffect(() => {
@@ -906,21 +1114,24 @@ export function Kronmark() {
     prevOpenedSealsRef.current = opened;
   }, [state]);
   const chronicleSavedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (state.mode !== "victory") return;
-    const key = `${state.seed}-${state.day}-${state.winner ?? "none"}`;
-    if (chronicleSavedRef.current === key) return;
-    chronicleSavedRef.current = key;
+  const runOutcome = useMemo(() => {
+    if (state.mode !== "victory") return null;
     const seals = getSevenSealsSummary(state);
     // LOK-5: Koop-Niederlage nicht als Sieg werten.
     const coopOutcome = state.coop ? coopSummary(state).outcome : null;
-    const outcome = seals.sealedCount >= 7 ? "sealed" : state.coop ? (coopOutcome === "victory" ? "victory" : "defeat") : state.winner === 0 ? "victory" : "defeat";
+    return seals.sealedCount >= 7 ? "sealed" : state.coop ? (coopOutcome === "victory" ? "victory" : "defeat") : state.winner === 0 ? "victory" : "defeat";
+  }, [state]);
+  useEffect(() => {
+    if (!runOutcome) return;
+    const key = `${state.seed}-${state.day}-${state.winner ?? "none"}`;
+    if (chronicleSavedRef.current === key) return;
+    chronicleSavedRef.current = key;
     try {
-      recordExpeditionChronicle(state, outcome);
+      recordExpeditionChronicle(state, runOutcome);
     } catch {
       /* ignore storage errors */
     }
-  }, [state]);
+  }, [state, runOutcome]);
   useEffect(() => {
     
   }, [mapLens]);
@@ -946,6 +1157,7 @@ export function Kronmark() {
   const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
   const [mapSize, setMapSize] = useState<number>(MAP_W);
   const [mapBiome, setMapBiome] = useState<MapBiome>("kronmark");
+  const [oaths, setOaths] = useState<ExpeditionOathId[]>([]);
   const zoomRef = useRef(1);
   const wrapRef = useRef<HTMLDivElement>(null);
   const smoothAnimRef = useRef(true);
@@ -1060,21 +1272,26 @@ export function Kronmark() {
     };
   }, [closingCombat?.battleId, fastAnim]);
 
+  const pendingStrikeRef = useRef<{ seq: number; strike: () => void } | null>(null);
   useEffect(() => {
     const la = activeCombat?.lastAction;
     if (!la || la.seq === lastSeqRef.current) return;
     lastSeqRef.current = la.seq;
     setActiveAnim(la);
-    if (la.kind !== "wait" && soundOn) {
-      sfx("e33Windup");
-      const heavy = la.kind === "prop" || la.kind === "spell" || la.kind === "ability" || Boolean(la.flanking) || la.killedAll;
-      const delayMs = fastAnim ? 75 : 120;
-      window.setTimeout(() => sfx(heavy ? "e33HeavyImpact" : "e33Impact"), delayMs);
-      if ((la.synergyIds?.length ?? 0) > 0 || Boolean(la.comboId)) {
-        window.setTimeout(() => sfx("synergy"), delayMs + 45);
+    const idle = window.setTimeout(() => setActiveAnim((cur) => (cur?.seq === la.seq ? null : cur)), (activeCombat?.units[la.actorIdx]?.side ?? 0) === 1 ? 840 : 540);
+    if (la.kind === "wait") return () => window.clearTimeout(idle);
+    if (soundOn) sfx("e33Windup");
+    // Zahl, Blitz und Aufprall gehoeren zum Einschlag, nicht zum Klick: die Arena meldet ihn ueber onImpact.
+    let flashTimer = 0;
+    const strike = () => {
+      if (pendingStrikeRef.current?.seq !== la.seq) return;
+      pendingStrikeRef.current = null;
+      if (soundOn) {
+        const heavy = la.kind === "prop" || la.kind === "spell" || la.kind === "ability" || Boolean(la.flanking) || la.killedAll;
+        sfx(heavy ? "e33HeavyImpact" : "e33Impact");
+        if ((la.synergyIds?.length ?? 0) > 0 || Boolean(la.comboId)) window.setTimeout(() => sfx("synergy"), 45);
       }
-    }
-    if (la.targetIdx != null) {
+      if (la.targetIdx == null) return;
       const tone: "hit" | "spell" = la.kind === "spell" || la.kind === "ability" ? "spell" : "hit";
       setFlashUnit({ idx: la.targetIdx, kind: tone });
       const killSuffix = la.killedAll ? " · VERNICHTET!" : la.killed > 0 ? ` · ${la.killed} gefallen` : "";
@@ -1093,45 +1310,48 @@ export function Kronmark() {
                       : la.statusTag === "psy_precognition"
                         ? "Präkognition"
                         : la.dmg > 0 ? `−${la.dmg} LP${killSuffix}` : "Zauber")
-            : `${la.flanking ? "Flanke " : ""}−${la.dmg} LP${killSuffix}`;
+            : `${la.crit ? "KRIT! " : ""}${la.flanking ? "Flanke " : ""}−${la.dmg} LP${killSuffix}`;
       pushPopup(la.targetIdx, tag, tone);
-    }
-    const actorSide = activeCombat?.units[la.actorIdx]?.side ?? 0;
-    const animHoldMs = actorSide === 1 ? 840 : 540;
-    const tid = window.setTimeout(() => {
-      setActiveAnim((cur) => (cur?.seq === la.seq ? null : cur));
+      flashTimer = window.setTimeout(() => setFlashUnit(null), 540);
+    };
+    pendingStrikeRef.current = { seq: la.seq, strike };
+    const fallback = window.setTimeout(strike, 2600);
+    return () => {
+      strike();
+      window.clearTimeout(idle);
+      window.clearTimeout(fallback);
+      window.clearTimeout(flashTimer);
       setFlashUnit(null);
-    }, animHoldMs);
-    return () => window.clearTimeout(tid);
+    };
   }, [activeCombat?.lastAction?.seq]);
 
   useEffect(() => {
     setArmedAbility(false);
   }, [state.combat?.lastAction?.seq, state.combat?.round, state.mode]);
 
+  // Stück zur Lage: Startbild, Karte, Stadt, Kampf, Erzählung. Der Wechsel blendet über.
+  const musicTrack = trackFor({
+    mode: state.mode,
+    title: introOpen || showMainMenu,
+    story: storyOpen,
+    bunker: storyOpen && bunkerPending(state),
+    bloodmoon: state.mode !== "title" && currentWeekEvent(state).id === "bloodmoon",
+    calder: state.combat?.kind === "lord",
+  });
+  const arena = introOpen ? "intro" : state.mode === "combat" ? (state.combat?.arenaMod ?? null) : null;
+  const bloodmoon = state.mode !== "title" && currentWeekEvent(state).id === "bloodmoon";
+  const mix = soundMix({ sound: soundOn, music: musicOn, hum: ambientOn, beat: classicBeat, title: state.mode === "title" || showMainMenu, arena: arena != null });
+  useEffect(() => { setMusic(mix.music ? musicTrack : null, musicVolume); }, [mix.music, musicTrack, musicVolume]);
   useEffect(() => {
-    const active = soundOn && ambientOn && state.mode !== "title";
-    const mode =
-      state.mode === "combat"
-        ? "combat"
-        : currentWeekEvent(state).id === "bloodmoon"
-          ? "bloodmoon"
-          : "normal";
-    setAmbient(active, Math.min(0.45, volume * 0.45), mode);
-    return () => setAmbient(false, 0, "normal");
-  }, [soundOn, ambientOn, volume, state.mode, state.day, state.seed]);
+    setAmbient(mix.hum, Math.min(0.45, volume * 0.45), state.mode === "combat" ? "combat" : bloodmoon ? "bloodmoon" : "normal");
+    return () => setAmbient(false);
+  }, [mix.hum, volume, state.mode, bloodmoon]);
+  useEffect(() => () => setMusic(null), []);
 
   useEffect(() => {
-    const zone = !soundOn
-      ? null
-      : introOpen
-        ? "intro"
-        : state.mode === "combat"
-          ? (state.combat?.arenaMod ?? null)
-          : null;
-    setBattleZone(zone, Math.min(0.38, volume * 0.38));
+    setBattleZone(soundOn ? arena : null, Math.min(0.38, volume * 0.38), mix.beat);
     return () => setBattleZone(null, 0);
-  }, [soundOn, volume, introOpen, state.mode, state.combat?.arenaMod]);
+  }, [soundOn, volume, arena, mix.beat]);
 
   useEffect(() => {
     if (!introOpen || !soundOn) return;
@@ -1174,6 +1394,22 @@ export function Kronmark() {
   const reach = useMemo(() => reachable(state), [state]);
   const reachSet = useMemo(() => new Set(reach.keys()), [reach]);
   // Krisen-Vorschau einmal pro State statt 3x pro Render (jede Vorschau simuliert resolveCrisisEvent auf einer Kopie)
+  const answerCrisis = (choice: number) => {
+    sfx(choice === 0 ? "warhorn" : "altar");
+    const gamble = crisisGamble(state, choice);
+    if (gamble) {
+      // Nach dem Wagnis sagen, wie es ausging: Das Fenster schließt sich sonst ohne Antwort.
+      const real = crisisEventPreview(state, choice)!;
+      const won = real.summaryDe === gamble.win.summaryDe;
+      setReachToast(`${won ? "Das Wagnis gelingt" : "Das Wagnis misslingt"}: ${real.summaryDe}`);
+      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
+      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 7000);
+    }
+    dispatch({ type: "resolveCrisisEvent", choice });
+  };
+  const answerCrisisRef = useRef(answerCrisis);
+  answerCrisisRef.current = answerCrisis;
+  const toast = reachToast === CAMPAIGN_DAY1_HINT && guidedByFirstSteps(state) ? null : reachToast;
   const crisisPreviews = useMemo(
     () => (state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] ? [0, 1, 2].map((ci) => crisisEventPreview(state, ci)) : null),
     [state],
@@ -1198,7 +1434,10 @@ export function Kronmark() {
         ui?: number;
         alpha?: number;
         soundOn?: boolean;
+        musicOn?: boolean;
+        musicVolume?: number;
         ambientOn?: boolean;
+        classicBeat?: boolean;
         volume?: number;
         uiSfx?: boolean;
         combatSfx?: boolean;
@@ -1212,7 +1451,10 @@ export function Kronmark() {
       if (saved.ui) setUiScale(saved.ui);
       if (saved.alpha) setPanelAlpha(saved.alpha);
       if (saved.soundOn != null) setSoundOn(saved.soundOn);
+      if (saved.musicOn != null) setMusicOn(saved.musicOn);
       if (saved.ambientOn != null) setAmbientOn(saved.ambientOn);
+      if (saved.classicBeat != null) setClassicBeat(saved.classicBeat);
+      if (typeof saved.musicVolume === "number") setMusicVolume(Math.max(0, Math.min(1, saved.musicVolume)));
       if (saved.volume != null) setVolume(saved.volume);
       if (saved.uiSfx != null) setUiSfx(saved.uiSfx);
       if (saved.combatSfx != null) setCombatSfx(saved.combatSfx);
@@ -1240,14 +1482,14 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
+          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
+  }, [zoom, uiScale, panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
 
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
@@ -1502,8 +1744,7 @@ export function Kronmark() {
           e.preventDefault();
           const pvK = crisisEventPreview(stK, pick);
           if (pvK && pvK.allowed) {
-            sfx(pick === 0 ? "warhorn" : "altar");
-            dispatch({ type: "resolveCrisisEvent", choice: pick });
+            answerCrisisRef.current(pick);
           }
           return;
         }
@@ -1677,7 +1918,7 @@ export function Kronmark() {
             <Suspense fallback={<div className="fixed inset-0 bg-[#0d1320]" />}>
               <LazyOverworld3D
                 key={gfxQuality}
-                state={state}
+                state={npcNews?.stage ?? state}
                 zoneId={activeZoneId}
                 quality={gfxQuality}
                 focusTarget={focus3dTarget}
@@ -1811,6 +2052,15 @@ export function Kronmark() {
                 dispatch({ type: "end" });
               }}
             />
+            {npcNews && (
+              <div data-testid="npc-show" className="fixed inset-0 z-[90] cursor-pointer" onClick={skipNpcShow}>
+                <div role="status" className="frame pointer-events-none absolute top-16 left-1/2 max-w-[min(92vw,560px)] -translate-x-1/2 px-5 py-2.5 text-center">
+                  <p className="text-[15px] font-semibold text-parchment">{npcNews.text || "Die Mark regt sich …"}</p>
+                  <p className="mt-0.5 text-xs text-parchment/70">Klick oder Taste überspringt</p>
+                </div>
+              </div>
+            )}
+            {marching && <div data-testid="hero-march" className="fixed inset-0 z-[90] cursor-pointer" onClick={() => marchRef.current?.arrive()} />}
           </>
         ) : null}
         {!storyOpen && state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
@@ -1897,7 +2147,7 @@ export function Kronmark() {
             aria-labelledby="act1-prologue-title"
             className="fixed inset-0 z-[115] flex items-center justify-center bg-black/75 px-4"
           >
-            <section className="km-medieval-panel w-full max-w-[680px] rounded-lg px-8 py-7 text-parchment shadow-[0_18px_60px_rgba(0,0,0,0.75)]">
+            <section className="km-medieval-panel w-full max-w-[680px] px-8 py-7 text-parchment">
               <p className="font-serif text-[13px] font-semibold tracking-[0.24em] text-gold/90 uppercase">{ACT1_PROLOGUE.kicker}</p>
               <h2 id="act1-prologue-title" className="mt-2 font-serif text-3xl font-bold tracking-wide text-amber-100">
                 {ACT1_PROLOGUE.title}
@@ -1967,7 +2217,7 @@ export function Kronmark() {
                   {sc.kicker}
                 </span>
                 <button
-                  className="btn btn-tiny border-gold/60 bg-black/75 text-parchment"
+                  className="btn btn-tiny"
                   onClick={(e) => { e.stopPropagation(); closeIntro(); }}
                 >
                   Überspringen (Esc)
@@ -2020,35 +2270,7 @@ export function Kronmark() {
             stance: coopMode ? "foe" : stance,
             size: mapSize,
             difficulty,
-            heroCfg: {
-              name: p1Draft.name.trim() || undefined,
-              faction: p1Draft.faction,
-              origin: p1Draft.origin,
-              classId: p1Draft.classId,
-              attrs: p1Draft.attrs,
-              traits: startTraits,
-              doctrine: startDoctrine,
-              crest: p1Draft.crest,
-              look: p1Draft.look,
-              biome: mapBiome,
-              gameMode,
-              solo: gameMode === "solo",
-              coop: coopMode,
-            },
-            heroCfgP2:
-              gameMode !== "solo"
-                ? {
-                    name: p2Draft.name.trim() || "Seraphina Aschevogt",
-                    faction: p2Draft.faction,
-                    origin: p2Draft.origin,
-                    classId: p2Draft.classId,
-                    attrs: p2Draft.attrs,
-                    doctrine: p2Doctrine,
-                    crest: p2Draft.crest,
-                    look: p2Draft.look,
-                    coop: coopMode,
-                  }
-                : undefined,
+            ...draftCfg(gameMode, oaths, mapBiome),
           });
         };
 
@@ -2124,6 +2346,8 @@ export function Kronmark() {
                 onLaunch={launchCampaign}
                 biome={mapBiome}
                 onChangeBiome={setMapBiome}
+                oaths={oaths}
+                onChangeOaths={setOaths}
               />
             </main>
             </>
@@ -2137,7 +2361,7 @@ export function Kronmark() {
           const lastTransfer = coopInfo ? state.log.find((l) => l.startsWith("Koop-Transfer:")) : null;
           return (
             <div className="absolute inset-0 flex items-center justify-center bg-ink/85 p-4">
-              <div className={`frame w-full max-w-md p-6 text-center ${coopInfo ? "border-sky-400/70" : ""}`}>
+              <div className="frame w-full max-w-md p-6 text-center">
                 <p className={`text-xs uppercase tracking-[0.18em] ${coopInfo ? "text-sky-300" : "text-muted"}`}>
                   {coopInfo ? `Koop-Übergabe · Tag ${state.day}` : "Spielerwechsel"}
                 </p>
@@ -2157,19 +2381,23 @@ export function Kronmark() {
             </div>
           );
         })()}
-        {hover && !reachToast && state.mode === "map" && explored(state, hover.x, hover.y) && (
+        {hover && !toast && state.mode === "map" && explored(state, hover.x, hover.y) && (
           <div data-testid="kronmark-hover-info" className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-gold-dim/70 bg-[#120c0e]/95 px-4 py-1.5 text-sm font-semibold text-parchment shadow-xl">
-            {describeTile(state, hover, path, state.turn)}
+            {describeTile(state, hover, path, state.turn, outlook)}
             {outlook && (
               <p data-testid="battle-outlook" className={`mt-0.5 text-center text-[13px] ${outlook.victor === "player" ? "text-emerald-300" : "text-red-300"}`}>
                 Schnellkampf jetzt: {outlook.summaryDe}
+                {hover && isSuppliedAt(state, state.turn, hover.x, hover.y) && (
+                  <span className="block text-[12px] text-gold">Nachschub: +1 Moral</span>
+                )}
               </p>
             )}
+            {path.length > 0 && <p className="km-touch-only text-center text-[13px] text-amber-200">Noch einmal antippen: losreiten</p>}
           </div>
         )}
-        {reachToast && state.mode === "map" && (
-          <div className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
-            {reachToast}
+        {toast && state.mode === "map" && (
+          <div data-testid="kronmark-reach-toast" className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
+            {toast}
           </div>
         )}
         {!activeCombat && state.mode === "map" && state.lastCombatSummary && (() => {
@@ -2230,6 +2458,7 @@ export function Kronmark() {
           <RealmModal
             state={state}
             onClose={() => setShowEco(false)}
+            onOpenWorld={() => togglePanel(setShowWorldIntel)}
             onReplaceGame={(game) => dispatch({ type: "replace", game })}
             sfx={sfx}
           />
@@ -2242,7 +2471,7 @@ export function Kronmark() {
           const branches: TechBranch[] = ["economy", "warfare", "elemental"];
           return (
             <div role="dialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3">
-              <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded border border-gold/70 bg-[#0d090e] p-4 shadow-[0_0_40px_rgba(0,0,0,0.95)]">
+              <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto frame p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
                   <div>
                     <h2 className="font-display text-lg text-gold">Forschungsbaum & Hermetische Gnosis</h2>
@@ -2253,7 +2482,7 @@ export function Kronmark() {
                   <div className="flex items-center gap-2">
                     {rs.active && (
                       <button
-                        className="btn btn-tiny border-red-500/60 text-red-200"
+                        className="btn btn-tiny text-red-200"
                         onClick={() => { dispatch({ type: "cancelTech" }); }}
                       >
                         ✕ {TECH_TREE[rs.active.id].name} abbrechen
@@ -2727,11 +2956,23 @@ export function Kronmark() {
                     <OnOff on={soundOn} set={setSoundOn} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span>Hintergrundmusik (Welt, Blutmond, Kampf)</span>
-                    <OnOff on={ambientOn} set={setAmbientOn} />
+                    <span>Musik<small className="block text-sm text-muted">Eigene Stücke für Karte, Stadt, Kampf und Erzählung</small></span>
+                    <OnOff data-testid="opt-music" on={musicOn} set={setMusicOn} />
                   </div>
                   <label className="flex items-center justify-between gap-3">
-                    <span>Lautstärke ({Math.round(volume * 100)}%)</span>
+                    <span>Lautstärke der Musik ({Math.round(musicVolume * 100)}%)</span>
+                    <input data-testid="opt-music-volume" type="range" min={0} max={1} step={0.05} value={musicVolume} onChange={(e) => setMusicVolume(Number(e.target.value))} />
+                  </label>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Früheres Hintergrundbrummen<small className="block text-sm text-muted">Statt der Musik auf Karte und in der Stadt</small></span>
+                    <OnOff data-testid="opt-hum" on={ambientOn} set={setAmbientOn} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Früherer Kampftakt<small className="block text-sm text-muted">Statt der Musik in Kämpfen auf besonderem Boden</small></span>
+                    <OnOff data-testid="opt-beat" on={classicBeat} set={setClassicBeat} />
+                  </div>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Lautstärke der Effekte ({Math.round(volume * 100)}%)</span>
                     <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
                   </label>
                   <div className="flex items-center justify-between gap-3">
@@ -2806,11 +3047,11 @@ export function Kronmark() {
                 <section className="mb-5 grid gap-2">
                   <h3 className="font-display text-xl text-gold">Karten-Code &amp; Partie</h3>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <code className="border border-gold-dim/40 bg-ink/60 px-2 py-1 text-parchment">{exportSeedCode(state)}</code>
+                    <code className="border border-gold-dim/40 bg-ink/60 px-2 py-1 text-parchment">{mapCode(state)}</code>
                     <button
                       className="btn btn-tiny"
                       onClick={() => {
-                        const code = exportSeedCode(state);
+                        const code = mapCode(state);
                         void navigator.clipboard?.writeText(code).catch(() => {});
                         setSeedMsg("Karten-Code kopiert.");
                       }}
@@ -2823,24 +3064,13 @@ export function Kronmark() {
                       type="text"
                       value={seedInput}
                       onChange={(e) => setSeedInput(e.target.value)}
-                      placeholder="KM-42-84-foe"
+                      aria-label="Karten-Code eingeben"
+                      placeholder="KM2-84-3VE3-K-S-0"
                       className="min-w-0 flex-1 border border-gold-dim/50 bg-ink/70 px-2 py-1 text-xs text-parchment"
                     />
                     <button
                       className="btn btn-tiny"
-                      onClick={async () => {
-                        const parsed = parseSeedCode(seedInput);
-                        if (!parsed) {
-                          setSeedMsg("Ungültiger Code (Format: KM-Karten-Code-Größe-Haltung).");
-                          return;
-                        }
-                        if (!(await confirmRestart())) return;
-                        setStance(parsed.stance);
-                        setMapSize(parsed.size);
-                        dispatch({ type: "fresh", seed: parsed.seed, play: true, stance: parsed.stance, size: parsed.size, difficulty: state.mode === "title" ? difficulty : state.difficulty, ...(state.mode === "title" ? {} : restartCfg()) });
-                        setSeedMsg(`Partie ${exportSeedCode({ seed: parsed.seed, w: parsed.size, lord: parsed.stance === "off" ? null : { stance: parsed.stance } as Game["lord"] })} gestartet.`);
-                        setShowMainMenu(false);
-                      }}
+                      onClick={() => void startFromCode(seedInput)}
                     >
                       Starten
                     </button>
@@ -2882,7 +3112,10 @@ export function Kronmark() {
                       setUiScale(1);
                       setPanelAlpha(0.94);
                       setSoundOn(true);
-                      setAmbientOn(true);
+                      setMusicOn(true);
+                      setMusicVolume(0.6);
+                      setAmbientOn(false);
+                      setClassicBeat(false);
                       setVolume(0.7);
                       setUiSfx(true);
                       setCombatSfx(true);
@@ -2910,13 +3143,13 @@ export function Kronmark() {
           const coopWon = summary?.outcome === "victory";
           const lines = epilogue(state);
           const story = lines.length > 0 && (
-            <div data-testid="epilogue" className="mt-4 max-h-[46vh] space-y-2.5 overflow-y-auto border-y border-gold/30 py-4 text-left font-serif text-[16px] leading-relaxed text-parchment/90">
+            <div data-testid="epilogue" className="mt-4 min-h-28 max-h-[46vh] !shrink space-y-2.5 overflow-y-auto border-y border-gold/30 py-4 text-left font-serif text-[16px] leading-relaxed text-parchment/90">
               {lines.map((line) => <p key={line}>{line}</p>)}
             </div>
           );
           return (
             <div ref={focusDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Spielende" className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4 outline-none">
-              <div className={`frame w-full ${coop ? "max-w-2xl border-sky-400/70" : lines.length > 0 ? "max-w-2xl" : "max-w-md"} p-6 text-center`}>
+              <div className={`frame w-full ${coop || lines.length > 0 ? "max-w-2xl" : "max-w-md"} flex max-h-full flex-col overflow-y-auto p-6 text-center [&>*]:shrink-0`}>
                 {coop && summary ? (
                   <>
                     <p className="text-xs uppercase tracking-[0.2em] text-sky-300">
@@ -2944,12 +3177,18 @@ export function Kronmark() {
                       Gemeinsame Erkundung: {summary.sharedExploredPct} % · Fürst Calder: {summary.lordAlive ? `Aktiv (${summary.lordPower})` : "Besiegt"}
                     </p>
                     {story}
+                    {runOutcome && <RunScore state={state} outcome={runOutcome} />}
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                    <button data-testid="replay-map-btn" className="btn" onClick={replayMap}>
+                      Gleiche Karte noch einmal
+                    </button>
                     <button
-                      className="btn btn-primary mt-5"
+                      className="btn btn-primary"
                       onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } }); }}
                     >
                       Neuer Koop-Feldzug
                     </button>
+                    </div>
                   </>
                 ) : (
                   <>
@@ -2965,9 +3204,15 @@ export function Kronmark() {
                       </>
                     )}
                     {story}
-                    <button className="btn btn-primary mt-5" onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize }); }}>
+                    {state.solo && runOutcome && <RunScore state={state} outcome={runOutcome} />}
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                    <button data-testid="replay-map-btn" className="btn" onClick={replayMap}>
+                      Gleiche Karte noch einmal
+                    </button>
+                    <button className="btn btn-primary" onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize }); }}>
                       Neuer Feldzug
                     </button>
+                    </div>
                   </>
                 )}
               </div>
@@ -3012,7 +3257,6 @@ export function Kronmark() {
           const ce = CRISIS_EVENTS[state.activeCrisisEvent];
           const purse = state.players[state.turn].resources.gold;
           const calderCount = state.lord?.alive ? state.lord.army.reduce((acc, st) => acc + st.count, 0) : 0;
-          const sign = (n: number) => (n > 0 ? "+" + n : String(n));
           return (
             <div
               className="km-crisis-backdrop absolute inset-0 z-40 flex items-center justify-center p-4"
@@ -3053,17 +3297,11 @@ export function Kronmark() {
                     const pv = crisisPreviews?.[idx] ?? null;
                     const blocked = pv != null && !pv.allowed;
                     const shortfall = pv != null && pv.goldCost > purse ? pv.goldCost - purse : 0;
-                    const chips: { label: string; tone: "good" | "bad" | "gold" }[] = [];
-                    if (pv && pv.allowed) {
-                      if (pv.goldDelta !== 0) chips.push({ label: sign(pv.goldDelta) + " Gold", tone: pv.goldDelta > 0 ? "gold" : "bad" });
-                      if (pv.armyCountDelta !== 0) chips.push({ label: sign(pv.armyCountDelta) + " Truppen", tone: pv.armyCountDelta > 0 ? "good" : "bad" });
-                      if (pv.calderArmyDelta !== 0) chips.push({ label: "Calder " + sign(pv.calderArmyDelta), tone: pv.calderArmyDelta < 0 ? "good" : "bad" });
-                      if (pv.attackDelta !== 0) chips.push({ label: sign(pv.attackDelta) + " Angriff", tone: pv.attackDelta > 0 ? "good" : "bad" });
-                      if (pv.defenseDelta !== 0) chips.push({ label: sign(pv.defenseDelta) + " Verteidigung", tone: pv.defenseDelta > 0 ? "good" : "bad" });
-                      if (pv.mpDelta !== 0) chips.push({ label: sign(pv.mpDelta) + " Marsch", tone: pv.mpDelta > 0 ? "good" : "bad" });
-                      if (pv.manaDelta !== 0) chips.push({ label: sign(pv.manaDelta) + " Mana", tone: pv.manaDelta > 0 ? "good" : "bad" });
-                      if (pv.xpDelta !== 0) chips.push({ label: sign(pv.xpDelta) + " EP", tone: pv.xpDelta > 0 ? "good" : "bad" });
-                    }
+                    // Beim Wagnis steht der Ausgang nicht fest: Chance und beide Folgen nennen, das Ergebnis nicht verraten.
+                    const gamble = crisisGamble(state, idx);
+                    const rows = gamble
+                      ? [{ lead: `Gelingt, Chance ${CRISIS_GAMBLE_PCT} %:`, chips: crisisChips(gamble.win) }, { lead: `Misslingt, Chance ${100 - CRISIS_GAMBLE_PCT} %:`, chips: crisisChips(gamble.lose) }]
+                      : [{ lead: "", chips: pv ? crisisChips(pv) : [] }];
                     return (
                       <button
                         key={idx}
@@ -3072,8 +3310,7 @@ export function Kronmark() {
                         className={"km-crisis-choice group flex items-stretch gap-3 text-left" + (blocked ? " km-crisis-choice-locked" : "")}
                         style={{ animationDelay: 80 + idx * 70 + "ms" }}
                         onClick={() => {
-                          sfx(idx === 0 ? "warhorn" : "altar");
-                          dispatch({ type: "resolveCrisisEvent", choice: idx });
+                          answerCrisis(idx);
                         }}
                       >
                         <span className="km-crisis-key" aria-hidden="true">{idx + 1}</span>
@@ -3087,14 +3324,15 @@ export function Kronmark() {
                             )}
                           </span>
                           <span className="text-xs text-amber-300/90">{ch.hint}</span>
-                          {chips.length > 0 && (
-                            <span className="mt-0.5 flex flex-wrap gap-1.5">
-                              {chips.map((c, ci) => (
-                                <span key={ci} className={"km-crisis-chip km-crisis-chip-" + c.tone}>{c.label}</span>
+                          {rows.map((row) => row.chips.length > 0 && (
+                            <span key={row.lead} data-testid={row.lead ? "crisis-gamble" : undefined} className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              {row.lead && <span className="text-xs font-semibold text-parchment">{row.lead}</span>}
+                              {row.chips.map((c) => (
+                                <span key={c.label} className={"km-crisis-chip km-crisis-chip-" + c.tone}>{c.label}</span>
                               ))}
                             </span>
-                          )}
-                          {pv && pv.allowed && pv.goldDelta !== 0 && (
+                          ))}
+                          {pv && pv.allowed && !gamble && pv.goldDelta !== 0 && (
                             <span className="text-[12px] uppercase tracking-[0.16em] text-muted">
                               Kasse danach: {purse + pv.goldDelta} Gold
                             </span>
@@ -3144,6 +3382,7 @@ export function Kronmark() {
         {state.activeMerchantId && (() => {
           const merch = state.merchants?.find((m) => m.id === state.activeMerchantId);
           if (!merch) return null;
+          const smith = merch.name === RUNE_SMITH.name;
           const guild = getFactionMemory(state).guild;
           const guildPct = getFactionTradeBonusPct(state, "guild");
           return (
@@ -3152,13 +3391,15 @@ export function Kronmark() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <img
-                      src="/game/merchant-caravan.png"
+                      src={smith ? RUNE_SMITH.portrait : "/game/merchant-caravan.png"}
                       alt={merch.name}
-                      className="size-16 shrink-0 rounded-xs border border-gold/60 bg-ink/80 object-contain p-1 shadow-[0_0_16px_rgba(251,191,36,0.28)]"
+                      className={(smith ? "h-36 w-[7.5rem]" : "size-16") + " shrink-0 rounded-xs border border-gold/60 bg-ink/80 object-contain p-1 shadow-[0_0_16px_rgba(251,191,36,0.28)]"}
                     />
                     <div>
+                      <p className="text-xs uppercase tracking-[0.2em] text-gold">{smith ? "Wandernder Runenschmied" : "Wandernde Karawane"} · -{merch.discountPct}% Rabatt</p>
                       <p className="text-xs uppercase tracking-[0.2em] text-gold">Wandernde Karawane · {discountDe(merch.discountPct)}</p>
                       <h2 className="mt-1 font-display text-2xl text-parchment">{merch.name}</h2>
+                      {smith && <p data-testid="smith-quote" className="mt-2 text-sm italic text-parchment">„{RUNE_SMITH.quotes[state.day % RUNE_SMITH.quotes.length]}“</p>}
                     </div>
                   </div>
                   <button className="btn btn-tiny" onClick={() => dispatch({ type: "closeMerchant" })}>
@@ -3249,6 +3490,7 @@ export function Kronmark() {
             hoverUnitIdx != null && hovUnit && hovUnit.count > 0 && hovUnit.side === 1 && !armedSpell && !armedAbility
               ? preview(state, hoverUnitIdx)
               : null;
+          const hovPropLook = hoverPropId != null && isPlayerTurn ? propPreview(state, hoverPropId) : null;
           const hovSpLook =
             hoverUnitIdx != null && armedSpell && hovUnit && hovUnit.count > 0
               ? spellPreview(state, armedSpell, hoverUnitIdx)
@@ -3367,6 +3609,22 @@ export function Kronmark() {
                       {orders[orderTip]!.reasonDe ?? orders[orderTip]!.summaryDe}
                     </div>
                   )}
+                  {hovPropLook && (
+                    <div data-testid="combat-prop-preview" role="status" className="km-init-strip flex flex-wrap items-center justify-center gap-2.5 px-3 py-1 text-xs font-semibold tabular-nums text-parchment">
+                      <span className="font-display text-gold">{COMBAT_PROPS[hovPropLook.propKind].name}</span>
+                      {hovPropLook.hits?.map((hit) => {
+                        const u = combat.units[hit.idx];
+                        return (
+                          <span key={hit.idx} data-testid={`prop-hit-${hit.idx}`} className={u.side === 0 ? "rounded border border-red-500/80 bg-red-950/70 px-1.5 py-0.5 text-red-200" : "text-amber-200"}>
+                            {u.side === 0 ? "Eigene Truppe: " : ""}{u.count}× {unitLabel(u.unitId, u.upgraded)} −{hit.dmg} LP · {hit.killed > 0 ? `${hit.killed} TOT` : "0 Verluste"}
+                          </span>
+                        );
+                      })}
+                      {!hovPropLook.hits?.length && hovPropLook.gateHpRemaining == null && <span className="text-amber-200">Kein Schaden</span>}
+                      {hovPropLook.note && <span className="text-sky-200">{hovPropLook.note}</span>}
+                      <span className="text-muted">Kostet den Zug</span>
+                    </div>
+                  )}
                   {!(activeAnim && combat.units[activeAnim.actorIdx]?.side === 1) && (hovLook || hovAbLook || hovSpLook) && hovUnit && (
                     <div
                       data-testid="combat-hover-preview"
@@ -3464,6 +3722,8 @@ export function Kronmark() {
                     activeAnim={activeAnim}
                     fastAnim={fastAnim}
                     hitFlash={flashUnit}
+                    onImpact={(seq) => { if (pendingStrikeRef.current?.seq === seq) pendingStrikeRef.current.strike(); }}
+                    onMorale={(high) => { if (soundOn) sfx(high ? "warhorn" : "irongong"); }}
                     damagePopups={combatPopups}
                     hoverPreview={
                       hovUnit && hoverUnitIdx != null
@@ -3556,10 +3816,12 @@ export function Kronmark() {
                   <div className="grid gap-1.5 border-t border-gold-dim/30 pt-1.5">
                     {[0, 1].map((side) => (
                       <div key={side}>
-                        <p className="mb-1 text-[12px] font-semibold text-gold">
+                        <p className="mb-1 text-[12px] font-semibold text-gold" data-testid={`morale-${side}`}>
                           {side === 0 ? player.hero.name : "Gegner"} · Moral {(() => {
-                            const m = moraleOf(combat.units.filter((x) => x.side === side && x.count > 0).map((x) => ({ unitId: x.unitId, count: x.count })));
-                            return m > 0 ? `+${m}` : m;
+                            const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace("-", "−"));
+                            const parts = combatMoraleParts(state, combat, side as 0 | 1);
+                            const total = signed(parts.reduce((sum, p) => sum + p.n, 0));
+                            return parts.length ? `${total} (${parts.map((p) => `${p.label} ${signed(p.n)}`).join(", ")})` : total;
                           })()}
                         </p>
                         <ul className="grid gap-1">
@@ -3765,6 +4027,9 @@ export function Kronmark() {
                           aria-label={def.name}
                           onMouseEnter={() => setHoverPropId(p.id)}
                           onMouseLeave={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
+                          onFocus={() => setHoverPropId(p.id)}
+                          onBlur={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
+                          data-testid={`combat-prop-${p.kind}`}
                           onClick={() => {
                             sfx(propSfxOf(p.kind));
                             setHoverPropId(null);

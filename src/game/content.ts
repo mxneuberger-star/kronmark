@@ -1160,6 +1160,21 @@ export const MERCHANT_BUNDLES: Record<MerchantBundleId, MerchantBundleDef> = {
   war_chest: { id: "war_chest", name: "Kriegskasse", blurb: "Tausche 6 Erz & 6 Holz gegen +480 Gold.", pay: { ore: 6, wood: 6 }, gain: { gold: 480 } },
 };
 
+/** Wandernder Runenschmied: ein Händler mit eigenem Gesicht, eigener Kartenfigur und Sprüchen je Tag. */
+export const RUNE_SMITH = {
+  name: "Max der Coole",
+  figure: "/game/figuren/runenschmied.webp",
+  portrait: "/game/figuren/runenschmied-portrait.webp",
+  quotes: [
+    "Kalter Stahl, kühler Kopf. Such dir was aus.",
+    "Ich schmiede nicht schnell. Ich schmiede richtig.",
+    "Calder? Der soll sich hinten anstellen.",
+    "Der Hammer ist unverkäuflich. Der Rest nicht.",
+    "Heiß ist hier nur die Esse.",
+    "Wenn der Wyrm brüllt, nick einfach. Das macht ihn unsicher.",
+  ],
+} as const;
+
 // ── Pass 13b: BG3 / Divinity-Umgebung — Zerstörbare Arena-Objekte & Elementar-Flächen ──
 export type SurfaceId = "none" | "fire" | "water" | "oil" | "steam" | "electrified";
 export type CombatPropKind = "oil_barrel" | "water_cask" | "rune_pylon" | "crumbling_pillar" | "siege_gate";
@@ -2605,10 +2620,10 @@ export const EXPEDITION_OATHS: Record<ExpeditionOathId, ExpeditionOathDef> = {
     id: "burning_march",
     name: "Brennende Mark",
     icon: "🔥",
-    blurb: "Doppelte Ölfass- und Trockengras-Dichte auf jedem Schlachtfeld.",
-    riskLabel: "Erhöhte Explosions- & Brandgefahr",
-    rewardLabel: "+25 % Kampf-Beute · +20 % Wertung",
-    scoreBonusPct: 20,
+    blurb: "Zwei Ölfässer mehr auf der Gegnerseite, doppelt so oft Trockengras auf Wiesen und im Wald.",
+    riskLabel: "Feuer findet auf dem Schlachtfeld mehr Nahrung",
+    rewardLabel: "Extragold nach jedem Sieg, etwa so viel wie die Erfahrung, mindestens 30 · +10 % Wertung",
+    scoreBonusPct: 10,
   },
   iron_tithe: {
     id: "iron_tithe",
@@ -2629,6 +2644,9 @@ export const EXPEDITION_OATHS: Record<ExpeditionOathId, ExpeditionOathDef> = {
     scoreBonusPct: 30,
   },
 };
+
+/** Zuschlag auf die Wertung je Schwierigkeitsgrad, in Prozent; zählt mit den Schwüren zusammen. */
+export const DIFFICULTY_SCORE_PCT = { relaxed: -25, kronmark: 0, iron: 40 } as const;
 
 export const CALDER_TECH_COUNTER_DE: Record<TechBranch, { label: string; strategy: string }> = {
   economy: {

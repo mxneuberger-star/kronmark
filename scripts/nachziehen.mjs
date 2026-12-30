@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Holt den aktuellen Hauptstand in den eigenen Zweig: npm run nachziehen
-// Den Changelog fügt Git selbst zusammen (.gitattributes). Die Texttabelle wird danach
-// immer neu gebaut, weil sie zum gemeinsamen Code passen muss. Bei jedem anderen Konflikt bricht das Skript ab
+// Den Changelog fügt Git selbst zusammen (.gitattributes). Die Texttabelle entsteht beim Build
+// und ist nicht eingecheckt; ein alter Zweig, der sie noch mitbringt, verliert sie hier. Bei jedem anderen Konflikt bricht das Skript ab
 // und nennt die Dateien; dort entscheidet ein Mensch oder der zuständige Agent.
 // Exit 0 = fertig, 1 = Konflikte von Hand lösen, 2 = Voraussetzung fehlt.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -18,17 +18,15 @@ git("fetch", "origin", "main");
 const merge = spawnSync("git", ["merge", "--no-commit", "--no-ff", "origin/main"], { cwd: root, encoding: "utf8" });
 const conflicts = git("diff", "--name-only", "--diff-filter=U").split("\n").filter(Boolean);
 if (merge.status && !conflicts.length) stop(1, merge.stdout + merge.stderr);
-if (conflicts.includes(TABLE)) git("checkout", "--theirs", "--", TABLE);
+if (conflicts.includes(TABLE)) git("rm", "-q", "-f", "--", TABLE);
 const open = conflicts.filter((f) => f !== TABLE);
-if (open.length) stop(1, `Von Hand lösen: ${open.join(", ")}\nDanach: npx vite build --config vite.pages.config.ts, git add ${open.join(" ")} ${TABLE}, git commit`);
+if (open.length) stop(1, `Von Hand lösen: ${open.join(", ")}\nDanach: npx vite build --config vite.pages.config.ts, git add ${open.join(" ")}, git commit`);
 if (!/Already up to date/.test(merge.stdout)) {
   const build = spawnSync("npx", ["vite", "build", "--config", "vite.pages.config.ts"], { cwd: root, encoding: "utf8" });
   if (build.status !== 0) {
-    git("checkout", "HEAD", "--", TABLE);
     git("merge", "--abort");
     stop(1, `${build.stderr.slice(-1500)}\nBuild mit dem Hauptstand schlägt fehl. Der Merge ist zurückgenommen, dein Zweig ist unverändert. Neue Pakete? Dann git merge origin/main, npm ci und die Ursache beheben.`);
   }
-  git("add", TABLE);
   git("commit", "--no-edit");
 }
 console.log(`Hauptstand ${git("rev-parse", "--short", "origin/main")} ist enthalten. Weiter mit: npm run gate`);

@@ -24,6 +24,7 @@ import {
   ARENA_MODIFIERS,
   ARENA_MOD_IDS,
   MERCHANT_BUNDLES,
+  RUNE_SMITH,
   PLAYABLE_FACTIONS,
   type GearRuneId,
   COMBAT_PROPS,
@@ -175,6 +176,7 @@ import {
   SEAL_PHASE_LABELS_DE,
   EXPEDITION_OATH_IDS,
   EXPEDITION_OATHS,
+  DIFFICULTY_SCORE_PCT,
   CALDER_TECH_COUNTER_DE,
   SIEGE_WALL_COL,
   SIEGE_GATE_ROW,
@@ -857,6 +859,8 @@ export interface Combat {
   initialPlayerArmy?: Stack[];
   initialEnemyArmy?: Stack[];
   coopFlankingBonus?: boolean;
+  /** Nachschub bei Kampfbeginn je Seite; fehlt in alten Spielständen. */
+  supplied?: [boolean, boolean];
   psyResonance?: Record<Side, number>;
   psyMoraleDelta?: Record<Side, number>;
   firstSpellCast?: Record<Side, boolean>;
@@ -1015,6 +1019,8 @@ export interface ShareSeedPayload {
   difficulty: Difficulty;
   coop: boolean;
   oaths: ExpeditionOathId[];
+  /** Fehlt bei der Kronmark und in älteren Codes. */
+  biome?: MapBiome;
 }
 
 export interface ExpeditionChronicleEntry {
@@ -1031,6 +1037,10 @@ export interface ExpeditionChronicleEntry {
   score: number;
   heroName: string;
   recordedAtDay: number;
+  /** 2 = Wertung mit Schwierigkeitsgrad. Nur solche Einträge zählen für die Bestmarke. */
+  rules?: 2;
+  /** Zwei Rivalen an einem PC: keine Bestmarke. */
+  hotseat?: true;
 }
 
 function cloneGame(state: Game): Game {
@@ -1233,7 +1243,7 @@ export interface PathNode {
 
 const PATH_INF = 0x3fffffff;
 
-function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: number) {
+function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: number, stopAt?: ReadonlySet<number>) {
   const w = g.w;
   const h = g.h;
   const n = w * h;
@@ -1326,7 +1336,8 @@ function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: 
 
     if (dist[cur] !== cost) continue;
     visited.push(cur);
-    if (goalCell >= 0 && cur === goalCell) return { dist, prev, visited, w };
+    if (goalCell >= 0 && cur === goalCell) return { dist, prev, visited, w, found: cur };
+    if (stopAt?.has(cur)) return { dist, prev, visited, w, found: cur };
     if (cur !== start && cellMask[cur] === 1) continue;
 
     const cx = cur % w;
@@ -1350,7 +1361,7 @@ function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: 
     if (cy + 1 < h) relax(cur + w);
     if (cy > 0) relax(cur - w);
   }
-  return { dist, prev, visited, w };
+  return { dist, prev, visited, w, found: -1 };
 }
 
 export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
@@ -1386,6 +1397,16 @@ export function marchStep(g: Game, x: number, y: number): { x: number; y: number
   if (dist[cell] >= PATH_INF) return null;
   while (dist[cell] > Math.max(0, Math.floor(hero.mp))) cell = prev[cell];
   return { x: cell % w, y: Math.floor(cell / w) };
+}
+
+/** Weiter als das (rund drei Tagesmärsche) sucht `nearestByMarch` nicht: Sichtbares liegt näher, und die Karte hat bis zu 65.536 Felder. */
+const NEAREST_MAX_MP = 60;
+
+/** Das von hier am schnellsten erreichbare Ziel aus der Liste. Die Suche endet am ersten Treffer und rechnet ohne Ziele gar nicht. */
+export function nearestByMarch<T extends { x: number; y: number }>(g: Game, targets: readonly T[]): T | null {
+  if (targets.length === 0) return null;
+  const { found, w } = spread(g, null, NEAREST_MAX_MP, new Set(targets.map((t) => t.y * g.w + t.x)));
+  return targets.find((t) => t.y * w + t.x === found) ?? null;
 }
 
 export function reachable(g: Game): Map<string, number> {
@@ -1679,25 +1700,43 @@ export function startGame(state: Game): Game {
   return g;
 }
 
-export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
-  let m = moraleOf(armyOf(c.units, side));
+export const SUPPLY_LINE_RANGE = 3;
+export const SUPPLY_LINE_MIN_DAYS = 2;
+
+/** Nachschub: Eine eigene Minenroute, die seit zwei Tagen ungestört läuft, versorgt Heere in ihrer Nähe. */
+export function isSuppliedAt(g: Pick<Game, "supplyRoutes">, owner: 0 | 1, x: number, y: number): boolean {
+  return (g.supplyRoutes ?? []).some((r) => r.owner === owner && r.status === "active" && r.unbrokenDays >= SUPPLY_LINE_MIN_DAYS &&
+    r.path.some((p) => Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) <= SUPPLY_LINE_RANGE));
+}
+
+/** Alle Gründe für die Moral einer Seite. Anzeige und Kampf lesen dieselbe Liste. */
+export function combatMoraleParts(g: Game, c: Combat, side: 0 | 1): { label: string; n: number }[] {
+  const troops = moraleOf(armyOf(c.units, side));
+  const parts = [{ label: troops > 0 ? "ein Volk" : "gemischtes Heer", n: troops }];
   const ownerSide: 0 | 1 | null = side === 0 ? g.turn : c.kind === "hero" ? (g.turn === 0 ? 1 : 0) : null;
   if (ownerSide != null) {
-    if (g.players[ownerSide].hero.marchStance === "march") m -= 1;
-    if (provinceControl(g, ownerSide).active) m += 1;
-    if (g.players[ownerSide].council?.includes("war3")) m += 1;
-    if (g.players[ownerSide].hero.traits?.includes("ironwill")) m += 1;
-    const ownerDerived = computeHeroDerivedStats(g.players[ownerSide].hero);
-    m += Math.floor(ownerDerived.attrs.command / 2);
-    if (ownerDerived.activeSets.includes("iron_crown")) m += 1;
-    if (side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, ownerSide)) {
-      m += COOP_FLANKING_MORALE_BONUS;
-    }
+    const { hero, council } = g.players[ownerSide];
+    const derived = computeHeroDerivedStats(hero);
+    parts.push(
+      { label: "Eilmarsch", n: hero.marchStance === "march" ? -1 : 0 },
+      { label: "Provinz", n: provinceControl(g, ownerSide).active ? 1 : 0 },
+      { label: "Kronrat", n: council?.includes("war3") ? 1 : 0 },
+      { label: "Eiserner Wille", n: hero.traits?.includes("ironwill") ? 1 : 0 },
+      { label: "Führung", n: Math.floor(derived.attrs.command / 2) },
+      { label: "Eiserne Krone", n: derived.activeSets.includes("iron_crown") ? 1 : 0 },
+      { label: "Verbündeter nah", n: side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, ownerSide) ? COOP_FLANKING_MORALE_BONUS : 0 },
+      { label: "Nachschub", n: c.supplied?.[side] ? 1 : 0 },
+    );
   }
-  if (currentWeekEvent(g).id === "bloodmoon") m -= 1;
-  const psyDelta = c.psyMoraleDelta?.[side] ?? 0;
-  if (psyDelta !== 0) m += psyDelta;
-  return m;
+  parts.push(
+    { label: "Blutmond", n: currentWeekEvent(g).id === "bloodmoon" ? -1 : 0 },
+    { label: "Geistangriff", n: c.psyMoraleDelta?.[side] ?? 0 },
+  );
+  return parts.filter((p) => p.n !== 0);
+}
+
+export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
+  return combatMoraleParts(g, c, side).reduce((sum, p) => sum + p.n, 0);
 }
 
 export const EXPLORATION_MILESTONES = [
@@ -2477,13 +2516,20 @@ export function power(army: Stack[]) {
  * Staerke-Urteil vor dem Angriff. Grenzen aus 455 Probekaempfen ohne Zauber auf Kartenlagern (Normal, 5 Seeds):
  * unter 0,2 fast ohne Verluste, bis 0,6 immer gewonnen, bis 1 teils verloren, darueber 1 Sieg in 60 Kaempfen.
  */
-export function threatDe(foe: Stack[], mine: Stack[]): string {
+export function threatDe(foe: Stack[], mine: Stack[], outlook?: AutoResolvePreview | null): string {
   const f = power(foe);
   const own = power(mine);
-  return `Gegner ${f} · Du ${own} · ${threatWord(foe, mine)}`;
+  return `Gegner ${f} · Du ${own} · ${threatWord(foe, mine, outlook)}`;
 }
 
-export function threatWord(foe: Stack[], mine: Stack[]): "leicht" | "fordernd" | "gefährlich" | "übermächtig" {
+/** Liegt ein Lagebericht vor, folgt das Wort seinen Verlusten, damit beide Aussagen zusammenpassen. Sonst schätzt es nach Macht. */
+export function threatWord(foe: Stack[], mine: Stack[], outlook?: AutoResolvePreview | null): "leicht" | "fordernd" | "gefährlich" | "übermächtig" {
+  if (outlook) {
+    if (outlook.victor === "enemy") return "übermächtig";
+    const plain = (army: { unitId: UnitId; count: number }[]) => power(army.map(({ unitId, count }) => ({ unitId, count })));
+    const lost = 1 - plain(outlook.playerSurviving) / Math.max(1, plain(mine));
+    return outlook.victor !== "player" || lost >= 0.3 ? "gefährlich" : lost >= 0.05 ? "fordernd" : "leicht";
+  }
   const r = power(foe) / Math.max(1, power(mine));
   return r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig";
 }
@@ -5752,7 +5798,33 @@ function applyPsyMoraleDelta(c: Combat, side: Side, delta: number | undefined): 
   }
 }
 
+const BURN_NOTE = "Brennend (2 Rd.)";
+
 export function spellPreview(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side = 0): SpellPreviewResult | null {
+  const base = spellPreviewBase(state, spellId, targetIndex, casterSide);
+  const c = state.combat;
+  if (!base || !c) return base;
+  // Feuer nach dem Treffer: Blitz im Wald und auf Sand, Aschemantel beim ersten Zauber. Nur wer überlebt, brennt.
+  const tgt = c.units[targetIndex];
+  const ashCloak = heroForSide(state, casterSide)?.worn?.armor === "ash_cloak" && !c.firstSpellCast?.[casterSide] && tgt.side !== casterSide;
+  if (!ashCloak && !(spellId === "bolt" && (c.terrain === "sand" || c.terrain === "forest"))) return base;
+  let after = { ...tgt };
+  if (spellId === "psy_telekinesis") {
+    // Der Stoß kann Ketten auslösen, die löschen oder töten: denselben Ablauf an einer Kopie durchspielen.
+    const g = cloneCombatState(state);
+    after = g.combat!.units[targetIndex];
+    igniteStack(after, 2);
+    const from = activeUnit(g.combat!);
+    resolveTelekinesisPush(g, g.combat!, targetIndex, from?.x != null && from.y != null ? { x: from.x, y: from.y } : null, casterSide, Boolean(base.resonanceTriggered));
+    if (after.count <= 0 || !(after.burning ?? 0)) return base;
+  } else {
+    applyDamage(after, base.dmg ?? 0);
+    if (!igniteStack(after, 2)) return base;
+  }
+  return { ...base, note: base.note === "Direktschaden" ? BURN_NOTE : `${base.note}, ${BURN_NOTE}` };
+}
+
+function spellPreviewBase(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side): SpellPreviewResult | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const c = state.combat;
   const tgt = c.units[targetIndex];
@@ -5767,7 +5839,6 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
   const casterDerived = caster ? computeHeroDerivedStats(caster) : null;
   const spellPowMult = casterDerived ? casterDerived.spellPowerMult : 1;
   const focusBypass = caster ? Math.min(0.4, 0.2 * rank(caster, "focus_channel")) : 0;
-  const ashCloakBurn = Boolean(caster?.worn?.armor === "ash_cloak" && !c.firstSpellCast?.[casterSide] && tgt.side !== casterSide);
   const manaCost = spellManaCost(c, spellId, caster, casterSide);
   const curRes = c.psyResonance?.[casterSide] ?? 0;
   const resonanceTriggered = isPsySpell(spellId) && curRes >= PSY_SPEC.resonanceThreshold;
@@ -5944,7 +6015,7 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
     const ignited = (c.terrain === "sand" || c.terrain === "forest") && igniteStack(tgt, 2);
     if (ignited) spellStatus = "burn";
     applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
-    pushCombatLog(c, `Blitz trifft ${tgtName} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`);
+    pushCombatLog(c, `Blitz trifft ${tgtName} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}.`);
   } else if (spellId === "psy_mind_rend") {
     const dmg = prev.dmg ?? PSY_SPEC.mindRendBaseDmg;
     spellDmg = dmg;
@@ -6398,6 +6469,10 @@ function beginCombat(
     });
   }
   const coopFlankingBonus = hasCoopFlankingBonus(g, destX, destY, g.turn);
+  const supplied: [boolean, boolean] = [
+    isSuppliedAt(g, g.turn, destX, destY),
+    kind === "hero" && isSuppliedAt(g, otherIndex(g.turn), destX, destY),
+  ];
   const enemyName =
     kind === "monster" && monsterIndex != null
       ? (g.monsters[monsterIndex]?.name ?? "Gegner")
@@ -6436,6 +6511,8 @@ function beginCombat(
         : "Das Feld ist offen.";
   const combatLog = [
     ...(coopFlankingBonus ? ["Flankierende Verbündete (+1 Moral): Partner steht in Gefechtsnähe."] : []),
+    ...(supplied[0] ? [`Nachschub (+1 Moral): Eine deiner Minenrouten läuft seit mindestens ${SUPPLY_LINE_MIN_DAYS} Tagen ungestört und führt höchstens ${SUPPLY_LINE_RANGE} Felder entfernt vorbei.`] : []),
+    ...(supplied[1] ? ["Der Gegner hat Nachschub (+1 Moral)."] : []),
     ...(fortressContext?.summaryLabels.length
       ? [`Festungs-Einfluss (${fortressContext.townName}): ${fortressContext.summaryLabels.join(" · ")}`]
       : []),
@@ -6475,6 +6552,7 @@ function beginCombat(
     initialPlayerArmy: g.players[g.turn].hero.army.map((s) => ({ ...s })),
     initialEnemyArmy: enemy.map((s) => ({ ...s })),
     coopFlankingBonus,
+    supplied,
     ...((myHero.keystones?.includes("pleroma_channel") || foeHero?.keystones?.includes("pleroma_channel"))
       ? {
           psyResonance: {
@@ -12115,7 +12193,7 @@ export function newGame(
       const s2 = allArts[(seed + i * 3 + 8) % allArts.length];
       merchants.push({
         id: `merchant-${i + 1}`,
-        name: mNames[i % mNames.length],
+        name: i === 0 ? RUNE_SMITH.name : mNames[i % mNames.length],
         x: p.x,
         y: p.y,
         stock: Array.from(new Set([s0, s1, s2])),
@@ -12832,16 +12910,17 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   }
   if (g.factionMemory != null && (typeof g.factionMemory !== "object" || Array.isArray(g.factionMemory))) delete g.factionMemory;
   if (g.factionMemory && typeof g.factionMemory === "object") {
+    const fresh = getFactionMemory({ ...g, factionMemory: undefined });
     for (const [fid, fm] of Object.entries(g.factionMemory)) {
       if (!fm || typeof fm !== "object") {
         delete g.factionMemory[fid];
         continue;
       }
-      fm.attitude = clampFactionAttitude(typeof fm.attitude === "number" ? fm.attitude : 0);
+      fm.attitude = clampFactionAttitude(typeof fm.attitude === "number" ? fm.attitude : (fresh[fid]?.attitude ?? 0));
       fm.stance = stanceForAttitude(fm.attitude);
       fm.entries = Array.isArray(fm.entries) ? fm.entries.filter((e) => e && typeof e === "object").slice(-PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES) : [];
     }
-    g.factionMemory = { ...getFactionMemory({ ...g, factionMemory: undefined }), ...g.factionMemory };
+    g.factionMemory = { ...fresh, ...g.factionMemory };
   }
   if (g.worldTicker && !Array.isArray(g.worldTicker)) {
     g.worldTicker = [];
@@ -13794,7 +13873,7 @@ export const CRISIS_EVENTS: Record<CrisisEventId, CrisisEventDef> = {
     tagline: "OKKULTES WAGNISSPIEL",
     text: "Unter einem geborstenen Schlachtfeld pulsiert ein lebender Okkult-Reaktor. Deine Psioniker knurren: „Wer hineingreift, wird zum Kriegsgott — oder verbrennt im eigenen Fleisch.“",
     choices: [
-      { label: "Mit bloßer Hand zugreifen (Wagnis)", hint: "Erfolg: +3 Ang, +2 Vert, +10 Mana, +350 EP · Fehlschlag: −25 % stärkster Trupp & −500 Gold, aber +2 Ang" },
+      { label: "Mit bloßer Hand zugreifen (Wagnis)", hint: "Ein Griff, zwei Ausgänge. Beide verändern dich." },
       { label: "Bann-Schmiede finanzieren", hint: "Sichere Bindung: +2 Angriff, +2 Verteidigung dauerhaft & +250 EP", baseGold: 650, goldPerDay: 55 },
       { label: "Reaktor sprengen & Schrott bergen", hint: "+450 Gold, +4 Erz & +120 EP, aber −4 Mana" },
     ],
@@ -13895,7 +13974,8 @@ function shiftPlayerOrder(g: Game, side: 0 | 1, delta: number): void {
   }
 }
 
-export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
+/** `forceWin` spielt beim Wagnis einen Ausgang durch, nur für die Vorschau. Im Spiel entscheidet der Seed. */
+export function resolveCrisisEvent(state: Game, choiceIndex: number, forceWin?: boolean): Game {
   const id = state.activeCrisisEvent;
   if (!id) return state;
   const def = CRISIS_EVENTS[id];
@@ -13915,6 +13995,7 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
     if (r.gold < goldCost) return noted(state, `Benötigt ${goldCost} Gold.`);
     r.gold -= goldCost;
   }
+  let outcome = "";
   if (id === "blood_tax_ultimatum") {
     if (choiceIndex === 0) { addArmy("rider", 4); h.attack += 2; h.xp += 180; }
     else if (choiceIndex === 1) { scaleArmyCounts(h.army, 0.15); r.gold += 650; h.attack += 1; h.xp += 280; }
@@ -13925,7 +14006,8 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
     else { h.mp += 4; h.mana = (h.mana ?? 0) + 8; h.defense += 1; }
   } else if (id === "cursed_archon_gamble") {
     if (choiceIndex === 0) {
-      const won = Math.abs(g.seed + g.day * 13 + h.x * 3 + h.y) % 2 === 0;
+      const won = forceWin ?? Math.abs(g.seed + g.day * 13 + h.x * 3 + h.y) % 2 === 0;
+      outcome = won ? " Es gelingt." : " Es misslingt.";
       if (won) { h.attack += 3; h.defense += 2; h.mana = (h.mana ?? 0) + 10; h.xp += 350; }
       else { scaleArmyCounts(h.army, 0.25); r.gold = Math.max(0, r.gold - 500); h.attack += 2; h.xp += 120; }
     } else if (choiceIndex === 1) { h.attack += 2; h.defense += 2; h.xp += 250; }
@@ -13956,7 +14038,7 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
   }
   g.activeCrisisEvent = null;
   g.resolvedCrisisEvents = [...(g.resolvedCrisisEvents ?? []), `${id}@${g.day}`].slice(-60);
-  pushLog(g, `${def.title}: ${def.choices[choiceIndex].label}.`);
+  pushLog(g, `${def.title}: ${def.choices[choiceIndex].label}.${outcome}`);
   return g;
 }
 
@@ -14035,11 +14117,20 @@ export interface CrisisEventPreviewResult {
   summaryDe: string;
 }
 
-export function crisisEventPreview(state: Game, choiceIndex: number): CrisisEventPreviewResult | null {
+/** Aussicht des Wagnisses: gerade Summe aus Seed, Tag und Ort, also jeder zweite Fall. */
+export const CRISIS_GAMBLE_PCT = 50;
+
+/** Beide Ausgänge eines Wagnisses, oder null, wenn der Ausgang feststeht. */
+export function crisisGamble(state: Game, choiceIndex: number): { win: CrisisEventPreviewResult; lose: CrisisEventPreviewResult } | null {
+  if (state.activeCrisisEvent !== "cursed_archon_gamble" || choiceIndex !== 0) return null;
+  return { win: crisisEventPreview(state, choiceIndex, true)!, lose: crisisEventPreview(state, choiceIndex, false)! };
+}
+
+export function crisisEventPreview(state: Game, choiceIndex: number, forceWin?: boolean): CrisisEventPreviewResult | null {
   const id = state.activeCrisisEvent;
   if (!id || !CRISIS_EVENTS[id]) return null;
   const goldCost = crisisEventCost(id, choiceIndex, state.day);
-  const after = resolveCrisisEvent(state, choiceIndex);
+  const after = resolveCrisisEvent(state, choiceIndex, forceWin);
   const allowed = after.activeCrisisEvent === null;
   const pb = state.players[state.turn];
   const pa = after.players[state.turn];
@@ -14786,6 +14877,8 @@ export interface PropPreviewResult {
   knockback?: KnockbackResult;
   gateBreachedNow?: boolean;
   gateHpRemaining?: number;
+  /** Nur in der Vorschau: Wirkung je Haufen, die ganze Kettenreaktion eingerechnet. */
+  hits?: { idx: number; dmg: number; killed: number }[];
 }
 
 const MAX_PROP_CHAIN_STEPS = 3;
@@ -15006,7 +15099,15 @@ export function propPreview(state: Game, propId: string): PropPreviewResult | nu
   if (!att || att.side !== 0) return null;
   if (!state.combat.props?.some((p) => p.id === propId && p.intact)) return null;
   const g = cloneCombatState(state);
-  return resolveArenaProp(g, propId);
+  const res = resolveArenaProp(g, propId);
+  if (!res) return null;
+  const hp = (u: Combatant) => (u.count > 0 ? (u.count - 1) * unitMaxHp(u) + (u.topHp > 0 ? u.topHp : unitMaxHp(u)) : 0);
+  const hits = state.combat.units.flatMap((before, idx) => {
+    const after = g.combat!.units[idx];
+    const dmg = hp(before) - hp(after);
+    return dmg > 0 ? [{ idx, dmg, killed: before.count - after.count }] : [];
+  });
+  return { ...res, hits };
 }
 
 function applyOverchargeBurn(c: Combat, actor: Combatant | null, burn?: number) {
@@ -18965,6 +19066,9 @@ const CODE_TO_DIFF: Record<string, Difficulty> = {
   I: "iron",
 };
 
+/** Siebter Teil des Codes; die Kronmark selbst hat keinen, damit alte Codes gleich bleiben. */
+const BIOME_TO_CODE: Partial<Record<MapBiome, string>> = { frostmark: "F", aschewueste: "A", blutmoor: "B" };
+
 export function encodeShareSeed(payload: ShareSeedPayload): string {
   const size = Math.max(24, Math.min(256, Math.floor(payload.size)));
   const seed = (Math.floor(payload.seed) >>> 0);
@@ -18974,13 +19078,16 @@ export function encodeShareSeed(payload: ShareSeedPayload): string {
   for (let i = 0; i < EXPEDITION_OATH_IDS.length; i++) {
     if (payload.oaths.includes(EXPEDITION_OATH_IDS[i])) oathMask |= 1 << i;
   }
-  return `KM2-${size}-${seed.toString(36).toUpperCase()}-${diffCode}-${coopCode}-${oathMask}`;
+  const biomeCode = payload.biome ? BIOME_TO_CODE[payload.biome] : undefined;
+  return `KM2-${size}-${seed.toString(36).toUpperCase()}-${diffCode}-${coopCode}-${oathMask}${biomeCode ? `-${biomeCode}` : ""}`;
 }
 
 export function decodeShareSeed(code: string): ShareSeedPayload | null {
   if (typeof code !== "string") return null;
   const parts = code.trim().toUpperCase().split("-");
-  if (parts.length !== 6 || parts[0] !== "KM2") return null;
+  if ((parts.length !== 6 && parts.length !== 7) || parts[0] !== "KM2") return null;
+  const biome = (Object.keys(BIOME_TO_CODE) as MapBiome[]).find((b) => BIOME_TO_CODE[b] === parts[6]);
+  if (parts.length === 7 && !biome) return null;
   if (!/^\d+$/.test(parts[1]) || !/^[0-9A-Z]+$/.test(parts[2]) || !/^\d+$/.test(parts[5])) return null;
   const size = Number.parseInt(parts[1], 10);
   const seed = Number.parseInt(parts[2], 36);
@@ -18999,7 +19106,7 @@ export function decodeShareSeed(code: string): ShareSeedPayload | null {
   for (let i = 0; i < EXPEDITION_OATH_IDS.length; i++) {
     if ((oathMask & (1 << i)) !== 0) oaths.push(EXPEDITION_OATH_IDS[i]);
   }
-  return { size, seed, difficulty, coop, oaths };
+  return { size, seed, difficulty, coop, oaths, ...(parts.length === 7 ? { biome } : {}) };
 }
 
 export type ExpeditionSeedDecodeResult =
@@ -19049,29 +19156,48 @@ export function decodeExpeditionSeedCode(code: string): ExpeditionSeedDecodeResu
 
 export const EXPEDITION_CHRONICLE_KEY = "kronmark-chronicle-v1";
 
+/** Wertung einer Partie, Zeile für Zeile. Die Zeilen ergeben zusammen genau `total`. */
+export function expeditionScore(
+  g: Game,
+  outcome: ExpeditionChronicleEntry["outcome"],
+): { total: number; lines: { label: string; points: number }[] } {
+  const won = outcome === "victory" || outcome === "sealed";
+  const seals = g.sevenSeals?.sealedCount ?? 0;
+  const towns = g.towns.filter((t) => t.owner === 0 || (g.coop && t.owner === 1)).length;
+  const difficulty = g.difficulty ?? "kronmark";
+  const lines = [
+    won ? { label: "Sieg", points: 1000 } : { label: "Feldzug gewagt", points: outcome === "ongoing" ? 300 : 150 },
+    // Nur ein Sieg wird durch Tempo besser; wer verliert, bekommt Punkte fürs Durchhalten.
+    outcome === "defeat"
+      ? { label: `${g.day} ${g.day === 1 ? "Tag" : "Tage"} standgehalten`, points: Math.min(60, g.day) * 5 }
+      : { label: `Tempo: Tag ${g.day}`, points: Math.max(0, 60 - g.day) * 10 },
+    { label: `Festungen: ${towns}`, points: towns * 150 },
+    { label: `Siegel verschlossen: ${seals}`, points: seals * 250 },
+  ].filter((l) => l.points > 0);
+  const base = lines.reduce((sum, l) => sum + l.points, 0);
+  const add = (label: string, pct: number) => { if (pct) lines.push({ label: `${label} (${pct > 0 ? "+" : "−"}${Math.abs(pct)} %)`, points: Math.round((base * pct) / 100) }); };
+  add(`Schwierigkeit ${DIFFICULTIES[difficulty].name}`, DIFFICULTY_SCORE_PCT[difficulty]);
+  for (const o of g.oaths ?? []) add(`Schwur ${EXPEDITION_OATHS[o].name}`, EXPEDITION_OATHS[o].scoreBonusPct);
+  return { total: lines.reduce((sum, l) => sum + l.points, 0), lines };
+}
+
 export function buildExpeditionChronicleEntry(
   g: Game,
   outcome: ExpeditionChronicleEntry["outcome"],
 ): ExpeditionChronicleEntry {
   const oaths = g.oaths ?? [];
-  const oathBonusPct = oaths.reduce((acc, o) => acc + (EXPEDITION_OATHS[o]?.scoreBonusPct ?? 0), 0);
   const sealsSealed = g.sevenSeals?.sealedCount ?? 0;
-  const townsOwned = g.towns.filter((t) => t.owner === 0 || (g.coop && t.owner === 1)).length;
-  const baseScore =
-    (outcome === "victory" || outcome === "sealed" ? 1000 : outcome === "ongoing" ? 300 : 150) +
-    sealsSealed * 250 +
-    townsOwned * 150 +
-    Math.max(0, 60 - g.day) * 10;
-  const score = Math.round(baseScore * (1 + oathBonusPct / 100));
+  const score = expeditionScore(g, outcome).total;
   const shareCode = encodeShareSeed({
     size: g.w,
     seed: g.seed,
     difficulty: g.difficulty ?? "kronmark",
     coop: Boolean(g.coop),
     oaths,
+    biome: g.biome,
   });
   return {
-    id: `chr-${g.seed}-${g.day}-${outcome}`,
+    id: `chr-${shareCode}-${g.day}-${outcome}-${score}`,
     shareCode,
     seed: g.seed,
     size: g.w,
@@ -19084,8 +19210,24 @@ export function buildExpeditionChronicleEntry(
     score,
     heroName: g.players[0].hero.name,
     recordedAtDay: g.day,
+    rules: 2,
+    ...(getGameMode(g) === "hotseat" ? { hotseat: true as const } : {}),
   };
 }
+
+/** Der beste frühere Feldzug dieser Spielweise und der beste auf derselben Karte; die laufende Partie zählt nicht mit. */
+export function expeditionBest(
+  g: Game,
+  outcome: ExpeditionChronicleEntry["outcome"],
+): { best: ExpeditionChronicleEntry | null; onMap: ExpeditionChronicleEntry | null } {
+  const own = buildExpeditionChronicleEntry(g, outcome);
+  const earlier = loadExpeditionChronicle().filter((e) => e.id !== own.id && isRanked(e) && e.coop === own.coop);
+  const map = (e: ExpeditionChronicleEntry) => `${e.seed} ${e.size} ${decodeShareSeed(e.shareCode)?.biome ?? "kronmark"}`;
+  return { best: topEntry(earlier), onMap: topEntry(earlier.filter((e) => map(e) === map(own))) };
+}
+
+const isRanked = (e: ExpeditionChronicleEntry) => e.rules === 2 && !e.hotseat;
+const topEntry = (list: ExpeditionChronicleEntry[]) => list.reduce<ExpeditionChronicleEntry | null>((top, e) => (top && top.score >= e.score ? top : e), null);
 
 export function loadExpeditionChronicle(): ExpeditionChronicleEntry[] {
   try {
@@ -19105,7 +19247,11 @@ export function recordExpeditionChronicle(
   const entry = buildExpeditionChronicleEntry(g, outcome);
   try {
     const prev = loadExpeditionChronicle().filter((e) => e.id !== entry.id);
-    localStorage.setItem(EXPEDITION_CHRONICLE_KEY, JSON.stringify([entry, ...prev].slice(0, 20)));
+    const all = [entry, ...prev];
+    // Beim Kürzen bleiben je Spielweise die zwei besten Partien stehen: die Bestmarke und die Marke davor.
+    const tops = [false, true].flatMap((coop) => all.filter((e) => isRanked(e) && e.coop === coop).sort((a, b) => b.score - a.score).slice(0, 2));
+    while (all.length > 20) all.splice(all.lastIndexOf(all.filter((e) => !tops.includes(e)).at(-1)!), 1);
+    localStorage.setItem(EXPEDITION_CHRONICLE_KEY, JSON.stringify(all));
   } catch {
     /* ignore storage quota */
   }

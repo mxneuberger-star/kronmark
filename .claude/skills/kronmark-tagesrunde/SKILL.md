@@ -5,7 +5,7 @@ description: Tägliche Entwicklungsrunde für Kronmark. Tester spielen, Entwickl
 
 # Tagesrunde
 
-Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.md`. Diese Runde nutzt ausdrücklich Unteragenten aus `.claude/agents/`; höchstens drei gleichzeitig.
+Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.md`. Diese Runde nutzt ausdrücklich Unteragenten aus `.claude/agents/`; höchstens zwei gleichzeitig. Die Sicherheitsregeln von Max in `CLAUDE.md` gelten hier ohne Ausnahme: Die Freigabe zum Livestellen erlaubt kein Entfernen, Umbenennen oder Neuschreiben. Sparregeln in `TEAM.md`, „Sparsam arbeiten“.
 
 ## 1. Lage (kurz)
 - `git fetch origin`, vom aktuellen `origin/main` starten, `npm ci`.
@@ -16,7 +16,7 @@ Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.
 
 ## 2. Spielen
 - Spiel bauen und starten (Befehle in `CLAUDE.md`), Adresse an die Tester geben.
-- Parallel starten: `playtester`, `tester-taktiker`, `tester-aufbau`. Im Auftrag stehen nur: Adresse, Schwerpunkt des Tages, Screenshot-Ordner unter `artifacts/`, Funk-Format. Keine bekannten Fehler, keine Projektdokumente.
+- `playtester`, `tester-taktiker`, `tester-aufbau` starten, höchstens zwei zugleich; `tester-handy` nach der Regel in `TEAM.md`. Im Auftrag stehen nur: Adresse, Schwerpunkt des Tages, Screenshot-Ordner unter `artifacts/`, Funk-Format. Keine bekannten Fehler, keine Projektdokumente.
 - Schwerpunkt wechselt: Mo Erststart und Menü, Di Kampf, Mi Karte und Animation, Do Stadt und Wirtschaft, Fr Mittelspiel ab Tag 15, Sa Texte und Welt, So Gesamteindruck. Offene Kritik von Max geht vor.
 - Währenddessen `npm run -s playtest -- --write` und mit dem letzten Bericht vergleichen (`git diff playtest-report.md`).
 
@@ -37,8 +37,10 @@ Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.
 | Fehler unklarer Ursache | Skill `superpowers:systematic-debugging` |
 | Bibliothek (Three.js, Vite, React) | Context7, sonst offizielle Doku per Websuche |
 | Spielmethode, Vorbild | `npm run -s wissen -- suche`, dann erst Websuche |
-| Bilder und Modelle | zuerst freie Quellen (CC0) mit Eintrag in `CREDITS.md` |
-- Balance: Messlauf vorher und nachher, eine Stellschraube.
+| Bilder, Töne, Modelle | Skill `kronmark-datei-einbauen` |
+| Spielwerte | Skill `kronmark-werte-aendern` |
+| Neues Feld im Spielstand | Skill `kronmark-spielstand` |
+- Bricht das Nutzungslimit die Runde ab: angefangenen Zweig sichern, nichts live stellen, was nicht alle Belege hat, beim nächsten Start dort weitermachen.
 
 ## 5. Kontrollieren
 - K1 `npm run -s gate -- --voll`, danach nur Rotes wiederholen.
@@ -50,6 +52,6 @@ Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.
 - `team/befunde.md`, `STATE.md`, `CHANGELOG.md`, bei Bedarf Lernlog und Playbook. Funk-Datei des Tages mit `UEBERGABE` und `RETRO`. Sonntags K5-Vergleich aus `TEAM.md`.
 - Fortschrittsseite für Max (Artefakt `1e71d351-230a-4055-93dc-2440639a151f`): nur `fortschritt/fortschritt.json` ändern, dann mit `publish_files` als `fortschritt.json` aktualisieren, `index.html` nie. `stand` immer (Berliner Zeit); `s: "fertig"` nur, wenn auf main und geprüft, mit `beleg`; `messwerte` aus `artifacts/gate/ergebnis.json` und Messlauf; `erkenntnisse` neueste zuerst, höchstens 6. Meilensteine nur ergänzen, nie löschen. Keine geschätzten Prozente, keine Fachkürzel.
 - Ein Pull Request, Titel beginnt mit `Tagesrunde <Datum>:`. Text: was der Spieler jetzt sieht, Vorher- und Nachher-Bild, geprüft mit Zahlen, nicht geprüft, Vorschläge. 
-- **Live stellen** (dauerhafte Freigabe von Max, 2026-12-30): nur wenn GitHub grün ist, `auditor` APPROVE für genau diesen Stand gesagt hat und jeder Punkt vom meldenden Tester nachgespielt ist. Dann führt `integrator` zusammen und veröffentlicht einmal mit `node scripts/publish-pages.mjs`. Danach `origin/gh-pages` gegen den geprüften Build vergleichen und diesen Stand im Browser starten; die Live-Adresse selbst kann aus der Cloud gesperrt sein, dann so berichten. Bei einem Fehler auf main zurücknehmen und erneut veröffentlichen. Fehlt ein Beleg, bleibt der Pull Request offen. Schreibt Max „Stopp“ oder Ähnliches, endet diese Freigabe sofort, bis er sie neu erteilt.
+- **Live stellen** (dauerhafte Freigabe von Max, 2026-12-30): nur wenn GitHub grün ist, `auditor` APPROVE für genau diesen Stand gesagt hat (danach nur noch reines Nachziehen von main oder ein Sammelzweig nach den Regeln in `TEAM.md`, mit grünem GitHub) und jeder Punkt vom meldenden Tester nachgespielt ist. Dann führt `integrator` zusammen und veröffentlicht einmal mit `node scripts/publish-pages.mjs`. Danach `origin/gh-pages` gegen den geprüften Build vergleichen und diesen Stand im Browser starten; die Live-Adresse prüft GitHub selbst („Live-Seite startet“), Ergebnis mit `gh api` abfragen und erst danach Max Bescheid geben. Bei einem Fehler auf main zurücknehmen und erneut veröffentlichen. Fehlt ein Beleg, bleibt der Pull Request offen. Schreibt Max „Stopp“ oder Ähnliches, endet diese Freigabe sofort, bis er sie neu erteilt.
 - Danach direkt weiter: Ist noch ein lohnender Befund offen, eine zweite Runde, höchstens zwei je Tag.
 - Nachricht an Max, höchstens 80 Wörter, ohne Fachwörter: was besser ist, was das Team selbst entschieden hat, Link. Fragen nur zu dem, was laut `CLAUDE.md` Max freigibt.

@@ -275,10 +275,10 @@ export default function Stronghold3D({
       />
 
       {/* 1. THIN TOP BAR (~44px) — Zero Emojis */}
-      <header className="fixed inset-x-0 top-0 z-40 flex h-11 items-center justify-between border-b border-amber-300/20 bg-[#090c14]/95 px-3.5">
+      <header className="fixed inset-x-0 top-0 z-40 flex h-11 items-center justify-between km-medieval-bar px-3.5">
         <div className="flex items-center gap-3">
           <button
-            className="flex items-center gap-1.5 border border-amber-400/35 bg-[#121724]/90 px-2.5 py-1 text-xs font-medium text-amber-100 transition hover:border-amber-300 hover:bg-amber-500/15"
+            className="km-medieval-btn flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-amber-100 transition"
             onClick={() => {
               onDispatch({ type: "leave" });
             }}
@@ -291,7 +291,7 @@ export default function Stronghold3D({
             <span className="border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-semibold uppercase tracking-widest text-amber-300">
               Stufe {liveTier}/3
             </span>
-            <span className="text-[12px] text-slate-400">
+            <span className="text-[12px] text-stone-400">
               Tag {state.day} · {town.builtToday ? "Heute gebaut" : "Bauplatz frei"}
             </span>
           </div>
@@ -301,9 +301,9 @@ export default function Stronghold3D({
           {RES_KEYS.map((k) => (
             <div
               key={k}
-              className="flex items-baseline gap-1.5 border border-slate-700/60 bg-[#0e131e]/85 px-2 py-0.5 text-xs"
+              className="flex items-baseline gap-1.5 border border-amber-900/60 bg-black/30 px-2 py-0.5 text-xs"
             >
-              <span className="text-[12px] uppercase tracking-wider text-slate-400">
+              <span className="text-[12px] uppercase tracking-wider text-stone-400">
                 {RES_LABEL[k]}
               </span>
               <strong className="font-mono text-amber-50">{player.resources[k]}</strong>
@@ -316,7 +316,7 @@ export default function Stronghold3D({
 
         <div className="flex items-center gap-1.5">
           <button
-            className="border border-slate-700/70 bg-[#101521]/90 px-2 py-1 text-[12px] text-slate-200 hover:border-amber-400/40"
+            className="km-medieval-btn px-2 py-1 text-[12px] text-stone-200"
             onClick={() => setDockOpen((v) => !v)}
           >
             {dockOpen ? "Menü ausblenden" : "Menü öffnen"}
@@ -325,7 +325,7 @@ export default function Stronghold3D({
       </header>
 
       {/* 2. BOTTOM-LEFT PLOT INSPECTOR PILL */}
-      <div className="fixed bottom-4 left-4 z-40 w-80 border border-amber-400/25 bg-[#090d16]/95 p-3">
+      <div className="fixed bottom-4 left-4 z-40 km-medieval-panel w-80 p-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-[12px] uppercase tracking-[0.18em] text-amber-300/80">
@@ -345,7 +345,7 @@ export default function Stronghold3D({
             ))}
           </div>
         </div>
-        <p className="mt-1 text-xs leading-relaxed text-slate-300">{activeBuilding.blurb}</p>
+        <p className="mt-1 text-xs leading-relaxed text-stone-300">{activeBuilding.blurb}</p>
         <div className="mt-2 flex items-center justify-between gap-2 text-[12px]">
           <span className="text-amber-300/90">
             {RES_KEYS.filter((k) => activeBuilding.cost[k])
@@ -354,7 +354,7 @@ export default function Stronghold3D({
           </span>
           {activeCanBuild && (
             <button
-              className="border border-amber-400/70 bg-amber-500/25 px-2.5 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/40"
+              className="km-medieval-btn km-red px-2.5 py-0.5 font-semibold text-amber-100"
               onClick={() => {
                 onSfx("build");
                 onDispatch({ type: "build", id: activeBuilding.id });
@@ -368,8 +368,8 @@ export default function Stronghold3D({
 
       {/* 3. COMPACT RIGHT-SIDE FLOATING COMMAND DOCK (332px) */}
       {dockOpen && (
-        <aside className="fixed top-14 right-4 bottom-4 z-40 flex w-[332px] flex-col border border-amber-400/25 bg-[#090d16]/95">
-          <nav className="grid grid-cols-4 border-b border-slate-700/60 bg-[#0d121d]/90">
+        <aside className="fixed top-14 right-4 bottom-4 z-40 flex km-medieval-panel w-[332px] flex-col p-1.5">
+          <nav className="grid grid-cols-4 border-b border-amber-900/60 bg-black/30">
             {(
               [
                 { id: "build", label: "Bauen", Icon: IconHammer },
@@ -386,7 +386,7 @@ export default function Stronghold3D({
                     "flex flex-col items-center gap-0.5 border-b-2 py-2 text-[12px] font-medium tracking-wide transition " +
                     (active
                       ? "border-amber-400 bg-amber-500/12 text-amber-200"
-                      : "border-transparent text-slate-400 hover:text-slate-200")
+                      : "border-transparent text-stone-400 hover:text-stone-200")
                   }
                   onClick={() => {
                     setTab(id);
@@ -402,7 +402,7 @@ export default function Stronghold3D({
           <div className="km-scroll flex-1 overflow-y-auto p-3">
             {tab === "build" && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-[12px] text-slate-400">
+                <div className="flex items-center justify-between text-[12px] text-stone-400">
                   <span>Gebäude ({town.buildings.length}/{BUILDINGS.length})</span>
                   <span>Klick wählt Gebäude</span>
                 </div>
@@ -423,10 +423,10 @@ export default function Stronghold3D({
                       className={
                         "cursor-pointer border p-2 transition " +
                         (isSel
-                          ? "border-sky-400/70 bg-sky-500/10"
+                          ? "border-amber-300/80 bg-amber-500/15"
                           : owned
                             ? "border-amber-400/35 bg-amber-500/8 hover:border-amber-400/55"
-                            : "border-slate-700/60 bg-[#0d121d]/70 hover:border-slate-500")
+                            : "border-amber-900/60 bg-black/30 hover:border-amber-600/70")
                       }
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -436,13 +436,13 @@ export default function Stronghold3D({
                             "px-1.5 py-0.5 text-[12px] font-semibold " +
                             (owned
                               ? "bg-amber-500/20 text-amber-300"
-                              : "bg-slate-800 text-slate-400")
+                              : "bg-black/40 text-stone-400")
                           }
                         >
                           {owned ? "St. " + vTier : "St. 0"}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[12px] leading-snug text-slate-400">{b.blurb}</p>
+                      <p className="mt-0.5 text-[12px] leading-snug text-stone-400">{b.blurb}</p>
                       <div className="mt-1.5 flex items-center justify-between gap-2">
                         <span className="text-[12px] text-amber-300/85">
                           {RES_KEYS.filter((k) => b.cost[k])
@@ -452,10 +452,10 @@ export default function Stronghold3D({
                         {b.id !== "hall" && (
                           <button
                             className={
-                              "px-2 py-0.5 text-[12px] font-semibold transition " +
+                              "km-medieval-btn px-2 py-0.5 text-[12px] font-semibold transition " +
                               (canBuild
-                                ? "border border-amber-400/80 bg-amber-500/25 text-amber-100 hover:bg-amber-500/40"
-                                : "border border-slate-700 bg-slate-800/70 text-slate-500")
+                                ? "km-red text-amber-100"
+                                : "text-stone-400")
                             }
                             disabled={!canBuild}
                             onClick={(e) => {
@@ -481,7 +481,7 @@ export default function Stronghold3D({
                 })}
 
                 {town.buildings.includes("market") && (
-                  <div className="border-t border-slate-700/60 pt-2.5">
+                  <div className="border-t border-amber-900/60 pt-2.5">
                     <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">
                       Marktplatz
                     </p>
@@ -491,12 +491,12 @@ export default function Stronghold3D({
                         return (
                           <div
                             key={key}
-                            className="flex items-center justify-between border border-slate-700/50 bg-[#0d121d]/80 px-2 py-1 text-[12px]"
+                            className="flex items-center justify-between border border-amber-900/60 bg-black/30 px-2 py-1 text-[12px]"
                           >
-                            <span className="text-slate-200">{RES_LABEL[key]}</span>
+                            <span className="text-stone-200">{RES_LABEL[key]}</span>
                             <div className="flex gap-1">
                               <button
-                                className="border border-slate-600 px-1.5 py-0.5 text-[12px] text-amber-100 hover:border-amber-400 disabled:opacity-40"
+                                className="km-medieval-btn px-1.5 py-0.5 text-[12px] text-amber-100 disabled:opacity-40"
                                 disabled={player.resources.gold < rate.buyGold}
                                 onClick={() => {
                                   onSfx("gold");
@@ -506,7 +506,7 @@ export default function Stronghold3D({
                                 +{rate.buyQty} ({rate.buyGold} Gold)
                               </button>
                               <button
-                                className="border border-slate-600 px-1.5 py-0.5 text-[12px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
+                                className="km-medieval-btn px-1.5 py-0.5 text-[12px] text-stone-200 disabled:opacity-40"
                                 disabled={player.resources[key] < rate.sellQty}
                                 onClick={() => {
                                   onSfx("gold");
@@ -523,13 +523,13 @@ export default function Stronghold3D({
                   </div>
                 )}
 
-                <div className="border-t border-slate-700/60 pt-2.5">
+                <div className="border-t border-amber-900/60 pt-2.5">
                   <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">
                     Runenschmiede ({FORGE_COST.gold ?? 400}G · {FORGE_COST.gems ?? 2} Ed.)
                   </p>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button
-                      className="border border-slate-600 bg-[#0e1320] py-1 text-[12px] text-amber-100 hover:border-amber-400 disabled:opacity-40"
+                      className="km-medieval-btn py-1 text-[12px] text-amber-100 disabled:opacity-40"
                       disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
                       onClick={() => {
                         onSfx("forge");
@@ -539,7 +539,7 @@ export default function Stronghold3D({
                       +1 Angriff
                     </button>
                     <button
-                      className="border border-slate-600 bg-[#0e1320] py-1 text-[12px] text-amber-100 hover:border-amber-400 disabled:opacity-40"
+                      className="km-medieval-btn py-1 text-[12px] text-amber-100 disabled:opacity-40"
                       disabled={!canPay(player.resources, FORGE_COST) || player.hero.spent.includes("forge")}
                       onClick={() => {
                         onSfx("forge");
@@ -578,7 +578,7 @@ export default function Stronghold3D({
                   return (
                     <div
                       key={id}
-                      className="border border-slate-700/60 bg-[#0d121d]/80 p-2"
+                      className="border border-amber-900/60 bg-black/30 p-2"
                     >
                       <div className="flex items-center gap-2">
                         <img src={unitSpriteSrc(id)} alt="" className="h-10 w-8 object-contain" />
@@ -587,7 +587,7 @@ export default function Stronghold3D({
                             <span className="font-display text-xs text-amber-50">{u.name}</span>
                             <span className="text-[12px] text-amber-300">{pool} bereit</span>
                           </div>
-                          <p className="text-[12px] text-slate-400">
+                          <p className="text-[12px] text-stone-400">
                             {u.attack}/{u.defense} A/R · {u.min}–{u.max} Sch · {u.health} LP
                           </p>
                         </div>
@@ -595,14 +595,14 @@ export default function Stronghold3D({
                       <div className="mt-2 flex items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1">
                           <button
-                            className="border border-slate-600 px-1.5 py-0.5 text-xs text-slate-200"
+                            className="km-medieval-btn px-1.5 py-0.5 text-xs text-stone-200"
                             onClick={() => setHire((h) => ({ ...h, [id]: Math.max(1, (h[id] ?? 1) - 1) }))}
                           >
                             −
                           </button>
                           <span className="w-6 text-center font-mono text-xs text-amber-100">{qty}</span>
                           <button
-                            className="border border-slate-600 px-1.5 py-0.5 text-xs text-slate-200"
+                            className="km-medieval-btn px-1.5 py-0.5 text-xs text-stone-200"
                             onClick={() =>
                               setHire((h) => ({ ...h, [id]: Math.min(Math.max(1, pool), (h[id] ?? 1) + 1) }))
                             }
@@ -613,7 +613,7 @@ export default function Stronghold3D({
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             data-testid={"hire-" + id}
-                            className="border border-amber-400/70 bg-amber-500/20 px-2.5 py-1 text-[12px] font-semibold text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
+                            className="km-medieval-btn km-red px-2.5 py-1 text-[12px] font-semibold text-amber-100 disabled:opacity-40"
                             disabled={!!blockedDe}
                             onClick={() => onDispatch({ type: "hire", id, count: qty })}
                           >
@@ -622,7 +622,7 @@ export default function Stronghold3D({
                           {allCount > 1 && pvAll?.allowed && open && (
                             <button
                               data-testid={"hire-all-" + id}
-                              className="border border-amber-400/70 bg-amber-500/35 px-2.5 py-1 text-[12px] font-semibold text-amber-50 hover:bg-amber-500/50"
+                              className="km-medieval-btn km-red px-2.5 py-1 text-[12px] font-semibold text-amber-50"
                               onClick={() => onDispatch({ type: "hire", id, count: allCount })}
                             >
                               {allCount === pool ? "Alle" : "Bezahlbar"} {allCount} · {costDe(pvAll.totalCost)}
@@ -636,7 +636,7 @@ export default function Stronghold3D({
                 })}
 
                 {player.hero.army.length > 0 && (
-                  <div className="space-y-2 border-t border-slate-700/60 pt-2.5">
+                  <div className="space-y-2 border-t border-amber-900/60 pt-2.5">
                     <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">
                       Drill &amp; Elite-Aufwertung
                     </p>
@@ -646,7 +646,7 @@ export default function Stronghold3D({
                         return (
                           <button
                             key={"dr-" + st.unitId}
-                            className="border border-slate-600 bg-[#0e1320] px-2 py-1 text-[12px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
+                            className="km-medieval-btn px-2 py-1 text-[12px] text-stone-200 disabled:opacity-40"
                             disabled={v >= 3 || !canPay(player.resources, { gold: 300, ore: 1 })}
                             onClick={() => {
                               onSfx("forge");
@@ -664,7 +664,7 @@ export default function Stronghold3D({
                         return (
                           <button
                             key={"up-" + st.unitId}
-                            className="border border-slate-600 bg-[#0e1320] px-2 py-1 text-[12px] text-amber-200 hover:border-amber-400 disabled:opacity-40"
+                            className="km-medieval-btn px-2 py-1 text-[12px] text-amber-200 disabled:opacity-40"
                             disabled={Boolean(st.upgraded) || !canPay(player.resources, cost)}
                             onClick={() => {
                               onSfx("upgrade");
@@ -692,7 +692,7 @@ export default function Stronghold3D({
                               {(["bulwark", "reaper"] as const).map((br) => (
                                 <button
                                   key={br}
-                                  className="border border-slate-600 px-1.5 py-1 text-[12px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
+                                  className="km-medieval-btn px-1.5 py-1 text-[12px] text-stone-200 disabled:opacity-40"
                                   disabled={!canPayBr}
                                   onClick={() => {
                                     onSfx("upgrade");
@@ -719,23 +719,23 @@ export default function Stronghold3D({
                   </p>
                   <div className="mt-1.5 space-y-1.5">
                     {townMerchantOffer(state, town.id).length === 0 ? (
-                      <p className="text-xs text-slate-400">Diese Woche ausverkauft.</p>
+                      <p className="text-xs text-stone-400">Diese Woche ausverkauft.</p>
                     ) : (
                       townMerchantOffer(state, town.id).map((offer) => {
                         const art = ARTS[offer.artId];
                         return (
                           <div
                             key={offer.artId}
-                            className="flex items-center justify-between gap-2 border border-slate-700/60 bg-[#0d121d]/80 p-2"
+                            className="flex items-center justify-between gap-2 border border-amber-900/60 bg-black/30 p-2"
                           >
                             <div className="min-w-0">
                               <p className="font-display text-xs text-amber-50">{art.name}</p>
-                              <p className="text-[12px] leading-snug text-slate-400">
+                              <p className="text-[12px] leading-snug text-stone-400">
                                 {SLOT_LABEL[art.slot]} · {art.blurb}
                               </p>
                             </div>
                             <button
-                              className="shrink-0 border border-amber-400/70 bg-amber-500/20 px-2 py-0.5 text-[12px] font-semibold text-amber-100 disabled:opacity-40"
+                              className="km-medieval-btn km-red shrink-0 px-2 py-0.5 text-[12px] font-semibold text-amber-100 disabled:opacity-40"
                               disabled={player.resources.gold < offer.price}
                               onClick={() => {
                                 onSfx("merchant");
@@ -751,7 +751,7 @@ export default function Stronghold3D({
                   </div>
                 </div>
 
-                <div className="border-t border-slate-700/60 pt-2.5">
+                <div className="border-t border-amber-900/60 pt-2.5">
                   <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">
                     Schmiede (+1 bis +{MAX_GEAR_TIER}) &amp; Runen
                   </p>
@@ -764,7 +764,7 @@ export default function Stronghold3D({
                         ]),
                       );
                       if (owned.length === 0) {
-                        return <p className="text-xs text-slate-400">Keine Ausrüstung im Besitz.</p>;
+                        return <p className="text-xs text-stone-400">Keine Ausrüstung im Besitz.</p>;
                       }
                       return owned.map((artId) => {
                         const art = ARTS[artId];
@@ -776,10 +776,20 @@ export default function Stronghold3D({
                           player.resources.gold >= nextCost.gold &&
                           player.resources.ore >= nextCost.ore &&
                           player.resources.crystal >= nextCost.crystal;
+                        const missing = nextCost
+                          ? [
+                              [nextCost.gold - player.resources.gold, "Gold"] as const,
+                              [nextCost.ore - player.resources.ore, "Erz"] as const,
+                              [nextCost.crystal - player.resources.crystal, "Kristall"] as const,
+                            ]
+                              .filter(([n]) => n > 0)
+                              .map(([n, name]) => `${n} ${name}`)
+                              .join(", ")
+                          : "";
                         const inBag = player.hero.bag.includes(artId);
                         const sellVal = gearSellValue(player.hero, artId);
                         return (
-                          <div key={artId} className="border border-slate-700/60 bg-[#0d121d]/80 p-2">
+                          <div key={artId} className="border border-amber-900/60 bg-black/30 p-2">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-display text-xs text-amber-50">
                                 {art.name} {tier > 0 ? "+" + tier : ""}
@@ -787,19 +797,25 @@ export default function Stronghold3D({
                               <div className="flex gap-1">
                                 {nextCost && (
                                   <button
-                                    className="border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[12px] text-amber-100 disabled:opacity-40"
+                                    className="km-medieval-btn km-red px-1.5 py-0.5 text-[12px] text-amber-100 disabled:opacity-40"
                                     disabled={!canUp}
                                     onClick={() => {
                                       onSfx("forge");
                                       onDispatch({ type: "upgradeGear", artId });
                                     }}
                                   >
-                                    +{tier + 1} ({nextCost.gold} Gold)
+                                    +{tier + 1} ({[
+                                      `${nextCost.gold} Gold`,
+                                      nextCost.ore && `${nextCost.ore} Erz`,
+                                      nextCost.crystal && `${nextCost.crystal} Kristall`,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(", ")})
                                   </button>
                                 )}
                                 {inBag && (
                                   <button
-                                    className="border border-slate-600 px-1.5 py-0.5 text-[12px] text-slate-300"
+                                    className="km-medieval-btn px-1.5 py-0.5 text-[12px] text-stone-300"
                                     data-testid={`sell-${artId}`}
                                     onClick={() => {
                                       onSfx("gold");
@@ -811,6 +827,11 @@ export default function Stronghold3D({
                                 )}
                               </div>
                             </div>
+                            {missing && (
+                              <p className="mt-1 text-[12px] text-amber-200/80" data-testid={`forge-missing-${artId}`}>
+                                Zum Ausbau fehlen: {missing}
+                              </p>
+                            )}
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {GEAR_RUNE_IDS.map((rid) => {
                                 const r = GEAR_RUNES[rid];
@@ -824,10 +845,10 @@ export default function Stronghold3D({
                                   <button
                                     key={rid}
                                     className={
-                                      "border px-1.5 py-0.5 text-[12px] " +
+                                      "km-medieval-btn px-1.5 py-0.5 text-[12px] " +
                                       (activeR
-                                        ? "border-sky-400 bg-sky-500/25 text-sky-200"
-                                        : "border-slate-700 text-slate-300 disabled:opacity-40")
+                                        ? "km-pressed text-amber-100"
+                                        : "text-stone-300 disabled:opacity-40")
                                     }
                                     disabled={!canR}
                                     onClick={() => {
@@ -851,10 +872,10 @@ export default function Stronghold3D({
 
             {tab === "garrison" && (
               <div className="space-y-3">
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-stone-300">
                   Stationiere Truppen zur Verteidigung (+2 Rüstung bei Belagerung) oder hole sie ins Heer.
                 </p>
-                <div className="border border-slate-700/60 bg-[#0d121d]/80 p-2">
+                <div className="border border-amber-900/60 bg-black/30 p-2">
                   <p className="text-[12px] uppercase tracking-wider text-amber-300">
                     Heer -&gt; Garnison
                   </p>
@@ -862,7 +883,7 @@ export default function Stronghold3D({
                     {player.hero.army.map((st) => (
                       <button
                         key={"to-" + st.unitId}
-                        className="border border-slate-600 px-2 py-1 text-[12px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
+                        className="km-medieval-btn px-2 py-1 text-[12px] text-stone-200 disabled:opacity-40"
                         disabled={player.hero.army.length <= 1 && st.count <= 1}
                         onClick={() => {
                           onSfx("garrison");
@@ -874,18 +895,18 @@ export default function Stronghold3D({
                     ))}
                   </div>
                 </div>
-                <div className="border border-slate-700/60 bg-[#0d121d]/80 p-2">
+                <div className="border border-amber-900/60 bg-black/30 p-2">
                   <p className="text-[12px] uppercase tracking-wider text-amber-300">
                     Garnison -&gt; Heer
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {(town.garrison ?? []).length === 0 ? (
-                      <span className="text-xs text-slate-400">Keine Truppen stationiert.</span>
+                      <span className="text-xs text-stone-400">Keine Truppen stationiert.</span>
                     ) : (
                       (town.garrison ?? []).map((st) => (
                         <button
                           key={"from-" + st.unitId}
-                          className="border border-amber-400/50 px-2 py-1 text-[12px] text-amber-100 hover:bg-amber-500/20"
+                          className="km-medieval-btn km-red px-2 py-1 text-[12px] text-amber-100"
                           onClick={() => {
                             onSfx("garrison");
                             onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: false });

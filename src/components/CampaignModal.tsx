@@ -122,7 +122,7 @@ export const CampaignModal = memo(function CampaignModal({
         <>
         <p data-testid="campaign-goal" className="mt-3 text-sm font-semibold text-gold">Dein Ziel: {goalHint(state).goal}.</p>
         {/* 3-Akt-Fortschrittsleiste */}
-        <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
           {CAMPAIGN_CHAPTERS_DE.map((ch) => {
             const pickedId = campaign.choices[ch.act];
             const isPending = campaign.pendingAct === ch.act;

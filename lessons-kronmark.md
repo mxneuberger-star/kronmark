@@ -7,12 +7,12 @@
 ## Tag-Index (Schnellabruf)
 | Tag | Bereich | Einträge |
 |---|---|---|
-| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, F-06, F-07, F-08, F-19, F-28 |
+| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, F-06, F-07, F-08, F-19, F-28, F-35 |
 | `[UX]` | Menüs, Eingabe, Schrift, Texte, Bedienung | L-04, L-06, F-09, F-11, F-14, F-17 |
 | `[BALANCE]` | Wirtschaft, Kampfbalance, KI-Stärke | F-12 |
 | `[ENGINE]` | Spielregeln, Spielstand, Determinismus, Schnittstellen | L-03, L-14, F-10, F-16, F-18, F-26 |
 | `[PERF]` | Bundle, Speicher, GPU, Budgets | L-01, L-04, F-27 |
-| `[DEPLOY]` | Git, `main`/`gh-pages`, Publish, Assets, Connector | L-02, L-07, L-08, L-13, F-01, F-02, F-15 |
+| `[DEPLOY]` | Git, `main`/`gh-pages`, Publish, Assets, Connector | L-02, L-07, L-08, L-13, F-01, F-02, F-15, F-36 |
 | `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, L-12, F-03, F-04, F-05, F-13, F-14, F-25, F-29, F-30, F-31, F-32, L-15 |
 
 **Eintragsformat (seit 2026-12-28):**
@@ -118,4 +118,8 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 ## Spickzettel des Experten-Rats (5-Zeilen-Format)
 *(Prinzip · Anwendung auf Kronmark · typischer Fehler · Prüfkriterium — Studio-Methoden stehen jetzt in `game-dev-playbook.md`.)*
 - **F-20 · [RENDER] ·** Schwarzer diagonaler Nebelstreifen nach Heldenzug → Schleier-Ellipsen mit Alpha 0.42 in `drawSeamlessFogPass` ueberlappten sich, Deckkraft summierte sich, Boost machte erkundeten unsichtbaren Boden deckend schwarz; Offset `+ox/+oy` war korrekt → halbtransparente Ueberlagerungen nie mit Alpha < 1 in dieselbe Maske zeichnen, sondern separat deckend aufbauen und einmal mit Ziel-Alpha auflegen · Status: durch Test abgesichert (GB91 Fog-Overlay) · 2026-12-28
+- **F-35 · [ANIM] ·** Schaden stand vor dem Pfeileinschlag am Ziel und erschien danach noch einmal → Oberfläche und Arena zeichneten dieselbe Zahl unabhängig voneinander → was zu einem Treffer gehört (Zahl, Lebenspunkte, Klang, Beben), hängt an `onImpact` aus `combat25d.ts`, nie am Klick oder an einem eigenen Zeitgeber · Status: durch Test abgesichert · 2026-12-30
+- **F-36 · [DEPLOY] ·** Neue Kartenfigur blieb unsichtbar, der alte Ersatz wurde gezeichnet → `sheet()` in `draw.ts` liest `.webp` nur aus `overworld-sprites.json` → einzelne Figuren nach `public/game/figuren/` legen · Status: aktiv · 2026-12-30
+- **F-50 · [QA] ·** Bildrate „beim Verschieben“ war zweimal falsch → ein Pfeil allein bewegt den Helden, die Karte schiebt nur Umschalt+Pfeil oder A/S; das Skript zählte Bilder, ohne zu prüfen, ob sich etwas bewegt → jede Messung weist ihre Voraussetzung selbst nach (zurückgelegte Strecke), `scripts/measure-map-fps.mts` · Status: aktiv · 2026-12-30
+- **F-51 · [QA] ·** Bildvergleich der verschobenen Karte blieb trotz 4 Pixel Versatz grün → unterwegs nachgeladene Bilder malen den ganzen Grund neu und verdecken den Fehler → neue Prüfung immer einmal mit absichtlichem Fehler laufen lassen, Gegend vorher laden · Status: durch Test abgesichert (qa-overworld 3g) · 2026-12-30
 - **F-21 · [UX] ·** Überfallwarnung für den Spieler unsichtbar → `g.note` wird auf der Karte nirgends angezeigt, die Chronik liegt im Menü → was der Spieler vor dem Zugende wissen muss, bekommt ein eigenes Element auf der Karte und eine Browser-Prüfung; zu zweit nie in die gemeinsame Chronik (`sharedLog`) · Status: durch Test abgesichert · 2026-12-30
