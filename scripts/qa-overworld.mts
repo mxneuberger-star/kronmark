@@ -234,6 +234,32 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   check(`${tag} Klick auf den Gegnerkörper beginnt den Kampf`, (await read(p3c)).mode === "combat");
   await p3c.close();
 
+  // 4. Eigenes Feld des Helden.
+  const p4 = await open(g1);
+  const h4 = g1.players[0].hero;
+  const own = await hover(p4, at(g1, h4.x, h4.y));
+  if (SHOTS) await p4.screenshot({ path: join(SHOTS, `heldenfeld-${tag}.png`) });
+  check(`${tag} Heldenfeld: Hinweis nennt den Helden und den Restmarsch`,
+    own.includes(`Hier steht dein Held, noch ${Math.floor(h4.mp)} Marsch`) && !own.includes("nicht erreichbar"), own);
+  await p4.close();
+
+  // 5. Stadttor: Das Feld schräg vor dem Tor zählt nicht als neben der Stadt, erst das Stadtfeld oder ein Feld mit gemeinsamer Kante.
+  const g5 = baseGame();
+  const town = g5.towns.find((t) => t.owner === 0)!;
+  town.buildings = [...new Set([...town.buildings, "barracks" as const])];
+  town.pool.pike = 12;
+  for (const [dx, dy, near] of [[1, 1, false], [1, 0, true], [0, 1, true], [0, 0, true]] as const) {
+    g5.players[0].hero.x = town.x + dx;
+    g5.players[0].hero.y = town.y + dy;
+    const p5 = await open(g5);
+    if (SHOTS) await p5.screenshot({ path: join(SHOTS, `stadt-${dx}-${dy}-${tag}.png`) });
+    await p5.getByRole("button", { name: "Stadt", exact: true }).first().click();
+    await p5.getByRole("button", { name: /Heer|Armee|Truppen/ }).first().click();
+    await p5.getByTestId("hire-pike").waitFor();
+    check(`${tag} Stadtabstand ${dx},${dy}: Rekrutieren ${near ? "offen" : "gesperrt"}`, (await p5.getByTestId("hire-pike").isEnabled()) === near);
+    await p5.close();
+  }
+
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
 }
 await browser.close();

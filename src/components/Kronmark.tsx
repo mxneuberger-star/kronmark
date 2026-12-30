@@ -502,7 +502,10 @@ const ICONS = {
 
 function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1) {
   const terrain = tileName(state.terrain[hover.y * state.w + hover.x]);
-  const march = path.length ? `Marsch ${path[path.length - 1].cost}` : "nicht erreichbar";
+  const hero = state.players[turn].hero;
+  const march = path.length ? `Marsch ${path[path.length - 1].cost}`
+    : hero.x === hover.x && hero.y === hover.y ? `Hier steht dein Held, noch ${Math.max(0, Math.floor(hero.mp))} Marsch`
+    : "nicht erreichbar";
   const mine = state.mines.find((m) => m.x === hover.x && m.y === hover.y);
   if (mine) {
     const who = mine.lordHold ? "vom Fürsten besetzt" : mine.owner == null ? "frei" : mine.owner === turn ? "dein Anspruch" : "gegnerisch";
