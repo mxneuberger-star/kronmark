@@ -10,7 +10,11 @@ import {
   OVERWORLD_MOVE_THREAT_SPEC,
   movePreview,
   endTurn,
+  DIFFICULTY_RULES,
+  GROWTH_LAST_DAY,
   END_TURN_PREVIEW_SPEC,
+  courtLevyWarning,
+  threatDe,
   endTurnPreview,
   openTown,
   build,
@@ -255,6 +259,7 @@ import {
   HERO_EPITHETS,
   OCCULT_RELIC_EVENT_IDS,
   type Game,
+  type Stack,
   type Combat,
   type Combatant,
   FORTRESS_SLOT_COUNT,
@@ -16400,6 +16405,105 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   });
   setViewZoom(before);
   check("Mausrad-Zoom hält den Kartenpunkt unter dem Zeiger fest", fixed);
+}
+
+// Schwierigkeit: Lager und Solo-Verteidiger haengen am gewaehlten Grad und wachsen je Woche.
+{
+  const grades = ["relaxed", "kronmark", "iron"] as const;
+  const heads = (g: Game) => g.monsters.reduce((n, m) => n + m.army.reduce((k, s) => k + s.count, 0), 0);
+  const start = grades.map((d) => startGame(newGame(11, "off", 60, d, { gameMode: "solo" })));
+  const campHeads = start.map(heads);
+  check("Schwierigkeit: neutrale Lager sind auf jedem Grad größer als auf dem darunter",
+    campHeads[0] < campHeads[1] && campHeads[1] < campHeads[2] && start[0].monsters.length === start[2].monsters.length, campHeads.join("/"));
+
+  // Nur der Wochenwechsel, ohne Helden- und Calderzug: Tag 7 -> 8 (keine Weltereignisse auf Tag 8 noetig).
+  const week = (g: Game, day = 7) => {
+    const n = structuredClone(g);
+    n.day = day;
+    n.lord = null;
+    return endTurn(n);
+  };
+  const grown = start.map((g) => heads(week(g)) / heads(g) - 1);
+  const twice = JSON.stringify(week(start[1]).monsters) === JSON.stringify(week(start[1]).monsters);
+  const rateOk = grades.every((d, i) => Math.abs(grown[i] - DIFFICULTY_RULES[d].campGrowth) <= 0.02);
+  const midWeek = heads(week(start[1], 8)) === heads(start[1]);
+  const capped = heads(week(start[1], GROWTH_LAST_DAY + 6)) === heads(start[1]);
+  check("Schwierigkeit: Lager wachsen je Woche um den Satz des Grades, gleicher Stand = gleiches Ergebnis, mit Obergrenze",
+    rateOk && twice && midWeek && capped, JSON.stringify({ grown, twice, midWeek, capped }));
+
+  const guard = (g: Game) => power(g.players[1].hero.army);
+  const musters = start.map((g) => guard(week(g)) - guard(g));
+  const later = guard(week(start[1], 28)) - guard(start[1]);
+  const taken = structuredClone(start[1]);
+  taken.towns[1].lordHold = true;
+  const hot = startGame(newGame(11, "off", 60, "kronmark"));
+  const hotAfter = structuredClone(hot);
+  hotAfter.day = 7;
+  hotAfter.turn = 1;
+  hotAfter.lord = null;
+  check("Schwierigkeit: Nebelwehr rüstet im Solo-Feldzug wöchentlich auf, nie im Spiel zu zweit oder nach dem Fall der Festung",
+    musters[0] > 0 && musters[0] < musters[1] && musters[1] < musters[2] && later > musters[1] * 3 &&
+      guard(week(taken)) === guard(taken) && guard(endTurn(hotAfter)) === guard(hot),
+    JSON.stringify({ musters, later }));
+
+  // Alter Spielstand ohne Schwierigkeitsangabe laeuft als Kronmark weiter.
+  const legacy = structuredClone(start[1]) as Partial<Game> & Game;
+  delete legacy.difficulty;
+  check("Schwierigkeit: Spielstand ohne Grad wächst wie Kronmark", heads(week(legacy)) === heads(week(start[1])));
+}
+
+// Spieltester 2026-12-30: Urteil vor dem Angriff, Fernkaempfer in fruehen Rudeln, Chronik mit Neuestem zuerst.
+{
+  const army = (count: number): Stack[] => [{ unitId: "pike", count }];
+  const words = [10, 40, 80, 120].map((n) => threatDe(army(n), army(100)).split(" · ")[2]);
+  const archers = (["relaxed", "kronmark", "iron"] as const).map((d) =>
+    newGame(3, "foe", 84, d, { gameMode: "solo" }).monsters.filter((m) => m.name === "Wolfsrudel").flatMap((m) => m.army).filter((s) => s.unitId === "bandit").reduce((n, s) => n + s.count, 0));
+  check("Stärke-Urteil steigt mit der Gegnermacht; Wolfsrudel führen auf Normal und Eisern Wegelagerer",
+    words.join() === "leicht,fordernd,gefährlich,übermächtig" && archers[0] === 0 && archers[1] > 0 && archers[2] > archers[1], JSON.stringify({ words, archers }));
+  const ui = readFileSync("src/components/Kronmark.tsx", "utf8");
+  check("Chronik im Menü zeigt die neuesten Einträge", ui.includes("state.chronicle.slice(0, 15)") && !ui.includes("state.chronicle].reverse()"));
+}
+
+// Paket C2: Hofhaltung daempft gehortetes Gold ab Tag 16, arme Kassen zahlen nichts, Rundenvorschau nennt den Abzug.
+{
+  const day = (d: number, gold: number) => {
+    const g = startGame(newGame(27, "foe", 36, "kronmark", { gameMode: "solo" }));
+    g.day = d - 1;
+    g.lord!.alive = false; g.lord!.army = []; g.lord!.gold = 0;
+    g.players[0].resources.gold = gold;
+    const pv = endTurnPreview(g);
+    const n = endTurn(deserializeSave(serializeSave(g))!);
+    return { n, pv, hint: courtLevyWarning(g), gold: n.players[0].resources.gold, line: n.log.find((l) => l.startsWith("Hofhaltung")) ?? "" };
+  };
+  const base = day(16, 10000);
+  const net = base.gold - 10000;
+  const rich = day(16, 60000), early = day(15, 60000), edge = day(16, 20000 - net), poor = day(30, 500);
+  const before = 60000 + net, levy = Math.round((before - 20000) * 0.4);
+  check(
+    "C2 Hofhaltung: ab Tag 16 taeglich 40 % des Vorrats ueber 20000, darunter und vorher nichts, Vorschau und Text nennen den Betrag",
+    rich.gold === before - levy && rich.pv?.players[0].resourcesAfter.gold === rich.gold &&
+      rich.line === `Hofhaltung von ${rich.n.players[0].name}: −${levy} Gold (täglich 40 % des Vorrats über 20000).` &&
+      !!rich.pv?.warningsDe.some((w) => w.startsWith("Hofhaltung: −" + levy + " Gold")) &&
+      rich.hint === rich.pv?.warningsDe.find((w) => w.startsWith("Hofhaltung")) && early.hint === null && edge.hint === null && poor.hint === null &&
+      early.line === "" && early.gold > 60000 - 1000 && edge.gold === 20000 && edge.line === "" && poor.line === "" && base.line === "" &&
+      !base.pv?.warningsDe.some((w) => w.includes("Hofhaltung")),
+    JSON.stringify({ net, rich: rich.gold, levy, line: rich.line, warn: rich.pv?.warningsDe, early: early.gold, edge: edge.gold }),
+  );
+}
+
+// Prüfer 2026-12-30: Zu zweit gibt Spieler 1 nur weiter, sein Abzug faellt erst nach dem Zug von Spieler 2 an. Der Knopf muss ihn trotzdem vorher nennen.
+for (const gameMode of ["coop", "hotseat"] as const) {
+  const g = startGame(newGame(27, "foe", 36, "kronmark", { gameMode, coop: gameMode === "coop" }));
+  g.mode = "map";
+  g.day = 20;
+  g.players[0].resources.gold = g.players[1].resources.gold = 60000;
+  const frozen = serializeSave(g);
+  const night = endTurn({ ...structuredClone(g), turn: 1 });
+  const amount = (side: 0 | 1) => night.chronicle?.find((l) => l.includes(`Hofhaltung von ${g.players[side].name}: `))?.match(/−\d+ Gold/)?.[0] ?? "fehlt";
+  const first = courtLevyWarning(g), second = courtLevyWarning({ ...g, turn: 1 });
+  check(`Hofhaltung zu zweit (${gameMode}): beide Spieler sehen ihren Abzug vor dem Zugende`,
+    g.turn === 0 && !(g.solo && !g.coop) && (first ?? "").startsWith(`Hofhaltung: rund ${amount(0)}`) && (second ?? "").startsWith(`Hofhaltung: ${amount(1)}`) && serializeSave(g) === frozen,
+    JSON.stringify({ first, second, a: amount(0), b: amount(1) }));
 }
 
 // Verknüpfung Kampf -> Reich: Siege über Lager beruhigen die nahe Festung, Vorschau = Ergebnis.
