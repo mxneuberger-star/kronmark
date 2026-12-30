@@ -3,6 +3,13 @@
 - **Karte:** Zeigt man auf einen erreichbaren Gegner, nennt der Hinweis den Ausgang des Schnellkampfs samt Verlusten. Es ist derselbe Kampf, den der Knopf „Schnellkampf“ danach austrägt (`battleOutlookPreview`).
 - **Werkzeug:** `npm run probe` führt main und alle offenen Pull Requests in einem Wegwerf-Ordner zusammen, nennt Konflikte und prüft den gemeinsamen Stand, rund 40 Sekunden.
 - **Prüfungen:** Neue Regelprüfungen liegen einzeln in `scripts/pruefungen/`. Am Ende von `verify-kronmark.mts` stießen am 30.12. vier Pakete an derselben Stelle zusammen.
+## 2026-12-30 — Menü als Verzeichnis
+- **Startmenü:** Titelbild mit vier bis fünf Einträgen statt der ganzen Heldenerstellung auf einmal.
+- **Neuer Feldzug:** links Ordner (Feldzug, Held, bei zwei Spielern je einer), rechts eine Seite. Die gewählten Werte stehen neben dem Eintrag, „Feldzug starten“ ist immer erreichbar.
+- **Hauptmenü:** dasselbe Verzeichnis; Einstellungen auf vier Seiten. Esc geht eine Ebene zurück.
+- **Spieltest:** „Feldzug starten“ fragt nach, bevor ein Spielstand überschrieben wird (P-04), ebenso jedes Laden, das den laufenden Stand ersetzt (P-15). Die automatische Sicherung nennt den richtigen Tag (P-16), „Wirklich löschen?“ bleibt nicht mehr stehen (P-19). Die Speichermeldung liegt vor dem Menü (P-06). Der erste Hinweis nennt den Knopf „Kampagne“ statt „Chronik“ (P-05, teilweise).
+- **Schwierigkeit:** Die Wirkung der gewählten Stufe steht unter der Auswahl.
+- **Technik:** `MenuTree.tsx`, Browser-Prüfung `scripts/qa-menu.mts`. Nicht erreichbare Aktionen (`drop`, `debug`, `grant`, `load`, `diplomacy`, `mapEvent`) und ungenutzte Zustände aus `Kronmark.tsx` entfernt, damit das Gzip-Budget wieder passt.
 ## 2026-12-30 — Kampf wirkt auf das Reich
 - **Verknüpfung:** Ein Sieg über ein Lager im Umkreis von 7 Feldern hebt die Ordnung der nächsten eigenen Festung um 6, ein Sieg über Aufständische die ihrer Herkunftsfestung um 20. Der Kartenhinweis nennt den Wert vor dem Angriff, der Siegbericht danach.
 - **Fortschritt:** `fortschritt/fortschritt.json` ist die Quelle der Fortschrittsseite; die Prozente rechnet die Seite selbst.
