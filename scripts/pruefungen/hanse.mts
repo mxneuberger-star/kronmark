@@ -81,6 +81,7 @@ export default function (check: Check) {
     (x) => { delete x.factionMemory!.guild; },
     (x) => { (x as { factionMemory: unknown }).factionMemory = "kaputt"; },
     (x) => { (x as { factionMemory: unknown }).factionMemory = []; },
+    (x) => { (x.factionMemory!.guild as unknown as { attitude: unknown }).attitude = "kaputt"; },
     (x) => { (x.factionMemory!.guild as unknown as { entries: unknown[] }).entries = [null]; x.factionMemory!.guild.attitude = start; },
   ];
   const states = damage.map((hurt) => {

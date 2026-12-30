@@ -856,6 +856,8 @@ export interface Combat {
   initialPlayerArmy?: Stack[];
   initialEnemyArmy?: Stack[];
   coopFlankingBonus?: boolean;
+  /** Nachschub bei Kampfbeginn je Seite; fehlt in alten Spielständen. */
+  supplied?: [boolean, boolean];
   psyResonance?: Record<Side, number>;
   psyMoraleDelta?: Record<Side, number>;
   firstSpellCast?: Record<Side, boolean>;
@@ -1689,25 +1691,43 @@ export function startGame(state: Game): Game {
   return g;
 }
 
-export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
-  let m = moraleOf(armyOf(c.units, side));
+export const SUPPLY_LINE_RANGE = 3;
+export const SUPPLY_LINE_MIN_DAYS = 2;
+
+/** Nachschub: Eine eigene Minenroute, die seit zwei Tagen ungestört läuft, versorgt Heere in ihrer Nähe. */
+export function isSuppliedAt(g: Pick<Game, "supplyRoutes">, owner: 0 | 1, x: number, y: number): boolean {
+  return (g.supplyRoutes ?? []).some((r) => r.owner === owner && r.status === "active" && r.unbrokenDays >= SUPPLY_LINE_MIN_DAYS &&
+    r.path.some((p) => Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) <= SUPPLY_LINE_RANGE));
+}
+
+/** Alle Gründe für die Moral einer Seite. Anzeige und Kampf lesen dieselbe Liste. */
+export function combatMoraleParts(g: Game, c: Combat, side: 0 | 1): { label: string; n: number }[] {
+  const troops = moraleOf(armyOf(c.units, side));
+  const parts = [{ label: troops > 0 ? "ein Volk" : "gemischtes Heer", n: troops }];
   const ownerSide: 0 | 1 | null = side === 0 ? g.turn : c.kind === "hero" ? (g.turn === 0 ? 1 : 0) : null;
   if (ownerSide != null) {
-    if (g.players[ownerSide].hero.marchStance === "march") m -= 1;
-    if (provinceControl(g, ownerSide).active) m += 1;
-    if (g.players[ownerSide].council?.includes("war3")) m += 1;
-    if (g.players[ownerSide].hero.traits?.includes("ironwill")) m += 1;
-    const ownerDerived = computeHeroDerivedStats(g.players[ownerSide].hero);
-    m += Math.floor(ownerDerived.attrs.command / 2);
-    if (ownerDerived.activeSets.includes("iron_crown")) m += 1;
-    if (side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, ownerSide)) {
-      m += COOP_FLANKING_MORALE_BONUS;
-    }
+    const { hero, council } = g.players[ownerSide];
+    const derived = computeHeroDerivedStats(hero);
+    parts.push(
+      { label: "Eilmarsch", n: hero.marchStance === "march" ? -1 : 0 },
+      { label: "Provinz", n: provinceControl(g, ownerSide).active ? 1 : 0 },
+      { label: "Kronrat", n: council?.includes("war3") ? 1 : 0 },
+      { label: "Eiserner Wille", n: hero.traits?.includes("ironwill") ? 1 : 0 },
+      { label: "Führung", n: Math.floor(derived.attrs.command / 2) },
+      { label: "Eiserne Krone", n: derived.activeSets.includes("iron_crown") ? 1 : 0 },
+      { label: "Verbündeter nah", n: side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, ownerSide) ? COOP_FLANKING_MORALE_BONUS : 0 },
+      { label: "Nachschub", n: c.supplied?.[side] ? 1 : 0 },
+    );
   }
-  if (currentWeekEvent(g).id === "bloodmoon") m -= 1;
-  const psyDelta = c.psyMoraleDelta?.[side] ?? 0;
-  if (psyDelta !== 0) m += psyDelta;
-  return m;
+  parts.push(
+    { label: "Blutmond", n: currentWeekEvent(g).id === "bloodmoon" ? -1 : 0 },
+    { label: "Geistangriff", n: c.psyMoraleDelta?.[side] ?? 0 },
+  );
+  return parts.filter((p) => p.n !== 0);
+}
+
+export function combatMoraleOf(g: Game, c: Combat, side: 0 | 1): number {
+  return combatMoraleParts(g, c, side).reduce((sum, p) => sum + p.n, 0);
 }
 
 export const EXPLORATION_MILESTONES = [
@@ -2487,13 +2507,20 @@ export function power(army: Stack[]) {
  * Staerke-Urteil vor dem Angriff. Grenzen aus 455 Probekaempfen ohne Zauber auf Kartenlagern (Normal, 5 Seeds):
  * unter 0,2 fast ohne Verluste, bis 0,6 immer gewonnen, bis 1 teils verloren, darueber 1 Sieg in 60 Kaempfen.
  */
-export function threatDe(foe: Stack[], mine: Stack[]): string {
+export function threatDe(foe: Stack[], mine: Stack[], outlook?: AutoResolvePreview | null): string {
   const f = power(foe);
   const own = power(mine);
-  return `Gegner ${f} · Du ${own} · ${threatWord(foe, mine)}`;
+  return `Gegner ${f} · Du ${own} · ${threatWord(foe, mine, outlook)}`;
 }
 
-export function threatWord(foe: Stack[], mine: Stack[]): "leicht" | "fordernd" | "gefährlich" | "übermächtig" {
+/** Liegt ein Lagebericht vor, folgt das Wort seinen Verlusten, damit beide Aussagen zusammenpassen. Sonst schätzt es nach Macht. */
+export function threatWord(foe: Stack[], mine: Stack[], outlook?: AutoResolvePreview | null): "leicht" | "fordernd" | "gefährlich" | "übermächtig" {
+  if (outlook) {
+    if (outlook.victor === "enemy") return "übermächtig";
+    const plain = (army: { unitId: UnitId; count: number }[]) => power(army.map(({ unitId, count }) => ({ unitId, count })));
+    const lost = 1 - plain(outlook.playerSurviving) / Math.max(1, plain(mine));
+    return outlook.victor !== "player" || lost >= 0.3 ? "gefährlich" : lost >= 0.05 ? "fordernd" : "leicht";
+  }
   const r = power(foe) / Math.max(1, power(mine));
   return r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig";
 }
@@ -5763,7 +5790,33 @@ function applyPsyMoraleDelta(c: Combat, side: Side, delta: number | undefined): 
   }
 }
 
+const BURN_NOTE = "Brennend (2 Rd.)";
+
 export function spellPreview(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side = 0): SpellPreviewResult | null {
+  const base = spellPreviewBase(state, spellId, targetIndex, casterSide);
+  const c = state.combat;
+  if (!base || !c) return base;
+  // Feuer nach dem Treffer: Blitz im Wald und auf Sand, Aschemantel beim ersten Zauber. Nur wer überlebt, brennt.
+  const tgt = c.units[targetIndex];
+  const ashCloak = heroForSide(state, casterSide)?.worn?.armor === "ash_cloak" && !c.firstSpellCast?.[casterSide] && tgt.side !== casterSide;
+  if (!ashCloak && !(spellId === "bolt" && (c.terrain === "sand" || c.terrain === "forest"))) return base;
+  let after = { ...tgt };
+  if (spellId === "psy_telekinesis") {
+    // Der Stoß kann Ketten auslösen, die löschen oder töten: denselben Ablauf an einer Kopie durchspielen.
+    const g = cloneCombatState(state);
+    after = g.combat!.units[targetIndex];
+    igniteStack(after, 2);
+    const from = activeUnit(g.combat!);
+    resolveTelekinesisPush(g, g.combat!, targetIndex, from?.x != null && from.y != null ? { x: from.x, y: from.y } : null, casterSide, Boolean(base.resonanceTriggered));
+    if (after.count <= 0 || !(after.burning ?? 0)) return base;
+  } else {
+    applyDamage(after, base.dmg ?? 0);
+    if (!igniteStack(after, 2)) return base;
+  }
+  return { ...base, note: base.note === "Direktschaden" ? BURN_NOTE : `${base.note}, ${BURN_NOTE}` };
+}
+
+function spellPreviewBase(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side): SpellPreviewResult | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const c = state.combat;
   const tgt = c.units[targetIndex];
@@ -5778,7 +5831,6 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
   const casterDerived = caster ? computeHeroDerivedStats(caster) : null;
   const spellPowMult = casterDerived ? casterDerived.spellPowerMult : 1;
   const focusBypass = caster ? Math.min(0.4, 0.2 * rank(caster, "focus_channel")) : 0;
-  const ashCloakBurn = Boolean(caster?.worn?.armor === "ash_cloak" && !c.firstSpellCast?.[casterSide] && tgt.side !== casterSide);
   const manaCost = spellManaCost(c, spellId, caster, casterSide);
   const curRes = c.psyResonance?.[casterSide] ?? 0;
   const resonanceTriggered = isPsySpell(spellId) && curRes >= PSY_SPEC.resonanceThreshold;
@@ -5955,7 +6007,7 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
     const ignited = (c.terrain === "sand" || c.terrain === "forest") && igniteStack(tgt, 2);
     if (ignited) spellStatus = "burn";
     applyOverchargeBurn(c, actorNow, prev.overchargeBurn);
-    pushCombatLog(c, `Blitz trifft ${tgtName} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}${ignited ? " · Brennend (2 Rd.)" : ""}.`);
+    pushCombatLog(c, `Blitz trifft ${tgtName} für ${dmg}${prev.note !== "Direktschaden" ? ` (${prev.note})` : ""}.`);
   } else if (spellId === "psy_mind_rend") {
     const dmg = prev.dmg ?? PSY_SPEC.mindRendBaseDmg;
     spellDmg = dmg;
@@ -6409,6 +6461,10 @@ function beginCombat(
     });
   }
   const coopFlankingBonus = hasCoopFlankingBonus(g, destX, destY, g.turn);
+  const supplied: [boolean, boolean] = [
+    isSuppliedAt(g, g.turn, destX, destY),
+    kind === "hero" && isSuppliedAt(g, otherIndex(g.turn), destX, destY),
+  ];
   const enemyName =
     kind === "monster" && monsterIndex != null
       ? (g.monsters[monsterIndex]?.name ?? "Gegner")
@@ -6447,6 +6503,8 @@ function beginCombat(
         : "Das Feld ist offen.";
   const combatLog = [
     ...(coopFlankingBonus ? ["Flankierende Verbündete (+1 Moral): Partner steht in Gefechtsnähe."] : []),
+    ...(supplied[0] ? [`Nachschub (+1 Moral): Eine deiner Minenrouten läuft seit mindestens ${SUPPLY_LINE_MIN_DAYS} Tagen ungestört und führt höchstens ${SUPPLY_LINE_RANGE} Felder entfernt vorbei.`] : []),
+    ...(supplied[1] ? ["Der Gegner hat Nachschub (+1 Moral)."] : []),
     ...(fortressContext?.summaryLabels.length
       ? [`Festungs-Einfluss (${fortressContext.townName}): ${fortressContext.summaryLabels.join(" · ")}`]
       : []),
@@ -6486,6 +6544,7 @@ function beginCombat(
     initialPlayerArmy: g.players[g.turn].hero.army.map((s) => ({ ...s })),
     initialEnemyArmy: enemy.map((s) => ({ ...s })),
     coopFlankingBonus,
+    supplied,
     ...((myHero.keystones?.includes("pleroma_channel") || foeHero?.keystones?.includes("pleroma_channel"))
       ? {
           psyResonance: {
@@ -12843,16 +12902,17 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   }
   if (g.factionMemory != null && (typeof g.factionMemory !== "object" || Array.isArray(g.factionMemory))) delete g.factionMemory;
   if (g.factionMemory && typeof g.factionMemory === "object") {
+    const fresh = getFactionMemory({ ...g, factionMemory: undefined });
     for (const [fid, fm] of Object.entries(g.factionMemory)) {
       if (!fm || typeof fm !== "object") {
         delete g.factionMemory[fid];
         continue;
       }
-      fm.attitude = clampFactionAttitude(typeof fm.attitude === "number" ? fm.attitude : 0);
+      fm.attitude = clampFactionAttitude(typeof fm.attitude === "number" ? fm.attitude : (fresh[fid]?.attitude ?? 0));
       fm.stance = stanceForAttitude(fm.attitude);
       fm.entries = Array.isArray(fm.entries) ? fm.entries.filter((e) => e && typeof e === "object").slice(-PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES) : [];
     }
-    g.factionMemory = { ...getFactionMemory({ ...g, factionMemory: undefined }), ...g.factionMemory };
+    g.factionMemory = { ...fresh, ...g.factionMemory };
   }
   if (g.worldTicker && !Array.isArray(g.worldTicker)) {
     g.worldTicker = [];
@@ -14797,6 +14857,8 @@ export interface PropPreviewResult {
   knockback?: KnockbackResult;
   gateBreachedNow?: boolean;
   gateHpRemaining?: number;
+  /** Nur in der Vorschau: Wirkung je Haufen, die ganze Kettenreaktion eingerechnet. */
+  hits?: { idx: number; dmg: number; killed: number }[];
 }
 
 const MAX_PROP_CHAIN_STEPS = 3;
@@ -15017,7 +15079,15 @@ export function propPreview(state: Game, propId: string): PropPreviewResult | nu
   if (!att || att.side !== 0) return null;
   if (!state.combat.props?.some((p) => p.id === propId && p.intact)) return null;
   const g = cloneCombatState(state);
-  return resolveArenaProp(g, propId);
+  const res = resolveArenaProp(g, propId);
+  if (!res) return null;
+  const hp = (u: Combatant) => (u.count > 0 ? (u.count - 1) * unitMaxHp(u) + (u.topHp > 0 ? u.topHp : unitMaxHp(u)) : 0);
+  const hits = state.combat.units.flatMap((before, idx) => {
+    const after = g.combat!.units[idx];
+    const dmg = hp(before) - hp(after);
+    return dmg > 0 ? [{ idx, dmg, killed: before.count - after.count }] : [];
+  });
+  return { ...res, hits };
 }
 
 function applyOverchargeBurn(c: Combat, actor: Combatant | null, burn?: number) {

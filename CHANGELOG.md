@@ -1,6 +1,14 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Knöpfe und Fenster aus Eisen, Messing und Stein
 - **Bedienung:** Karte, Menü, alle Fenster, Stadt und Kampf nutzen eine Bauart: gebürstetes Eisen mit Messingkante, roter Lack für das Wichtigste, blauer Lack für Zauber, Stein für Fenster. Die Kartenleiste trägt gegossene Messingzeichen. Alle Flächen rechnet `scripts/ui-metall.py`, fremde Bilder sind nicht dabei.
+## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)
+- **Verknüpfung:** Läuft eine eigene Minenroute seit mindestens zwei Tagen ungestört, kämpft jedes eigene Heer im Umkreis von 3 Feldern mit +1 Moral. Lagebericht und Kampfchronik nennen den Bonus. Blockierte und geplünderte Routen geben nichts.
+- **Fehler:** Der Kampf zeigte als Moral nur den Anteil aus der Truppenmischung, gerechnet wurde mit Führung, Provinz, Kronrat, Marsch und mehr. Jetzt stehen der wirkliche Wert und seine Gründe da (`combatMoraleParts`).
+- **Schmiede:** Der Ausbau nennt alle Kosten und bei einem gesperrten Knopf, was fehlt.
+- **Ansagen vor der Entscheidung:** Das Urteil „leicht“ bis „übermächtig“ folgt dem Lagebericht, wenn der Gegner in Reichweite ist, auch im Zielhinweis (P-27). Fässer, Säulen und Pylone zeigen vor dem Klick Ziel, Schaden und dass sie den Zug kosten (P-28). Die Zauber-Vorschau nennt „Brennend“ (P-29).
+- **Kettenreaktionen:** Die Vorschau eines Fasses nennt jeden getroffenen Haufen mit seinen eigenen Verlusten, eigene Truppen rot umrandet. Vorher stand die Summe beim ersten Ziel. Telekinese verspricht „Brennend“ nur noch, wenn das Ziel danach brennt.
+- **Nachschub erklärt:** Die Mine zeigt unter dem Zeiger, ob ihr Weg versorgt, blockiert oder geplündert ist; die Kampfchronik nennt die Bedingung. Außer Reichweite heißt das Urteil „(geschätzt)“.
+- **Spielstände:** Ein unlesbarer Rufwert fällt auf den Startwert zurück statt auf 0.
 ## 2026-12-30 — Die Welt handelt nach „Zug beenden“ (nicht veröffentlicht)
 - **Händler** reisen bis zu 3 Felder am Tag von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer 80 Gold Marktgeld. Vorher liefen sie ziellos ein Feld.
 - **Streifzüge:** Ab Tag 9 (Entspannt: Tag 18, seltener) ziehen höchstens 1 / 2 / 3 Rudel je Grad zugleich gegen Minen der Spieler. Die Meldung „Späher melden“ steht mindestens eine Nacht vorher auf der Karte, mit Ziel, Frist und Sprung zur Mine. Nach dem Überfall kehrt das Rudel in sein Lager zurück, jeder weitere braucht eine neue Warnung. Ein Held auf der Mine hält sie, Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern. Es brechen nur Rudel bis 80 % der Heldenmacht auf. Zu zweit erfährt nur der Betroffene davon.
