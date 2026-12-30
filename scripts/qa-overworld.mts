@@ -430,6 +430,30 @@ for (const viewport of viewports) {
   const skipped = await night(true);
   check(`${tag} Zugende: Ein Klick überspringt die Züge und tut sonst nichts`, skipped.day === 1 && skipped.moved && skipped.hero, JSON.stringify(skipped));
 
+  // 3h. Bedrohung: Calder besetzt eine Mine. Kamera und Fahne zeigen den Ort, danach steht der Verlust zum Nachlesen auf der Karte.
+  {
+    const g = baseGame();
+    const h = g.players[0].hero;
+    g.day = 8;
+    g.monsters = [];
+    g.mines = [{ x: h.x + 7, y: h.y, resource: "ore", yield: 2, owner: 0 }];
+    g.lord = { ...newGame(3, "foe", 84, "kronmark", { gameMode: "solo" }).lord!, x: h.x + 11, y: h.y };
+    const p = await open(g);
+    // An Tag 8 öffnet sich die Kampagne von selbst.
+    await p.getByRole("dialog").getByRole("button", { name: "Schließen" }).first().click();
+    await p.getByRole("button", { name: /Zug beenden/i }).first().click();
+    const news = p.getByTestId("npc-show");
+    await news.getByText("besetzt eine Erzgrube").waitFor({ timeout: 8000 });
+    await p.waitForTimeout(600);
+    if (SHOTS) await p.screenshot({ path: join(SHOTS, `ueberfall-${tag}.png`) });
+    await news.waitFor({ state: "detached", timeout: 15000 });
+    const box = p.getByTestId("npc-alerts");
+    const text = (await box.isVisible()) ? await box.innerText() : "";
+    if (SHOTS) await p.screenshot({ path: join(SHOTS, `ueberfall-danach-${tag}.png`) });
+    check(`${tag} Überfall: Der Verlust steht nach den Zügen auf der Karte`, text.includes("besetzt eine Erzgrube") && text.includes("Zeigen"), text);
+    await p.close();
+  }
+
   // 4. Eigenes Feld des Helden.
   const p4 = await open(g1);
   const h4 = g1.players[0].hero;

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   ARTS,
   BUILDINGS,
-  MARKET,
   MARKET_GOODS,
   RES_KEYS,
   RES_LABEL,
@@ -27,6 +26,7 @@ import {
   gearUpgradeCost,
   MAX_GEAR_TIER,
   recruitPreview,
+  townMarketRate,
   townMerchantOffer,
   upgradeCost,
   type Game,
@@ -485,16 +485,22 @@ export default function Stronghold3D({
                     <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">
                       Marktplatz
                     </p>
+                    <p className="mt-1 text-[12px] text-stone-300">
+                      Kauf zum Festpreis ohne Tageslimit. Verkauf zum Kurs des Regionalmarkts, zusammen 10 Einheiten je Ware und Tag.
+                    </p>
                     <div className="mt-1.5 space-y-1.5">
                       {MARKET_GOODS.map((key) => {
-                        const rate = MARKET[key];
+                        const rate = townMarketRate(state, town.id, key);
                         return (
                           <div
                             key={key}
-                            className="flex items-center justify-between border border-amber-900/60 bg-black/30 px-2 py-1 text-[12px]"
+                            className="flex flex-wrap items-center justify-between gap-x-2 border border-amber-900/60 bg-black/30 px-2 py-1 text-[12px]"
                           >
-                            <span className="text-stone-200">{RES_LABEL[key]}</span>
-                            <div className="flex gap-1">
+                            <span className="text-stone-200">
+                              {RES_LABEL[key]}
+                              <span className="block text-stone-400">Regional: {rate.regionalBuy} Gold je Stück</span>
+                            </span>
+                            <div className="ml-auto flex gap-1">
                               <button
                                 className="km-medieval-btn px-1.5 py-0.5 text-[12px] text-amber-100 disabled:opacity-40"
                                 disabled={player.resources.gold < rate.buyGold}
@@ -507,7 +513,7 @@ export default function Stronghold3D({
                               </button>
                               <button
                                 className="km-medieval-btn px-1.5 py-0.5 text-[12px] text-stone-200 disabled:opacity-40"
-                                disabled={player.resources[key] < rate.sellQty}
+                                disabled={player.resources[key] < rate.sellQty || rate.sellsLeft < 1}
                                 onClick={() => {
                                   onSfx("gold");
                                   onDispatch({ type: "trade", resource: key, dir: "sell" });
@@ -516,6 +522,7 @@ export default function Stronghold3D({
                                 -{rate.sellQty} (+{rate.sellGold} Gold)
                               </button>
                             </div>
+                            {rate.limitDe && <span className="basis-full text-amber-200">{rate.limitDe}</span>}
                           </div>
                         );
                       })}
