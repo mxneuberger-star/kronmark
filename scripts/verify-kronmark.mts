@@ -12,6 +12,7 @@ import {
   DIFFICULTY_RULES,
   GROWTH_LAST_DAY,
   END_TURN_PREVIEW_SPEC,
+  courtLevyWarning,
   endTurnPreview,
   openTown,
   build,
@@ -16447,7 +16448,7 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     g.players[0].resources.gold = gold;
     const pv = endTurnPreview(g);
     const n = endTurn(deserializeSave(serializeSave(g))!);
-    return { n, pv, gold: n.players[0].resources.gold, line: n.log.find((l) => l.startsWith("Hofhaltung")) ?? "" };
+    return { n, pv, hint: courtLevyWarning(g), gold: n.players[0].resources.gold, line: n.log.find((l) => l.startsWith("Hofhaltung")) ?? "" };
   };
   const base = day(16, 10000);
   const net = base.gold - 10000;
@@ -16458,6 +16459,7 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     rich.gold === before - levy && rich.pv?.players[0].resourcesAfter.gold === rich.gold &&
       rich.line === `Hofhaltung von ${rich.n.players[0].name}: −${levy} Gold (täglich 40 % des Vorrats über 20000).` &&
       !!rich.pv?.warningsDe.some((w) => w.startsWith("Hofhaltung: −" + levy + " Gold")) &&
+      rich.hint === rich.pv?.warningsDe.find((w) => w.startsWith("Hofhaltung")) && early.hint === null && edge.hint === null && poor.hint === null &&
       early.line === "" && early.gold > 60000 - 1000 && edge.gold === 20000 && edge.line === "" && poor.line === "" && base.line === "" &&
       !base.pv?.warningsDe.some((w) => w.includes("Hofhaltung")),
     JSON.stringify({ net, rich: rich.gold, levy, line: rich.line, warn: rich.pv?.warningsDe, early: early.gold, edge: edge.gold }),

@@ -10949,6 +10949,12 @@ function buildEndTurnPlayerPreview(
 }
 
 /** Deterministische, pure Vorschau für endTurn(state) (Zugübergabe oder Tageswechsel). Single Source of Truth: simuliert endTurn() auf einer Kopie und garantiert 100 % Parität (endTurnPreview() === endTurn()). */
+/** Warnung am Knopf "Zug beenden", wenn die Hofhaltung ueber Nacht Gold kostet. Rechnet die Vorschau nur bei vollen Kassen. */
+export function courtLevyWarning(state: Game): string | null {
+  if (state.day + 1 < COURT_LEVY_SPEC.fromDay || state.players[state.turn].resources.gold + incomeOf(state, state.turn).gold * 1.5 <= COURT_LEVY_SPEC.freeGold) return null;
+  return endTurnPreview(state)?.warningsDe.find((w) => w.startsWith("Hofhaltung")) ?? null;
+}
+
 export function endTurnPreview(state: Game): EndTurnPreviewResult | null {
   if (state.mode !== "map" || state.winner != null) return null;
 
