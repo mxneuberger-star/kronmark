@@ -3,6 +3,9 @@ import { HeroPortrait } from "@/components/HeroPortrait";
 import { MenuTree, type MenuNode } from "@/components/MenuTree";
 import { Dices } from "lucide-react";
 import {
+  DIFFICULTY_SCORE_PCT,
+  EXPEDITION_OATHS,
+  EXPEDITION_OATH_IDS,
   HERO_ATTR_BREAKPOINT,
   HERO_ATTR_DEFS,
   HERO_ATTR_IDS,
@@ -15,6 +18,7 @@ import {
   PLAYABLE_FACTION_IDS,
   PLAYABLE_FACTIONS,
   SKILLS,
+  type ExpeditionOathId,
   type HeroAttrId,
   type HeroAttributes,
   type HeroClassId,
@@ -163,6 +167,8 @@ export interface CharacterCreatorOverlayProps {
   onLaunch: () => void;
   biome: MapBiome;
   onChangeBiome: (b: MapBiome) => void;
+  oaths: readonly ExpeditionOathId[];
+  onChangeOaths: (o: ExpeditionOathId[]) => void;
 }
 
 /** Seiten der Heldenerstellung; "1…" gehört Spieler 1, "2…" Spieler 2. */
@@ -189,6 +195,8 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
   onLaunch,
   biome,
   onChangeBiome,
+  oaths,
+  onChangeOaths,
 }: CharacterCreatorOverlayProps) {
   // Auf schmalen Bildschirmen beginnt man im Verzeichnis, sonst gleich auf der ersten Seite.
   const [page, setPage] = useState(() => (window.innerWidth < 768 ? "" : "mode"));
@@ -247,6 +255,8 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
     ["campaign", "Feldzug", [
       ["mode", "Spielweise", modes.find(([id]) => id === gameMode)![1]],
       ["world", "Karte & Schwierigkeit", [MAP_CHOICES.find((c) => c.size === mapSize)?.label, DIFF_CHOICES.find((c) => c.id === difficulty)?.label].filter(Boolean).join(", ")],
+      // Schwüre richten sich gegen Fürst Calder; im Duell am selben PC gibt es keine Wertung.
+      ...(gameMode === "hotseat" ? [] : [["oaths", "Schwüre", oaths.length ? `${oaths.length} von ${EXPEDITION_OATH_IDS.length}` : "Keine"] as const]),
     ]],
     ["hero1", gameMode === "solo" ? "Dein Held" : "Spieler 1", heroNodes(1, p1)],
   ];
@@ -291,6 +301,26 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
               {DIFF_CHOICES.map(({ id, label }) => choice(difficulty === id, "diff-btn-" + id, () => onChangeDifficulty(id), label))}
             </div>
             <p data-testid="difficulty-blurb" role="status">{DIFFICULTIES[difficulty].blurb}</p>
+          </div>
+        )}
+
+        {page === "oaths" && (
+          <div className="grid gap-2">
+            <p>Freiwillige Bürden für den ganzen Feldzug. Jede bringt einen Vorteil und mehr Wertung.</p>
+            {EXPEDITION_OATH_IDS.map((id) => {
+              const o = EXPEDITION_OATHS[id];
+              const on = oaths.includes(id);
+              return choice(on, "oath-" + id, () => onChangeOaths(EXPEDITION_OATH_IDS.filter((x) => (x === id ? !on : oaths.includes(x)))), `${on ? "✓ " : ""}${o.name}`, (
+                <>
+                  <small>{o.blurb}</small>
+                  <small className="text-rose-300">Bürde: {o.riskLabel}</small>
+                  <small className="text-emerald-300">Lohn: {o.rewardLabel}</small>
+                </>
+              ));
+            })}
+            <p data-testid="oath-total" role="status">
+              Wertung mit Schwierigkeit {DIFF_CHOICES.find((c) => c.id === difficulty)?.label}: {100 + DIFFICULTY_SCORE_PCT[difficulty] + oaths.reduce((sum, o) => sum + EXPEDITION_OATHS[o].scoreBonusPct, 0)} %
+            </p>
           </div>
         )}
 

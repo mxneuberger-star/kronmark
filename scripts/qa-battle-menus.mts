@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { combatMoraleOf, CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, propPreview, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
 import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -299,7 +299,56 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
       await p.getByTestId("sell-sword").click();
       paid.push(`${label}=${(await read(p)).players[0].resources.gold - before}`);
     }
+    const poor = structuredClone(g);
+    poor.players[0].hero.gearUpgrades = { sword: 1 };
+    poor.players[0].resources = { gold: 9000, wood: 0, ore: 0, crystal: 0, gems: 0 };
+    const q = await open(poor, "stronghold-3d-root");
+    await q.getByRole("button", { name: "Schmiede" }).first().click();
+    const why = await q.getByTestId("forge-missing-sword").innerText();
+    await shot(q, "schmiede-fehlt");
+    check(`${tag} Schmiede: Gesperrter Ausbau nennt, was fehlt`, /fehlen: \d+ (Erz|Kristall)/.test(why), why);
+    await q.close();
     check(`${tag} Schmiede: Verkaufsknopf nennt den bezahlten Betrag, Zweitstück und Ausbau`, paid.every((x) => x.split("=")[0] === x.split("=")[1]) && paid[0] !== paid[1], paid.join(" "));
+    await p.close();
+  }
+
+  if (run("12")) {
+    // Moral: Der Kampf nennt den Wert, mit dem die Engine rechnet, samt Gründen.
+    const fight = combatGame((g) => {
+      const { x, y } = g.players[0].hero;
+      g.supplyRoutes = [{
+        id: "qa", owner: 0, townId: 0, mineX: x, mineY: y, resource: "ore", baseYield: 2, tier: 1, path: [{ x, y }],
+        progress: 0, direction: 1, status: "active", blockaded: false, plunderCooldown: 0, unbrokenDays: 2,
+      }];
+    });
+    const want = combatMoraleOf(fight, fight.combat!, 0);
+    const p = await open(fight, "combat-command-bar");
+    await p.getByRole("button", { name: /Details/ }).click();
+    const text = await p.getByTestId("morale-0").innerText();
+    await shot(p, "moral");
+    check(`${tag} Kampf: Angezeigte Moral = Moral der Engine, Nachschub steht dabei`, text.includes(`Moral ${want > 0 ? "+" : ""}${want}`) && text.includes("Nachschub +1"), text);
+    await p.close();
+  }
+
+  if (run("13")) {
+    // Fässer und Säulen: Der Zeiger nennt Schaden und Preis, bevor der Klick den Zug kostet.
+    const fight = combatGame(() => {});
+    // Säule löst das Fass aus: Zwei Haufen werden getroffen, jeder steht mit seinen eigenen Zahlen da.
+    fight.combat!.props = [{ id: "s", kind: "crumbling_pillar", side: 1, intact: true }, { id: "f", kind: "oil_barrel", side: 1, intact: true }];
+    fight.combat!.units.push({ ...structuredClone(fight.combat!.units.find((u) => u.side === 1)!), unitId: "wolf", count: 40, topHp: 0, y: 0 });
+    fight.combat!.units.find((u) => u.side === 1)!.count = 6;
+    fight.combat!.order.push(fight.combat!.units.length - 1);
+    const prop = fight.combat!.props[0];
+    const says = propPreview(fight, prop.id)!;
+    const p = await open(fight, "combat-command-bar");
+    await p.getByTestId(`combat-prop-${prop.kind}`).first().hover();
+    const text = await p.getByTestId("combat-prop-preview").innerText();
+    await shot(p, "fass");
+    check(`${tag} Arena-Objekt: Vorschau vor dem Klick nennt Wirkung und Zugkosten`,
+      text.includes("Kostet den Zug") && text.includes(says.note) && says.hits!.length > 0, text);
+    const shown = await Promise.all(says.hits!.map((x) => p.getByTestId(`prop-hit-${x.idx}`).innerText()));
+    check(`${tag} Arena-Objekt: Jeder getroffene Haufen steht mit eigenen Verlusten da`,
+      says.hits!.length === 2 && says.hits!.every((x, i) => shown[i].includes(`−${x.dmg} LP`) && shown[i].includes(x.killed ? `${x.killed} TOT` : "0 Verluste")), shown.join(" | "));
     await p.close();
   }
 

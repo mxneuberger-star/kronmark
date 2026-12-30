@@ -18,7 +18,7 @@ import {
   resolveCrisisEvent, resolveEvent, resolveMapEvent, serializeSave, setCrownDecree, setHeroStance, spellPreview, spendAttributePoint,
   startGame, startResearch, takeSeat, trade, tryMove, useUnitAbility, waitTurn, type Game,
 } from "../src/game/engine.ts";
-import type { BuildingId, SkillId, SpellId } from "../src/game/content.ts";
+import type { BuildingId, ExpeditionOathId, SkillId, SpellId } from "../src/game/content.ts";
 
 type ProfileId = "random" | "defensive" | "aggressive" | "economy" | "beginner";
 type Difficulty = "relaxed" | "kronmark" | "iron";
@@ -49,6 +49,8 @@ const PROFILES: Profile[] = [
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const SEEDS = (arg("seeds") ?? "3,11,27,42,77").split(",").map(Number);
 const SIZE = Number(arg("size") ?? MAP_W);
+/** Schwüre: --oaths=burning_march,iron_tithe,archon_silence */
+const OATHS = (arg("oaths")?.split(",") ?? []) as ExpeditionOathId[];
 const DAYS = Number(arg("days") ?? 40);
 const wantedProfiles = arg("profile")?.split(",");
 const unknown = wantedProfiles?.filter((id) => !PROFILES.some((p) => p.id === id)) ?? [];
@@ -113,7 +115,7 @@ function play(p: Profile, seed: number): Run {
   const rnd = prng(seed ^ (PROFILES.indexOf(p) + 1) * 7919);
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
   const run: Run = { profile: p.id, seed, end: "Tageslimit", day: 1, firstActionDay: null, rounds: [], fights: 0, lost: 0, flawless: 0, used: {}, idleDays: 0, stall: null, gold: 0, errors: [], hash: "" };
-  let g = startGame(newGame(seed, "foe", SIZE, p.difficulty, { gameMode: "solo" }));
+  let g = startGame(newGame(seed, "foe", SIZE, p.difficulty, { gameMode: "solo", oaths: OATHS }));
   const use = (what: string) => { run.used[what] = (run.used[what] ?? 0) + 1; };
   const meaningful = () => { run.firstActionDay ??= g.day; };
   /** Vergleicht eine Vorschau mit der letzten Aktion im Kampf. */
