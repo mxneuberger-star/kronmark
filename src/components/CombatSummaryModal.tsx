@@ -51,10 +51,10 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
       onClick={onDismiss}
     >
       <div
-        className={`frame max-h-[88vh] w-full max-w-lg overflow-y-auto border ${toneBorder} p-5`}
+        className="frame max-h-[88vh] w-full max-w-lg overflow-y-auto p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gold/30 pb-3">
+        <div className={`flex flex-wrap items-start justify-between gap-2 border-b-2 ${toneBorder} pb-3`}>
           <div>
             <p className="text-[12px] uppercase tracking-[0.2em] text-gold">
               Gefechtsbericht · {summary.turnCount} {summary.turnCount === 1 ? "Runde" : "Runden"}

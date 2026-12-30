@@ -2,20 +2,16 @@ import { memo, useMemo, useState } from "react";
 import { HeroPortrait } from "@/components/HeroPortrait";
 import {
   ArrowRight,
-  Castle,
   CloudRain,
   Coins,
   Crosshair,
   Crown,
-  FlaskConical,
   Footprints,
   Gem,
-  Landmark,
   Maximize2,
   Menu,
   Minimize2,
   Mountain,
-  ScrollText,
   Shield,
   Snowflake,
   Sparkles,
@@ -124,11 +120,11 @@ export const OverworldHud = memo(function OverworldHud({
     season.id === "bloodfrost" ? Snowflake : season.id === "ashstorm" ? Wind : season.id === "thaw" ? CloudRain : Sun;
 
   const navButtons = [
-    { id: "town", label: "Stadt", Icon: Castle, badge: townActionable, onClick: onOpenTown },
-    { id: "research", label: "Forschung", Icon: FlaskConical, badge: researchActionable, onClick: onOpenResearch },
-    { id: "council", label: "Kronrat", Icon: Crown, badge: councilActionable, onClick: onOpenCouncil },
-    { id: "realm", label: "Reich", Icon: Landmark, badge: false, onClick: onOpenRealm },
-    { id: "quest", label: "Kampagne", Icon: ScrollText, badge: questActionable, pendingAct: campaignPendingAct ?? null, onClick: onOpenQuest },
+    { id: "town", label: "Stadt", badge: townActionable, onClick: onOpenTown },
+    { id: "research", label: "Forschung", badge: researchActionable, onClick: onOpenResearch },
+    { id: "council", label: "Kronrat", badge: councilActionable, onClick: onOpenCouncil },
+    { id: "realm", label: "Reich", badge: false, onClick: onOpenRealm },
+    { id: "quest", label: "Kampagne", badge: questActionable, pendingAct: campaignPendingAct ?? null, onClick: onOpenQuest },
   ];
 
   const stances: Array<{ id: HeroStance; label: string; Icon: typeof Shield }> = [
@@ -179,7 +175,7 @@ export const OverworldHud = memo(function OverworldHud({
       >
         {/* Left: Realm & Date + Weather SVG */}
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 font-serif text-sm font-semibold tracking-wide text-gold">
+          <div data-hud-wide className="flex items-center gap-1.5 font-serif text-sm font-semibold tracking-wide text-gold">
             <Crown className="size-4 text-gold" aria-hidden />
             <span>{factionName}</span>
           </div>
@@ -280,12 +276,13 @@ export const OverworldHud = memo(function OverworldHud({
             }
           >
             {voiceOn ? <Volume2 className="size-3.5" aria-hidden /> : <VolumeX className="size-3.5" aria-hidden />}
-            <span className="whitespace-nowrap">{voiceToggleLabel(voiceOn)}</span>
+            <span data-hud-wide className="whitespace-nowrap">{voiceToggleLabel(voiceOn)}</span>
           </button>
           <button
             type="button"
             onClick={onCenterHero}
             title="Kamera auf Held zentrieren"
+            aria-label="Zum Helden"
             className="km-medieval-btn flex h-7 w-7 items-center justify-center rounded text-parchment/90 transition hover:text-amber-200"
           >
             <Crosshair className="size-3.5" aria-hidden />
@@ -294,6 +291,7 @@ export const OverworldHud = memo(function OverworldHud({
             type="button"
             onClick={onToggleFullscreen}
             title={isFullscreen ? "Fenstermodus" : "Vollbild"}
+            aria-label={isFullscreen ? "Fenstermodus" : "Vollbild"}
             className="km-medieval-btn flex h-7 w-7 items-center justify-center rounded text-parchment/90 transition hover:text-amber-200"
           >
             {isFullscreen ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
@@ -415,12 +413,13 @@ export const OverworldHud = memo(function OverworldHud({
                 <button
                   key={id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onChangeStance(id)}
                   className={
-                    "flex items-center justify-center gap-1 rounded border px-1.5 py-1 text-[12px] font-medium transition " +
+                    "km-medieval-btn flex items-center justify-center gap-1 px-1.5 py-1 text-[12px] font-medium transition " +
                     (active
-                      ? "border-gold/75 bg-gold/20 text-gold"
-                      : "border-amber-900/50 bg-[#15100c] text-parchment/75 hover:border-amber-500/55 hover:text-amber-100")
+                      ? "km-pressed text-amber-100"
+                      : "text-parchment/75 hover:text-amber-100")
                   }
                 >
                   <Icon className="size-3 shrink-0" aria-hidden />
@@ -440,7 +439,7 @@ export const OverworldHud = memo(function OverworldHud({
         className="pointer-events-auto fixed right-3 bottom-3 flex items-center gap-2"
       >
         <div className="km-medieval-panel flex items-center gap-1 rounded-md p-1.5">
-          {navButtons.map(({ id, label, Icon, badge, pendingAct, onClick }) => (
+          {navButtons.map(({ id, label, badge, pendingAct, onClick }) => (
             <button
               key={id}
               type="button"
@@ -463,7 +462,7 @@ export const OverworldHud = memo(function OverworldHud({
                   aria-hidden
                 />
               ) : null}
-              <Icon className="size-4 text-gold/90" aria-hidden />
+              <img src={`${import.meta.env.BASE_URL}game/ui/zeichen-${label.toLowerCase()}.webp`} alt="" className="size-7" />
               <span>{label}</span>
             </button>
           ))}

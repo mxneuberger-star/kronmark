@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HeroPortrait } from "@/components/HeroPortrait";
 import type { Game } from "@/game/engine";
 import { isEditable, topWindow } from "@/game/inputContext";
 import { advanceDialogue, createDialogueState, getAvailableChoices, SEKTOR_MUENSTER_RELAIS_SCENE as BUNKER, successChancePct, type DialogueState, type SkillCheckBreakdown } from "@/game/rpg/dialogueEngine";
 import {
-  BUNKER_OUTCOMES, BUNKER_SCENE_ID, bunkerPending, pendingStory, SPEAKERS, storyBlocked, storyChips, type BunkerOutcome, type SpeakerId, type StoryChip, type StoryScene,
+  BUNKER_OUTCOMES, BUNKER_SCENE_ID, bunkerPending, bunkerRows, pendingStory, reputationNote, SPEAKERS, storyBlocked, storyChips, type BunkerOutcome, type BunkerRow, type SpeakerId, type StoryChip, type StoryScene,
 } from "@/game/story";
 import { toCrpgCharacterSheet } from "@/game/world/heroMax";
 
-interface Option { id: string; text: string; chips: StoryChip[]; blocked?: string | null }
-interface Reply { scene: string; choice: string; day: number; speaker: SpeakerId; title: string; text: string; chips: StoryChip[] }
+interface Option { id: string; text: string; chips: StoryChip[]; rows?: BunkerRow[]; blocked?: string | null }
+interface Reply { scene: string; choice: string; day: number; speaker: SpeakerId; title: string; text: string; chips: StoryChip[]; note?: string | null }
 
 const BUNKER_SPEAKER: Record<string, SpeakerId> = { hero_max: "max", klara_voss: "voss", kommissar_dorn: "dorn", relais_pa: "relay" };
 
@@ -58,6 +58,13 @@ function Frame({ state, speaker, kicker, title, scene, text, options, onPick, ba
                 <span className="min-w-0 flex-1">
                   <span className="block text-[15px] leading-snug">{o.text}</span>
                   <Chips chips={o.chips} />
+                  {o.rows && (
+                    <span data-testid="story-outcome" className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[13px] text-parchment/75">
+                      {o.rows.length > 1 && o.rows.every((r) => r.chips.length === 0)
+                        ? "Ob es gelingt oder nicht: Das Gespräch geht weiter, noch ohne Folgen für die Mark."
+                        : o.rows.map((r) => <Fragment key={r.lead}><span>{r.lead}</span><Chips chips={r.chips} /></Fragment>)}
+                    </span>
+                  )}
                   {o.blocked && <span className="mt-1 block text-[13px] text-rose-300">{o.blocked}</span>}
                 </span>
               </button>
@@ -101,6 +108,7 @@ function BunkerScene({ state, at: { talk, roll }, onTalk, onDone }: { state: Gam
         text: choice.text,
         blocked: available ? null : lockReasons.join(", "),
         chips: cp ? [{ label: `Würfelprobe ${cp.label}: ${successChancePct(cp)} %`, tone: "gold" }] : [],
+        rows: bunkerRows(state, choice),
       }));
   const pick = (id: string) => {
     if (talk.ended) return onDone(talk.outcomeTag as BunkerOutcome);
@@ -142,7 +150,7 @@ export function StoryDialog({ state, free, onChoose, onBunker, onOpenChange }: {
   if (!open) return null;
 
   const day = `Tag ${state.day}`;
-  if (reply) return <Frame state={state} speaker={reply.speaker} kicker={day} title={reply.title} text={reply.text} options={[{ id: "on", text: "Weiter", chips: [] }]} onPick={() => setReply(null)}><Chips chips={reply.chips} /></Frame>;
+  if (reply) return <Frame state={state} speaker={reply.speaker} kicker={day} title={reply.title} text={reply.text} options={[{ id: "on", text: "Weiter", chips: [] }]} onPick={() => setReply(null)}><Chips chips={reply.chips} />{reply.note && <p data-testid="story-note" className="mt-1.5 text-[13px] text-parchment/75">{reply.note}</p>}</Frame>;
   if (bunker) return <BunkerScene state={state} at={talk?.seed === state.seed ? talk : startTalk(state.seed)} onTalk={setTalk} onDone={(outcome) => {
     setTalk(null);
     const end = BUNKER_OUTCOMES[outcome];
@@ -154,10 +162,10 @@ export function StoryDialog({ state, free, onChoose, onBunker, onOpenChange }: {
   return (
     <Frame
       state={state} speaker={scene.speaker} kicker={day} title={scene.title} text={scene.text(state)}
-      options={choices.map((c) => ({ id: c.id, text: c.text, chips: storyChips(state, c.fx), blocked: storyBlocked(state, c) }))}
+      options={choices.map((c) => ({ id: c.id, text: c.text, chips: storyChips(state, c.fx), rows: c.opensBunker ? [{ lead: "Führt in ein Gespräch mit Würfelproben. Sein Ausgang wirkt auch in der Mark.", chips: [] }] : undefined, blocked: storyBlocked(state, c) }))}
       onPick={(id) => {
         const c = choices.find((x) => x.id === id)!;
-        setReply({ scene: scene.id, choice: id, day: state.day, speaker: scene.speaker, title: scene.title, text: c.reply, chips: storyChips(state, c.fx) });
+        setReply({ scene: scene.id, choice: id, day: state.day, speaker: scene.speaker, title: scene.title, text: c.reply, chips: storyChips(state, c.fx), note: reputationNote(c.fx) });
         onChoose(scene.id, id);
       }}
     />

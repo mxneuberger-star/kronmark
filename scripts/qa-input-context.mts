@@ -126,6 +126,8 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   await press("Escape");
   const d1 = (await read(page)).day;
   await press("Enter");
+  // Erst ziehen die anderen Figuren sichtbar, dann gilt der neue Tag.
+  await page.getByTestId("npc-show").waitFor({ state: "detached", timeout: 20000 });
   const d2 = (await read(page)).day;
   check(`${tag} Enter nach geschlossenem Fenster: genau ein Tag, Fenster bleibt zu`, d2 === d1 + 1 && (await sheet(page).count()) === 0, JSON.stringify([d1, d2, await sheet(page).count()]));
   await page.close();

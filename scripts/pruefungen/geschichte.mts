@@ -1,7 +1,7 @@
 // Erzählte Szenen, Bunker und Nachwort: Anzeige = Folge, jede Wahl erreichbar, nichts verrät oder blockiert.
 import { applyStory, endTurn, deserializeSave, explored, getCampaignState, getFactionMemory, newGame, serializeSave, startGame, type Game } from "../../src/game/engine";
 import { advanceDialogue, createDialogueState, getAvailableChoices, performSkillCheck, SEKTOR_MUENSTER_RELAIS_SCENE as BUNKER, successChancePct } from "../../src/game/rpg/dialogueEngine";
-import { BUNKER_OUTCOMES, BUNKER_SCENE_ID, bunkerPending, chooseStory, epilogue, finishBunker, pendingStory, SPEAKERS, STORY_SCENES, storyBlocked, storyChips } from "../../src/game/story";
+import { BUNKER_OUTCOMES, BUNKER_SCENE_ID, bunkerPending, bunkerRows, chooseStory, epilogue, finishBunker, pendingStory, SPEAKERS, STORY_SCENES, storyBlocked, storyChips } from "../../src/game/story";
 import { toCrpgCharacterSheet } from "../../src/game/world/heroMax";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
@@ -96,6 +96,35 @@ export default function (check: Check) {
       return e in BUNKER_OUTCOMES && storyChips(back, BUNKER_OUTCOMES[e as keyof typeof BUNKER_OUTCOMES].fx).length > 0 && back.story?.picks[BUNKER_SCENE_ID] === e && !bunkerPending(back) && finishBunker(back, e) === back;
     }) && finishBunker(called, "quatsch") === called, JSON.stringify({ stuck, ends: [...ends] }));
 
+  // Jeder Knopf im Bunker nennt für jeden Wurf, was danach wirklich kommt.
+  const lies: string[] = [];
+  for (const node of Object.values(BUNKER.nodes)) for (const choice of node.choices) {
+    const rows = bunkerRows(called, choice);
+    [choice.nextNodeId, choice.skillCheck ? choice.failNodeId! : null].forEach((to, i) => {
+      if (to == null) return;
+      const tag = BUNKER.nodes[to].outcomeTag as keyof typeof BUNKER_OUTCOMES | undefined;
+      const honest = tag ? JSON.stringify(rows[i]?.chips) === JSON.stringify(storyChips(called, BUNKER_OUTCOMES[tag].fx)) && rows[i].chips.length > 0 : /geht weiter/.test(rows[i]?.lead ?? "");
+      if (!honest) lies.push(`${choice.id}/${i}`);
+    });
+    if (rows.length !== (choice.skillCheck ? 2 : 1)) lies.push(choice.id);
+  }
+  check("Bunker: jeder Knopf nennt die Folgen, zu denen er führt, auch die Ordnung", lies.length === 0 &&
+    JSON.stringify(bunkerRows(called, BUNKER.nodes.bunker_entry.choices.find((c) => c.id === "splice_blackbox_direct")!)).includes("Ordnung"), lies.join(", "));
+
+  // Der Funkruf kommt nicht aus dem Nichts: In einem gewöhnlichen Feldzug fällt Münster vorher.
+  const hinted: string[] = [];
+  let run = at(2);
+  for (let day = 2; day <= 24; day++) {
+    run = { ...run, day, offer: null };
+    const scene = pendingStory(run);
+    if (!scene) continue;
+    hinted.push(`${day}:${scene.id}`);
+    run = chooseStory(run, scene.id, scene.choices(run)[0].id);
+  }
+  const order = hinted.map((s) => s.split(":")[1]);
+  check("Geschichte: der Kurier kündigt Münster vor dem Funkruf an, und der Ruf kommt bis Tag 18", order.indexOf("courier") >= 0 && order.indexOf("courier") < order.indexOf("radio_call") &&
+    Number(hinted.find((s) => s.endsWith("radio_call"))?.split(":")[0]) <= 18, hinted.join(" "));
+
   // Angezeigte Aussicht gegen 4000 echte Würfe je Probe.
   const off: string[] = [];
   const talk = createDialogueState(BUNKER, sheet);
@@ -126,7 +155,7 @@ export default function (check: Check) {
     const moved = n.towns.find((t) => t.owner === 0)!.economy!.order - order;
     const liked = getFactionMemory(n).guild.attitude - getFactionMemory(g).guild.attitude;
     const labels = storyChips(g, fx).map((c) => c.label);
-    return { moved, liked, labels, ok: labels.includes(moved ? `${moved > 0 ? "+" : "−"}${Math.abs(moved)} Ordnung in deinen Städten` : "Ordnung ist schon am Höchstwert") && labels.includes(`+${liked} Ansehen bei der Hanse`) };
+    return { moved, liked, labels, ok: labels.includes(moved ? `${moved > 0 ? "+" : "−"}${Math.abs(moved)} Ordnung in deinen Städten` : "Ordnung ist schon am Höchstwert") && labels.includes(`+${liked} Ruf bei der Hanse`) };
   });
   check("Geschichte: am Ende der Skala nennt der Knopf den echten Zuwachs", capped.every((c) => c.ok) && capped.map((c) => c.moved).join() === "2,0,-1", JSON.stringify(capped));
 
