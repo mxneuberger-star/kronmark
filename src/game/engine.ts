@@ -1354,6 +1354,12 @@ export function marchStep(g: Game, x: number, y: number): { x: number; y: number
   return { x: cell % w, y: Math.floor(cell / w) };
 }
 
+/** Marschkosten von hier zu jedem Feld, auch über mehrere Tage. Unendlich heißt „kein Weg“. */
+export function marchCosts(g: Game): (x: number, y: number) => number {
+  const { dist, w } = spread(g, null, PATH_DIAGNOSE_MAX_MP);
+  return (x, y) => (dist[y * w + x] >= PATH_INF ? Infinity : dist[y * w + x]);
+}
+
 export function reachable(g: Game): Map<string, number> {
   const map = new Map<string, number>();
   if (g.mode !== "map") return map;

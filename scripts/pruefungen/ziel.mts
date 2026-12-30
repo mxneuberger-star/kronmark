@@ -58,6 +58,17 @@ export default function (check: Check) {
     open.length > 1 && camp.step.startsWith(`Besiege „Strolche“ (${threatWord(weak.army, near.players[0].hero.army)})`) && camp.at?.x === weak.x && none.at == null && none.step.startsWith("Erkunde die Karte"),
     JSON.stringify({ open, camp, none }));
 
-  const inside = goalHint({ ...fallen, players: [{ ...solo.players[0], hero: { ...solo.players[0].hero, x: town.x, y: town.y } }, solo.players[1]] } as Game);
-  check("P-05 Held steht in der besetzten Festung: Der Hinweis sagt, dass er hinaus und wieder hinein muss", inside.step.includes("Verlasse sie") && !lost.step.includes("Verlasse"), inside.step);
+  // Ebene mit Wasser um die Burg: Es zählt der Weg, nicht die Luftlinie; Eingeschlossene und Lager außer Sicht bleiben ungenannt.
+  const plain = (wet: (dx: number, dy: number) => boolean): Game => ({ ...near, terrain: near.terrain.map((_, i) => (wet((i % near.w) - town.x, Math.floor(i / near.w) - town.y) ? "water" : "grass")) });
+  const A = foe("Hinterm Wasser", 2, 1), B = foe("Auf dem Weg", -3, 1);
+  const wall = plain((dx, dy) => dx === 1 && Math.abs(dy) <= 3), ring = plain((dx, dy) => Math.max(Math.abs(dx - 2), Math.abs(dy)) === 1);
+  const hidden = Array.from({ length: 30 }, (_, i) => foe("Im Dunst", i + 1, 1)).find((m) => !inSight(near, m.x, m.y))!;
+  const stepOf = (g: Game, ...monsters: Game["monsters"]) => goalHint({ ...g, monsters }).step;
+  const seen = { way: stepOf(wall, A, B), alone: stepOf(wall, A), ring: stepOf(ring, A), hidden: stepOf(plain(() => false), hidden) };
+  check("P-05 Lagerwahl: kürzester Marsch vor Luftlinie, nichts Unerreichbares, nichts außer Sicht",
+    seen.way.includes("„Auf dem Weg“") && seen.alone.includes("„Hinterm Wasser“") && seen.ring.startsWith("Erkunde") && seen.hidden.startsWith("Erkunde"), JSON.stringify(seen));
+
+  const stuck = (mp: number) => goalHint({ ...fallen, players: [{ ...solo.players[0], hero: { ...solo.players[0].hero, x: town.x, y: town.y, mp } }, solo.players[1]] } as Game);
+  const inside = stuck(10), spent = stuck(0);
+  check("P-05 Held steht in der besetzten Festung: Der Hinweis sagt, dass er hinaus und wieder hinein muss", inside.step.includes("Verlasse sie") && spent.step.includes("Beende den Zug und verlasse sie dafür morgen") && !lost.step.includes("Verlasse"), inside.step);
 }
