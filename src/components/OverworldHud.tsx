@@ -109,9 +109,7 @@ export const OverworldHud = memo(function OverworldHud({
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
   const hint = useMemo(() => goalHint(state), [state]);
   const [goalOpen, setGoalOpen] = useState(() => {
-    // Ohne eigene Wahl: am Handy zugeklappt, damit die Karte frei bleibt.
-    const wide = !window.matchMedia("(max-width: 1023px), (max-height: 480px)").matches;
-    try { return (localStorage.getItem("kronmark-goal-open") ?? (wide ? "1" : "0")) !== "0"; } catch { return wide; }
+    try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
   });
   const curStance: HeroStance = hero.marchStance ?? "normal";
 

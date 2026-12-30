@@ -71,6 +71,7 @@
 /* Handy quer: Höhe ist knapp, Breite nicht */
 @media (max-height: 480px) and (min-width: 640px) {
   [data-overworld-hud] { --km-top: 54px; }
+  [data-testid="hud-goal"][open] { top: calc(var(--km-top) + 4px); max-height: calc(100dvh - var(--km-top) - 144px); }
   [data-hud-anchor="top"] { flex-wrap: nowrap; }
   [data-hud-anchor="top"] > ul { order: 0; width: auto; }
   [data-hud-anchor="bottom-right"] { left: auto; flex-wrap: nowrap; padding-right: 8px; }
