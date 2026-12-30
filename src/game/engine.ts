@@ -15873,7 +15873,7 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
     }
   }
 
-  // Arena-Props in der Mitte (x ∈ 2..6) platzieren, Zeilen y=1 und y=3 nicht beide blockieren
+  // Arena-Props zwischen den Linien (x ∈ 2..6) platzieren
   const usedPropCells = new Set<number>();
   if (c.siegeState?.isSiege) {
     for (let wy = 0; wy < COMBAT_GRID_ROWS; wy++) {
@@ -15882,8 +15882,16 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
       grid[wk].surface = "none";
     }
   }
-  const preferredCols = [3, 5, 4, 2, 6];
-  const preferredRows = [2, 0, 4, 1, 3];
+  // Jedes Objekt hat einen Grund für seinen Platz: Fässer sind das Vorratslager ihrer Seite und stehen beisammen
+  // an der Flanke, Säulen sind Reste am Feldrand, Pylone wachen vor der Linie ihrer Seite.
+  const flankTop = rng() < 0.5;
+  const spotsFor = (prop: CombatProp): Array<[number, number]> => {
+    const [near, mid] = prop.side === 1 ? [6, 5] : [2, 3];
+    if (prop.kind === "crumbling_pillar") return flankTop ? [[4, 4], [3, 0], [5, 4], [4, 0]] : [[4, 0], [3, 4], [5, 0], [4, 4]];
+    if (prop.kind === "rune_pylon") return [[mid, 2], [mid, 1], [mid, 3], [near, 2]];
+    const flank = (outer: number, inner: number): Array<[number, number]> => [[near, outer], [mid, outer], [near, inner], [mid, inner]];
+    return flankTop ? [...flank(0, 1), ...flank(4, 3)] : [...flank(4, 3), ...flank(0, 1)];
+  };
   for (let i = 0; i < (c.props?.length ?? 0); i++) {
     const prop = c.props![i];
     if (!prop.intact) continue;
@@ -15897,20 +15905,15 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
       usedPropCells.add(gk);
       continue;
     }
-    let placed = false;
-    for (let attempt = 0; attempt < 25 && !placed; attempt++) {
-      const px = preferredCols[(i + Math.floor(rng() * preferredCols.length) + attempt) % preferredCols.length];
-      const py = preferredRows[(i * 2 + Math.floor(rng() * preferredRows.length) + attempt) % preferredRows.length];
-      const k = gridCellIdx(px, py);
-      if (usedPropCells.has(k)) continue;
-      usedPropCells.add(k);
-      prop.x = px;
-      prop.y = py;
-      grid[k].propId = prop.id;
-      if (prop.kind === "oil_barrel") grid[k].surface = "oil";
-      else if (prop.kind === "water_cask") grid[k].surface = "water";
-      placed = true;
-    }
+    const anywhere = [4, 3, 5, 2, 6].flatMap((x) => [2, 0, 4, 1, 3].map((y): [number, number] => [x, y]));
+    const spot = [...spotsFor(prop), ...anywhere].find(([x, y]) => !usedPropCells.has(gridCellIdx(x, y)));
+    if (!spot) continue;
+    const k = gridCellIdx(...spot);
+    usedPropCells.add(k);
+    [prop.x, prop.y] = spot;
+    grid[k].propId = prop.id;
+    if (prop.kind === "oil_barrel") grid[k].surface = "oil";
+    else if (prop.kind === "water_cask") grid[k].surface = "water";
   }
 
   if (c.fortressContext && c.fortressContext.burningRubbleTiles > 0) {

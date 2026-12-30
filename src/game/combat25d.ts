@@ -1,7 +1,7 @@
 import { getShowGrid, type GfxQuality } from "./draw";
 import { drawRiggedSprite, getSpriteMetrics } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
-import type { Terrain } from "./engine";
+import type { Combat, Terrain } from "./engine";
 import { hexAt, hexCenterU, hexCorners } from "./hex";
 
 export const ARENA_COLS = 9;
@@ -205,11 +205,27 @@ function drawCombatUnitSprite(ctx: CanvasRenderingContext2D, p: PaintedDrawParam
   drawAnimatedSheet(ctx, p);
 }
 
+/** Alles, was auf dem Feld steht, samt Festungsmauer: Sie sperrt ihre Spalte und muss deshalb zu sehen sein. */
+export function arenaProps(combat: Pick<Combat, "props" | "siegeState">): CombatPropSync[] {
+  const out: CombatPropSync[] = (combat.props ?? []).map((p, idx) => ({
+    id: p.id,
+    kind: p.kind,
+    col: p.x ?? (p.side === 0 ? 3 : 5),
+    row: p.y ?? ((idx * 2 + 1) % 5),
+    intact: p.intact,
+  }));
+  const siege = combat.siegeState;
+  if (siege?.isSiege) for (let row = 0; row < ARENA_ROWS; row++) {
+    if (row !== siege.gateRow) out.push({ id: `siege-wall-${row}`, kind: "siege_wall", col: siege.wallCol, row, intact: true });
+  }
+  return out;
+}
+
 function propSpriteRel(kind: string): string | null {
   if (kind === "oil_barrel") return "game/props/oil_barrel.webp";
   if (kind === "crumbling_pillar" || kind === "pillar") return "game/props/pillar.webp";
   if (kind === "water_cask" || kind === "water_barrel") return "game/props/water_cask.webp";
-  if (kind === "cover_barricade" || kind === "barricade") return "game/props/cover_barricade.webp";
+  if (kind === "siege_wall" || kind === "cover_barricade" || kind === "barricade") return "game/props/cover_barricade.webp";
   if (kind === "rune_pylon") return "game/props/rune_pylon.webp";
   return "game/props/pillar.webp";
 }
@@ -1243,7 +1259,7 @@ export class CombatArena25D {
 
   private renderProp(ctx: CanvasRenderingContext2D, p: CombatPropSync): void {
     const c = this.cellCenter(p.col, p.row);
-    const size = this.height * 0.135 * c.scale;
+    const size = this.height * 0.135 * c.scale * (p.kind === "siege_wall" ? 1.6 : 1);
 
     if (p.kind === "oil_barrel") {
       const glow = ctx.createRadialGradient(c.x, c.y - size * 0.28, size * 0.06, c.x, c.y - size * 0.28, size * 0.56);

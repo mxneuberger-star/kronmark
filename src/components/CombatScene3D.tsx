@@ -3,7 +3,7 @@ import { UNITS, type SpellId } from "@/game/content";
 import type { GfxQuality } from "@/game/draw";
 import type { Combat, CombatAction } from "@/game/engine";
 import { hasExtraTurn, moraleNews } from "@/game/combatBeat";
-import { CombatArena25D, type UnitScreenPos } from "@/game/combat25d";
+import { arenaProps, CombatArena25D, type UnitScreenPos } from "@/game/combat25d";
 import { tapPulse } from "@/game/touchGesture";
 
 export interface CombatScene3DProps {
@@ -174,16 +174,8 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   }, [props.combat.units, props.activeUnitIdx]);
 
   useEffect(() => {
-    arenaRef.current?.syncProps(
-      (props.combat.props ?? []).map((p, idx) => ({
-        id: p.id,
-        kind: p.kind,
-        col: p.x ?? (p.side === 0 ? 3 : 5),
-        row: p.y ?? ((idx * 2 + 1) % 5),
-        intact: p.intact,
-      }))
-    );
-  }, [props.combat.props]);
+    arenaRef.current?.syncProps(arenaProps(props.combat));
+  }, [props.combat.props, props.combat.siegeState]);
 
   useEffect(() => {
     arenaRef.current?.setReachableCells(props.reachableCells);
