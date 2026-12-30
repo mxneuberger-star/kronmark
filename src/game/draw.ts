@@ -151,6 +151,116 @@ function mineHeight(game: Game, x: number, y: number): number {
   return th() * 1.4;
 }
 
+// Deckkraft-Raster je Bild (32x32), einmal gelesen: Nur der sichtbare Körper zählt als Treffer.
+const bodyMasks = new WeakMap<HTMLImageElement, Uint8Array | null>();
+function bodyMask(img: HTMLImageElement): Uint8Array | null {
+  let mask = bodyMasks.get(img);
+  if (mask !== undefined) return mask;
+  mask = null;
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 32;
+    const g = c.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0, 32, 32);
+    const px = g.getImageData(0, 0, 32, 32).data;
+    mask = new Uint8Array(1024);
+    for (let i = 0; i < 1024; i++) mask[i] = px[i * 4 + 3] > 64 ? 1 : 0;
+  } catch {
+    // ohne Canvas kein Körpertreffer, dann gilt das Feld
+  }
+  bodyMasks.set(img, mask);
+  return mask;
+}
+/** Trifft der Bildpunkt das wie in blit() gezeichnete Bild? */
+function onBody(sx: number, sy: number, footX: number, footY: number, h: number, src: string, flipX = 1, anchor?: number): boolean {
+  if (sy > footY + h * 0.3 || sy < footY - h || Math.abs(sx - footX) > h) return false;
+  const img = sheet(src);
+  const mask = img && bodyMask(img);
+  if (!img || !mask) return false;
+  const u = Math.floor((((sx - footX) * flipX) / (h * (img.naturalWidth / img.naturalHeight)) + 0.5) * 32);
+  const v = Math.floor(((sy - footY) / h + (anchor ?? getSpriteMetrics(img).footAnchorY)) * 32);
+  return u >= 0 && v >= 0 && u < 32 && v < 32 && mask[v * 32 + u] === 1;
+}
+/**
+ * Vorderste gezeichnete Figur unter dem Bildpunkt (gleiche Lage, Größe und Sichtregeln wie renderWorldLayers).
+ * Burgen und der eigene Held verdecken nur: Dort gilt weiter das Feld, damit Felder dahinter erreichbar bleiben.
+ */
+function pickFigure(sx: number, sy: number, cam: { x: number; y: number }, game: Game): { x: number; y: number } | null {
+  const T = th();
+  let best = -1;
+  let hit: { x: number; y: number } | null = null;
+  // Zeichenreihenfolge: Diagonale, darin x; Helden liegen über ihrer Diagonale.
+  const near = (x: number, y: number, h: number, wx = x, wy = y, order = (x + y) * 1000 + x) => {
+    const p = iso(wx, wy, cam);
+    return order > best && Math.abs(sx - p.x) < h * 1.5 && Math.abs(sy - p.y) < h * 1.5 && explored(game, x, y);
+  };
+  const test = (x: number, y: number, h: number, src: string, flip = 1, up = 0, wx = x, wy = y) => {
+    const p = iso(wx, wy, cam);
+    const foot = p.y - liftOf(terrainAt(game, Math.round(wx), Math.round(wy))) + T / 2 + 2;
+    if (!onBody(sx, sy, p.x, foot - up, h, src, flip)) return;
+    best = (x + y) * 1000 + x;
+    hit = { x, y };
+  };
+  for (const m of game.mines) {
+    if (!near(m.x, m.y, T * 1.4)) continue;
+    const live = inSight(game, m.x, m.y);
+    // Versetzte Minenbilder behandelt pickTile selbst.
+    if (!live || !mineShiftSide(game, m.x, m.y)) test(m.x, m.y, live ? mineHeight(game, m.x, m.y) : T * 1.2, `/game/mine-${m.resource}.png`);
+  }
+  for (const m of game.monsters) {
+    if (!near(m.x, m.y, T * 1.35) || !inSight(game, m.x, m.y)) continue;
+    const id = beastSheetId(m.army);
+    test(m.x, m.y, T * (id === "wolf" ? 1.05 : 1.35), `/game/${id}.png`, (m.x + m.y) % 2 === 0 ? 1 : -1);
+  }
+  for (const c of game.chests) {
+    if (!near(c.x, c.y, T) || !inSight(game, c.x, c.y)) continue;
+    test(c.x, c.y, T * 0.85, "/game/chest.png");
+    if (c.art) test(c.x, c.y, T * 0.68, artifactIconSrc(c.art), 1, T * 0.38);
+  }
+  for (const s of game.sites ?? []) {
+    if (s.used || !near(s.x, s.y, T)) continue;
+    test(s.x, s.y, T * 0.9, siteIconSrc(s.kind));
+  }
+  for (const ev of game.eventSites ?? []) {
+    if (ev.visited || !near(ev.x, ev.y, T)) continue;
+    const p = iso(ev.x, ev.y, cam);
+    const up = p.y - liftOf(terrainAt(game, ev.x, ev.y)) + T / 2 + 2 - sy;
+    if (up < 0 || up > T * 0.78 || Math.abs(sx - p.x) > tw() * 0.1) continue;
+    best = (ev.x + ev.y) * 1000 + ev.x;
+    hit = { x: ev.x, y: ev.y };
+  }
+  for (const m of game.merchants ?? []) {
+    const at = visualLerp.get(`merch-${m.id}`) ?? m;
+    if (near(m.x, m.y, T * 1.44, at.x, at.y)) test(m.x, m.y, T * 1.44, "/game/merchant-caravan.png", 1, 0, at.x, at.y);
+  }
+  const lord = game.lord;
+  if (lord?.alive && near(lord.x, lord.y, T * 1.7) && (lord.stance !== "foe" || inSight(game, lord.x, lord.y))) {
+    test(lord.x, lord.y, T * 1.7, "/game/bandit.png");
+  }
+  for (const t of game.towns) {
+    if (!near(t.x, t.y, T * 4.35)) continue;
+    const before = hit;
+    test(t.x, t.y, T * 4.35, t.owner === 0 ? "/game/castle-medieval-red.webp" : "/game/castle-medieval-blue.webp", 1, -T * 0.18);
+    if (hit !== before) hit = null;
+  }
+  for (let i = 0; i < game.players.length; i++) {
+    const h = game.players[i].hero;
+    const at = heroTracks.get(`hero-${i}`) ?? h;
+    const vx = Math.round(at.x);
+    const vy = Math.round(at.y);
+    const order = Math.floor(at.x + at.y) * 1000 + 999;
+    if (!near(vx, vy, T * 2.25, at.x, at.y, order) || (i !== game.turn && !inSight(game, vx, vy))) continue;
+    const onTown = game.towns.some((t) => t.x === at.x && t.y === at.y);
+    const p = iso(at.x, at.y, cam);
+    const foot = p.y - liftOf(terrainAt(game, vx, vy)) + T / 2 + 3 + (onTown ? T * 0.78 : 0);
+    const src = i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp";
+    if (!onBody(sx, sy, p.x + (onTown ? tw() * 0.24 : 0), foot, T * 2.25, src, heroLastFacing[i], 318 / 320)) continue;
+    best = order;
+    hit = i === game.turn || game.coop ? null : { x: h.x, y: h.y };
+  }
+  return hit;
+}
+
 export function pickTile(sx: number, sy: number, cam: { x: number; y: number }, game: Game) {
   const W = game.w;
   const H = game.h;
@@ -169,6 +279,8 @@ export function pickTile(sx: number, sy: number, cam: { x: number; y: number }, 
     const img = sheet(`/game/mine-${m.resource}.png`);
     if (Math.abs(sx - mx) <= mh * (img ? img.naturalWidth / (2 * img.naturalHeight) : 0.65)) hit = { x: m.x, y: m.y };
   }
+  const figure = pickFigure(sx, sy, cam, game);
+  if (figure && (!hit || figure.x + figure.y > hit.x + hit.y)) return figure;
   if (hit) return hit;
   const center = fromIso(sx, sy, cam);
   const minX = Math.max(0, center.x - 4);
@@ -516,6 +628,12 @@ function blit(
   }
 }
 
+
+function siteIconSrc(kind: NonNullable<Game["sites"]>[number]["kind"]): string {
+  if (kind === "watchtower" || kind === "wonder") return "/game/peak.png";
+  if (kind === "shrine" || kind === "well") return "/game/flowers.png";
+  return kind === "hermit" ? "/game/bush.png" : "/game/boulder.png";
+}
 
 function beastSheetId(army: Game["monsters"][number]["army"]): string {
   // Staerkster Stapel der Gruppe bestimmt das Kartenbild.
@@ -1896,15 +2014,7 @@ function renderWorldLayers(
             ctx.ellipse(cx + tw() * 0.08, foot - 2, tw() * 0.16, th() * 0.12, 0, 0, Math.PI * 2);
             ctx.fill();
           }
-          const icon = sheet(
-            site.kind === "watchtower" || site.kind === "wonder"
-              ? "/game/peak.png"
-              : site.kind === "shrine" || site.kind === "well"
-                ? "/game/flowers.png"
-                : site.kind === "hermit"
-                  ? "/game/bush.png"
-                  : "/game/boulder.png",
-          );
+          const icon = sheet(siteIconSrc(site.kind));
           if (icon) blit(ctx, icon, cx, foot, th() * 0.9);
         }
         const evSite = eventSiteMap.get(tileKey);

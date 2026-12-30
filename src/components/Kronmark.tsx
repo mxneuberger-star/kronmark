@@ -508,11 +508,13 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
     const who = mine.lordHold ? "vom Fürsten besetzt" : mine.owner == null ? "frei" : mine.owner === turn ? "dein Anspruch" : "gegnerisch";
     return `${terrain} ${hover.x},${hover.y} · ${RES_LABEL[mine.resource]} +${mine.yield}/Tag · ${who} · ${march}`;
   }
-  const monster = state.monsters.find((m) => m.x === hover.x && m.y === hover.y);
+  // Im Nebel wird nur beschrieben, was die Karte auch zeichnet.
+  const live = inSight(state, hover.x, hover.y);
+  const monster = live && state.monsters.find((m) => m.x === hover.x && m.y === hover.y);
   if (monster) {
     return `${terrain} ${hover.x},${hover.y} · ${monster.name} · Macht ${power(monster.army)} gegen ${power(state.players[turn].hero.army)} · ${march}`;
   }
-  const chest = state.chests.find((c) => c.x === hover.x && c.y === hover.y);
+  const chest = live && state.chests.find((c) => c.x === hover.x && c.y === hover.y);
   if (chest) {
     const loot = chest.art ? ARTS[chest.art].name : "leer";
     const gold = chest.gold ? `${chest.gold} Gold` : "";
@@ -526,7 +528,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   if (evSite) return `${terrain} ${hover.x},${hover.y} · ${MAP_EVENTS[evSite.eventId]?.title ?? "Weg-Ereignis"} · ${march}`;
   const site = state.sites.find((s) => s.x === hover.x && s.y === hover.y && !s.used);
   if (site) return `${terrain} ${hover.x},${hover.y} · ${site.title} · ${march}`;
-  if (state.lord?.alive && state.lord.x === hover.x && state.lord.y === hover.y) {
+  if (state.lord?.alive && (live || state.lord.stance !== "foe") && state.lord.x === hover.x && state.lord.y === hover.y) {
     return `${terrain} ${hover.x},${hover.y} · ${state.lord.name} · Macht ${power(state.lord.army)} · ${march}`;
   }
   return `${terrain} ${hover.x},${hover.y} · ${march}`;

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { cameraOn, iso, setViewZoom } from "../src/game/draw";
-import { deserializeSave, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
+import { deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
 
 const DIST = process.env.KM_DIST ?? join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -107,6 +107,8 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await p.mouse.move(q.x + 3, q.y);
     await p.mouse.move(q.x, q.y);
     await p.waitForTimeout(150);
+    // Eine eingeblendete Meldung verdeckt den Hinweis bis zu 3,2 s.
+    for (let i = 0; i < 14 && !(await hoverText(p)); i++) await p.waitForTimeout(250);
     return hoverText(p);
   };
   /** Zeigt der Bildpunkt, an dem der zentrierte Held stehen muss, wirklich auf das Heldenfeld? */
@@ -164,6 +166,73 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   const cz = await centered(p2, g1);
   check(`${tag} Knopf "Grenzland" setzt die Kamera auf den Helden`, cz.ok, cz.text);
   await p2.close();
+
+  // 3. Klickziele: Der sichtbare Körper wählt das Feld der Figur, nicht das Feld dahinter.
+  const intent = (p: Page) => p.evaluate(() => document.querySelector<HTMLCanvasElement>("canvas[data-intent]")?.dataset.intent ?? "");
+  const g3 = baseGame();
+  const { x: hx, y: hy } = g3.players[0].hero;
+  g3.monsters = [
+    { x: hx + 2, y: hy, name: "Vordermann", army: [{ unitId: "bandit", count: 3 }] },
+    { x: hx + 1, y: hy - 1, name: "Hintermann", army: [{ unitId: "ogre", count: 1 }] },
+    { x: hx - 8, y: hy + 8, name: "Nebelgegner", army: [{ unitId: "ogre", count: 1 }] },
+  ];
+  g3.chests = [{ x: hx + 2, y: hy - 3, gold: 500 }];
+  g3.merchants = [{ id: "qa-wagen", name: "Wagen", x: hx - 1, y: hy + 3, stock: ["sword"], discountPct: 10 }];
+  // Unerkundeter Streifen rechts; dort steht ein weiterer Gegner.
+  for (let y = 0; y < g3.h; y++) for (let x = 0; x < g3.w; x++) if (x - y > hx - hy + 14) g3.seen[0][y * g3.w + x] = false;
+  g3.monsters.push({ x: hx + 8, y: hy - 8, name: "Schattengegner", army: [{ unitId: "ogre", count: 1 }] });
+  if (inSight(g3, hx - 8, hy + 8)) throw new Error("Aufbau: Nebelgegner muss ausser Sicht stehen");
+  const p3 = await open(g3);
+  if (SHOTS) await p3.screenshot({ path: join(SHOTS, `klickziele-${tag}.png`) });
+  const targets: Array<[string, number, number, number, string]> = [
+    ["Gegner", hx + 2, hy, 0.8, "attack"], ["Truhe", hx + 2, hy - 3, 0.62, "enter"], ["Wagen", hx - 1, hy + 3, 0.7, "enter"],
+  ];
+  for (const [name, x, y, up, want] of targets) {
+    const text = await hover(p3, at(g3, x, y, up));
+    const got = await intent(p3);
+    check(`${tag} ${name}: Zeiger auf dem Körper nennt das Feld der Figur`, text.includes(` ${x},${y} `) && got === want, `${text} [${got}]`);
+  }
+  // Kopf des Vordermanns liegt auf dem Fußpunkt des Hintermanns: Die vordere Figur gewinnt.
+  const front = await hover(p3, at(g3, hx + 2, hy, 0.95));
+  check(`${tag} Überlappung: vorderste Figur gewinnt`, front.includes("Vordermann"), front);
+  const back = await hover(p3, at(g3, hx + 1, hy - 1, 0.8));
+  check(`${tag} Überlappung: sichtbarer Teil der hinteren Figur bleibt wählbar`, back.includes("Hintermann"), back);
+  // Freies Feld direkt hinter dem Wagen: links und rechts neben dem Bild wählbar.
+  for (const side of [-0.42, 0.42]) {
+    const text = await hover(p3, at(g3, hx - 2, hy + 2, 0, side));
+    check(`${tag} Freies Feld hinter dem Wagen bleibt wählbar (${side < 0 ? "links" : "rechts"})`, text.includes(` ${hx - 2},${hy + 2} `), text);
+  }
+  const behindHero = await hover(p3, at(g3, hx - 1, hy - 1));
+  check(`${tag} Freies Feld hinter dem Helden bleibt wählbar`, behindHero.includes(` ${hx - 1},${hy - 1} `), behindHero);
+  // Nebel: weit herauszoomen, dann den Helden zentrieren.
+  let zoom = 1.42;
+  await p3.mouse.move(viewport.width / 2, viewport.height / 2);
+  while (zoom > 0.65) { await p3.mouse.wheel(0, 100); zoom = Math.max(0.65, zoom * 0.92); await p3.waitForTimeout(40); }
+  await p3.keyboard.press("Home");
+  await p3.waitForTimeout(1300);
+  let leak = "";
+  for (const [x, y] of [[hx - 8, hy + 8], [hx + 8, hy - 8]]) for (const up of [0, 0.6, 0.9]) {
+    const text = await hover(p3, at(g3, x, y, up, 0, zoom));
+    if (/gegner|Macht/i.test(text) || (await intent(p3)) === "attack") leak += `${x},${y}/${up}: ${text} [${await intent(p3)}] `;
+  }
+  const hero3 = await hover(p3, at(g3, hx, hy, 0, 0, zoom));
+  if (SHOTS) await p3.screenshot({ path: join(SHOTS, `nebel-${tag}.png`) });
+  check(`${tag} Nebel: Zeiger und Hinweis verraten keine unsichtbaren Gegner`, leak === "" && hero3.includes(` ${hx},${hy} `), leak + "| " + hero3);
+  await p3.close();
+  // Klick (nicht nur Zeigen) auf den Körper führt zur Figur.
+  const p3b = await open(g3);
+  const chest = at(g3, hx + 2, hy - 3, 0.62);
+  await p3b.mouse.click(chest.x, chest.y);
+  await p3b.waitForTimeout(1500);
+  const after = await read(p3b);
+  check(`${tag} Klick auf den Truhenkörper öffnet die Truhe`, after.chests.length === 0, JSON.stringify([after.players[0].hero.x - hx, after.players[0].hero.y - hy]));
+  await p3b.close();
+  const p3c = await open(g3);
+  const foe = at(g3, hx + 2, hy, 0.8);
+  await p3c.mouse.click(foe.x, foe.y);
+  await p3c.waitForTimeout(1500);
+  check(`${tag} Klick auf den Gegnerkörper beginnt den Kampf`, (await read(p3c)).mode === "combat");
+  await p3c.close();
 
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
 }
