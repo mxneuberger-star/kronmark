@@ -2605,10 +2605,10 @@ export const EXPEDITION_OATHS: Record<ExpeditionOathId, ExpeditionOathDef> = {
     id: "burning_march",
     name: "Brennende Mark",
     icon: "🔥",
-    blurb: "Doppelte Ölfass- und Trockengras-Dichte auf jedem Schlachtfeld.",
-    riskLabel: "Erhöhte Explosions- & Brandgefahr",
-    rewardLabel: "+25 % Kampf-Beute · +20 % Wertung",
-    scoreBonusPct: 20,
+    blurb: "Zwei Ölfässer mehr auf der Gegnerseite, doppelt so oft Trockengras auf Wiesen und im Wald.",
+    riskLabel: "Feuer findet auf dem Schlachtfeld mehr Nahrung",
+    rewardLabel: "Extragold nach jedem Sieg, etwa so viel wie die Erfahrung, mindestens 30 · +10 % Wertung",
+    scoreBonusPct: 10,
   },
   iron_tithe: {
     id: "iron_tithe",
@@ -2629,6 +2629,9 @@ export const EXPEDITION_OATHS: Record<ExpeditionOathId, ExpeditionOathDef> = {
     scoreBonusPct: 30,
   },
 };
+
+/** Zuschlag auf die Wertung je Schwierigkeitsgrad, in Prozent; zählt mit den Schwüren zusammen. */
+export const DIFFICULTY_SCORE_PCT = { relaxed: -25, kronmark: 0, iron: 40 } as const;
 
 export const CALDER_TECH_COUNTER_DE: Record<TechBranch, { label: string; strategy: string }> = {
   economy: {

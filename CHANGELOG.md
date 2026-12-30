@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Schwüre, Wertung und Bestmarke (nicht veröffentlicht)
+- **Schwüre:** Beim Vorbereiten eines Feldzugs (Solo, Koop) lassen sich bis zu drei freiwillige Bürden wählen. Sie wirkten seit Dezember in der Engine, kein Bildschirm bot sie an. Der Text zur Brennenden Mark nannte falsche Zahlen und sagt jetzt, was passiert.
+- **Spielende:** Die Wertung steht Zeile für Zeile da, dazu die eigene Bestmarke, der Code der Karte und „Gleiche Karte noch einmal“. Schwierigkeit zählt mit (−25 % / 0 / +40 %), Tempo nur noch bei Siegen; früher brachte eine schnelle Niederlage mehr Punkte als eine späte.
+- **Karten-Code:** Trägt Größe, Schwierigkeit, Koop, Schwüre und Landschaft. Alte Codes gelten weiter.
 ## 2026-12-30 — Geführter Einstieg und erzählte Szenen (nicht veröffentlicht)
 - **Erste Schritte:** Sieben Handgriffe vom Wachturm bis zu den ersten Truppen, in Solo und Koop bis Tag 10 im Zielkasten. Jeder nennt, wo man klickt und was es bringt; der passende Knopf leuchtet. Gezeigt wird nur, was heute geht. Ausblendbar.
 - **Szenen:** Bergleute, ein Späher, die Hanse, die Siegelwächter und Calder melden sich alle zwei bis vier Tage. Der Knopf nennt die Folgen, spätere Szenen greifen frühere Entscheidungen und die Kampagnenwahl auf (`src/game/story.ts`).

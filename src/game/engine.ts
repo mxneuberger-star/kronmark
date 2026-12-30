@@ -174,6 +174,7 @@ import {
   SEAL_PHASE_LABELS_DE,
   EXPEDITION_OATH_IDS,
   EXPEDITION_OATHS,
+  DIFFICULTY_SCORE_PCT,
   CALDER_TECH_COUNTER_DE,
   SIEGE_WALL_COL,
   SIEGE_GATE_ROW,
@@ -990,6 +991,8 @@ export interface ShareSeedPayload {
   difficulty: Difficulty;
   coop: boolean;
   oaths: ExpeditionOathId[];
+  /** Fehlt bei der Kronmark und in älteren Codes. */
+  biome?: MapBiome;
 }
 
 export interface ExpeditionChronicleEntry {
@@ -1006,6 +1009,10 @@ export interface ExpeditionChronicleEntry {
   score: number;
   heroName: string;
   recordedAtDay: number;
+  /** 2 = Wertung mit Schwierigkeitsgrad. Nur solche Einträge zählen für die Bestmarke. */
+  rules?: 2;
+  /** Zwei Rivalen an einem PC: keine Bestmarke. */
+  hotseat?: true;
 }
 
 function cloneGame(state: Game): Game {
@@ -18604,6 +18611,9 @@ const CODE_TO_DIFF: Record<string, Difficulty> = {
   I: "iron",
 };
 
+/** Siebter Teil des Codes; die Kronmark selbst hat keinen, damit alte Codes gleich bleiben. */
+const BIOME_TO_CODE: Partial<Record<MapBiome, string>> = { frostmark: "F", aschewueste: "A", blutmoor: "B" };
+
 export function encodeShareSeed(payload: ShareSeedPayload): string {
   const size = Math.max(24, Math.min(256, Math.floor(payload.size)));
   const seed = (Math.floor(payload.seed) >>> 0);
@@ -18613,13 +18623,16 @@ export function encodeShareSeed(payload: ShareSeedPayload): string {
   for (let i = 0; i < EXPEDITION_OATH_IDS.length; i++) {
     if (payload.oaths.includes(EXPEDITION_OATH_IDS[i])) oathMask |= 1 << i;
   }
-  return `KM2-${size}-${seed.toString(36).toUpperCase()}-${diffCode}-${coopCode}-${oathMask}`;
+  const biomeCode = payload.biome ? BIOME_TO_CODE[payload.biome] : undefined;
+  return `KM2-${size}-${seed.toString(36).toUpperCase()}-${diffCode}-${coopCode}-${oathMask}${biomeCode ? `-${biomeCode}` : ""}`;
 }
 
 export function decodeShareSeed(code: string): ShareSeedPayload | null {
   if (typeof code !== "string") return null;
   const parts = code.trim().toUpperCase().split("-");
-  if (parts.length !== 6 || parts[0] !== "KM2") return null;
+  if ((parts.length !== 6 && parts.length !== 7) || parts[0] !== "KM2") return null;
+  const biome = (Object.keys(BIOME_TO_CODE) as MapBiome[]).find((b) => BIOME_TO_CODE[b] === parts[6]);
+  if (parts.length === 7 && !biome) return null;
   if (!/^\d+$/.test(parts[1]) || !/^[0-9A-Z]+$/.test(parts[2]) || !/^\d+$/.test(parts[5])) return null;
   const size = Number.parseInt(parts[1], 10);
   const seed = Number.parseInt(parts[2], 36);
@@ -18638,7 +18651,7 @@ export function decodeShareSeed(code: string): ShareSeedPayload | null {
   for (let i = 0; i < EXPEDITION_OATH_IDS.length; i++) {
     if ((oathMask & (1 << i)) !== 0) oaths.push(EXPEDITION_OATH_IDS[i]);
   }
-  return { size, seed, difficulty, coop, oaths };
+  return { size, seed, difficulty, coop, oaths, ...(parts.length === 7 ? { biome } : {}) };
 }
 
 export type ExpeditionSeedDecodeResult =
@@ -18688,29 +18701,48 @@ export function decodeExpeditionSeedCode(code: string): ExpeditionSeedDecodeResu
 
 export const EXPEDITION_CHRONICLE_KEY = "kronmark-chronicle-v1";
 
+/** Wertung einer Partie, Zeile für Zeile. Die Zeilen ergeben zusammen genau `total`. */
+export function expeditionScore(
+  g: Game,
+  outcome: ExpeditionChronicleEntry["outcome"],
+): { total: number; lines: { label: string; points: number }[] } {
+  const won = outcome === "victory" || outcome === "sealed";
+  const seals = g.sevenSeals?.sealedCount ?? 0;
+  const towns = g.towns.filter((t) => t.owner === 0 || (g.coop && t.owner === 1)).length;
+  const difficulty = g.difficulty ?? "kronmark";
+  const lines = [
+    won ? { label: "Sieg", points: 1000 } : { label: "Feldzug gewagt", points: outcome === "ongoing" ? 300 : 150 },
+    // Nur ein Sieg wird durch Tempo besser; wer verliert, bekommt Punkte fürs Durchhalten.
+    outcome === "defeat"
+      ? { label: `${g.day} ${g.day === 1 ? "Tag" : "Tage"} standgehalten`, points: Math.min(60, g.day) * 5 }
+      : { label: `Tempo: Tag ${g.day}`, points: Math.max(0, 60 - g.day) * 10 },
+    { label: `Festungen: ${towns}`, points: towns * 150 },
+    { label: `Siegel verschlossen: ${seals}`, points: seals * 250 },
+  ].filter((l) => l.points > 0);
+  const base = lines.reduce((sum, l) => sum + l.points, 0);
+  const add = (label: string, pct: number) => { if (pct) lines.push({ label: `${label} (${pct > 0 ? "+" : "−"}${Math.abs(pct)} %)`, points: Math.round((base * pct) / 100) }); };
+  add(`Schwierigkeit ${DIFFICULTIES[difficulty].name}`, DIFFICULTY_SCORE_PCT[difficulty]);
+  for (const o of g.oaths ?? []) add(`Schwur ${EXPEDITION_OATHS[o].name}`, EXPEDITION_OATHS[o].scoreBonusPct);
+  return { total: lines.reduce((sum, l) => sum + l.points, 0), lines };
+}
+
 export function buildExpeditionChronicleEntry(
   g: Game,
   outcome: ExpeditionChronicleEntry["outcome"],
 ): ExpeditionChronicleEntry {
   const oaths = g.oaths ?? [];
-  const oathBonusPct = oaths.reduce((acc, o) => acc + (EXPEDITION_OATHS[o]?.scoreBonusPct ?? 0), 0);
   const sealsSealed = g.sevenSeals?.sealedCount ?? 0;
-  const townsOwned = g.towns.filter((t) => t.owner === 0 || (g.coop && t.owner === 1)).length;
-  const baseScore =
-    (outcome === "victory" || outcome === "sealed" ? 1000 : outcome === "ongoing" ? 300 : 150) +
-    sealsSealed * 250 +
-    townsOwned * 150 +
-    Math.max(0, 60 - g.day) * 10;
-  const score = Math.round(baseScore * (1 + oathBonusPct / 100));
+  const score = expeditionScore(g, outcome).total;
   const shareCode = encodeShareSeed({
     size: g.w,
     seed: g.seed,
     difficulty: g.difficulty ?? "kronmark",
     coop: Boolean(g.coop),
     oaths,
+    biome: g.biome,
   });
   return {
-    id: `chr-${g.seed}-${g.day}-${outcome}`,
+    id: `chr-${shareCode}-${g.day}-${outcome}-${score}`,
     shareCode,
     seed: g.seed,
     size: g.w,
@@ -18723,8 +18755,24 @@ export function buildExpeditionChronicleEntry(
     score,
     heroName: g.players[0].hero.name,
     recordedAtDay: g.day,
+    rules: 2,
+    ...(getGameMode(g) === "hotseat" ? { hotseat: true as const } : {}),
   };
 }
+
+/** Der beste frühere Feldzug dieser Spielweise und der beste auf derselben Karte; die laufende Partie zählt nicht mit. */
+export function expeditionBest(
+  g: Game,
+  outcome: ExpeditionChronicleEntry["outcome"],
+): { best: ExpeditionChronicleEntry | null; onMap: ExpeditionChronicleEntry | null } {
+  const own = buildExpeditionChronicleEntry(g, outcome);
+  const earlier = loadExpeditionChronicle().filter((e) => e.id !== own.id && isRanked(e) && e.coop === own.coop);
+  const map = (e: ExpeditionChronicleEntry) => `${e.seed} ${e.size} ${decodeShareSeed(e.shareCode)?.biome ?? "kronmark"}`;
+  return { best: topEntry(earlier), onMap: topEntry(earlier.filter((e) => map(e) === map(own))) };
+}
+
+const isRanked = (e: ExpeditionChronicleEntry) => e.rules === 2 && !e.hotseat;
+const topEntry = (list: ExpeditionChronicleEntry[]) => list.reduce<ExpeditionChronicleEntry | null>((top, e) => (top && top.score >= e.score ? top : e), null);
 
 export function loadExpeditionChronicle(): ExpeditionChronicleEntry[] {
   try {
@@ -18744,7 +18792,11 @@ export function recordExpeditionChronicle(
   const entry = buildExpeditionChronicleEntry(g, outcome);
   try {
     const prev = loadExpeditionChronicle().filter((e) => e.id !== entry.id);
-    localStorage.setItem(EXPEDITION_CHRONICLE_KEY, JSON.stringify([entry, ...prev].slice(0, 20)));
+    const all = [entry, ...prev];
+    // Beim Kürzen bleiben je Spielweise die zwei besten Partien stehen: die Bestmarke und die Marke davor.
+    const tops = [false, true].flatMap((coop) => all.filter((e) => isRanked(e) && e.coop === coop).sort((a, b) => b.score - a.score).slice(0, 2));
+    while (all.length > 20) all.splice(all.lastIndexOf(all.filter((e) => !tops.includes(e)).at(-1)!), 1);
+    localStorage.setItem(EXPEDITION_CHRONICLE_KEY, JSON.stringify(all));
   } catch {
     /* ignore storage quota */
   }

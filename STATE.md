@@ -4,6 +4,7 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2026-12-30 · Zusammenarbeit:
 ## Aktueller Stand
 - **Auf `main`:** Paket A, Speichern/Laden, Solo-Niederlage, Paket B1 bis B5 (Eingabe, Kamera, Schrift, Rekrutieren), Messlauf C0, repariertes `npm ci`. Freigabe von Max für die Veröffentlichung: 2026-12-30.
 - **Prüfungen (`b151751` plus Teamworkflow):** ein Befehl `npm run gate`. verify 566/566 · tsc 0 Fehler · Budgets 5/5, gemessen an der veröffentlichten Fassung (Gzip 450.551 / 495.000 B = 91,0 %, Assets 87,7 %) · 25 Bot-Partien ohne Absturz oder Sackgasse.
+- **Schwüre, Wertung, Bestmarke (Zweig claude/project-thread-9dxsqs):** gebaut, wartet auf Prüfer und Nachspielen. Offen: Koop-Spielende nur über die gemeinsame Wertungsfunktion geprüft, nicht im Browser. Schwüre messen: `--oaths=` bei measure-balance und playtest-profiles.
 - **Altlasten (`team/bekannt.json`):** 125 Lint-Fehler, 16 rote Tests der alten Grok-App-Vorlage. Standen vorher nicht hier.
 - **Befunde der Spieltester:** `team/befunde.md`.
 - **Prüfung B3 bis B5 (Claude, anderer Chat):** ein Fehler gefunden und behoben. Umschalt+Pfeil, Umschalt zuerst losgelassen: Der Held marschierte 4 Felder weiter.
