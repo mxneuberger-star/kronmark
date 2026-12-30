@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, type CombatSummary, type Game } from "../src/game/engine";
+import { getCampaignState, CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, type CombatSummary, type Game } from "../src/game/engine";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -240,6 +240,29 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     (await p6.getByTestId("hire-pike").isDisabled()) && (await p6.getByText("Der Held muss neben der Stadt stehen.").count()) > 0);
   if (SHOTS) await p6.screenshot({ path: join(SHOTS, `rekrutieren-fern-${tag}.png`) });
   await p6.close();
+
+  // P-05: Der Rat „Reite zurück“ hat einen Knopf, der den Helden wirklich in die Festung bringt.
+  farGame.campaign = { ...getCampaignState(farGame), pendingAct: null };
+  farGame.mines[0].owner = 0;
+  farGame.players[0].resources = { ...farGame.players[0].resources, gold: 20000, wood: 50, ore: 50 };
+  farTown.buildings = [...new Set([...farTown.buildings, "watch" as const])];
+  const p7 = await open(farGame);
+  await p7.getByTestId("hud-goal-ride").click();
+  await p7.getByTestId("hud-goal").waitFor({ state: "detached" }).catch(() => undefined);
+  const rode = await read(p7);
+  check(`${tag} Hinreiten: Held kommt in der Festung an, sie öffnet sich`, rode.mode === "town" && rode.pos === `${farTown.x},${farTown.y}`, JSON.stringify(rode));
+  await p7.close();
+
+  // Gehaltenes Enter auf „Zug beenden“ beendet nur einen Tag.
+  const p8 = await open(baseGame());
+  const dayBefore = (await read(p8)).day;
+  await p8.getByRole("button", { name: /Zug beenden/i }).focus();
+  for (let i = 0; i < 5; i++) { await p8.keyboard.down("Enter"); await p8.waitForTimeout(120); }
+  await p8.keyboard.up("Enter");
+  await p8.waitForTimeout(1200);
+  const dayAfter = (await read(p8)).day;
+  check(`${tag} Gehaltenes Enter auf „Zug beenden“ beendet genau einen Tag`, dayAfter === dayBefore + 1, JSON.stringify([dayBefore, dayAfter]));
+  await p8.close();
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
 }
 await browser.close();
