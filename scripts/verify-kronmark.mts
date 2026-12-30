@@ -16320,6 +16320,27 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   );
 }
 
+// Siegbericht: Auftragsgold und zurückgelassenes Relikt stehen in der Beute, die Summe stimmt mit der Kasse überein.
+{
+  const g = startMapGame();
+  const h = g.players[0].hero;
+  h.bag = ["glass", "glass", "glass", "glass", "glass", "glass"];
+  h.traits = ["raider"] as typeof h.traits;
+  h.army = [{ unitId: "rider", count: 90 }];
+  h.mp = 20;
+  const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: h.x + dx, y: h.y + dy })).find((q) => !["water", "mountain"].includes(g.terrain[q.y * g.w + q.x]))!;
+  g.chests = []; g.mines = []; g.sites = [];
+  g.monsters = [{ x: spot.x, y: spot.y, name: "Oger", army: [{ unitId: "ogre", count: 1 }] }] as typeof g.monsters;
+  g.quests = [{ id: "wyrm", title: "Der Wyrm", text: "", done: false }];
+  const fight = tryMove(g, spot.x, spot.y);
+  const won = autoResolveCombat(fight);
+  const loot = won.lastCombatSummary?.loot;
+  const gain = won.players[0].resources.gold - fight.players[0].resources.gold;
+  check("Siegbericht: Beutegold = Zuwachs der Kasse samt Auftragslohn, Relikt bei vollem Beutel als liegen geblieben gemeldet",
+    fight.mode === "combat" && won.lastCombatSummary?.victor === "player" && gain >= 800 && loot?.gold === gain && !!loot?.artifactName && loot?.artifactLeft === true,
+    JSON.stringify({ gain, loot, victor: won.lastCombatSummary?.victor }));
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

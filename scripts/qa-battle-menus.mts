@@ -9,6 +9,8 @@ import { SPELLS, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
+const ONLY = process.argv[3] ?? ""; // nur einen Punkt prüfen, z. B. "4"
+const run = (n: string) => !ONLY || ONLY === n;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const TYPES: Record<string, string> = {
   ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
@@ -30,6 +32,7 @@ function baseGame(): Game {
   g.sites = [];
   g.seen[0].fill(true);
   if (g.campaign) g.campaign.pendingAct = null;
+  g.day = 4; // nach dem Prolog von Tag 1
   return g;
 }
 
@@ -94,7 +97,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   };
 
   // 1. Verteidigen: gesperrt mit sichtbarem Grund, mit Schild und Harnisch wirksam.
-  {
+  if (run("1")) {
     const p = await open(combatGame(), "combat-command-bar");
     const btn = p.getByRole("button", { name: "Verteidigen", exact: true });
     const before = await read(p);
@@ -120,7 +123,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   }
 
   // 2. Schilder benachbarter Trupps mit allen drei Zuständen verdecken sich nicht.
-  {
+  if (run("2")) {
     const g = combatGame((x) => { x.players[0].hero.army = (["pike", "bow", "rider", "wolf"] as const).map((unitId) => ({ unitId, count: 12 })); });
     [[1, 1], [2, 1], [1, 2], [2, 2]].forEach(([x, y], i) => Object.assign(g.combat!.units[i], { x, y, guard: true, bleeding: 2, burning: 2 }));
     const p = await open(g, "combat-unit-badge");
@@ -133,7 +136,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   }
 
   // 3. Die Kampfleiste behält beim Zeigen auf ein Ziel ihre Höhe, auch mit vollem Zauberbuch und drei Objekten.
-  for (const full of [false, true]) {
+  if (run("3")) for (const full of [false, true]) {
     const g = combatGame((x) => { if (full) { x.players[0].hero.spells = Object.keys(SPELLS) as SpellId[]; x.players[0].hero.army.reverse(); } });
     g.combat!.props = (["oil_barrel", "rune_pylon", "crumbling_pillar"] as const).map((kind, i) => ({ id: "qa" + i, kind, side: 0, intact: true, x: 3, y: i * 2 })) as typeof g.combat.props;
     const p = await open(g, "combat-command-bar");
@@ -151,6 +154,21 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const reach = await p.getByTestId("combat-spellbook-bar").evaluate((el) => (el.firstElementChild as HTMLElement).getBoundingClientRect().left >= el.getBoundingClientRect().left - 1);
     check(`${tag} Erster Zauber der Leiste ist erreichbar${full ? " (volles Zauberbuch)" : ""}`, reach);
     await shot(p, full ? "leiste-voll" : "leiste");
+    await p.close();
+  }
+
+  // 4. Siegbericht nennt die Beute, auch wenn es keine gab.
+  if (run("4")) for (const [name, bag, want] of [["Oger", [], /Relikt: \S+/], ["Oger-Horde", ["glass", "glass", "glass", "glass", "glass", "glass"], /Beutel voll/], ["Plünderer-Bande", [], /trugen nichts/]] as const) {
+    const g = combatGame((x) => { x.players[0].hero.bag = [...bag]; x.monsters[0].army[0].count = 8; });
+    g.monsters[0].name = name;
+    g.combat!.enemyName = name;
+    const p = await open(g, "combat-command-bar");
+    await p.getByRole("button", { name: "Schnellkampf" }).click();
+    const loot = p.getByTestId("combat-loot");
+    await loot.waitFor({ timeout: 9000 }).catch(() => {});
+    const text = (await loot.count()) ? await loot.innerText() : "fehlt";
+    check(`${tag} Siegbericht nennt Beute (${name}${bag.length ? ", Beutel voll" : ""})`, want.test(text), text);
+    await shot(p, "beute-" + name);
     await p.close();
   }
 

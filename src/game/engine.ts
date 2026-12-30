@@ -245,6 +245,8 @@ export interface CombatSummaryLoot {
   gems?: number;
   crystals?: number;
   artifactName?: string;
+  /** Beutel war voll: Das Relikt liegt als Truhe auf dem Kampffeld. */
+  artifactLeft?: boolean;
 }
 
 export interface CombatSummary {
@@ -2912,6 +2914,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     }
     let lootGold = 0;
     let lootArtifactName: string | undefined;
+    let lootArtifactLeft = false;
     const addLootGold = (amt: number, msg: string) => { myP.resources.gold += amt; lootGold += amt; pushLog(g, msg); };
     const claimTown = (clearGarrison: boolean, verb: string) => {
       const town = townAt(g, c.destX, c.destY);
@@ -2928,7 +2931,10 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       g.monsters.splice(c.monsterIndex, 1);
       pushLog(g, `${name} ist geschlagen.`);
       const art = grantTrophy(g, name, c.destX, c.destY);
-      if (art) lootArtifactName = ARTS[art].name;
+      if (art) {
+        lootArtifactName = ARTS[art].name;
+        lootArtifactLeft = g.chests.some((ch) => ch.x === c.destX && ch.y === c.destY && ch.art === art);
+      }
     } else if (c.kind === "siege") {
       claimTown(true, "ist erstürmt");
     } else if (c.kind === "lord") {
@@ -2961,7 +2967,9 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     g.mode = "map";
     checkWinner(g);
     if (g.winner == null) tryLevel(g);
+    const goldBeforeQuest = myP.resources.gold;
     settleQuests(g);
+    lootGold += myP.resources.gold - goldBeforeQuest;
     g.lastCombatSummary = {
       battleId: nextBattleId(g),
       victor: "player",
@@ -2972,7 +2980,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       leveledUp: g.players[me].hero.level > levelBefore,
       loot: {
         ...(lootGold > 0 ? { gold: lootGold } : {}),
-        ...(lootArtifactName ? { artifactName: lootArtifactName } : {}),
+        ...(lootArtifactName ? { artifactName: lootArtifactName, ...(lootArtifactLeft ? { artifactLeft: true } : {}) } : {}),
       },
       ...(summaryGateBreached !== undefined ? { gateBreached: summaryGateBreached } : {}),
       flankingBonus: summaryFlanking,
