@@ -751,8 +751,8 @@ export default function Stronghold3D({
                             className="flex items-center justify-between gap-2 border border-slate-700/60 bg-[#0d121d]/80 p-2"
                           >
                             <div className="min-w-0">
-                              <p className="truncate font-display text-xs text-amber-50">{art.name}</p>
-                              <p className="truncate text-[12px] text-slate-400">
+                              <p className="font-display text-xs text-amber-50">{art.name}</p>
+                              <p className="text-[12px] leading-snug text-slate-400">
                                 {SLOT_LABEL[art.slot]} · {art.blurb}
                               </p>
                             </div>
