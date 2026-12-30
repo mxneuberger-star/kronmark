@@ -57,6 +57,8 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-50 | 2026-12-30 | tester-taktiker | S2 | Fehler | „Calder plündert Konvoi“ zeigt leere Landschaft, die eroberte Grube liegt hinter der Burg, danach ist die Folge nirgends nachzulesen. | Karten-Code 84, Calder nah an eigener Mine, Zug beenden | pixel-smith | gewählt |
 | P-51 | 2026-12-30 | tester-taktiker | S3 | Eindruck | Händlermeldungen halten viele Zugenden rund 4,5 statt 1,3 Sekunden auf; während der Züge 18 bis 41 statt 53 Bilder je Sekunde, längster Hänger 517 ms (Software-Grafik). | Zehn Tage beenden | pixel-smith | gewählt |
 | P-52 | 2026-12-30 | playtester | S3 | Fehler | Ist heute nichts mehr zu tun, sagt der Hinweis nicht, welcher Schritt wartet und was fehlt. | Tag 5 und 6 dem Rat folgen | lorekeeper | gewählt |
+| P-53 | 2026-12-30 | integrator | S3 | Fehler | Mit „reduzierter Bewegung“ steht die Figur im Titelbild mit ausgebreiteten Armen in der Grundpose. | Im System reduzierte Bewegung einschalten, Spiel mit hoher Grafik öffnen | pixel-smith | neu |
+| P-54 | 2026-12-30 | auditor | S3 | Fehler | Der Wächter übersieht `sudo -n git push origin main` und `main&>log` ohne Leerzeichen; „Max: keine Freigabe“ zählt in der Prozess-Prüfung als Ja. | `blocked()` in `.claude/hooks/waechter.mjs`, `scripts/check-process.mjs:173` | engine-smith | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).
