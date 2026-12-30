@@ -464,7 +464,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
                         }
                       >
                         <div className="text-xs font-bold text-parchment">{o.name}</div>
-                        <div className="mt-0.5 text-[11px] leading-snug text-emerald-300">+ {o.pro}</div>
+                        <div className="mt-0.5 text-[11px] leading-snug text-emerald-300">{o.pro.startsWith("+") ? o.pro : `+ ${o.pro}`}</div>
                         <div className="mt-0.5 text-[11px] leading-snug text-rose-300">− {o.tradeoff}</div>
                       </button>
                     );
