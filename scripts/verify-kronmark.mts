@@ -16271,6 +16271,16 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   check("B3–B5 Menüführung: Umschalt+Pfeil nur Kamera, keine Schrift unter 12 px, Rekrutieren mit Vorschau und Sperrgrund", b3 && small.length === 0 && b5, JSON.stringify({ b3, small: small.slice(0, 5), b5 }));
 }
 
+// Menü als Verzeichnis: Startmenü vor der Heldenerstellung, je Fenster nur eine Seite, Wirkung der Schwierigkeit sichtbar. Verhalten: scripts/qa-menu.mts.
+{
+  const ui = (f: string) => { try { return readFileSync(join(process.cwd(), "src/components", f), "utf8"); } catch { return ""; } };
+  const km = ui("Kronmark.tsx");
+  const creator = ui("CharacterCreatorOverlay.tsx");
+  const ok = ui("MenuTree.tsx").includes("aria-expanded") && km.includes("<MenuTree") && creator.includes("<MenuTree")
+    && km.includes("{!creating ? (") && creator.includes("{DIFFICULTIES[difficulty].blurb}");
+  check("Menü als Verzeichnis: Startmenü, Heldenerstellung und Hauptmenü gegliedert, Schwierigkeit erklärt", ok);
+}
+
 // Paket C1: Schlacht gegen Calder im Solo-Spiel dauert 4-6 Runden, Vorschau = Ergebnis, andere Kaempfe unveraendert.
 {
   const engage = (solo: boolean): Game => {

@@ -1,0 +1,136 @@
+// Startmenü, Heldenerstellung und Hauptmenü als Verzeichnis: echter Browser-Test gegen den Pages-Build (dist-pages).
+// Aufruf: npx vite build --config vite.pages.config.ts && npx tsx scripts/qa-menu.mts [Screenshot-Ordner]
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import { chromium } from "playwright";
+import { deserializeSave, type Game } from "../src/game/engine";
+
+const DIST = join(process.cwd(), "dist-pages");
+const SHOTS = process.argv[2] ?? "";
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const TYPES: Record<string, string> = {
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".bin": "application/octet-stream", ".glb": "model/gltf-binary",
+};
+const server = createServer((req, res) => {
+  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^\/kronmark\/?/, "/"));
+  const file = join(DIST, rel === "/" ? "pages.html" : rel);
+  if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+});
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+const addr = server.address();
+const base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/kronmark/`;
+
+let passed = 0;
+let failed = 0;
+const executablePath = process.env.KM_CHROME ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const browser = await chromium.launch({ executablePath, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+
+await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, { width: 390, height: 844 }].map(async (viewport) => {
+  const tag = `${viewport.width}x${viewport.height}`;
+  const narrow = viewport.width < 768;
+  const check = (name: string, ok: boolean, detail: unknown = "") => {
+    if (ok) passed++; else failed++;
+    console.log(`${ok ? "PASS" : "FAIL"}: ${tag} ${name}${ok ? "" : " " + JSON.stringify(detail)}`);
+  };
+  const page = await browser.newPage({ viewport });
+  page.setDefaultTimeout(15000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.addInitScript(() => {
+    localStorage.setItem("kronmark-intro-seen", "1");
+    localStorage.setItem("kronmark-gfx", "low");
+  });
+  const id = (testid: string) => page.getByTestId(testid);
+  const shot = async (name: string) => {
+    await page.waitForTimeout(350);
+    // Kein Text unter 12 px, nichts ragt seitlich aus dem Bild.
+    const bad = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-testid=kronmark-title-screen] *, [data-testid=kronmark-main-menu] *")]
+      .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()) && el.checkVisibility())
+      .filter((el) => Number.parseFloat(getComputedStyle(el).fontSize) < 12 || el.getBoundingClientRect().right > innerWidth + 1)
+      .map((el) => el.textContent?.slice(0, 40)));
+    check(`${name}: Schrift ab 12 px, nichts abgeschnitten`, bad.length === 0, bad);
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}-${tag}.png`) });
+  };
+  // Auf schmalen Bildschirmen führt "Übersicht" zurück ins Verzeichnis.
+  const back = async () => { if (narrow) await page.getByRole("button", { name: "Übersicht" }).click(); };
+  const pick = async (entry: string) => { await id("menu-" + entry).click(); };
+
+  await page.goto(base);
+  await id("kronmark-new-btn").waitFor();
+  check("Titelbild: höchstens fünf Einträge, keine Heldenerstellung", (await page.locator("[data-testid=kronmark-title-screen] button").count()) <= 5 && (await id("kronmark-title-panel").count()) === 0);
+  await shot("titel");
+  await page.getByRole("button", { name: "Einstellungen" }).click();
+  await shot("einstellungen");
+  check("Titelbild: ohne Partie kein Eintrag Partie verlassen", (await id("menu-quit").count()) === 0);
+  await page.keyboard.press("Escape");
+  check("Titelbild: Esc schließt das Menü", (await id("kronmark-main-menu").count()) === 0);
+
+  await id("kronmark-new-btn").click();
+  await page.keyboard.press("Escape");
+  check("Heldenerstellung: Esc führt zum Startmenü", (await id("kronmark-title-panel").count()) === 0 && (await id("kronmark-main-menu").count()) === 0);
+  await id("kronmark-new-btn").click();
+  await pick("world");
+  await id("diff-btn-iron").click();
+  const blurb = await id("difficulty-blurb").innerText();
+  await id("map-size-36").click();
+  check("Schwierigkeit: Wirkung der gewählten Stufe steht darunter", blurb.length > 10, blurb);
+  await shot("karte");
+  await back();
+  await pick("hero1");
+  check("Verzeichnis: Nur ein Ordner ist offen", (await page.locator("nav [aria-expanded=true]").count()) === 1);
+  for (const entry of ["1name", "1look", "1faction", "1origin", "1class", "1attrs"]) {
+    await pick(entry);
+    check(`Heldenerstellung ${entry}: genau eine Seite sichtbar`, (await page.locator("[data-testid^=creator-page-]:visible").count()) === 1);
+    if (entry === "1faction") await id("p1-faction-ash").click();
+    if (entry === "1class") await id("class-arcanist").click();
+    if (entry === "1attrs") await page.getByRole("button", { name: "Empfohlene Werte" }).click();
+    await shot("held-" + entry.slice(1));
+    await back();
+  }
+  if (!narrow) {
+    await id("menu-1name").focus();
+    await page.keyboard.press("ArrowDown");
+    check("Verzeichnis: Pfeil ab wandert zum nächsten Eintrag", (await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))) === "menu-1look");
+  }
+  await id("kronmark-start-btn").click();
+  await id("hud-hero-sheet-btn").waitFor();
+  await page.waitForTimeout(700);
+  const menu = id("kronmark-main-menu");
+  // Prolog und Kampagnenfenster liegen beim ersten Start noch davor.
+  for (let i = 0; i < 5 && (await menu.count()) === 0; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(250); }
+  check("Hauptmenü: öffnet als reines Verzeichnis ohne Seite", (await menu.locator("nav").count()) === 1 && (await menu.getByTestId("menu-page").count()) === 0);
+  await shot("hauptmenue");
+  await pick("saves");
+  await pick("save");
+  await menu.getByRole("button", { name: "Speichern", exact: true }).click();
+  await menu.getByText("Spielstand gespeichert.").waitFor();
+  const raw = await page.evaluate(() => localStorage.getItem("kronmark-v2"));
+  const loaded = deserializeSave(raw ?? "") as unknown as Game & { game?: Game };
+  const g = (loaded?.game ?? loaded) as Game;
+  const hero = g.players[0].hero;
+  check("Gewählte Werte kommen im Spiel an", g.w === 36 && g.difficulty === "iron" && hero.faction === "ash" && hero.classId === "arcanist", { w: g.w, difficulty: g.difficulty, faction: hero.faction, classId: hero.classId });
+  await shot("speichern");
+  await back();
+  for (const entry of ["slots", "file"]) { await pick(entry); await shot("menue-" + entry); await back(); }
+  await pick("settings");
+  for (const entry of ["cam", "gfx", "sound", "voice", "help", "chronicle", "quit"]) { await pick(entry); await shot("menue-" + entry); await back(); }
+  if (!narrow) {
+    await page.keyboard.press("Escape");
+    check("Hauptmenü: Esc führt von der Seite zum Verzeichnis", (await menu.count()) === 1 && (await menu.getByTestId("menu-page").count()) === 0);
+  }
+  await pick("quit");
+  await menu.getByRole("button", { name: "Zum Titelbildschirm" }).click();
+  await id("kronmark-continue-btn").click();
+  await id("hud-hero-sheet-btn").waitFor();
+  check("Zum Titelbildschirm und Fortsetzen führt zurück ins Spiel", (await id("kronmark-title-screen").count()) === 0);
+  check("Keine Fehler in der Konsole", errors.length === 0, errors);
+  await page.close();
+}));
+await browser.close();
+server.close();
+console.log(`\n${passed} bestanden, ${failed} fehlgeschlagen`);
+process.exit(failed ? 1 : 0);

@@ -26,6 +26,7 @@ import {
   nextVoiceToggle,
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
+import { MenuTree, type MenuNode } from "@/components/MenuTree";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
 import { DEFAULT_ZONE_ID, ZONE_BY_ID, zoneLockedDe, type ZoneId } from "@/game/world/zones";
@@ -287,7 +288,6 @@ type Action =
   | { type: "spendAttr"; attr: HeroAttrId }
   | { type: "spendTalent"; skillId: SkillId }
   | { type: "unlockKeystone"; keystoneId: HeroKeystoneId }
-  | { type: "drop"; bag: number | null; slot: SlotId | null }
   | { type: "wait" }
   | { type: "seal_rift"; riftId: string }
   | { type: "relic" }
@@ -300,13 +300,10 @@ type Action =
   | { type: "auto" }
   | { type: "forge"; stat: "attack" | "defense" }
   | { type: "title" }
-  | { type: "debug" }
-  | { type: "grant" }
   | { type: "boot"; heroCfg?: HeroConfig; heroCfgP2?: HeroConfig; stance?: Stance; size?: number; difficulty?: Difficulty }
   | { type: "startTech"; techId: TechId }
   | { type: "cancelTech" }
   | { type: "combatMove"; x: number; y: number }
-  | { type: "load" }
   | { type: "replace"; game: Game }
   | { type: "heroStance"; stance: HeroStance }
   | { type: "decree"; decree: CrownDecree }
@@ -315,9 +312,7 @@ type Action =
   | { type: "upgrade"; unitId: UnitId }
   | { type: "spec"; spec: HeroSpec }
   | { type: "garrison"; unitId: UnitId; toGarrison: boolean }
-  | { type: "diplomacy"; kind: DiplomacyKind }
   | { type: "branch"; unitId: UnitId; branch: UnitBranch }
-  | { type: "mapEvent" }
   | { type: "resolveMapEvent"; choice: number }
   | { type: "resolveCrisisEvent"; choice: number }
   | { type: "buyTownGear"; townId: number; artId: ArtId }
@@ -378,8 +373,6 @@ function reducer(state: Game, action: Action): Game {
       return spendTalentPoint(state, action.skillId);
     case "unlockKeystone":
       return unlockKeystone(state, action.keystoneId);
-    case "drop":
-      return dropItem(state, action.bag, action.slot);
     case "wait":
       return waitTurn(state);
     case "relic":
@@ -405,10 +398,6 @@ function reducer(state: Game, action: Action): Game {
       g.mode = "title";
       return g;
     }
-    case "debug":
-      return toggleDebug(state);
-    case "grant":
-      return debugGrant(state);
     case "boot": {
       const g = action.heroCfg
         ? newGame(
@@ -423,8 +412,6 @@ function reducer(state: Game, action: Action): Game {
         : (structuredClone(state) as Game);
       return startGame(g);
     }
-    case "load":
-      return loadGame() ?? state;
     case "replace":
       return action.game;
     case "heroStance":
@@ -441,12 +428,8 @@ function reducer(state: Game, action: Action): Game {
       return chooseHeroSpec(state, action.spec);
     case "garrison":
       return transferGarrison(state, action.unitId, action.toGarrison);
-    case "diplomacy":
-      return diplomacyAction(state, action.kind);
     case "branch":
       return chooseUnitBranch(state, action.unitId, action.branch);
-    case "mapEvent":
-      return triggerMapEvent(state);
     case "resolveMapEvent":
       return resolveMapEvent(state, action.choice);
     case "resolveCrisisEvent":
@@ -594,6 +577,33 @@ function propSfxOf(kind: CombatPropKind): SoundKind {
   return "pillar";
 }
 
+/** An/Aus-Schalter der Einstellungen. */
+function OnOff({ on, set, ...rest }: { on: boolean; set: (next: boolean) => void; "data-testid"?: string }) {
+  return (
+    <button {...rest} aria-pressed={on} className={`btn ${on ? "btn-primary" : ""}`} onClick={() => set(!on)}>
+      {on ? "An" : "Aus"}
+    </button>
+  );
+}
+
+/** Verzeichnis des Hauptmenüs. Auf dem Titelbildschirm entfallen die Einträge zur laufenden Partie. */
+const MENU_NODES: readonly MenuNode[] = [
+  ["saves", "Spielstände", [
+    ["save", "Speichern & laden"],
+    ["slots", "Speicherplätze"],
+    ["file", "Als Datei übertragen"],
+  ]],
+  ["settings", "Einstellungen", [
+    ["cam", "Steuerung & Kamera"],
+    ["gfx", "Grafik & Lesbarkeit"],
+    ["sound", "Ton & Musik"],
+    ["voice", "Stimmen"],
+  ]],
+  ["help", "Tastenkürzel"],
+  ["chronicle", "Karten-Code & Chronik"],
+  ["quit", "Partie verlassen"],
+];
+
 export function Kronmark() {
   const [blurbsReady, setBlurbsReady] = useState(false);
   useEffect(() => {
@@ -609,7 +619,6 @@ export function Kronmark() {
   const [state, dispatch] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [canLoad, setCanLoad] = useState(false);
-  const [hire, setHire] = useState<Record<string, number>>({ pike: 1, bow: 1, rider: 1 });
   const [menu, setMenu] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [uiScale, setUiScale] = useState(1);
@@ -628,15 +637,17 @@ export function Kronmark() {
   const [showCampaign, setShowCampaign] = useState(false);
   const lastPromptedCampaignKeyRef = useRef<string | null>(null);
   const campaignHintKeyRef = useRef<string | null>(null);
-  const [relTab, setRelTab] = useState<"evo" | "forge">("evo");
-  const [transTarget, setTransTarget] = useState<ArtId | "">("");
-  const [transSac, setTransSac] = useState<ArtId | "">("");
-  const [ecoTab, setEcoTab] = useState<"fortress" | "market">("fortress");
-  const [ecoTownId, setEcoTownId] = useState<number | null>(null);
-  const [ecoPickSlot, setEcoPickSlot] = useState<number | null>(null);
-  const [routeTargetTownId, setRouteTargetTownId] = useState<number | null>(null);
   const [hoverGridCell, setHoverGridCell] = useState<{ x: number; y: number } | null>(null);
-  const [menuTab, setMenuTab] = useState<"game" | "audio" | "chronicle" | "help">("game");
+  const [menuTab, setMenuTab] = useState("");
+  // Titelbildschirm: erst das Startmenü, die Heldenerstellung öffnet sich über "Neuer Feldzug".
+  const [creating, setCreating] = useState(false);
+  // Leere Seite = nur das Verzeichnis.
+  const openMenu = (page = "") => {
+    setMenuTab(page);
+    setSlotNotice(null);
+    setSeedMsg(null);
+    setShowMainMenu(true);
+  };
   const [slots, setSlots] = useState<(SaveSlotMeta | null)[]>(() => listSaveSlots());
   const [autoMeta, setAutoMeta] = useState<AutosaveMeta | null>(() => getAutosaveMeta());
   const [importText, setImportText] = useState("");
@@ -668,6 +679,24 @@ export function Kronmark() {
     } else {
       setSlotNotice(res.errorDe);
       showSaveToast(res.errorDe);
+    }
+  };
+  const importSave = (text: string) => {
+    const res = importSaveFileJson(text.trim());
+    const msg = res.ok ? (res.warning ?? "Spielstand importiert (Prüfsumme OK).") : res.errorDe;
+    if (res.ok) {
+      sfx("gold");
+      dispatch({ type: "replace", game: res.game });
+      setImportText("");
+      setShowMainMenu(false);
+    }
+    setSlotNotice(msg);
+    showSaveToast(msg);
+  };
+  // Es ist immer nur ein Übersichtsfenster offen: das gewählte umschalten, alle anderen schließen.
+  const togglePanel = (panel: typeof setShowEco) => {
+    for (const set of [setShowTechTree, setShowCouncil, setShowEco, setShowReliquary, setShowHeroSheet, setShowWorldIntel, setShowCampaign]) {
+      set((v) => set === panel && !v);
     }
   };
   const refreshSlots = () => {
@@ -773,7 +802,6 @@ export function Kronmark() {
   const [reachToast, setReachToast] = useState<string | null>(null);
   const reachToastTimerRef = useRef<number | null>(null);
   const shownBattleIdsRef = useRef<Set<string>>(new Set());
-  const [coopFlash, setCoopFlash] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
   // GB-71: ueberspringbarer Tag-1-Akt-I-Prolog (genau einmal, in localStorage vermerkt)
   const [prologueOpen, setPrologueOpen] = useState(false);
@@ -782,8 +810,6 @@ export function Kronmark() {
   const [introIdx, setIntroIdx] = useState(0);
   const [fastAnim, setFastAnim] = useState(false);
   const [mapLens, setMapLensState] = useState<MapLens>("normal");
-  const [perfAutoAdjusted, setPerfAutoAdjusted] = useState<string | null>(null);
-  const [finisherActive, setFinisherActive] = useState(false);
   const [gfxQuality, setGfxQualityState] = useState<GfxQuality>(() => presetToGfxQuality("low"));
   useEffect(() => {
     setGfxQualityState(presetToGfxQuality(loadSavedQuality()));
@@ -862,7 +888,6 @@ export function Kronmark() {
     gfxQualityRef.current = gfxQuality;
     saveQuality(gfxQualityToPreset(gfxQuality));
   }, [gfxQuality]);
-  const [lastAutosaveAt, setLastAutosaveAt] = useState<string | null>(null);
   const tabFocusRef = useRef<"hero" | "town">("hero");
   const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
   const [mapSize, setMapSize] = useState<number>(MAP_W);
@@ -1062,19 +1087,6 @@ export function Kronmark() {
   }, [introOpen, introIdx, soundOn, volume]);
 
   useEffect(() => {
-    try {
-      // Live 3D Title Stage is the primary entry; 2D intro remains accessible via Optionen -> Intro
-      const meta = getAutosaveMeta();
-      if (meta?.savedAt) {
-        const d = new Date(meta.savedAt);
-        setLastAutosaveAt(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
-      }
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  useEffect(() => {
     if (!introOpen) return;
     const t = window.setTimeout(() => {
       if (introIdx < INTRO_SCENES.length - 1) {
@@ -1086,13 +1098,6 @@ export function Kronmark() {
     }, 5200);
     return () => window.clearTimeout(t);
   }, [introOpen, introIdx]);
-
-  useEffect(() => {
-    if (state.mode === "map" && state.day >= 1) {
-      const now = new Date();
-      setLastAutosaveAt(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
-    }
-  }, [state.day, state.turn, state.mode]);
 
   const sfx = (kind: SoundKind, override?: { enabled?: boolean; volume?: number; uiSfx?: boolean; combatSfx?: boolean; resonanceTriggered?: boolean }) => {
     playSound(kind, {
@@ -1110,7 +1115,6 @@ export function Kronmark() {
   const hoverRef = useRef(hover);
   const pathRef = useRef<PathNode[]>([]);
   const reachRef = useRef(NO_REACH);
-  const audioRef = useRef<AudioContext | null>(null);
   stateRef.current = state;
 
   const reach = useMemo(() => reachable(state), [state]);
@@ -1390,6 +1394,8 @@ export function Kronmark() {
 
   const showMainMenuRef = useRef(false);
   showMainMenuRef.current = showMainMenu;
+  const menuNavRef = useRef({ menuTab, creating });
+  menuNavRef.current = { menuTab, creating };
   const modalStackRef = useRef({
     introOpen: false,
     prologueOpen: false,
@@ -1475,6 +1481,13 @@ export function Kronmark() {
           try { markAct1PrologueSeen(window.localStorage); } catch {}
           return;
         }
+        // Esc geht im Menü eine Ebene zurück: Seite, Verzeichnis, Spiel.
+        if (showMainMenuRef.current) {
+          if (menuNavRef.current.menuTab && stateRef.current.mode !== "title") setMenuTab("");
+          else setShowMainMenu(false);
+          return;
+        }
+        if (stateRef.current.mode === "title" && menuNavRef.current.creating) { setCreating(false); return; }
         if (m.showSet) { setShowSet(false); return; }
         if (m.showTechTree) { setShowTechTree(false); return; }
         if (m.showCouncil) { setShowCouncil(false); return; }
@@ -1494,7 +1507,7 @@ export function Kronmark() {
           return;
         }
         if (m.menu && window.innerWidth < 1024) { setMenu(false); return; }
-        setShowMainMenu((v) => !v);
+        openMenu();
         return;
       }
       if (e.key === "y" || e.key === "Y") {
@@ -1505,60 +1518,30 @@ export function Kronmark() {
       }
       if (e.key === "c" || e.key === "C") {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
-          setShowCouncil((v) => !v);
-          setShowEco(false);
-          setShowReliquary(false);
-          setShowHeroSheet(false);
-          setShowWorldIntel(false);
-          setShowTechTree(false);
-          setShowCampaign(false);
+          togglePanel(setShowCouncil);
         }
       }
       if (e.key === "w" || e.key === "W") {
         // M5: W ist Reichsverwaltung — Kamera nicht gleichzeitig schwenken.
         e.preventDefault();
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
-          setShowEco((v) => !v);
-          setShowHeroSheet(false);
-          setShowWorldIntel(false);
-          setShowTechTree(false);
-          setShowCouncil(false);
-          setShowCampaign(false);
-          setShowReliquary(false);
+          togglePanel(setShowEco);
         }
       }
       if (e.key === "h" || e.key === "H") {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
           setHeroSheetTab("tree");
-          setShowHeroSheet((v) => !v);
-          setShowTechTree(false);
-          setShowCouncil(false);
-          setShowCampaign(false);
-          setShowEco(false);
-          setShowReliquary(false);
-          setShowWorldIntel(false);
+          togglePanel(setShowHeroSheet);
         }
       }
       if (e.key === "e" || e.key === "E") {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
-          setShowReliquary((v) => !v);
-          setShowHeroSheet(false);
-          setShowTechTree(false);
-          setShowCouncil(false);
-          setShowCampaign(false);
-          setShowEco(false);
-          setShowWorldIntel(false);
+          togglePanel(setShowReliquary);
         }
       }
       if (e.key === "d" || e.key === "D") {
         if (stateRef.current.mode === "map" || stateRef.current.mode === "town") {
-          setShowWorldIntel((v) => !v);
-          setShowHeroSheet(false);
-          setShowTechTree(false);
-          setShowCouncil(false);
-          setShowCampaign(false);
-          setShowEco(false);
-          setShowReliquary(false);
+          togglePanel(setShowWorldIntel);
         }
       }
       if (e.key === "t" || e.key === "T") {
@@ -1616,7 +1599,6 @@ export function Kronmark() {
 
   const player = current(state);
   const income = incomeOf(state, state.turn);
-  const cal = calendar(state.day);
   const town = state.towns.find((t) => t.id === state.focusTown) ?? null;
   const tone = state.turn === 0 ? "text-crimson" : "text-azure";
 
@@ -1657,7 +1639,6 @@ export function Kronmark() {
                 onTileHover={(t) => setHover(t)}
                 onQualityAutoDrop={(nextQ) => {
                   setGfxQualityState(nextQ);
-                  setPerfAutoAdjusted(nextQ === "perf" ? "Leistung" : "Hoch");
                 }}
                 onTileClick={(gx, gy) => {
                   const cur = stateRef.current;
@@ -1722,9 +1703,7 @@ export function Kronmark() {
                 focus3dTile(player.hero.x, player.hero.y);
               }}
               onToggleFullscreen={toggleFullscreen}
-              onOpenMainMenu={() => {
-                setShowMainMenu((v) => !v);
-              }}
+              onOpenMainMenu={() => openMenu()}
               onChangeStance={(st) => {
                 dispatch({ type: "heroStance", stance: st });
               }}
@@ -1738,38 +1717,20 @@ export function Kronmark() {
                 }
               }}
               onOpenResearch={() => {
-                setShowTechTree((v) => !v);
-                setShowCouncil(false);
-                setShowEco(false);
-                setShowCampaign(false);
+                togglePanel(setShowTechTree);
               }}
               onOpenCouncil={() => {
-                setShowCouncil((v) => !v);
-                setShowTechTree(false);
-                setShowEco(false);
-                setShowCampaign(false);
+                togglePanel(setShowCouncil);
               }}
               onOpenRealm={() => {
-                setShowEco((v) => !v);
-                setShowTechTree(false);
-                setShowCouncil(false);
-                setShowCampaign(false);
+                togglePanel(setShowEco);
               }}
               onOpenQuest={() => {
-                setShowCampaign((v) => !v);
-                setShowTechTree(false);
-                setShowCouncil(false);
-                setShowEco(false);
-                setShowHeroSheet(false);
+                togglePanel(setShowCampaign);
               }}
               onOpenHeroSheet={(tab = "tree") => {
                 setHeroSheetTab(tab);
-                setShowHeroSheet((v) => !v);
-                setShowTechTree(false);
-                setShowCouncil(false);
-                setShowEco(false);
-                setShowCampaign(false);
-                setShowReliquary(false);
+                togglePanel(setShowHeroSheet);
               }}
               voiceOn={voiceOn}
               onToggleVoice={() => {
@@ -2022,80 +1983,43 @@ export function Kronmark() {
                   className="pointer-events-none fixed inset-0 bg-cover bg-center"
                   style={{ backgroundImage: `url(${baseUrl}game/title-bg.jpg)` }}
                 />
-                <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#05060b]/82 via-[#05060b]/74 to-[#05060b]/94" />
+                <div className={creating ? "pointer-events-none fixed inset-0 bg-[#05060b]/45" : "km-title-vignette pointer-events-none fixed inset-0"} />
               </>
             ) : (
               <>
                 <Suspense fallback={<div className="fixed inset-0 bg-[#05060b]" />}>
                   <LazyTitleStage3D key={gfxQuality} factionId={p1Draft.faction} originId={p1Draft.origin} quality={gfxQuality} />
                 </Suspense>
-                <div className="pointer-events-none fixed inset-0 z-[1] bg-[#05060b]/58" />
+                <div className={creating ? "pointer-events-none fixed inset-0 z-[1] bg-[#05060b]/58" : "km-title-vignette pointer-events-none fixed inset-0 z-[1]"} />
               </>
             )}
 
-            <header className="relative z-10 mx-auto flex w-full max-w-[1300px] flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
-              <div className="flex items-baseline gap-3">
-                <h1 className="font-display text-2xl sm:text-3xl leading-none tracking-[0.16em] uppercase text-parchment drop-shadow-[0_4px_20px_rgba(0,0,0,0.95)]">
-                  Kronmark
-                </h1>
-                <p className="km-title-kicker text-[12px] font-semibold uppercase tracking-[0.22em] text-gold/80">
-                  Düstere Strategie · Karten-Code {state.seed}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div
-                  data-testid="kronmark-gfx-switcher"
-                  className="flex items-center gap-1 rounded-sm border border-white/15 bg-[#070910]/90 px-2 py-1 text-[12px] uppercase tracking-[0.14em]"
-                >
-                  <span className="mr-1 text-muted">Grafik</span>
-                  {(
-                    [
-                      ["low", "Leicht"],
-                      ["medium", "Mittel"],
-                      ["high", "Hoch"],
-                    ] as const
-                  ).map(([p, lbl]) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setGfxPreset(p)}
-                      className={
-                        "rounded-xs border px-2 py-0.5 font-semibold transition " +
-                        (gfxPreset === p
-                          ? "border-gold/80 bg-gold/20 text-gold"
-                          : "border-white/10 bg-black/40 text-muted hover:text-parchment")
-                      }
-                    >
-                      {lbl}
+            {!creating ? (
+              <main className="km-home">
+                <h1 className="font-display text-parchment">Kronmark</h1>
+                <nav aria-label="Startmenü">
+                  {canLoad && (
+                    <button type="button" data-testid="kronmark-continue-btn" onClick={loadBestSaveWithNotice}>
+                      Fortsetzen
                     </button>
-                  ))}
-                </div>
-
-                {canLoad && (
-                  <button
-                    type="button"
-                    data-testid="kronmark-continue-btn"
-                    onClick={loadBestSaveWithNotice}
-                    className="flex items-center gap-1.5 rounded-sm border border-gold/65 bg-gold/15 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-gold transition hover:bg-gold/25"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    <span>Fortsetzen</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowMainMenu(true)}
-                  className="flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#070910]/90 px-2.5 py-1 text-xs font-medium text-parchment/85 transition hover:border-gold/60 hover:text-parchment"
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                  <span>Optionen</span>
-                </button>
-              </div>
+                  )}
+                  <button type="button" data-testid="kronmark-new-btn" onClick={() => setCreating(true)}>Neuer Feldzug</button>
+                  <button type="button" onClick={() => openMenu("slots")}>Spielstand laden</button>
+                  <button type="button" onClick={() => openMenu("gfx")}>Einstellungen</button>
+                  <button type="button" onClick={() => openMenu("help")}>Tastenkürzel</button>
+                </nav>
+              </main>
+            ) : (
+            <>
+            <header className="relative z-10 mx-auto flex w-full max-w-[1300px] flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
+              <button type="button" className="btn" data-testid="kronmark-title-back" onClick={() => setCreating(false)}>
+                Zum Startmenü
+              </button>
+              <p className="km-title-kicker text-gold/80">
+                Düstere Strategie · Karten-Code {state.seed}
+              </p>
             </header>
-
-            <main className="relative z-10 mx-auto my-auto flex w-full max-w-[1300px] flex-1 items-center justify-center px-4 py-1.5">
+            <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1300px] flex-1 items-center justify-center p-4">
               <CharacterCreatorOverlay
                 gameMode={gameMode}
                 onChangeGameMode={(m) => {
@@ -2121,6 +2045,8 @@ export function Kronmark() {
                 onChangeBiome={setMapBiome}
               />
             </main>
+            </>
+            )}
           </div>
         );
       })()}
@@ -2416,40 +2342,23 @@ export function Kronmark() {
             onClick={() => setShowMainMenu(false)}
           >
             <div
-              className="frame max-h-[90vh] w-full max-w-xl overflow-auto p-5"
+              className={"frame km-menu" + (menuTab ? " is-open" : "")}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-2xl text-gold">Hauptmenü</h2>
-                <button className="btn btn-tiny" onClick={() => setShowMainMenu(false)}>
-                  Schließen
+                <h2 className="font-display text-2xl text-gold">{state.mode === "title" ? "Kronmark" : "Hauptmenü"}</h2>
+                <button className="btn" onClick={() => setShowMainMenu(false)}>
+                  {state.mode === "title" ? "Schließen" : "Weiter spielen"}
                 </button>
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5 border-b border-gold-dim/40 pb-2">
-                {(
-                  [
-                    ["game", "Partie & Spielstände"],
-                    ["audio", "Optionen"],
-                    ["chronicle", "Karten-Code & Chronik"],
-                    ["help", "Steuerung"],
-                  ] as const
-                ).map(([tab, label]) => (
-                  <button
-                    key={tab}
-                    className={`btn btn-tiny ${menuTab === tab ? "btn-primary" : ""}`}
-                    onClick={() => {
-                      setMenuTab(tab);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-3 grid gap-3 text-sm">
-                {menuTab === "game" && (
-                <section className="grid gap-2 border border-gold-dim/50 p-3">
-                  <p className="font-display text-base text-gold">Partie &amp; Spielstand</p>
-                  <div className="grid grid-cols-2 gap-2">
+              <div className="km-split" data-page={menuTab}>
+                <MenuTree nodes={state.mode === "title" ? MENU_NODES.slice(0, 3) : MENU_NODES} active={menuTab} onPick={openMenu} label="Hauptmenü" />
+                {menuTab && (
+                <div key={menuTab} data-testid="menu-page" className="km-page">
+                <button className="btn km-back" onClick={() => setMenuTab("")}>Übersicht</button>
+                {menuTab === "save" && (
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Speichern &amp; laden</h3>
                     <button
                       className="btn btn-tiny"
                                 disabled={state.mode === "title"}
@@ -2480,7 +2389,7 @@ export function Kronmark() {
                       Spielstand laden
                     </button>
                     <button
-                      className="btn btn-tiny col-span-2"
+                      className="btn btn-tiny"
                       disabled={!autoMeta}
                       title={autoMeta ? `${autoMeta.label} (${autoMeta.size})` : "Noch keine automatische Sicherung vorhanden"}
                       onClick={() => {
@@ -2495,6 +2404,13 @@ export function Kronmark() {
                     >
                       {autoMeta ? `Automatische Sicherung laden (${autoMeta.label})` : "Automatische Sicherung (noch leer)"}
                     </button>
+                  {(seedMsg ?? slotNotice) && <p role="status" className="text-gold">{seedMsg ?? slotNotice}</p>}
+                </section>
+                )}
+                {menuTab === "quit" && (
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Partie verlassen</h3>
+                  <p className="text-muted">Auf dem Weg zum Titelbildschirm wird die Partie gespeichert. Neu beginnen startet mit denselben Helden auf einer anderen Karte.</p>
                     <button
                       className="btn btn-tiny"
                       onClick={() => {
@@ -2514,14 +2430,17 @@ export function Kronmark() {
                           if (!saved.ok) reportSaveFailure(saved.errorDe ?? SAVE_FAILED_DE);
                         }
                         dispatch({ type: "title" });
+                        setCreating(false);
                         setShowMainMenu(false);
                       }}
                     >
                       Zum Titelbildschirm
                     </button>
-                  </div>
-                  <div className="mt-2 grid gap-1.5 border-t border-gold-dim/40 pt-2">
-                    <p className="text-xs uppercase tracking-wider text-muted">Speicherplätze (1–3)</p>
+                </section>
+                )}
+                {menuTab === "slots" && (
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Speicherplätze</h3>
                     {SAVE_SLOTS.map((slot, idx) => {
                       const meta = slots[idx];
                       return (
@@ -2605,9 +2524,16 @@ export function Kronmark() {
                         </div>
                       );
                     })}
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  {slotNotice && <p className="text-gold">{slotNotice}</p>}
+                </section>
+                )}
+                {menuTab === "file" && (
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Als Datei übertragen</h3>
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         className="btn btn-tiny"
+                        disabled={state.mode === "title"}
                         onClick={() => {
                           const json = exportSaveFileJson(state);
                           if (navigator.clipboard?.writeText) navigator.clipboard.writeText(json).catch(() => {});
@@ -2628,19 +2554,7 @@ export function Kronmark() {
                         className="btn btn-tiny"
                         disabled={!importText.trim()}
                         onClick={() => {
-                          const res = importSaveFileJson(importText.trim());
-                          if (res.ok) {
-                            sfx("gold");
-                            dispatch({ type: "replace", game: res.game });
-                            setImportText("");
-                            const msg = res.warning ?? "Spielstand importiert (Prüfsumme OK).";
-                            setSlotNotice(msg);
-                            showSaveToast(msg);
-                            setShowMainMenu(false);
-                          } else {
-                            setSlotNotice(res.errorDe);
-                            showSaveToast(res.errorDe);
-                          }
+                          importSave(importText);
                         }}
                       >
                         Eingefügten Spielstand laden
@@ -2655,18 +2569,7 @@ export function Kronmark() {
                             const f = e.target.files?.[0];
                             if (!f) return;
                             f.text().then((txt) => {
-                              const res = importSaveFileJson(txt.trim());
-                              if (res.ok) {
-                                sfx("gold");
-                                dispatch({ type: "replace", game: res.game });
-                                const msg = res.warning ?? "Spielstand-Datei importiert (Prüfsumme OK).";
-                                setSlotNotice(msg);
-                                showSaveToast(msg);
-                                setShowMainMenu(false);
-                              } else {
-                                setSlotNotice(res.errorDe);
-                                showSaveToast(res.errorDe);
-                              }
+                              importSave(txt);
                             }).catch(() => setSlotNotice("Datei konnte nicht gelesen werden."));
                             e.target.value = "";
                           }}
@@ -2680,40 +2583,32 @@ export function Kronmark() {
                       placeholder="Spielstand-Text hier einfügen…"
                       className="w-full border border-gold-dim/50 bg-ink/80 px-2 py-1 text-xs text-parchment"
                     />
-                    {slotNotice && <p className="text-xs text-gold">{slotNotice}</p>}
-                  </div>
+                    {slotNotice && <p className="text-gold">{slotNotice}</p>}
                 </section>
                 )}
-                {menuTab === "audio" && (
-                <div className="km-options grid gap-4">
-                <section className="km-opt-section grid gap-3 border border-gold-dim/50 p-4">
-                  <h3 className="km-opt-head font-display text-xl text-gold">1 · Steuerung &amp; Kamera</h3>
+                {menuTab === "cam" && (
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Steuerung &amp; Kamera</h3>
                   <div className="flex items-center justify-between gap-3">
                     <span>Rand-Scrollen<small className="block text-sm text-muted">Maus an den Bildschirmrand bewegt die Weltkarte</small></span>
-                    <button data-testid="opt-edge-scroll" className={`btn ${edgeScroll ? "btn-primary" : ""}`} onClick={() => setEdgeScroll((v) => !v)}>
-                      {edgeScroll ? "An" : "Aus"}
-                    </button>
+                    <OnOff data-testid="opt-edge-scroll" on={edgeScroll} set={setEdgeScroll} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <span>Fließende Kamera</span>
-                    <button className={`btn ${smoothAnim ? "btn-primary" : ""}`} onClick={() => setSmoothAnim((v) => !v)}>
-                      {smoothAnim ? "An" : "Aus"}
-                    </button>
+                    <OnOff on={smoothAnim} set={setSmoothAnim} />
                   </div>
                 </section>
-                <section className="km-opt-section grid gap-3 border border-gold-dim/50 p-4">
-                  <h3 className="km-opt-head font-display text-xl text-gold">2 · Grafik &amp; Lesbarkeit</h3>
+                )}
+                {menuTab === "gfx" && (
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Grafik &amp; Lesbarkeit</h3>
                   <div className="flex items-center justify-between gap-3">
                     <span>Große Schrift</span>
-                    <button data-testid="opt-large-text" className={`btn ${largeText ? "btn-primary" : ""}`} onClick={() => setLargeText((v) => !v)}>
-                      {largeText ? "An" : "Aus"}
-                    </button>
+                    <OnOff data-testid="opt-large-text" on={largeText} set={setLargeText} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <span>Raster anzeigen</span>
-                    <button data-testid="opt-show-grid" className={`btn ${showGrid ? "btn-primary" : ""}`} onClick={() => setShowGridState((v) => !v)}>
-                      {showGrid ? "An" : "Aus"}
-                    </button>
+                    <OnOff data-testid="opt-show-grid" on={showGrid} set={setShowGridState} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <span>Grafik-Qualität</span>
@@ -2742,19 +2637,17 @@ export function Kronmark() {
                     <input type="range" min={220} max={460} step={10} value={sidebarWidth} onChange={(e) => setSidebarWidth(Number(e.target.value))} />
                   </label>
                 </section>
-                <section className="km-opt-section grid gap-3 border border-gold-dim/50 p-4">
-                  <h3 className="km-opt-head font-display text-xl text-gold">3 · Ton &amp; Musik</h3>
+                )}
+                {menuTab === "sound" && (
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Ton &amp; Musik</h3>
                   <div className="flex items-center justify-between gap-3">
                     <span>Soundeffekte</span>
-                    <button className={`btn ${soundOn ? "btn-primary" : ""}`} onClick={() => setSoundOn((v) => !v)}>
-                      {soundOn ? "An" : "Aus"}
-                    </button>
+                    <OnOff on={soundOn} set={setSoundOn} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <span>Hintergrundmusik (Welt, Blutmond, Kampf)</span>
-                    <button className={`btn ${ambientOn ? "btn-primary" : ""}`} onClick={() => setAmbientOn((v) => !v)}>
-                      {ambientOn ? "An" : "Aus"}
-                    </button>
+                    <OnOff on={ambientOn} set={setAmbientOn} />
                   </div>
                   <label className="flex items-center justify-between gap-3">
                     <span>Lautstärke ({Math.round(volume * 100)}%)</span>
@@ -2762,21 +2655,19 @@ export function Kronmark() {
                   </label>
                   <div className="flex items-center justify-between gap-3">
                     <span>Oberflächen- &amp; Weltklänge</span>
-                    <button className={`btn ${uiSfx ? "btn-primary" : ""}`} onClick={() => setUiSfx((v) => !v)}>
-                      {uiSfx ? "An" : "Aus"}
-                    </button>
+                    <OnOff on={uiSfx} set={setUiSfx} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <span>Kampf- &amp; Zauberklänge</span>
-                    <button className={`btn ${combatSfx ? "btn-primary" : ""}`} onClick={() => setCombatSfx((v) => !v)}>
-                      {combatSfx ? "An" : "Aus"}
-                    </button>
+                    <OnOff on={combatSfx} set={setCombatSfx} />
                   </div>
-                  <div className="flex items-center justify-between gap-3 rounded border border-gold/35 bg-black/20 px-2.5 py-2">
-                    <span className="flex flex-col">
-                      <span className="font-semibold text-parchment">Sprachausgabe (Stimmen)</span>
-                      <span className="text-[12px] text-parchment/70">Deutsche Erzählerstimme · Einstellung wird dauerhaft gespeichert</span>
-                    </span>
+                </section>
+                )}
+                {menuTab === "voice" && (
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Stimmen</h3>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Sprachausgabe<small className="block text-sm text-muted">Deutsche Erzählerstimme</small></span>
                     <button
                       type="button"
                       data-testid="opt-voice"
@@ -2800,15 +2691,14 @@ export function Kronmark() {
                     <input data-testid="opt-voice-rate" type="range" min={0.6} max={1.4} step={0.05} value={voiceRate} onChange={(e) => setVoiceRate(Number(e.target.value))} />
                   </label>
                 </section>
-                </div>
                 )}
                 {menuTab === "chronicle" && (
                 <>
                 {(() => {
                   const cs = campaignStats(state);
                   return (
-                    <section className="grid gap-2 border border-gold-dim/50 p-3">
-                      <p className="font-display text-base text-gold">Kampagnen-Analyse</p>
+                    <section className="mb-5 grid gap-2">
+                      <h3 className="font-display text-xl text-gold">Kampagnen-Analyse</h3>
                       <div className="grid grid-cols-2 gap-1.5 text-xs">
                         <div className="border border-gold-dim/30 bg-ink/50 px-2 py-1">
                           <span className="text-muted">Zeit:</span> Tag {cs.day} · W{cs.week} ({cs.season.name})
@@ -2832,8 +2722,8 @@ export function Kronmark() {
                     </section>
                   );
                 })()}
-                <section className="grid gap-2 border border-gold-dim/50 p-3">
-                  <p className="font-display text-base text-gold">Karten-Code &amp; Partie</p>
+                <section className="mb-5 grid gap-2">
+                  <h3 className="font-display text-xl text-gold">Karten-Code &amp; Partie</h3>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <code className="border border-gold-dim/40 bg-ink/60 px-2 py-1 text-parchment">{exportSeedCode(state)}</code>
                     <button
@@ -2877,8 +2767,8 @@ export function Kronmark() {
                   {seedMsg && <p className="text-xs text-gold">{seedMsg}</p>}
                 </section>
                 {state.chronicle && state.chronicle.length > 0 && (
-                  <section className="grid gap-1.5 border border-gold-dim/50 p-3">
-                    <p className="font-display text-base text-gold">Chronik ({state.chronicle.length})</p>
+                  <section className="grid gap-2">
+                    <h3 className="font-display text-xl text-gold">Chronik ({state.chronicle.length})</h3>
                     <ul className="max-h-28 space-y-1 overflow-auto text-xs text-muted">
                       {[...state.chronicle].reverse().slice(0, 15).map((entry, idx) => (
                         <li key={idx}>{entry}</li>
@@ -2889,10 +2779,10 @@ export function Kronmark() {
                 </>
                 )}
                 {menuTab === "help" && (
-                <section className="grid gap-2 border border-gold-dim/50 p-3 text-xs">
-                  <p className="font-display text-base text-gold">Steuerung &amp; Tastenkürzel</p>
+                <section className="grid gap-3">
+                  <h3 className="font-display text-xl text-gold">Steuerung &amp; Tastenkürzel</h3>
                   <ul className="grid gap-1.5 text-muted">
-                    <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / schließen</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / eine Ebene zurück</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Ertragsanzeige ein- oder ausschalten</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">C</span><span>Kronrat öffnen / schließen</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pfeiltasten</span><span>Held marschiert; mit Umschalt schwenkt nur die Kamera</span></li>
@@ -2905,9 +2795,9 @@ export function Kronmark() {
                   </ul>
                 </section>
                 )}
-                <div className="flex flex-wrap justify-between gap-2">
+                {/^(cam|gfx|sound|voice)$/.test(menuTab) && (
                   <button
-                    className="btn btn-tiny"
+                    className="btn btn-tiny mt-6"
                     onClick={() => {
                       setUiScale(1);
                       setPanelAlpha(0.94);
@@ -2926,12 +2816,11 @@ export function Kronmark() {
                       setVoiceRate(0.95);
                     }}
                   >
-                    Standard wiederherstellen
+                    Alle Einstellungen zurücksetzen
                   </button>
-                  <button className="btn btn-primary btn-tiny" onClick={() => setShowMainMenu(false)}>
-                    Weiter spielen
-                  </button>
+                )}
                 </div>
+                )}
               </div>
             </div>
           </div>
@@ -2971,7 +2860,7 @@ export function Kronmark() {
                     </p>
                     <button
                       className="btn btn-primary mt-5"
-                      onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } })}
+                      onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } }); }}
                     >
                       Neuer Koop-Feldzug
                     </button>
@@ -2989,7 +2878,7 @@ export function Kronmark() {
                         <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
                       </>
                     )}
-                    <button className="btn btn-primary mt-5" onClick={() => dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize })}>
+                    <button className="btn btn-primary mt-5" onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize }); }}>
                       Neuer Feldzug
                     </button>
                   </>
