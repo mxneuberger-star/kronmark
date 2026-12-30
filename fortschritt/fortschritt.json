@@ -1,5 +1,5 @@
 {
- "stand": "2026-12-30 07:05",
+ "stand": "2026-12-30 07:15",
  "bereiche": [
   {"name": "Karte und Animationen", "ziel": "Karte stilvoller, Animationen spürbar besser", "punkte": [
    {"t": "Held läuft seinen echten Weg, die Kamera folgt, im Kampf stehen gemalte Einheiten", "s": "fertig", "beleg": "Paket A, 28.12.2026"},
@@ -16,12 +16,13 @@
    {"t": "Messlauf über 40 Tage auf fünf festen Karten", "s": "fertig", "beleg": "scripts/measure-balance.mts"},
    {"t": "Schlacht gegen Calder dauert 4 bis 6 Runden", "s": "fertig", "beleg": "Median 5 Runden, vorher 2"},
    {"t": "Drei Schwierigkeitsgrade verändern Lager und Nebelwehr", "s": "arbeit", "beleg": "Pull Request 2, 570 von 570 Prüfungen"},
-   {"t": "Höchstens 25.000 Gold an Tag 40 auf allen fünf Karten", "s": "arbeit", "beleg": "bisher auf 3 von 5"},
+   {"t": "Höchstens 25.000 Gold an Tag 40 auf allen fünf Karten", "s": "arbeit", "beleg": "im Hauptstand 3 von 5, Lösung gebaut"},
    {"t": "Startkämpfe kosten Verluste", "s": "offen"},
    {"t": "Ein Neulingstester hat alle drei Grade gespielt", "s": "arbeit"}]},
   {"name": "Mechaniken verknüpfen", "ziel": "Karte, Kampf und Reich wirken aufeinander", "punkte": [
-   {"t": "Konzept aus deinen Vorbildern", "s": "arbeit"},
+   {"t": "Konzept aus deinen Vorbildern, samt Die Siedler", "s": "arbeit", "beleg": "liegt dir zur Durchsicht vor"},
    {"t": "Siege beruhigen die nahe Festung", "s": "arbeit", "beleg": "gebaut und geprüft, noch nicht zusammengeführt"},
+   {"t": "Konvois fahren sichtbar über die Karte", "s": "offen"},
    {"t": "Nachschub wirkt auf das Heer im Kampf", "s": "offen"},
    {"t": "Lagebericht vor dem Angriff", "s": "offen"},
    {"t": "Ruf bei den Fraktionen verändert den Handel", "s": "offen"}]},
@@ -39,6 +40,7 @@
   {"n": "Genutzte Größe des Spiels in Kilobyte", "ist": 449, "von": 495, "ziel": "höchstens 495", "gut": true}
  ],
  "erkenntnisse": [
+  {"d": "30.12.", "t": "Die Konvois sind unsichtbar", "x": "Blockierte Wege halbieren den Ertrag deiner Minen, auf der Karte ist davon nichts zu sehen. Das wird die nächste Verknüpfung."},
   {"d": "30.12.", "t": "Fertig heißt im Spiel erreichbar", "x": "20 geprüfte Vorschau-Funktionen des Grok-Teams waren im Spiel nie eingebaut. Das wird jetzt automatisch geprüft."},
   {"d": "30.12.", "t": "Grüne Tests ersetzen keinen Spieler", "x": "Der Neulingstest fand Kamera-, Klick- und Textfehler, die kein automatischer Test gezeigt hatte."},
   {"d": "30.12.", "t": "Wasser war auf der Karte unsichtbar", "x": "Das fiel erst beim Vergleich der Vorher-Bilder auf und wird mit dem neuen Kartenstil behoben."},
