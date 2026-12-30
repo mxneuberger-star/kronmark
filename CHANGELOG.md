@@ -9,6 +9,9 @@
 - **Aufstellung:** Lager stehen im Kampf in mehreren Haufen statt in einem (Grundzahl 2 / 4 / 5 je Grad, je Feld einer mehr oder weniger, höchstens 5). Anzahl und Macht bleiben gleich, ein einzelner Schlag beendet den Kampf seltener. Vorbild Heroes III. Gilt auch für alte Spielstände.
 - **Gegner-KI:** Nahkämpfer warten auf Normal und Eisern nicht mehr ab, solange der Spieler Schützen hat (P-11).
 - **Messung (Bot-Spieler auf Normal):** Siege ohne Verlust 43 bis 59 % statt 78 bis 85 %, Median 2 Runden statt 1.
+## 2026-12-30 — Ruf bei der Hanse verändert den Handel
+- **Verknüpfung:** Das Fenster „Diplomatie-Gedächtnis“ versprach „Handel +10 %“, ohne dass sich irgendwo ein Preis änderte. Jetzt wirkt der Ruf bei der Hanse auf die Ausrüstung der Karawanen: gewogen 10 % günstiger, misstrauisch 10 % und feindselig 20 % teurer. Jeder Handel hebt den Ruf um 4, Tauschpakete kosten weiter dasselbe. Hohe Steuern schaden dem Ruf höchstens einmal am Tag.
+- **Fehler:** Ein zweites, frisch gekauftes Stück ließ sich zum Wert des ausgebauten verkaufen und brachte so Gold aus dem Nichts. Die Knöpfe der Schmiede nennen jetzt genau die Beträge, die abgezogen und gutgeschrieben werden.
 ## 2026-12-30 — Ziel sichtbar, Rückfragen im Spielstil
 - **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, „Auf der Karte zeigen“ markiert das Feld samt Weg (P-23). Der Schritt nennt nur, was jetzt möglich ist, etwa den Bau vor den Truppen (P-20); hält Calder deine Festung, steht die Rückeroberung zuerst. Auch Prolog und Kampagne nennen das Ziel (P-05).
 - **Fenster:** Knöpfe in Kampagne, Reich, Forschung und Kronrat sind mindestens 32 px hoch (P-17).
