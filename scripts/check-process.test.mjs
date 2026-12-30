@@ -77,10 +77,12 @@ test("Umziehen in eine andere Datei ist kein Entfernen", () => {
 
 test("entferntes Bild wird gemeldet, Zustimmung in decisions.md erlaubt es", () => {
   assert.deepEqual(fehlt({ "public/game/wolf.webp": null }), ["public/game/wolf.webp"]);
-  assert.deepEqual(fehlt({ "public/game/wolf.webp": null, "decisions.md": "- alt\n- Max: public/game/wolf.webp entfällt" }), []);
+  assert.deepEqual(fehlt({ "public/game/wolf.webp": null, "decisions.md": "- alt\n- Ja von Max: public/game/wolf.webp entfällt" }), []);
+  assert.deepEqual(fehlt({ "public/game/wolf.webp": null, "decisions.md": "- alt\n- Max sagt Nein: public/game/wolf.webp bleibt" }), ["public/game/wolf.webp"]);
+  assert.deepEqual(compare(tree({ ...besitz, "public/anderswo/ton.mp3": "x" }), tree(besitz)).map((f) => f.name), ["public/anderswo/ton.mp3"]);
   assert.deepEqual(fehlt({ "public/game/wolf.webp": null, "decisions.md": "- alt\n- Team: public/game/wolf.webp entfällt" }), ["public/game/wolf.webp"]);
-  assert.deepEqual(fehlt({ "src/game/orphan.ts": WERTE.replace("bow:", "archer:"), "decisions.md": "- alt\n- Max: UNITS.bowman neu" }), ["UNITS.bow"]);
-  assert.deepEqual(fehlt({ "src/game/orphan.ts": WERTE.replace("bow:", "archer:"), "decisions.md": "- alt\n- Max: UNITS.bow, heißt jetzt archer." }), []);
+  assert.deepEqual(fehlt({ "src/game/orphan.ts": WERTE.replace("bow:", "archer:"), "decisions.md": "- alt\n- Ja von Max: UNITS.bowman neu" }), ["UNITS.bow"]);
+  assert.deepEqual(fehlt({ "src/game/orphan.ts": WERTE.replace("bow:", "archer:"), "decisions.md": "- alt\n- Ja von Max: UNITS.bow, heißt jetzt archer." }), []);
 });
 
 test("komplett neu geschriebene Datei wird gemeldet, gezielte Änderung nicht", () => {

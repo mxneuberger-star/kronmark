@@ -39,7 +39,7 @@ Am 2026-12-30 stand die Arbeit zweimal still, zusammen rund siebeneinhalb Stunde
 - **Bündeln:** Kleinigkeiten derselben Datei in einen Pull Request, nach kleinen Nachbesserungen prüft der Auditor nur den Unterschied.
 - **Nichts doppelt:** Ein grüner Lauf für denselben Stand gilt, auch der von GitHub. Lange Ausgaben mit `tail` oder `grep` kürzen.
 - **Höchstens vier offene Pull Requests.** Darüber beginnt nichts Neues, erst wird geprüft, gespielt und übernommen. `npm run -s tempo` zeigt Zahl, Dauer und Nacharbeit je Paket.
-- **Sammeln statt nachziehen:** Stoßen mehrere freigegebene Pakete aneinander, führt der integrator sie auf einem Sammelzweig zusammen. Der Auditor liest nur die von Hand gelösten Stellen, die Tester spielen einmal den gemeinsamen Stand.
+- **Sammeln statt nachziehen:** Stoßen mehrere freigegebene Pakete aneinander, führt der integrator sie auf einem Sammelzweig zusammen. Der Auditor liest dort die von Hand gelösten Stellen und gibt genau diesen Stand frei, die Tester spielen einmal den gemeinsamen Stand.
 - **Reihenfolge bei Knappheit:** Fertiges prüfen und ausliefern, dann S1, dann Neues.
 
 ## Kreislauf: spielen, auswerten, verbessern
@@ -68,7 +68,7 @@ Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; g
 | Aussehen, Menüs, Texte im Spiel | nur Diff und Bilder, kleines Modell | betroffene Bildschirme |
 | Dokumente, Werkzeuge ohne Spielcode | nur Diff | entfällt |
 
-Reines Nachziehen von main braucht kein neues Urteil, wenn höchstens der Changelog in Konflikt stand; grünes GitHub genügt. Fertige Pakete werden sofort zusammengeführt, nicht gesammelt, und dann gemeinsam veröffentlicht.
+Reines Nachziehen von main braucht kein neues Urteil, wenn höchstens der Changelog in Konflikt stand; grünes GitHub genügt. Fertige Pakete werden sofort zusammengeführt, nicht aufgehoben, und dann gemeinsam veröffentlicht. Nur wenn freigegebene Pakete aneinanderstoßen, kommt vorher der Sammelzweig: Das Urteil je Paket gilt weiter, der Auditor gibt den gemeinsamen Stand nach Ansicht der gelösten Stellen frei.
 Nach jedem Veröffentlichen prüft GitHub die echte Seite („Live-Seite startet“): Dateien gleich, Spiel startet bis zur Karte. Wird das rot, geht der letzte gute Stand sofort wieder live.
 
 Bei CONCERNS oder REJECT geht der Punkt einmal zurück. Scheitert er wieder, wird er aus dem Lauf genommen und mit Grund in `team/befunde.md` vermerkt.

@@ -168,9 +168,9 @@ export function compare(baseRoot, headRoot) {
     ...removedValues(baseRoot, headRoot).map((name) => ({ kind: "Spielwert entfernt oder umbenannt", max: true, name })),
     ...rewrittenFiles(baseRoot, headRoot).map((name) => ({ kind: "Datei weitgehend neu geschrieben oder gelöscht", max: true, name })),
   ];
-  // Ganzer Name, damit UNITS.pikeman nicht UNITS.pike freigibt. Die Sicherheitsregeln von Max hebt nur eine Zeile auf, die ihn nennt.
+  // Ganzer Name, damit UNITS.pikeman nicht UNITS.pike freigibt. Die Sicherheitsregeln von Max hebt nur eine Zeile auf, die sein Ja nennt.
   const named = (line, name) => line.split(name).some((_, i, parts) => i > 0 && !/^[\w.]*\w/.test(parts[i]) && !/[\w.]$/.test(parts[i - 1]));
-  return findings.filter((f) => !approved.some((l) => named(l, f.name) && (!f.max || /\bMax\b/.test(l))));
+  return findings.filter((f) => !approved.some((l) => named(l, f.name) && (!f.max || (/\bMax\b/.test(l) && /\bJa\b|Freigabe|freigegeben/.test(l)))));
 }
 
 function main() {

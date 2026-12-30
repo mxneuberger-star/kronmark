@@ -30,7 +30,7 @@ function main() {
   const git = (...a) => execFileSync("git", a, { encoding: "utf8" }).trim();
   const repo = /github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/.exec(git("remote", "get-url", "origin"))?.[1] ?? "mxneuberger-star/kronmark";
   const api = (path) => JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8", maxBuffer: 64e6 }));
-  git("fetch", "-q", "origin");
+  git("fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*");
   const pulls = [];
   for (let page = 1; ; page++) {
     const part = api(`repos/${repo}/pulls?state=all&per_page=100&page=${page}`);
@@ -38,6 +38,8 @@ function main() {
     if (part.length < 100) break;
   }
   pulls.sort((a, b) => a.number - b.number);
+  // Cloud-Kopien haben eine gekürzte Historie, das ergäbe falsche Pausen: bis vor den ersten Pull Request nachladen.
+  if (git("rev-parse", "--is-shallow-repository") === "true" && pulls[0]) git("fetch", "-q", `--shallow-since=${new Date(Date.parse(pulls[0].created_at) - 24 * HOUR).toISOString()}`, "origin", "+refs/heads/*:refs/remotes/origin/*");
   const now = Date.now();
   const saved = git("log", "--remotes=origin", "--format=%ct").split("\n").map((s) => Number(s) * 1000);
   const gaps = pauses([...saved, now]);
@@ -62,4 +64,11 @@ function main() {
   console.log(`Offen: ${open} von höchstens ${LIMIT_OPEN}${open > LIMIT_OPEN ? ". Erst prüfen und übernehmen, nichts Neues beginnen." : ""}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  try {
+    main();
+  } catch (e) {
+    console.error(`NICHT MESSBAR: ${e.code === "ENOENT" ? "gh oder git fehlt" : String(e.stderr || e.message).trim().split("\n")[0]}`);
+    process.exitCode = 2;
+  }
+}

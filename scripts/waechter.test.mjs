@@ -21,6 +21,8 @@ test("gesperrt: main, gh-pages, Überschreiben, Löschen", () => {
     "git push --force origin claude/x", "git push -f", "git push -uf origin claude/x", "git push origin +claude/x", "git push origin --delete claude/x", "git push origin :claude/x",
     "(cd x && git push origin main)", "git checkout main && git push", "git switch main; git push origin HEAD", "git push --all", "git push origin 'main'", "git push origin main&",
     "timeout 60 git push origin main", "sudo /usr/bin/git push origin main", "git fetch 2>&1 | tail -1; git push origin main 2>&1 | tail -1", "echo $(git push origin main)",
+    "git push origin main>log", "git push origin main 2>/dev/null", "git push >log origin main", "bash -c 'git push origin main'", "sh -lc 'cd x && git push origin main'",
+    "git --git-dir x push origin main", "sudo -u bob git push origin main", "echo main | xargs git push origin main", "bash -c 'rm -rf src'",
     "rm -rf src", "rm -r ./public/game", "cd src; rm -fr ../.git", "rm -rf .", "rm -rf *", `rm -rf ${PROJECT}/src`, `rm -rf "${PROJECT}"`,
   ]) assert.ok(on("claude/x")(c), c);
   for (const c of ["git push", "git push origin HEAD", "git push -u origin @"]) assert.ok(on("main")(c), `auf main: ${c}`);
@@ -32,6 +34,7 @@ test("erlaubt: eigener Zweig, eigene Ausgaben, bloße Erwähnung", () => {
     'git commit -m "git push --force main erklärt"', 'git commit -m "Fix; git push origin main gesperrt"', "git log --grep push main", "git push -u origin claude/x # nicht -f, nie main",
     "git commit -F - <<'E'\nRegel\n\ngit push origin main ist gesperrt\nE\ngit push -u origin claude/x", "git checkout main; git checkout claude/y; git push",
     "rm -rf artifacts/gate dist-pages", "rm src/game/alt.ts", "node scripts/publish-pages.mjs", "rm -rf /tmp/irgendwas/src",
+    "git push -u origin claude/x >main", "git push -u origin claude/x 2>&1 | tail -1", "git diff > main; git push origin claude/x", "bash -c 'npm run gate'", "bash scripts/x.sh -c main",
   ]) assert.equal(on("claude/x")(c), null, c);
 });
 

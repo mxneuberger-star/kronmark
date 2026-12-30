@@ -26,13 +26,22 @@ export function commandsOf(line) {
       for (i++; i < text.length && text[i] !== ch; i++) { if (ch === '"' && text[i] === "\\") i++; word += text[i] ?? ""; }
     } else if (ch === "#" && word === null) { while (i + 1 < text.length && text[i + 1] !== "\n") i++; }
     else if (/[\n;|()`]/.test(ch) || (ch === "&" && text[i - 1] !== ">" && text[i + 1] !== ">")) endCommand();
-    else if (/\s/.test(ch)) endWord();
+    else if (ch === ">" || ch === "<") {
+      // Umleitung samt Ziel überspringen: "push origin main>log" bleibt ein Push auf main.
+      if (word !== null && /^(\d+|&)$/.test(word)) word = null;
+      endWord();
+      const rest = /^[<>]+[&|]?[ \t]*("[^"]*"|'[^']*'|[^\s;|&()<>`]*)/.exec(text.slice(i));
+      i += rest[0].length - 1;
+    } else if (/\s/.test(ch)) endWord();
     else word = (word ?? "") + ch;
   }
   endWord();
   return out.filter((c) => c.length).map((words) => {
     const w = [...words];
-    while (w.length && /^(\w+=.*|\{|sudo|env|time|command|exec|nohup|then|do|else|if|!)$/s.test(w[0])) w.shift();
+    while (w.length && /^(\w+=.*|\{|sudo|env|xargs|time|command|exec|nohup|then|do|else|if|!)$/s.test(w[0])) {
+      const first = w.shift();
+      if (["sudo", "env", "xargs"].includes(first)) while (w[0]?.startsWith("-")) if (/^-[ugCILnPsd]$/.test(w.shift())) w.shift();
+    }
     if (w[0] === "timeout") { w.shift(); while (w[0]?.startsWith("-")) w.shift(); w.shift(); }
     if (w[0]) w[0] = w[0].split("/").at(-1);
     return w;
@@ -64,12 +73,17 @@ export function blocked(command, cwd = process.cwd(), branch = branchOf) {
   let current = null;
   for (const words of commandsOf(command)) {
     if (words[0] === "cd" && words[1]) dir = resolve(dir, words[1]);
+    if (/^(ba|z|da)?sh$/.test(words[0] ?? "")) {
+      const c = words.findIndex((w) => /^-[a-z]*c$/.test(w));
+      const inner = c > 0 && words[c + 1] ? blocked(words[c + 1], dir, branch) : null;
+      if (inner) return inner;
+    }
     if (words[0] === "git") {
       let at = 1;
       let where = dir;
       while (words[at]?.startsWith("-")) {
         if (words[at] === "-C") where = resolve(dir, words[at + 1] ?? ".");
-        at += /^-[Cc]$/.test(words[at]) ? 2 : 1;
+        at += /^(-[Cc]|--(git-dir|work-tree|namespace|exec-path))$/.test(words[at]) ? 2 : 1;
       }
       const args = words.slice(at + 1);
       if (["checkout", "switch"].includes(words[at])) current = args.filter((w) => !w.startsWith("-"))[0] ?? current;
