@@ -29,13 +29,14 @@ import {
 import { GameConfirm, type Question } from "@/components/GameConfirm";
 import { goalHint } from "@/game/goal";
 import { StoryDialog } from "@/components/StoryDialog";
-import { chooseStory, epilogue, finishBunker } from "@/game/story";
+import { bunkerPending, chooseStory, epilogue, finishBunker } from "@/game/story";
 import { MenuTree, type MenuNode } from "@/components/MenuTree";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
 import { DEFAULT_ZONE_ID, ZONE_BY_ID, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { Coins, Crown, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, X, Zap } from "lucide-react";
-import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
+import { trackFor } from "@/game/music";
+import { playSound, PSY_SPELL_SOUND, setBattleZone, setMusic, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
 
 function spellSfxOf(sid: SpellId): SoundKind {
   return (
@@ -789,7 +790,8 @@ export function Kronmark() {
   const [volume, setVolume] = useState(0.7);
   const [uiSfx, setUiSfx] = useState(true);
   const [combatSfx, setCombatSfx] = useState(true);
-  const [ambientOn, setAmbientOn] = useState(false);
+  const [musicOn, setMusicOn] = useState(true);
+  const [musicVolume, setMusicVolume] = useState(0.6);
   const [smoothAnim, setSmoothAnim] = useState(true);
   const [showGrid, setShowGridState] = useState(false);
   const [edgeScroll, setEdgeScroll] = useState(true);
@@ -1109,17 +1111,17 @@ export function Kronmark() {
     setArmedAbility(false);
   }, [state.combat?.lastAction?.seq, state.combat?.round, state.mode]);
 
-  useEffect(() => {
-    const active = soundOn && ambientOn && state.mode !== "title";
-    const mode =
-      state.mode === "combat"
-        ? "combat"
-        : currentWeekEvent(state).id === "bloodmoon"
-          ? "bloodmoon"
-          : "normal";
-    setAmbient(active, Math.min(0.45, volume * 0.45), mode);
-    return () => setAmbient(false, 0, "normal");
-  }, [soundOn, ambientOn, volume, state.mode, state.day, state.seed]);
+  // Stück zur Lage: Startbild, Karte, Stadt, Kampf, Erzählung. Der Wechsel blendet über.
+  const musicTrack = trackFor({
+    mode: state.mode,
+    title: introOpen || showMainMenu,
+    story: storyOpen,
+    bunker: storyOpen && bunkerPending(state),
+    bloodmoon: state.mode !== "title" && currentWeekEvent(state).id === "bloodmoon",
+    calder: state.combat?.kind === "lord",
+  });
+  useEffect(() => { setMusic(musicOn ? musicTrack : null, musicVolume); }, [musicOn, musicTrack, musicVolume]);
+  useEffect(() => () => setMusic(null), []);
 
   useEffect(() => {
     const zone = !soundOn
@@ -1198,7 +1200,8 @@ export function Kronmark() {
         ui?: number;
         alpha?: number;
         soundOn?: boolean;
-        ambientOn?: boolean;
+        musicOn?: boolean;
+        musicVolume?: number;
         volume?: number;
         uiSfx?: boolean;
         combatSfx?: boolean;
@@ -1212,7 +1215,8 @@ export function Kronmark() {
       if (saved.ui) setUiScale(saved.ui);
       if (saved.alpha) setPanelAlpha(saved.alpha);
       if (saved.soundOn != null) setSoundOn(saved.soundOn);
-      if (saved.ambientOn != null) setAmbientOn(saved.ambientOn);
+      if (saved.musicOn != null) setMusicOn(saved.musicOn);
+      if (typeof saved.musicVolume === "number") setMusicVolume(Math.max(0, Math.min(1, saved.musicVolume)));
       if (saved.volume != null) setVolume(saved.volume);
       if (saved.uiSfx != null) setUiSfx(saved.uiSfx);
       if (saved.combatSfx != null) setCombatSfx(saved.combatSfx);
@@ -1240,14 +1244,14 @@ export function Kronmark() {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
+          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [zoom, uiScale, panelAlpha, soundOn, ambientOn, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
+  }, [zoom, uiScale, panelAlpha, soundOn, musicOn, musicVolume, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
 
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
@@ -2727,11 +2731,15 @@ export function Kronmark() {
                     <OnOff on={soundOn} set={setSoundOn} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span>Hintergrundmusik (Welt, Blutmond, Kampf)</span>
-                    <OnOff on={ambientOn} set={setAmbientOn} />
+                    <span>Musik<small className="block text-sm text-muted">Eigene Stücke für Karte, Stadt, Kampf und Erzählung</small></span>
+                    <OnOff data-testid="opt-music" on={musicOn} set={setMusicOn} />
                   </div>
                   <label className="flex items-center justify-between gap-3">
-                    <span>Lautstärke ({Math.round(volume * 100)}%)</span>
+                    <span>Lautstärke der Musik ({Math.round(musicVolume * 100)}%)</span>
+                    <input data-testid="opt-music-volume" type="range" min={0} max={1} step={0.05} value={musicVolume} onChange={(e) => setMusicVolume(Number(e.target.value))} />
+                  </label>
+                  <label className="flex items-center justify-between gap-3">
+                    <span>Lautstärke der Effekte ({Math.round(volume * 100)}%)</span>
                     <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
                   </label>
                   <div className="flex items-center justify-between gap-3">
@@ -2882,7 +2890,8 @@ export function Kronmark() {
                       setUiScale(1);
                       setPanelAlpha(0.94);
                       setSoundOn(true);
-                      setAmbientOn(true);
+                      setMusicOn(true);
+                      setMusicVolume(0.6);
                       setVolume(0.7);
                       setUiSfx(true);
                       setCombatSfx(true);

@@ -40,7 +40,7 @@
     "src/game/engine.ts no-extra-boolean-cast": 1,
     "src/game/engine.ts prefer-const": 1,
     "src/game/engine.ts react-hooks/rules-of-hooks": 1,
-    "src/game/sound.ts no-empty": 13,
+    "src/game/sound.ts no-empty": 10,
     "src/game/three/combatScene3d.ts no-empty": 3,
     "src/game/three/pbrTextures.ts prefer-const": 1,
     "src/lib/app-data/client.server.ts no-empty": 1

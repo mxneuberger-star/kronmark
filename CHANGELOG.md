@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Eigene Musik (nicht veröffentlicht)
+- **Musik:** Acht eigene Stücke für Startbild, Karte, Stadt, Kampf, die Schlacht gegen Calder, Blutmond, Gespräche und den Dom-Bunker. Sie teilen ein Motiv, blenden beim Ortswechsel über und setzen später fort, statt neu zu beginnen.
+- **Vorher:** ein leises Brummen aus zwei Tönen, ab Werk aus. In jedem Kampf lief derselbe Takt.
+- **Einstellungen:** Musik hat Schalter und Lautstärke für sich, unabhängig von den Effekten. Ab Werk an. Im verdeckten Fenster schweigt sie, unter der Erzählerstimme wird sie leiser.
 ## 2026-12-30 — Geführter Einstieg und erzählte Szenen (nicht veröffentlicht)
 - **Erste Schritte:** Sieben Handgriffe vom Wachturm bis zu den ersten Truppen, in Solo und Koop bis Tag 10 im Zielkasten. Jeder nennt, wo man klickt und was es bringt; der passende Knopf leuchtet. Gezeigt wird nur, was heute geht. Ausblendbar.
 - **Szenen:** Bergleute, ein Späher, die Hanse, die Siegelwächter und Calder melden sich alle zwei bis vier Tage. Der Knopf nennt die Folgen, spätere Szenen greifen frühere Entscheidungen und die Kampagnenwahl auf (`src/game/story.ts`).
