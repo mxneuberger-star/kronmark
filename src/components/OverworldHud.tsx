@@ -55,6 +55,7 @@ export interface OverworldHudProps {
   onToggleFullscreen: () => void;
   onOpenMainMenu: () => void;
   onChangeStance: (stance: HeroStance) => void;
+  onShowGoal: (gx: number, gy: number) => void;
   onMinimapSelect: (gx: number, gy: number) => void;
   onOpenTown: () => void;
   onOpenResearch: () => void;
@@ -81,6 +82,7 @@ export const OverworldHud = memo(function OverworldHud({
   onToggleFullscreen,
   onOpenMainMenu,
   onChangeStance,
+  onShowGoal,
   onMinimapSelect,
   onOpenTown,
   onOpenResearch,
@@ -285,7 +287,7 @@ export const OverworldHud = memo(function OverworldHud({
           <button
             type="button"
             className="km-medieval-btn mt-1.5 rounded px-2.5 py-1 font-semibold text-amber-200"
-            onClick={() => onMinimapSelect(hint.at!.x, hint.at!.y)}
+            onClick={() => onShowGoal(hint.at!.x, hint.at!.y)}
           >
             Auf der Karte zeigen
           </button>

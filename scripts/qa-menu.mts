@@ -161,6 +161,8 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
     await act();
     const ask = await id("game-confirm").innerText();
     if (name === "Spielstand laden") await shot("rueckfrage");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    check(`${name}: Tab bleibt in der Rückfrage`, await id("game-confirm").evaluate((el) => el.contains(document.activeElement) && document.activeElement?.tagName === "BUTTON"));
     // Esc schließt nur die Rückfrage, nicht das Menü dahinter.
     await page.keyboard.press("Escape");
     await id("game-confirm").waitFor({ state: "detached" });

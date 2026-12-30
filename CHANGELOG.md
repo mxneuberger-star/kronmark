@@ -1,8 +1,9 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Ziel sichtbar, Rückfragen im Spielstil
-- **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, mit Sprung auf die Karte; auch Prolog und Kampagne nennen das Ziel (P-05).
+- **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, „Auf der Karte zeigen“ markiert das Feld samt Weg (P-23). Der Schritt nennt nur, was jetzt möglich ist, etwa den Bau vor den Truppen (P-20); auch Prolog und Kampagne nennen das Ziel (P-05).
 - **Fenster:** Knöpfe in Kampagne, Reich, Forschung und Kronrat sind mindestens 32 px hoch (P-17).
-- **Rückfragen:** eigenes Fenster im Spielstil statt Browserfenster. Esc bricht nur die Rückfrage ab.
+- **Rückfragen:** eigenes Fenster im Spielstil statt Browserfenster. Esc bricht nur die Rückfrage ab, Tab bleibt darin (P-21).
+- **Karte:** Das Feldinfo-Schild liegt über der unteren Leiste statt auf dem Knopf „Stadt“ (P-22).
 - **Verzeichnis:** Ein aufgeklappter Ordner zeigt gleich seine erste Seite.
 - **Entfernt:** Taste M und Regler „Seitenleiste“; die Seitenleiste gibt es nicht mehr, beides wirkte nicht (P-18).
 ## 2026-12-30 — Menü als Verzeichnis

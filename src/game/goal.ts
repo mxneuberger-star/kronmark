@@ -1,5 +1,7 @@
-import { BUILDINGS, RES_LABEL } from "./content";
-import { buildPreview, explored, getCampaignState, type Game } from "./engine";
+import { BUILDINGS, RES_LABEL, type BuildingId, type ResKey } from "./content";
+import {
+  buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, nearTown, recruitDiscountOf, townCanRecruitUnit, type Game,
+} from "./engine";
 
 export interface GoalHint {
   /** Siegbedingung der laufenden Partie, wie sie `checkWinner` prüft. */
@@ -24,10 +26,26 @@ export function goalHint(g: Game): GoalHint {
       ? { goal, step: `Besetze die nächste Mine (${RES_LABEL[mine.resource]})`, at: { x: mine.x, y: mine.y } }
       : { goal, step: "Erkunde den Nebel und suche eine Mine" };
   }
-  const town = g.towns.find(
-    (t) => t.owner === me && !t.lordHold && !t.builtToday &&
-      BUILDINGS.some((b) => buildPreview({ ...g, mode: "town", focusTown: t.id }, b.id)?.allowed),
-  );
-  if (town) return { goal, step: `Baue in ${town.name}, heute ist noch ein Bau möglich`, at: { x: town.x, y: town.y } };
-  return { goal, step: g.coop ? "Stärkt eure Heere und stellt Calder" : "Stärke dein Heer mit Truppen aus der Stadt und zieh gegen den Gegner" };
+  // Nur Schritte nennen, die jetzt wirklich gehen: erst der Bau, der Truppen bringt, dann die Truppen, dann der Marsch.
+  for (const town of g.towns.filter((t) => t.owner === me && !t.lordHold)) {
+    const at = { x: town.x, y: town.y };
+    const inTown: Game = { ...g, mode: "town", focusTown: town.id };
+    const canBuild = (id: BuildingId) => buildPreview(inTown, id);
+    const house = (["watch", "barracks"] as const).find((id) => !town.buildings.includes(id));
+    if (house) {
+      const pv = canBuild(house);
+      const name = pv?.buildingName ?? "";
+      const missing = Object.entries(pv?.missingResources ?? {}).map(([k, v]) => `${v} ${RES_LABEL[k as ResKey]}`).join(" und ");
+      if (missing) return { goal, step: `Für neue Truppen fehlt in ${town.name} der Bau „${name}“. Sammle dafür noch ${missing}`, at };
+      if (town.builtToday) return { goal, step: `Beende den Zug. Morgen kannst du in ${town.name} „${name}“ bauen, das bringt neue Truppen` };
+      if (pv?.allowed) return { goal, step: `Baue in ${town.name} „${name}“, das bringt neue Truppen`, at };
+    }
+    const recruits = BUILDINGS.some(
+      (b) => b.recruits && (town.pool[b.recruits] ?? 0) > 0 && townCanRecruitUnit(town, b.recruits) &&
+        canPay(g.players[me].resources, effectiveRecruitCost(b.recruits, 1, recruitDiscountOf(town))),
+    );
+    if (recruits) return { goal, step: nearTown(g, town) ? `Wirb in ${town.name} neue Truppen an` : `Reite nach ${town.name} zurück, dort warten neue Truppen`, at };
+    if (BUILDINGS.some((b) => canBuild(b.id)?.allowed)) return { goal, step: `Baue in ${town.name}, heute ist noch ein Bau möglich`, at };
+  }
+  return { goal, step: g.coop ? "Besiegt Lager, sammelt Erfahrung und stellt Calder" : `Besiege Lager, sammle Erfahrung und zieh dann gegen ${targets}` };
 }

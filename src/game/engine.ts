@@ -1393,7 +1393,7 @@ export function diagnoseTileReach(state: Game, x: number, y: number): TileReachD
   return { reachable: false, reason: "blocked", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Blockiert · kein Weg frei" };
 }
 
-function nearTown(g: Game, town: Town) {
+export function nearTown(g: Game, town: Town) {
   const h = g.players[town.owner].hero;
   return manhattan(h, town) <= 1 && g.turn === town.owner;
 }
