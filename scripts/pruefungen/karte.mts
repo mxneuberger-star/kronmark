@@ -104,14 +104,16 @@ export default function (check: Check) {
     const lordStep = show.steps.find((x) => x.move.effect?.type === "attack")!;
     startNpcShow(old, seen, full, 1000);
     const going = npcSpotlight(1000 + lordStep.at + 1), there = npcSpotlight(1000 + lordStep.at + lordStep.walk + 100);
-    check("Züge der Figuren: Bei einer Bedrohung bleibt erst die Figur, dann der Ort der Wirkung frei sichtbar, sonst der Held",
-      !!going && Math.abs(going.x - lordStep.move.path[0].x) < 0.1 && there?.x === lordStep.move.effect!.x && there.y === lordStep.move.effect!.y && npcSpotlight(1000 + show.steps[0].at + 50) === undefined, JSON.stringify([going, there]));
+    check("Züge der Figuren: Bei einer Bedrohung wird die Sicht auf ihren Urheber freigehalten, sonst auf den Helden",
+      !!going && Math.abs(going.x - lordStep.move.path[0].x) < 0.1 && npcSpotlight(1000 + show.steps[0].at + 50) === undefined, JSON.stringify([going]));
+    check("Züge der Figuren: Nach dem Lauf bleibt der Ort der Wirkung frei sichtbar", there?.x === lordStep.move.effect!.x && there.y === lordStep.move.effect!.y, JSON.stringify([there]));
     endNpcShow();
     const trade: NpcMove = { ...full[0], effect: { type: "trade", x: trader.x + 3, y: trader.y, textDe: "Der Händler handelt in Dornwacht: +80 Gold Marktgeld für Rotsiegel." } };
     const took: NpcMove = { ...trade, effect: { ...trade.effect!, type: "captureMine" } };
     const lasts = (m: NpcMove[]) => Math.max(...planNpcSteps(m).map((x) => x.end));
     const market = lasts(["a", "b", "c", "d"].map((id) => ({ ...trade, id }))), threat = lasts([took]);
-    check("Züge der Figuren: Vier Händler halten das Zugende höchstens anderthalb Sekunden auf, eine Bedrohung ist länger zu lesen", market <= 1500 && threat > 2000, `${market} ${threat}`);
+    check("Züge der Figuren: Ein harmloser Handel hält das Zugende höchstens gut zwei Sekunden auf, eine Bedrohung länger", lasts([trade]) <= 2200 && threat > 2200, `${threat}`);
+    check("Züge der Figuren: Vier Händler zusammen halten das Zugende höchstens zweieinhalb Sekunden auf", market <= 2500, `${market}`);
 
     // Verluste der letzten Nacht bleiben auf der Karte nachlesbar, aber nur für den Betroffenen und nur, was wirklich verloren ist.
     const mine = { ...old.mines[0], owner: 0 as const, lordHold: true };

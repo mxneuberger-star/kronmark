@@ -7,8 +7,8 @@ const WALK_MAX_MS = 1600;
 const GOOD = new Set(["trade", "grow", "flee"]);
 /** Bedroht der Zug den Spieler? Nur dann fährt die Kamera hin und die Meldung hält das Zugende auf. */
 export const npcThreat = (m: NpcMove) => !!m.effect && !GOOD.has(m.effect.type);
-/** So lange bleibt die Meldung nach dem Lauf stehen: Bedrohungen lang genug zum Lesen, Harmloses gar nicht. */
-const holdMs = (m: NpcMove) => (npcThreat(m) ? Math.max(1400, Math.min(3200, 900 + m.effect!.textDe.length * 24)) : 0);
+/** So lange bleibt die Meldung nach dem Lauf stehen: Bedrohungen lang genug zum Lesen, Harmloses kurz. */
+const holdMs = (m: NpcMove) => (npcThreat(m) ? Math.max(1400, Math.min(3200, 900 + m.effect!.textDe.length * 24)) : m.effect ? 1100 : 0);
 /** Harmlose Züge überlappen sich, damit viele Figuren nicht lange aufhalten. */
 const OVERLAP_MS = 160;
 

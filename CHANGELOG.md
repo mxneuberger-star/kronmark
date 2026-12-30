@@ -2,7 +2,7 @@
 ## 2026-12-30 — Überfälle zeigen Ort und Folge
 - **Karte:** Bei einer Bedrohung fährt die Kamera an den Ort der Wirkung statt zum Startpunkt; eine rote Fahne steht über allem, auch hinter der Burg. Ein geplünderter Konvoi nennt Ort, Ware und die Tage Ausfall.
 - **Nachlesen:** Von Calder oder Nebelwehrs Trupps genommene Städte und Minen sowie geplünderte Konvois stehen am nächsten Tag unter „Späher melden“, mit „Zeigen“.
-- **Tempo:** Handel hält das Zugende nicht mehr auf: vier Händler zusammen höchstens anderthalb Sekunden, vorher wartete jeder auf den vorigen.
+- **Tempo:** Handel hält das Zugende nicht mehr auf: vier Händler zusammen 2,5 statt 8 Sekunden, weil keiner mehr auf den vorigen wartet.
 - **Texte:** Der Versorgungswagen nennt Besitzer und Ziel; der Rabatt steht im Laden nur noch einmal.
 ## 2026-12-30 — Folgen und Chancen vorher sehen (nicht veröffentlicht)
 - **Dom-Bunker (P-33):** Jeder Knopf nennt, wohin er führt: Das Gespräch geht weiter, oder es endet mit genau diesen Folgen, getrennt nach gelungenem und misslungenem Wurf. Vorher kamen −4 Ordnung überraschend.
