@@ -297,24 +297,30 @@ export type CrownDecree = "none" | "roads" | "tax" | "muster";
 export type Difficulty = "relaxed" | "kronmark" | "iron";
 
 export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> = {
-  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder. Lager wachsen bis Tag 57 um 4 % je Woche, Nebelwehr rüstet nur im Solo-Feldzug auf, halb so schnell." },
-  kronmark: { name: "Kronmark", blurb: "Größere Lager, die bis Tag 57 jede Woche um 8 % wachsen. Nebelwehr rüstet im Solo-Feldzug wöchentlich auf." },
-  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer und schnellerer Fürst Calder. Sehr große Lager, bis Tag 57 +12 % je Woche. Nebelwehr rüstet nur im Solo-Feldzug auf, um ein Viertel schneller." },
+  relaxed: { name: "Entspannt", blurb: "+1.000 Startgold, +4 Holz/Erz, milder Fürst Calder. Ab Tag 18 zieht höchstens ein Rudel zugleich gegen deine Minen. Lager wachsen bis Tag 57 um 4 % je Woche, Nebelwehr rüstet nur im Solo-Feldzug auf, halb so schnell." },
+  kronmark: { name: "Kronmark", blurb: "Größere Lager, die bis Tag 57 jede Woche um 8 % wachsen. Ab Tag 9 ziehen bis zu zwei Rudel zugleich gegen deine Minen. Nebelwehr rüstet im Solo-Feldzug wöchentlich auf." },
+  iron: { name: "Eisern", blurb: "−500 Startgold, stärkerer und schnellerer Fürst Calder. Sehr große Lager, bis Tag 57 +12 % je Woche. Ab Tag 9 ziehen bis zu drei Rudel zugleich gegen deine Minen. Nebelwehr rüstet nur im Solo-Feldzug auf, um ein Viertel schneller." },
 };
 
 /**
  * Stellschrauben je Schwierigkeitsgrad, gemessen mit scripts/measure-balance.mts.
  * campStart: Groesse der neutralen Lager zu Spielbeginn. campGrowth: ihr Zuwachs je Woche (wie in Heroes III), bis Tag GROWTH_LAST_DAY.
+ * campStacks: Zahl der Haufen, in die sich ein Lager zu Kampfbeginn aufteilt (campFormation).
  * packArchers: Wegelagerer (Fernkampf) je Wolf in reinen Wolfsrudeln, damit Langbogen den Startkampf nicht allein entscheiden.
+ * raids, raidFromDay, raidEveryDays: So viele Rudel sind je Spielerseite höchstens zugleich auf Streifzug, ab welchem Tag und in welchem Abstand neue aufbrechen (stepRaids).
  * defenderMuster: Faktor auf den Wochenzuwachs des Solo-Verteidigers der Gegnerfestung.
  */
-export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number; packArchers: number }> = {
-  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5, packArchers: 0 },
-  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1, packArchers: 0.2 },
-  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.25, packArchers: 0.25 },
+export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number; packArchers: number; campStacks: number; raids: number; raidFromDay: number; raidEveryDays: number }> = {
+  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5, packArchers: 0, campStacks: 2, raids: 1, raidFromDay: 18, raidEveryDays: 6 },
+  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1, packArchers: 0.2, campStacks: 4, raids: 2, raidFromDay: 9, raidEveryDays: 3 },
+  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.25, packArchers: 0.25, campStacks: 5, raids: 3, raidFromDay: 9, raidEveryDays: 3 },
 };
 /** Letzter Wochenbeginn, an dem Lager und Solo-Verteidiger noch wachsen. */
 export const GROWTH_LAST_DAY = 57;
+/** Kleinster Haufen, der beim Aufteilen eines Lagers entsteht. */
+export const CAMP_STACK_MIN = 3;
+/** Mehr Haufen passen nicht in die Startaufstellung einer Seite. */
+export const CAMP_STACKS_MAX = 5;
 /** Zuwachs des Solo-Verteidigers in der ersten Woche bei Faktor 1; steigt bis zur DEFENDER_MUSTER_MAX_WEEK auf das Vierfache. */
 export const DEFENDER_MUSTER_MAX_WEEK = 4;
 export const DEFENDER_WEEKLY_MUSTER: readonly { unitId: UnitId; count: number }[] = [
@@ -487,6 +493,22 @@ export interface Monster {
   name: string;
   army: Stack[];
   rebelTownId?: number;
+  /** Streifzug gegen die Mine eines Spielers. home ist das alte Lager, back der Rückweg dorthin. */
+  raid?: { x: number; y: number; home: { x: number; y: number }; back?: boolean };
+}
+
+export type NpcEffectType = "captureTown" | "captureMine" | "raidRoute" | "attack" | "trade" | "grow" | "flee" | "clearCamp";
+
+/** Ein sichtbarer Zug einer Figur nach "Zug beenden". Nur Anzeige: Die Regeln lesen ihn nie. */
+export interface NpcMove {
+  kind: "lord" | "roamer" | "merchant" | "worldBoss" | "convoy" | "outrider";
+  id?: string;
+  name: string;
+  /** Start bis Ziel, alle Felder. Ein einzelnes Feld heißt: stehen geblieben, aber gewirkt. */
+  path: Array<{ x: number; y: number }>;
+  effect?: { type: NpcEffectType; x: number; y: number; textDe: string };
+  /** Seite, deren Besitz betroffen ist. Sie erfährt die Wirkung auch ohne Sicht. */
+  side?: 0 | 1;
 }
 
 export interface Chest {
@@ -895,6 +917,8 @@ export interface Game {
   combat: Combat | null;
   log: string[];
   chronicle?: string[];
+  /** Züge der Figuren beim letzten Tageswechsel, in Zugreihenfolge. Lesen über npcMovesFor. */
+  dayMoves?: NpcMove[];
   scars?: BattleScar[];
   bloodToll?: number;
   difficulty?: Difficulty;
@@ -4593,9 +4617,12 @@ export function aiChooseWait(g: Game): AiWaitChoice | null {
     if (ev && (!best || ev.score > best.score)) best = ev;
   }
   if (best && best.reachable && best.kill) return null;
+  // Gegen Schuetzen ist Abwarten ein Geschenk: Nahkaempfer ruecken dann vor.
+  const melee = !UNITS[att.unitId].ranged;
+  const shotAt = melee && c.units.some((u) => u.side === 0 && u.count > 0 && UNITS[u.unitId].ranged);
 
   const S = AI_WAIT_SPEC;
-  if (fasterFoes > 0) {
+  if (fasterFoes > 0 && !shotAt) {
     return {
       reason: "faster-foe",
       score: S.fasterFoeBase + fasterFoes * S.perUnitBonus,
@@ -4608,7 +4635,7 @@ export function aiChooseWait(g: Game): AiWaitChoice | null {
     };
   }
   const ranged = UNITS[att.unitId].ranged;
-  if (!ranged && c.grid && att.x != null && att.y != null && (!best || !best.reachable) && pendingMeleeFoes > 0) {
+  if (!ranged && !shotAt && c.grid && att.x != null && att.y != null && (!best || !best.reachable) && pendingMeleeFoes > 0) {
     return {
       reason: "out-of-reach",
       score: S.outOfReachBase + pendingMeleeFoes * S.perUnitBonus,
@@ -6267,6 +6294,28 @@ export function autoResolveCombat(state: Game): Game {
   return runAutoResolve(state).game;
 }
 
+/**
+ * Aufstellung eines Lagers zu Kampfbeginn: Wie in Heroes III steht es in mehreren Haufen, damit ein einzelner Schlag nicht alles trifft.
+ * Gesamtzahl und Macht bleiben gleich. Je nach Feld einer mehr oder weniger, fest nach Ort; der Grad bestimmt die Grundzahl.
+ */
+export function campFormation(g: Pick<Game, "difficulty">, army: Stack[], x: number, y: number): Stack[] {
+  const shift = (((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 3) - 1;
+  const goal = Math.min(CAMP_STACKS_MAX, DIFFICULTY_RULES[g.difficulty ?? "kronmark"].campStacks + shift);
+  const parts = army.map(() => 1);
+  for (let n = army.length; n < goal; n++) {
+    let best = -1;
+    let bestPower = 0;
+    for (let i = 0; i < army.length; i++) {
+      if (Math.floor(army[i].count / (parts[i] + 1)) < CAMP_STACK_MIN) continue;
+      const each = power([army[i]]) / parts[i];
+      if (each > bestPower) { best = i; bestPower = each; }
+    }
+    if (best < 0) break;
+    parts[best]++;
+  }
+  return army.flatMap((s, i) => Array.from({ length: parts[i] }, (_, k) => ({ ...s, count: Math.floor(s.count / parts[i]) + (k < s.count % parts[i] ? 1 : 0) })));
+}
+
 function beginCombat(
   g: Game,
   kind: Combat["kind"],
@@ -6487,7 +6536,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     hero.x = prev.x;
     hero.y = prev.y;
     recordMove();
-    beginCombat(g, "monster", g.monsters[mi].army, mi, dest.x, dest.y, prev.x, prev.y);
+    beginCombat(g, "monster", campFormation(g, g.monsters[mi].army, dest.x, dest.y), mi, dest.x, dest.y, prev.x, prev.y);
     pushLog(g, `${g.monsters[mi].name} stellt sich.`);
     return g;
   }
@@ -7150,7 +7199,11 @@ export function explored(g: Game, x: number, y: number) {
 }
 
 export function inSight(g: Game, x: number, y: number) {
-  const sides: readonly (0 | 1)[] = g.coop ? [0, 1] : [g.turn];
+  return inSightOf(g, x, y, g.turn);
+}
+
+function inSightOf(g: Game, x: number, y: number, viewer: 0 | 1) {
+  const sides: readonly (0 | 1)[] = g.coop ? [0, 1] : [viewer];
   for (const side of sides) {
     const h = g.players[side].hero;
     if (Math.max(Math.abs(x - h.x), Math.abs(y - h.y)) <= heroSight(g, side)) return true;
@@ -9221,6 +9274,7 @@ function stepSupplyRoutes(g: Game): void {
     const lordTruce = r.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
     if (g.lord && !lordTruce && isLordHostileTo(g.lord, r.owner) && g.lord.x === pos.x && g.lord.y === pos.y) {
       applySupplyPlunder(g, r, pos, "lord");
+      recordMove(g, { kind: "lord", id: "lord", name: g.lord.name, path: [pos], effect: { type: "raidRoute", x: pos.x, y: pos.y, textDe: `${g.lord.name} plündert einen Konvoi von ${g.players[r.owner].name}.` }, side: r.owner });
       recordFactionMemory(g, "calder", "convoy_raided");
       pushCalderReaction(g, "convoy_raid", pos);
       continue;
@@ -9261,6 +9315,13 @@ function stepSupplyRoutes(g: Game): void {
       } else if (nextProg <= 0) {
         nextProg = 0;
         r.direction = 1;
+      }
+      const last = r.path.length - 1;
+      const from = Math.round((r.progress / 100) * last);
+      const to = Math.round((nextProg / 100) * last);
+      if (from !== to) {
+        const leg = r.path.slice(Math.min(from, to), Math.max(from, to) + 1);
+        recordMove(g, { kind: "convoy", id: r.id, name: "Versorgungswagen", path: from < to ? leg : leg.reverse() });
       }
       r.progress = nextProg;
       const trampleEvery = r.tier >= 3 ? 5 : 7;
@@ -9915,6 +9976,7 @@ function warmDailyAiPathOnce(game: Game): void {
   actLord(probe, [false]);
   syncCoopCapitalCountdown(probe, true);
   evaluateRoamerBehavior(probe);
+  stepRaids(probe);
   tickWorldBoss(probe);
   tickSevenSeals(probe);
   tickCampaignChapter(probe);
@@ -10210,7 +10272,7 @@ function musterSoloDefender(g: Game): void {
   if (!g.solo || g.coop || g.day > GROWTH_LAST_DAY) return;
   const town = g.towns.find((t) => t.owner === 1 && !t.lordHold);
   if (!town) return;
-  const mul = DIFFICULTY_RULES[g.difficulty ?? "kronmark"].defenderMuster * Math.min(DEFENDER_MUSTER_MAX_WEEK, Math.floor((g.day - 1) / 7));
+  const mul = DIFFICULTY_RULES[g.difficulty ?? "kronmark"].defenderMuster * Math.min(DEFENDER_MUSTER_MAX_WEEK, Math.floor((g.day - 1) / 7)) * defenderMineFactor(g);
   const army = g.players[1].hero.army.map((s) => ({ ...s }));
   for (const { unitId, count } of DEFENDER_WEEKLY_MUSTER) {
     const n = Math.round(count * mul);
@@ -10219,7 +10281,309 @@ function musterSoloDefender(g: Game): void {
     else army.push({ unitId, count: n });
   }
   g.players[1].hero.army = army;
-  pushLog(g, `${town.name} mustert neue Verteidiger. Späher schätzen das Heer auf Macht ${power(army)}.`);
+  const held = g.mines.filter((m) => m.owner === 1).length;
+  pushLog(g, `${town.name} mustert neue Verteidiger, versorgt aus ${held} ${held === 1 ? "Mine" : "Minen"}. Späher schätzen das Heer auf Macht ${power(army)}.`);
+}
+
+/** Regeln für die Züge der Figuren beim Tageswechsel. Entfernungen in Feldern, waagrecht plus senkrecht. */
+export const NPC_TURN_SPEC = {
+  merchantSteps: 3,
+  merchantTourDays: 14,
+  merchantGold: 80,
+  raidSteps: 2,
+  raidRange: 12,
+  /** Nur Rudel bis zu diesem Anteil der Heldenmacht brechen auf, damit der Spieler sie schlagen kann. */
+  raidMaxPowerShare: 0.8,
+  outriderEveryDays: 3,
+  outriderRange: 14,
+  searchNodes: 900,
+} as const;
+
+function recordMove(g: Game, move: NpcMove): void {
+  (g.dayMoves ??= []).push(move);
+}
+
+/** Züge des letzten Tageswechsels, die diese Seite sehen darf: Wege nur im Sichtbereich, Schäden am eigenen Besitz immer. */
+export function npcMovesFor(g: Game, side: 0 | 1): NpcMove[] {
+  const out: NpcMove[] = [];
+  for (const m of g.dayMoves ?? []) {
+    let from = 0;
+    let to = m.path.length - 1;
+    while (from <= to && !inSightOf(g, m.path[from].x, m.path[from].y, side)) from++;
+    while (to >= from && !inSightOf(g, m.path[to].x, m.path[to].y, side)) to--;
+    const own = m.side != null && (g.coop || m.side === side);
+    const seesEffect = m.effect != null && (own || inSightOf(g, m.effect.x, m.effect.y, side));
+    if (from > to && !seesEffect) continue;
+    const path = from <= to ? m.path.slice(from, to + 1) : [{ x: m.effect!.x, y: m.effect!.y }];
+    if (path.length === 1 && !seesEffect) continue;
+    out.push({ ...m, path, effect: seesEffect ? m.effect : undefined });
+  }
+  return out;
+}
+
+function npcBlockedCells(g: Game): Set<number> {
+  const cells = new Set<number>();
+  for (const t of g.towns) cells.add(t.y * g.w + t.x);
+  for (const p of g.players) cells.add(p.hero.y * g.w + p.hero.x);
+  for (const m of g.monsters) cells.add(m.y * g.w + m.x);
+  for (const m of g.merchants ?? []) cells.add(m.y * g.w + m.x);
+  if (g.lord?.alive) cells.add(g.lord.y * g.w + g.lord.x);
+  return cells;
+}
+
+let npcPrev = new Int32Array(0);
+let npcMark = new Int32Array(0);
+let npcSearch = 1;
+
+/**
+ * Kürzester Weg bis neben das Ziel, ohne Startfeld. A* mit Knotengrenze: Reicht sie nicht, führt der Weg
+ * zum nächstgelegenen erreichten Feld. Jeder Schritt führt näher ans Ziel oder kostet genau zwei Felder Umweg,
+ * deshalb genügen zwei Stapel statt eines Heaps.
+ */
+function npcPath(g: Game, from: { x: number; y: number }, to: { x: number; y: number }, blocked: Set<number>): Array<{ x: number; y: number }> {
+  const w = g.w;
+  const start = from.y * w + from.x;
+  if (npcPrev.length < w * g.h) {
+    npcPrev = new Int32Array(w * g.h);
+    npcMark = new Int32Array(w * g.h);
+  }
+  const prev = npcPrev;
+  const mark = npcMark;
+  // Je Suche zwei neue Marken: erreicht und abgeschlossen. So muss nichts gelöscht werden.
+  const reached = (npcSearch += 2);
+  mark[start] = reached;
+  let closed = 0;
+  let now = [start];
+  let later: number[] = [];
+  let best = start;
+  let bestD = manhattan(from, to);
+  while (bestD > 1 && closed < NPC_TURN_SPEC.searchNodes) {
+    if (now.length === 0) {
+      if (later.length === 0) break;
+      now = later.reverse();
+      later = [];
+    }
+    const k = now.pop()!;
+    if (mark[k] === reached + 1) continue;
+    mark[k] = reached + 1;
+    closed += 1;
+    const cx = k % w;
+    const cy = (k / w) | 0;
+    const d = Math.abs(cx - to.x) + Math.abs(cy - to.y);
+    if (d < bestD) {
+      best = k;
+      bestD = d;
+    }
+    for (const [dx, dy] of SUPPLY_DIRS) {
+      const x = cx + dx;
+      const y = cy + dy;
+      if (x < 1 || y < 1 || x >= w - 1 || y >= g.h - 1) continue;
+      const nk = y * w + x;
+      if (mark[nk] >= reached || blocked.has(nk)) continue;
+      const t = g.terrain[nk];
+      if (t === "water" || t === "mountain") continue;
+      prev[nk] = k;
+      mark[nk] = reached;
+      (Math.abs(x - to.x) + Math.abs(y - to.y) < d ? now : later).push(nk);
+    }
+  }
+  const path: Array<{ x: number; y: number }> = [];
+  for (let k = best; k !== start; k = prev[k]) path.push({ x: k % w, y: (k / w) | 0 });
+  return path.reverse();
+}
+
+/** Händler ziehen von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer Marktgeld. */
+function stepMerchants(g: Game): void {
+  if (!g.merchants?.length) return;
+  const blocked = npcBlockedCells(g);
+  const kept = new Set<number>();
+  for (const m of g.mines) kept.add(m.y * g.w + m.x);
+  for (const c of g.chests) kept.add(c.y * g.w + c.x);
+  for (const s of g.sites) if (!s.used) kept.add(s.y * g.w + s.x);
+  for (const e of g.eventSites ?? []) if (!e.visited) kept.add(e.y * g.w + e.x);
+  g.merchants.forEach((m, i) => {
+    const from = { x: m.x, y: m.y };
+    const home = m.toTownId;
+    let goal = g.towns.find((t) => t.id === home);
+    if (!goal || goal.lordHold || g.day > (m.tourUntil ?? 0)) {
+      const open = g.towns.filter((t) => !t.lordHold && t.id !== home && manhattan(t, m) > 1);
+      if (open.length === 0) return;
+      goal = open[(g.seed + g.day + i * 5) % open.length];
+      m.toTownId = goal.id;
+      m.tourUntil = g.day + Math.max(NPC_TURN_SPEC.merchantTourDays, Math.ceil(manhattan(goal, m) / NPC_TURN_SPEC.merchantSteps) * 2);
+    }
+    blocked.delete(m.y * g.w + m.x);
+    const steps = npcPath(g, m, goal, blocked).slice(0, NPC_TURN_SPEC.merchantSteps);
+    while (steps.length && kept.has(steps[steps.length - 1].y * g.w + steps[steps.length - 1].x)) steps.pop();
+    const end = steps[steps.length - 1] ?? from;
+    m.x = end.x;
+    m.y = end.y;
+    blocked.add(m.y * g.w + m.x);
+    const path = [from, ...steps];
+    if (manhattan(m, goal) > 1) {
+      if (steps.length) recordMove(g, { kind: "merchant", id: m.id, name: m.name, path });
+      return;
+    }
+    m.tourUntil = 0;
+    let textDe = `${m.name} handelt in ${goal.name}.`;
+    if (goal.owner != null) {
+      g.players[goal.owner].resources.gold += NPC_TURN_SPEC.merchantGold;
+      textDe = `${m.name} handelt in ${goal.name}: +${NPC_TURN_SPEC.merchantGold} Gold Marktgeld für ${g.players[goal.owner].name}.`;
+      if (sharedLog(g, goal.owner)) pushLog(g, textDe);
+    }
+    recordMove(g, { kind: "merchant", id: m.id, name: m.name, path, effect: { type: "trade", x: goal.x, y: goal.y, textDe }, ...(goal.owner != null ? { side: goal.owner } : {}) });
+  });
+}
+
+/** Wachturm oder Zitadelle halten Streifzüge von den Minen im Umkreis ihrer Festung fern. */
+function mineGuarded(g: Game, mine: Mine): boolean {
+  return g.towns.some(
+    (t) => t.owner === mine.owner && !t.lordHold && (t.buildings.includes("watch") || t.buildings.includes("citadel")) && manhattan(t, mine) <= FORTRESS_BATTLEFIELD_RADIUS,
+  );
+}
+
+/** Die Chronik lesen zu zweit beide Spieler. Was nur eine Seite wissen darf, steht dort nur solo oder im Koop. */
+function sharedLog(g: Game, side: 0 | 1): boolean {
+  return !!g.coop || (!!g.solo && side === 0);
+}
+
+/**
+ * Streifzüge: Rudel ziehen zu Minen der Spieler, vertreiben dort die Arbeiter und kehren in ihr Lager zurück.
+ * Jeder Überfall beginnt mit einer Warnung (npcAlertsFor), das Rudel zieht erst in der nächsten Nacht los.
+ */
+function stepRaids(g: Game): void {
+  const rule = DIFFICULTY_RULES[g.difficulty ?? "kronmark"];
+  if (g.day < rule.raidFromDay) return;
+  const raiders = g.monsters.filter((m) => m.raid); // Wer heute aufbricht, zieht erst morgen: eine Nacht Vorwarnung.
+  const sides: ReadonlyArray<0 | 1> = g.solo || g.coop ? [0] : [0, 1];
+
+  if (g.day % rule.raidEveryDays === 0) {
+    for (const side of sides) {
+      // Ein Rudel zählt zu der Seite, deren Festung seinem Ziel am nächsten liegt; im Solo und Koop gibt es nur eine.
+      const running = g.monsters.filter((m) => m.raid && (sides.length === 1 || nearestTownOwner(g, m.raid) === side)).length;
+      if (running >= rule.raids) continue;
+      const limit = Math.max(power(g.players[side].hero.army), g.coop ? power(g.players[1].hero.army) : 0) * NPC_TURN_SPEC.raidMaxPowerShare;
+      const packs = g.monsters.filter((m) => !m.raid && m.rebelTownId == null && power(m.army) <= limit);
+      const options: { pack: Monster; mine: Mine; d: number }[] = [];
+      for (const mine of g.mines) {
+        if (mine.owner == null || mine.lordHold || (!g.coop && mine.owner !== side)) continue;
+        if (mineGuarded(g, mine) || g.monsters.some((m) => m.raid?.x === mine.x && m.raid.y === mine.y)) continue;
+        for (const pack of packs) {
+          const d = manhattan(pack, mine);
+          if (d <= NPC_TURN_SPEC.raidRange) options.push({ pack, mine, d });
+        }
+      }
+      // Nächstes Paar mit wirklich begehbarem Weg, höchstens sechs Versuche je Tag.
+      const walls = options.length ? npcBlockedCells(g) : null;
+      const pick = options.sort((a, b) => a.d - b.d).slice(0, 6).find(({ pack, mine }) => {
+        const way = npcPath(g, pack, mine, walls!);
+        return manhattan(way[way.length - 1] ?? pack, mine) <= 1;
+      });
+      if (!pick) continue;
+      const { pack, mine } = pick;
+      pack.raid = { x: mine.x, y: mine.y, home: { x: pack.x, y: pack.y } };
+      if (sharedLog(g, mine.owner!)) {
+        pushLog(g, `Späher warnen: ${pack.name} auf Streifzug, Ziel ist ${labelRes(mine.resource)} von ${g.players[mine.owner!].name} bei (${mine.x},${mine.y}). Ein Wachturm schützt Minen im Umkreis von ${FORTRESS_BATTLEFIELD_RADIUS} Feldern.`);
+      }
+    }
+  }
+
+  if (raiders.length === 0) return;
+  const blocked = npcBlockedCells(g);
+  for (const mine of g.mines) blocked.add(mine.y * g.w + mine.x);
+  for (const m of raiders) {
+    const raid = m.raid!;
+    const mine = mineAt(g, raid.x, raid.y);
+    const owner = mine?.owner ?? null;
+    if (!mine || owner == null || mine.lordHold || mineGuarded(g, mine)) raid.back = true;
+    // Ein überlegener Held in der Nähe hat Vorrang: Dann flieht das Rudel (evaluateRoamerBehavior).
+    if (g.players.some((p) => manhattan(p.hero, m) <= 5 && power(p.hero.army) >= power(m.army) * 1.4)) continue;
+    if (g.dayMoves?.some((d) => d.effect?.type === "flee" && d.effect.x === m.x && d.effect.y === m.y)) continue;
+    const goal = raid.back ? raid.home : raid;
+    const from = { x: m.x, y: m.y };
+    blocked.delete(m.y * g.w + m.x);
+    const way = npcPath(g, m, goal, blocked);
+    // Der Weg endet neben dem Ziel. Ins eigene Lager geht es ganz hinein, sonst rückte es mit jedem Streifzug näher.
+    if (raid.back && !blocked.has(goal.y * g.w + goal.x) && manhattan(way[way.length - 1] ?? m, goal) === 1) way.push({ x: goal.x, y: goal.y });
+    const steps = way.slice(0, NPC_TURN_SPEC.raidSteps);
+    const end = steps[steps.length - 1] ?? from;
+    m.x = end.x;
+    m.y = end.y;
+    blocked.add(m.y * g.w + m.x);
+    const move: NpcMove = { kind: "roamer", name: m.name, path: [from, ...steps] };
+    if (!raid.back && mine && owner != null && manhattan(m, mine) <= 1 && !mineHeldByHero(g, mine)) {
+      mine.owner = null;
+      raid.back = true;
+      syncSupplyRoutes(g);
+      const textDe = `Überfall: ${m.name} vertreibt die Arbeiter von ${g.players[owner].name}, ${labelRes(mine.resource)} bei (${mine.x},${mine.y}) ist verloren.`;
+      if (sharedLog(g, owner)) pushLog(g, textDe);
+      recordMove(g, { ...move, effect: { type: "captureMine", x: mine.x, y: mine.y, textDe }, side: owner });
+      continue;
+    }
+    if (steps.length) recordMove(g, move);
+    else if (!raid.back && mine && manhattan(m, mine) > 1) raid.back = true; // Weg versperrt: Rückzug
+    if (raid.back && (steps.length === 0 || manhattan(m, raid.home) === 0)) delete m.raid;
+  }
+}
+
+/** Ein Held mit Truppen, der auf der eigenen Mine steht, hält sie gegen Streifzüge. */
+function mineHeldByHero(g: Game, mine: Mine): boolean {
+  return g.players.some((p, i) => (g.coop || i === mine.owner) && p.hero.x === mine.x && p.hero.y === mine.y && p.hero.army.some((s) => s.count > 0));
+}
+
+/** Meldungen für die Karte dieser Seite: laufende Streifzüge gegen eigene Minen und Verluste der letzten Nacht. */
+export function npcAlertsFor(g: Game, side: 0 | 1): Array<{ x: number; y: number; textDe: string }> {
+  const out: Array<{ x: number; y: number; textDe: string }> = [];
+  for (const m of g.dayMoves ?? []) {
+    if (m.kind === "roamer" && m.effect?.type === "captureMine" && (g.coop || m.side === side)) out.push({ x: m.effect.x, y: m.effect.y, textDe: m.effect.textDe });
+  }
+  for (const m of g.monsters) {
+    if (!m.raid || m.raid.back) continue;
+    const mine = mineAt(g, m.raid.x, m.raid.y);
+    if (!mine || mine.owner == null || mine.lordHold || (!g.coop && mine.owner !== side) || mineGuarded(g, mine)) continue;
+    const nights = Math.max(1, Math.ceil((manhattan(m, mine) - 1) / NPC_TURN_SPEC.raidSteps));
+    const when = nights === 1 ? "schon in der nächsten Nacht" : `frühestens in ${nights} Nächten`;
+    out.push({ x: mine.x, y: mine.y, textDe: `${m.name} auf Streifzug gegen ${labelRes(mine.resource)} bei (${mine.x},${mine.y}), Überfall ${when}. Ein Held auf der Mine hält sie.` });
+  }
+  return out;
+}
+
+function nearestTownOwner(g: Game, pos: { x: number; y: number }): 0 | 1 | null {
+  let best: Town | null = null;
+  for (const t of g.towns) if (t.owner != null && (!best || manhattan(t, pos) < manhattan(best, pos))) best = t;
+  return best?.owner ?? null;
+}
+
+/** Nebelwehrs Nachschub: Drei Minen halten den bisherigen Wochenzuwachs, jede weitere oder fehlende ändert ihn um ein Zehntel. */
+function defenderMineFactor(g: Game): number {
+  return 0.7 + 0.1 * Math.min(5, g.mines.filter((m) => m.owner === 1 && !m.lordHold).length);
+}
+
+/** Solo: Die Gegnerfestung schickt regelmäßig einen Trupp zur nächsten freien Mine auf ihrer Seite der Karte. */
+function stepOutriders(g: Game): void {
+  if (!g.solo || g.coop || g.day % NPC_TURN_SPEC.outriderEveryDays !== 0) return;
+  const town = g.towns.find((t) => t.owner === 1 && !t.lordHold);
+  if (!town) return;
+  let mine: Mine | null = null;
+  for (const m of g.mines) {
+    if (m.owner != null || m.lordHold || manhattan(m, town) > NPC_TURN_SPEC.outriderRange) continue;
+    if (g.towns.some((t) => t.owner === 0 && manhattan(t, m) <= manhattan(town, m))) continue;
+    if (manhattan(g.players[0].hero, m) <= 1 || g.monsters.some((c) => manhattan(c, m) <= 1)) continue;
+    if (!mine || manhattan(m, town) < manhattan(mine, town)) mine = m;
+  }
+  if (!mine) return;
+  const steps = npcPath(g, town, mine, npcBlockedCells(g));
+  const end = steps[steps.length - 1] ?? town;
+  if (manhattan(end, mine) > 1) return;
+  mine.owner = 1;
+  syncSupplyRoutes(g);
+  recordMove(g, {
+    kind: "outrider",
+    name: `Trupp aus ${town.name}`,
+    path: [{ x: town.x, y: town.y }, ...steps, { x: mine.x, y: mine.y }],
+    effect: { type: "captureMine", x: mine.x, y: mine.y, textDe: `Ein Trupp aus ${town.name} besetzt ${labelRes(mine.resource)}.` },
+    side: 1,
+  });
 }
 
 function actLord(g: Game, clash: [boolean]): number {
@@ -10321,6 +10685,11 @@ function actLord(g: Game, clash: [boolean]): number {
   }
 
   let moved = false;
+  let trail: Array<{ x: number; y: number }> = [{ x: lord.x, y: lord.y }];
+  const act = (type: NpcEffectType, x: number, y: number, textDe: string, side?: 0 | 1 | null) => {
+    recordMove(g, { kind: "lord", id: "lord", name: lord.name, path: trail, effect: { type, x, y, textDe }, ...(side != null ? { side } : {}) });
+    trail = [{ x: lord.x, y: lord.y }];
+  };
   for (const preyIdx of [0, 1] as const) {
     if (lord.stance === "red" && preyIdx === 0) continue;
     if (lord.stance === "blue" && preyIdx === 1) continue;
@@ -10337,8 +10706,10 @@ function actLord(g: Game, clash: [boolean]): number {
     if (!onFallenHome && !reprieved && !earlyContactBlocked && !truceActive && (distFoe === 1 || guardedSiege) && aiState.intent !== "retreat" && power(lord.army) >= power(foe.army) * 1.05) {
       if (realClash) {
         clash[0] = true;
+        act("attack", foe.x, foe.y, `${lord.name} greift ${foe.name} an!`, preyIdx);
         return 1;
       }
+      act("attack", foe.x, foe.y, `${lord.name} greift ${foe.name} an!`, preyIdx);
       const ap = Math.max(1, power(lord.army));
       const dp = Math.max(1, power(foe.army));
       if (ap >= dp) {
@@ -10435,8 +10806,10 @@ function actLord(g: Game, clash: [boolean]): number {
         lord.mp -= price;
         lord.x = step.x;
         lord.y = step.y;
+        trail.push({ x: step.x, y: step.y });
         g.monsters.splice(mi, 1);
         pushLog(g, `${lord.name} räumt ${m.name} weg.`);
+        act("clearCamp", step.x, step.y, `${lord.name} räumt ein Lager weg: ${m.name}.`);
         moved = true;
         continue;
       }
@@ -10463,6 +10836,7 @@ function actLord(g: Game, clash: [boolean]): number {
         lord.mp -= price;
         lord.x = step.x;
         lord.y = step.y;
+        trail.push({ x: step.x, y: step.y });
         moved = true;
         stepTown.garrison = [];
         stepTown.lordHold = true;
@@ -10472,6 +10846,7 @@ function actLord(g: Game, clash: [boolean]): number {
         syncCoopCapitalCountdown(g, false);
         recordFactionMemory(g, "calder", "convoy_raided");
         pushLog(g, `${lord.name} besetzt ${stepTown.name}!`);
+        act("captureTown", step.x, step.y, `${lord.name} besetzt ${stepTown.name}!`, stepTown.owner);
         pushWorldTicker(g, {
           day: g.day,
           category: "calder",
@@ -10484,6 +10859,7 @@ function actLord(g: Game, clash: [boolean]): number {
       lord.mp -= price;
       lord.x = step.x;
       lord.y = step.y;
+      trail.push({ x: step.x, y: step.y });
       moved = true;
       if (g.supplyRoutes?.length) {
         for (let si = 0; si < g.supplyRoutes.length; si++) {
@@ -10495,6 +10871,7 @@ function actLord(g: Game, clash: [boolean]): number {
           const cPos = getSupplyConvoyPos(sr);
           if (cPos && cPos.x === step.x && cPos.y === step.y) {
             applySupplyPlunder(g, sr, cPos, "lord");
+            act("raidRoute", cPos.x, cPos.y, `${lord.name} plündert einen Konvoi von ${g.players[sr.owner].name}.`, sr.owner);
             recordFactionMemory(g, "calder", "convoy_raided");
             pushCalderReaction(g, "convoy_raid", cPos);
           }
@@ -10503,7 +10880,9 @@ function actLord(g: Game, clash: [boolean]): number {
       const mine = mineAt(g, step.x, step.y);
       if (mine) {
         if (lord.stance === "foe") {
-          const wasPlayerOwned = mine.owner != null;
+          const robbed = mine.owner;
+          const wasPlayerOwned = robbed != null;
+          if (!mine.lordHold) act("captureMine", step.x, step.y, `${lord.name} besetzt ${labelRes(mine.resource)}.`, robbed);
           mine.owner = null;
           mine.lordHold = true;
           syncSupplyRoutes(g);
@@ -10515,6 +10894,7 @@ function actLord(g: Game, clash: [boolean]): number {
           }
         } else {
           const friend = lord.stance === "red" ? 0 : 1;
+          if (mine.owner !== friend) act("captureMine", step.x, step.y, `${lord.name} sichert ${labelRes(mine.resource)} für ${g.players[friend].name}.`, friend);
           mine.owner = friend;
           mine.lordHold = false;
           syncSupplyRoutes(g);
@@ -10565,6 +10945,7 @@ function actLord(g: Game, clash: [boolean]): number {
             syncCoopCapitalCountdown(g, false);
             recordFactionMemory(g, "calder", "convoy_raided");
             pushLog(g, `${lord.name} besetzt ${siegeTown.name}!`);
+            act("captureTown", siegeTown.x, siegeTown.y, `${lord.name} besetzt ${siegeTown.name}!`, siegeTown.owner);
             pushWorldTicker(g, {
               day: g.day,
               category: "calder",
@@ -10578,6 +10959,7 @@ function actLord(g: Game, clash: [boolean]): number {
       }
     }
   }
+  if (trail.length > 1) recordMove(g, { kind: "lord", id: "lord", name: lord.name, path: trail });
   if (lord.alive && !moved) pushLog(g, `${lord.name} hält Position (${AI_INTENT_LABELS_DE[aiState.intent].name}).`);
   return 1;
 }
@@ -10709,26 +11091,8 @@ export function endTurn(state: Game): Game {
   if (g.day % 7 === 1) {
     for (const t of g.towns) t.soldGear = [];
   }
-  if (g.merchants?.length) {
-    const dirs: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    for (let mi = 0; mi < g.merchants.length; mi++) {
-      const m = g.merchants[mi];
-      const start = (g.seed + g.day * 7 + mi * 13) % 4;
-      for (let k = 0; k < 4; k++) {
-        const [dx, dy] = dirs[(start + k) % 4];
-        const nx = m.x + dx;
-        const ny = m.y + dy;
-        if (nx < 2 || ny < 2 || nx >= g.w - 2 || ny >= g.h - 2) continue;
-        const t = g.terrain[idx(nx, ny, g.w)];
-        if (t === "water" || t === "mountain") continue;
-        if (g.towns.some((tw) => tw.x === nx && tw.y === ny)) continue;
-        if (g.monsters.some((mo) => mo.x === nx && mo.y === ny)) continue;
-        m.x = nx;
-        m.y = ny;
-        break;
-      }
-    }
-  }
+  g.dayMoves = [];
+  stepMerchants(g);
   const weekEv = currentWeekEvent(g);
   for (const side of [0, 1] as const) {
     const inc = incomeOf(g, side);
@@ -10842,6 +11206,8 @@ export function endTurn(state: Game): Game {
   const engage = clash[0] && !g.activeCrisisEvent && !g.activeMapEvent;
   syncCoopCapitalCountdown(g, true);
   const roamersMoved = evaluateRoamerBehavior(g);
+  stepRaids(g);
+  stepOutriders(g);
   tickWorldBoss(g);
   tickSevenSeals(g);
   tickCampaignChapter(g);
@@ -11040,7 +11406,7 @@ function buildEndTurnPlayerPreview(
  * Spieler 1 gibt zu zweit nur weiter: Sein Abzug faellt erst nach dem Zug von Spieler 2 an, der ihn noch verschieben kann, daher "rund".
  */
 export function courtLevyWarning(state: Game): string | null {
-  if (state.mode !== "map" || state.day + 1 < COURT_LEVY_SPEC.fromDay || state.players[state.turn].resources.gold + incomeOf(state, state.turn).gold * 1.5 <= COURT_LEVY_SPEC.freeGold) return null;
+  if (state.mode !== "map" || state.day + 1 < COURT_LEVY_SPEC.fromDay || state.players[state.turn].resources.gold + Math.max(0, incomeOf(state, state.turn).gold * 1.5) <= COURT_LEVY_SPEC.freeGold) return null;
   if (state.turn === 1 || (state.solo && !state.coop)) return endTurnPreview(state)?.warningsDe.find((w) => w.startsWith("Hofhaltung")) ?? null;
   const night = endTurn({ ...state, turn: 1 });
   const prefix = `Tag ${night.day}: Hofhaltung von ${state.players[0].name}: `;
@@ -14073,6 +14439,9 @@ export interface WanderingMerchant {
   stock: ArtId[];
   discountPct: number;
   tradesLeft?: number;
+  /** Reiseziel und letzter Reisetag; ist er verstrichen, sucht der Händler eine andere Festung. */
+  toTownId?: number;
+  tourUntil?: number;
 }
 
 export function townMerchantOffer(g: Game, townId: number): Array<{ artId: ArtId; price: number }> {
@@ -18069,7 +18438,7 @@ export function evaluateRoamerBehavior(g: Game): number {
     const hPow = Math.max(1, power(nearestHero.army));
     const shouldFlee = nearestDist <= 5 && hPow >= mPow * 1.4;
     const shouldAdvance = nearestDist <= 6 && mPow >= hPow * 1.15;
-    if (!shouldFlee && !shouldAdvance) continue;
+    if (!shouldFlee && (!shouldAdvance || m.raid)) continue; // Wer auf Streifzug ist, behält sein Ziel.
 
     let bestPos: { x: number; y: number; score: number } | null = null;
     for (const [dx, dy] of dirs) {
@@ -18090,6 +18459,12 @@ export function evaluateRoamerBehavior(g: Game): number {
     }
     if (bestPos) {
       occupied.delete(m.y * g.w + m.x);
+      recordMove(g, {
+        kind: "roamer",
+        name: m.name,
+        path: [{ x: m.x, y: m.y }, { x: bestPos.x, y: bestPos.y }],
+        ...(shouldFlee ? { effect: { type: "flee" as const, x: bestPos.x, y: bestPos.y, textDe: `Vor ${nearestHero.name} auf der Flucht: ${m.name}.` } } : {}),
+      });
       m.x = bestPos.x;
       m.y = bestPos.y;
       occupied.add(bestPos.y * g.w + bestPos.x);
@@ -18149,6 +18524,7 @@ function tickWorldBoss(g: Game): void {
       if (nt && nt !== "water" && nt !== "mountain") passableNeighbors += 1;
     }
     if (passableNeighbors < 2) continue;
+    recordMove(g, { kind: "worldBoss", id: boss.id, name: boss.name, path: [{ x: boss.x, y: boss.y }, { x: cand.x, y: cand.y }] });
     boss.x = cand.x;
     boss.y = cand.y;
     break;
