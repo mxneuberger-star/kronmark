@@ -61,7 +61,7 @@ import {
   type Game,
   type Stack,
 } from "../src/game/engine.ts";
-import { ARTS, BUILDINGS, MARKET, UNITS, type BuildingId, type ResKey, type SkillId } from "../src/game/content.ts";
+import { ARTS, BUILDINGS, MARKET, UNITS, type BuildingId, type ExpeditionOathId, type ResKey, type SkillId } from "../src/game/content.ts";
 
 /** Vorgabe sind die fuenf festen Seeds; --seeds=1,2,5 fuer Gegenproben. */
 const argSeeds = process.argv.find((a) => a.startsWith("--seeds="));
@@ -78,6 +78,8 @@ const argSize = process.argv.find((a) => a.startsWith("--size="));
 const SIZE = argSize ? Number(argSize.slice(7)) : MAP_W;
 /** --difficulty=relaxed|kronmark|iron, Standard kronmark. */
 const DIFF = (process.argv.find((a) => a.startsWith("--difficulty="))?.slice(13) ?? "kronmark") as "relaxed" | "kronmark" | "iron";
+/** Schwüre: --oaths=burning_march,iron_tithe,archon_silence */
+const OATHS = (process.argv.find((a) => a.startsWith("--oaths="))?.slice(8).split(",") ?? []) as ExpeditionOathId[];
 const LOG = process.argv.includes("--log");
 const TRACE = process.argv.includes("--trace");
 
@@ -528,7 +530,7 @@ function play(seed: number, strat: Strategy): Run {
     seed, strat, res: new Map(), army: new Map(), income: null, goldMines: 0, woodDays: [], woodOnlyDays: [], built: new Map(),
     lairs: [], calder: [], sighted: null, townFalls: [], probes: new Map(), endDay: 0, winner: null, notes: [], trace: [],
   };
-  let g = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo" }));
+  let g = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo", oaths: OATHS }));
   let held = false;
   const watch = () => {
     const now = !!g.towns[0].lordHold;
@@ -646,7 +648,7 @@ if (TRACE) {
 console.log("\n## Leerlauf (Held bleibt in Dornwacht, kein Bau, keine Rekruten; nur Zugende, Ereignisse wie oben)");
 head(["Seed", "Calder am Tor (Abstand <= 1)", "erster Kampf / Fall der Festung"]);
 for (const seed of SEEDS) {
-  let g = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo" }));
+  let g = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo", oaths: OATHS }));
   const dummy: Run = {
     seed, strat: STRATEGIES[0], res: new Map(), army: new Map(), income: null, goldMines: 0, woodDays: [], woodOnlyDays: [], built: new Map(),
     lairs: [], calder: [], sighted: null, townFalls: [], probes: new Map(), endDay: 0, winner: null, notes: [], trace: [],
@@ -673,7 +675,7 @@ const boltKills: number[] = [];
 const startStats = ARMIES.map(() => [[], []] as [BattleResult[], BattleResult[]]);
 head(["Seed", "Lager", ...ARMIES.flatMap(([n]) => [`${n}, ohne Blitz`, "mit Blitz"])]);
 for (const seed of SEEDS) {
-  const base = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo" }));
+  const base = startGame(newGame(seed, "foe", SIZE, DIFF, { gameMode: "solo", oaths: OATHS }));
   const home = base.towns[0];
   const camps = base.monsters.map((m, i) => ({ m, i })).sort((a, b) => manhattan(a.m, home) - manhattan(b.m, home) || a.i - b.i).slice(0, 5);
   for (const { m, i } of camps) {
