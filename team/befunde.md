@@ -65,6 +65,7 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-58 | 2026-12-30 | Max | S2 | Eindruck | Menüs wirken schäbig, hohl und „glatt darüber gelegt“. Wunsch: organischer, mehr Rückmeldung beim Klicken. | Menüs, Stadt und Karte durchklicken | herald | neu |
 | P-59 | 2026-12-30 | Max | S3 | Eindruck | Die Computerstimme, die Texte vorliest, kann weg. Lieber wenige gut betonte Sprüche für Figuren, gerade nicht viel Aufwand. | Szenen mit Ton | bard | neu |
 | P-60 | 2026-12-30 | tester-aufbau | S2 | Eindruck | In der Stadt kostet ein Holz 250 Gold, im Regionalmarkt 65; zwei Märkte mit so verschiedenen Preisen verwirren. Graue Knöpfe im Stadtmarkt nennen nicht überall den Grund. | Stadt mit Marktplatz, beide Märkte vergleichen | mechanicus | neu |
+| P-61 | 2026-12-30 | auditor | S3 | Eindruck | Am Handy quer überdecken sich bei zwölf Trupps drei Paare von Namensschildern leicht. | 740×360, sechs gegen sechs Trupps | herald | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).
