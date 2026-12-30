@@ -13432,7 +13432,7 @@ function makeCombatFixture(
     uiSrc.includes('data-testid="opt-show-grid"') &&
     uiSrc.includes("Raster anzeigen") &&
     uiSrc.includes("const [showGrid, setShowGridState] = useState(false)") &&
-    uiSrc.includes("sidebarWidth, showGrid, edgeScroll, largeText");
+    uiSrc.includes("yieldLens, showGrid, edgeScroll, largeText");
   check(
     "M3C.1 Raster standardmaessig aus (Overworld + Kampf), Option 'Raster anzeigen' vorhanden & in kronmark-ui gespeichert",
     defaultOff && togglesOn && draw.getShowGrid() === false && overworldGated && battleGated && optionWired,
@@ -15138,7 +15138,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
 {
   const kmL1 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
   const mainBtnL1 = /disabled=\{state\.mode === "title"\}\s*title=\{state\.mode === "title"[^}]*\}\s*onClick=\{\(\) => \{\s*\/\/ LOK-1:[^\n]*\n\s*if \(state\.mode === "title"\) return;\s*const saved = saveGame\(state\);/.test(kmL1);
-  const slotBtnL1 = /disabled=\{state\.mode === "title"\}\s*onClick=\{\(\) => \{\s*\/\/ LOK-1:[^\n]*\n\s*if \(state\.mode === "title"\) return;\s*if \(meta && !window\.confirm\(/.test(kmL1);
+  const slotBtnL1 = /disabled=\{state\.mode === "title"\}\s*onClick=\{async \(\) => \{\s*\/\/ LOK-1:[^\n]*\n\s*if \(state\.mode === "title"\) return;\s*if \(meta && !\(await ask\(/.test(kmL1);
   const slotSaveCallsL1 = (kmL1.match(/saveToSlot\(state, slot\)/g) ?? []).length;
   check(
     "VER-LOK-1 Speichern auf dem Titelbildschirm: Menue-Speichern und Speicherplatz-Speichern sind bei mode title gesperrt und brechen vor saveGame/saveToSlot ab; belegter Speicherplatz nur nach Rueckfrage",
@@ -15173,7 +15173,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
 
 {
   const kmL3 = readFileSync(join(process.cwd(), "src/components/Kronmark.tsx"), "utf8");
-  const confirmL3 = (kmL3.match(/if \(!confirmRestart\(\)\) return;/g) ?? []).length === 3; // Neu beginnen, Karten-Code, Feldzug starten
+  const confirmL3 = (kmL3.match(/if \(!\(await confirmRestart\(\)\)\) return;/g) ?? []).length === 3; // Neu beginnen, Karten-Code, Feldzug starten
   const passL3 = (kmL3.match(/\.\.\.\(state\.mode === "title" \? \{\} : restartCfg\(\)\)/g) ?? []).length === 2;
   const p2L3 = /action\.heroCfg, Boolean\(action\.heroCfg\?\.coop\), action\.heroCfgP2\)/.test(kmL3);
   const sizeL3 = /size: state\.mode === "title" \? mapSize : state\.w/.test(kmL3);
@@ -15185,7 +15185,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
   const keepL3 = Boolean(stL3.solo) && Boolean(reL3.solo) && reL3.players[0].hero.name === "Vaelen Ascheklinge" && reL3.difficulty === "iron" && !oldL3.solo;
   // Spaeter vergebene Attributpunkte (Summe > 10) und Merkmale von Spieler 2 gehen nicht in die neue Partie.
   const noLeakL3 = /const attrs = sameHero \? d\.attrs : h\.attrs;/.test(kmL3) && /traits: i === 0 \? h\.traits : undefined/.test(kmL3) && !/<= 10 \? h\.attrs : undefined/.test(kmL3);
-  const titleAskL3 = /state\.mode === "title"\s*\? !canLoad \|\| window\.confirm\("Vorhandenen Spielstand/.test(kmL3);
+  const titleAskL3 = /state\.mode === "title"\s*\? !canLoad \|\| ask\("Vorhandenen Spielstand/.test(kmL3);
   // Neustart eines Helden mit spaeter vergebenen Punkten: Engine begrenzt auf das Startbudget (Summe 10), nie 0 Punkte.
   const lvlL3: any = startGame(newGame(5, "foe", 60, "iron", { name: "Vaelen Ascheklinge", faction: "crown", origin: "warlord", gameMode: "solo", solo: true, attrs: { might: 3, knowledge: 2, command: 5 } }));
   const grownL3 = { ...(lvlL3.players[0].hero.attrs ?? {}), might: 6, fortitude: 2 };

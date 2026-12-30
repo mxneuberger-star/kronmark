@@ -134,7 +134,7 @@ export interface Overworld3DProps {
   state: Game;
   zoneId?: ZoneId;
   quality: GfxQuality;
-  focusTarget?: { x: number; y: number; seq: number; follow?: boolean } | null;
+  focusTarget?: { x: number; y: number; seq: number; follow?: boolean; mark?: boolean } | null;
   edgeScroll?: boolean;
   onTileClick: (gx: number, gy: number) => void;
   onTileHover?: (tile: { x: number; y: number } | null) => void;
@@ -220,6 +220,14 @@ const Overworld3D = memo(function Overworld3D({
       }
       followHeroRef.current = false;
       centerOnTile(focusTarget.x, focusTarget.y, false);
+      if (focusTarget.mark) {
+        // Zielfeld wie beim Überfahren mit der Maus zeigen: Ring, Weg und Feldinfo, bis sich die Maus bewegt.
+        const { x, y } = focusTarget;
+        hoverTileRef.current = { x, y };
+        feedbackTileRef.current = { x, y };
+        pathRef.current = findPath(stateRef.current, x, y) ?? [];
+        hoverRef.current?.({ x, y });
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTarget]);
@@ -561,7 +569,7 @@ const Overworld3D = memo(function Overworld3D({
           ctx,
           stateRef.current,
           camRef.current,
-          pointerInsideRef.current ? feedbackTileRef.current : null,
+          feedbackTileRef.current,
           rippleRef.current,
           now,
         );
