@@ -265,6 +265,137 @@ for (const viewport of viewports) {
   check(`${tag} Klick auf den Gegnerkörper beginnt den Kampf`, (await read(p3c)).mode === "combat");
   await p3c.close();
 
+  // 3d. Anmarsch: Der Held läuft sichtbar zum Gegner, erst dann beginnt der Kampf. Ein weiterer Klick kürzt ab.
+  const g3d = baseGame();
+  const h3d = g3d.players[0].hero;
+  g3d.monsters = [{ x: h3d.x + 3, y: h3d.y, name: "Lager", army: [{ unitId: "bandit", count: 3 }] }];
+  const inFight = (p: Page) => p.evaluate(() => { const s = localStorage.getItem("kronmark-v2") ?? ""; return s.includes('"mode":"combat"') || !document.querySelector('[data-testid="hud-hero-sheet-btn"]'); });
+  const march = async (skip: boolean) => {
+    const p = await open(g3d);
+    const q = at(g3d, h3d.x + 3, h3d.y, 0.8);
+    const t0 = Date.now();
+    await p.mouse.click(q.x, q.y);
+    await p.waitForTimeout(150);
+    const early = await inFight(p);
+    if (skip) await p.mouse.click(q.x, q.y);
+    else if (SHOTS) await p.screenshot({ path: join(SHOTS, `anmarsch-${tag}.png`) });
+    let ms = -1;
+    for (let i = 0; i < 100 && ms < 0; i++) { if (await inFight(p)) ms = Date.now() - t0; else await p.waitForTimeout(40); }
+    const mode = (await read(p)).mode;
+    await p.close();
+    return { early, ms, mode };
+  };
+  const walked = await march(false);
+  check(`${tag} Anmarsch: Der Held läuft erst zum Gegner, dann beginnt der Kampf`, !walked.early && walked.ms > 300 && walked.mode === "combat", JSON.stringify(walked));
+  const cut = await march(true);
+  check(`${tag} Anmarsch: Ein weiterer Klick kürzt den Weg ab`, cut.ms > 0 && cut.mode === "combat", JSON.stringify(cut));
+
+  // Eine Taste während des Laufs öffnet keine Tafel und kein Menü: Sie beendet den Lauf, der Zug geht nie verloren.
+  for (const key of ["w", "Escape"]) {
+    const p = await open(g3d);
+    const q = at(g3d, h3d.x + 3, h3d.y, 0.8);
+    await p.mouse.click(q.x, q.y);
+    await p.getByTestId("hero-march").waitFor({ timeout: 2000 });
+    await p.keyboard.press(key);
+    await p.waitForTimeout(400);
+    const open2 = await p.locator('[role="dialog"]:visible').count();
+    const g = await read(p);
+    check(`${tag} Anmarsch: Taste ${key} beendet den Lauf, der Kampf beginnt, nichts anderes öffnet sich`, g.mode === "combat" && g.players[0].hero.x === h3d.x + 2 && open2 === 0, JSON.stringify({ mode: g.mode, x: g.players[0].hero.x - h3d.x, open2 }));
+    await p.close();
+  }
+
+  // 3g. Verschobener Kartengrund: Das weiterverwendete Bild mit nachgemalten Rändern gleicht einem ganz neu gemalten.
+  {
+    const p = await open(g3d);
+    // Umschalt+Pfeil schiebt nur die Karte. Der erste Weg lädt die Bilder der Gegend (das malt alles neu),
+    // der Rückweg danach verwendet nur noch das verschobene Bild mit nachgemalten Rändern.
+    await p.keyboard.down("Shift");
+    for (const [key, ms] of [["ArrowRight", 3500], ["ArrowDown", 2000], ["", 2500], ["ArrowLeft", 1800], ["ArrowUp", 900]] as const) {
+      if (key) await p.keyboard.down(key);
+      await p.waitForTimeout(ms);
+      if (key) await p.keyboard.up(key);
+    }
+    await p.keyboard.up("Shift");
+    await p.waitForTimeout(1500);
+    const clip = { x: 340, y: 60, width: viewport.width - 680, height: viewport.height - 260 };
+    // Je drei Bilder: Was sich dazwischen von selbst bewegt (Held, Zielring, Vögel), gehört nicht zum Kartengrund.
+    const shots = async () => {
+      const out: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        out.push((await p.screenshot({ clip })).toString("base64"));
+        await p.waitForTimeout(450);
+      }
+      return out;
+    };
+    const scrolled = await shots();
+    // Eine andere Fenstergröße lässt den ganzen Grund in einem Stück neu malen, die Kamera bleibt stehen.
+    await p.setViewportSize({ width: viewport.width, height: viewport.height + 40 });
+    await p.waitForTimeout(900);
+    await p.setViewportSize(viewport);
+    await p.waitForTimeout(1500);
+    const fresh = await shots();
+    const seam = await p.evaluate(async (all) => {
+      const px: Uint8ClampedArray[] = [];
+      let w = 0;
+      let h = 0;
+      for (const src of all) {
+        const img = new Image();
+        img.src = `data:image/png;base64,${src}`;
+        await img.decode();
+        const c = document.createElement("canvas");
+        w = c.width = Math.floor(img.width / 4);
+        h = c.height = Math.floor(img.height / 4);
+        const k = c.getContext("2d")!;
+        k.drawImage(img, 0, 0, w, h);
+        px.push(k.getImageData(0, 0, w, h).data);
+      }
+      const moving = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (![[0, 1], [1, 2], [3, 4], [4, 5]].some(([a, b]) => Math.abs(px[a][i] - px[b][i]) + Math.abs(px[a][i + 1] - px[b][i + 1]) > 12)) continue;
+        for (let v = Math.max(0, y - 2); v <= Math.min(h - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(w - 1, x + 2); u++) moving[v * w + u] = 1;
+      }
+      let still = 0;
+      let off = 0;
+      for (let n = 0; n < moving.length; n++) if (!moving[n]) { still++; if (Math.abs(px[2][n * 4] - px[3][n * 4]) + Math.abs(px[2][n * 4 + 1] - px[3][n * 4 + 1]) > 60) off++; }
+      return { abweichend: off / still, geprüft: still / moving.length };
+    }, [...scrolled, ...fresh]);
+    if (SHOTS) await p.screenshot({ path: join(SHOTS, `verschoben-${tag}.png`) });
+    check(`${tag} Verschobene Karte ohne Lücken und Nähte`, seam.abweichend < 0.01 && seam.geprüft > 0.6, JSON.stringify(seam));
+    await p.close();
+  }
+
+  // 3e. Wasser ist im Bild zu sehen: blaugrüne Bildpunkte auf Wasserfeldern, keine auf der Wiese.
+  const gw = baseGame();
+  const wet = (x: number, y: number) => x > 0 && y > 0 && x < gw.w && y < gw.h && terrainAt(gw, x, y) === "water";
+  const lake = gw.terrain.map((_, i) => ({ x: i % gw.w, y: Math.floor(i / gw.w) })).find((q) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => wet(q.x + dx, q.y + dy))) && q.x > 6 && q.y > 6)!;
+  const share = async (g: Game, x: number, y: number) => {
+    const p = await open(g);
+    const q = at(g, x, y);
+    const png = (await p.screenshot({ clip: { x: Math.round(q.x - 30), y: Math.round(q.y - 14), width: 60, height: 28 } })).toString("base64");
+    const part = await p.evaluate(async (src) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${src}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const k = c.getContext("2d")!;
+      k.drawImage(img, 0, 0);
+      const d = k.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 12) n++;
+      return n / (d.length / 4);
+    }, png);
+    await p.close();
+    return part;
+  };
+  const dry = await share(gw, gw.players[0].hero.x + 2, gw.players[0].hero.y - 1);
+  // Der Held steht neben dem See, damit er die Probe nicht verdeckt.
+  Object.assign(gw.players[0].hero, { x: lake.x - 3, y: lake.y });
+  const seen = await share(gw, lake.x, lake.y);
+  check(`${tag} Wasser ist auf der Karte zu sehen`, seen > 0.6 && dry < 0.1, JSON.stringify({ see: seen, wiese: dry }));
+
   // 4. Eigenes Feld des Helden.
   const p4 = await open(g1);
   const h4 = g1.players[0].hero;
