@@ -24,6 +24,7 @@ jobs:
           - { name: "Kampf und Menüs", args: "--nur=qa-battle-menus", browser: true }
           - { name: "Startmenü und Verzeichnis", args: "--nur=qa-menu", browser: true }
           - { name: "Einstieg und Geschichte", args: "--nur=qa-geschichte", browser: true }
+          - { name: "Handy und Touch", args: "--nur=qa-touch", browser: true }
     steps:
       - uses: actions/checkout@v7
         with:

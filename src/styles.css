@@ -1,4 +1,5 @@
 @import "tailwindcss" source("./components");
+@import "./touch.css";
 @source "./routes";
 @source "./lib/error-component.tsx";
 @source not "./components/TownPanorama.tsx";
@@ -49,35 +50,30 @@
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* Eine Bauart für alles Bedienbare: Eisen mit Messingkante, roter Lack für das Wichtigste, Stein für Fenster.
+   Die Flächen rechnet scripts/ui-metall.py. Der Rand liegt über dem Innenabstand, Größen ändern sich dadurch nicht. */
 .frame {
-  background: linear-gradient(180deg, rgba(24, 17, 21, 0.97) 0%, rgba(13, 9, 12, 0.98) 100%);
+  background: none;
   color: var(--color-parchment);
-  border: 1px solid #7d2528;
-  border-radius: 4px;
-  box-shadow:
-    0 22px 60px rgba(0, 0, 0, 0.82),
-    inset 0 1px 0 rgba(56, 189, 248, 0.16),
-    inset 0 0 0 1px rgba(212, 162, 76, 0.18);
+  border: 1px solid transparent;
+  border-image: url("/game/ui/stein.webp") 60 fill / 30px round;
   animation: kmModalIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .btn {
   min-height: 44px;
   padding: 0.45rem 0.85rem;
-  background: linear-gradient(180deg, #2a1c21 0%, #181014 100%);
   color: var(--color-parchment);
-  border: 1px solid rgba(154, 108, 52, 0.72);
-  border-radius: 3px;
+  border: 1px solid transparent;
+  border-image: url("/game/ui/eisen.webp") 28 fill / 11px stretch;
   font-family: var(--font-display);
   font-size: 0.95rem;
   letter-spacing: 0.02em;
-  box-shadow: inset 0 1px 0 rgba(255, 232, 188, 0.08);
-  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+  text-shadow: 0 1px 2px #000;
 }
 
 .btn:hover:not(:disabled) {
-  border-color: #c82b30;
-  box-shadow: 0 0 12px rgba(185, 28, 28, 0.35), inset 0 1px 0 rgba(255, 220, 180, 0.14);
+  border-image-source: url("/game/ui/eisen-hell.webp");
 }
 
 .btn:active:not(:disabled) {
@@ -93,23 +89,16 @@
 .km-why:disabled {
   opacity: 1;
   color: #e3c488;
-  background: #120c10;
-  border-color: rgba(154, 108, 52, 0.4);
-  box-shadow: none;
+  border-image-source: url("/game/ui/eisen-matt.webp");
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #9f181c 0%, #650e12 100%);
   color: #f6ead4;
-  border-color: #d4a24c;
-  box-shadow:
-    0 0 14px rgba(212, 162, 76, 0.24),
-    inset 0 1px 0 rgba(255, 243, 199, 0.25);
+  border-image-source: url("/game/ui/rot.webp");
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #b91c22 0%, #7a1116 100%);
-  border-color: #f0c470;
+  border-image-source: url("/game/ui/rot-hell.webp");
 }
 
 .xp {
@@ -128,6 +117,7 @@
 .btn-tiny {
   min-height: 0;
   padding: 0.05rem 0.32rem;
+  border-image-width: 8px;
   font-size: 0.75rem;
   line-height: 1.3;
 }
@@ -226,30 +216,24 @@
 
 /* HoMM III/IV Ornate Stone, Iron & Gold Framing (0 backdrop-filter, Radeon 610M safe) */
 .km-stone-panel {
-  background: linear-gradient(180deg, #1b1519 0%, #110d10 55%, #0a0709 100%);
-  border: 2px solid #7a582c;
-  border-radius: 2px;
-  box-shadow:
-    inset 0 1px 0 rgba(236, 226, 204, 0.22),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.78),
-    inset 0 0 0 2px #261b1f,
-    0 14px 36px rgba(0, 0, 0, 0.88);
+  border: 2px solid transparent;
+  border-image: url("/game/ui/stein.webp") 60 fill / 24px round;
 }
 .km-plaque {
-  background: linear-gradient(180deg, #2a2024 0%, #191216 100%);
-  border: 1px solid #6f4e28;
-  border-top-color: #b88a44;
-  border-radius: 2px;
-  box-shadow: inset 0 1px 0 rgba(236, 226, 204, 0.16), 0 2px 6px rgba(0, 0, 0, 0.7);
-  transition: border-color 120ms ease, filter 120ms ease;
+  border: 1px solid transparent;
+  border-image: url("/game/ui/eisen.webp") 28 fill / 9px stretch;
+  text-shadow: 0 1px 2px #000;
 }
-.km-plaque:hover:not(:disabled, [aria-disabled="true"]) { border-color: #d4a24c; filter: brightness(1.12); }
+.km-plaque:hover:not(:disabled, [aria-disabled="true"]) {
+  border-image-source: url("/game/ui/eisen-hell.webp");
+}
 .km-plaque:active:not(:disabled) { transform: translateY(1px); }
 .km-plaque:disabled, .km-plaque[aria-disabled="true"] { opacity: 0.42; cursor: not-allowed; }
 .km-plaque-primary {
-  background: linear-gradient(180deg, #8b1c22 0%, #581015 100%);
-  border-color: #d4a24c;
-  border-top-color: #f3ce7a;
+  border-image-source: url("/game/ui/rot.webp");
+}
+.km-plaque-primary:hover:not(:disabled, [aria-disabled="true"]) {
+  border-image-source: url("/game/ui/rot-hell.webp");
 }
 .km-mana-track {
   height: 11px;
@@ -274,14 +258,12 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  background: linear-gradient(180deg, #1d2d4e 0%, #10192e 100%);
-  border: 1.5px solid #d4a24c;
-  box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.3), 0 3px 10px rgba(0, 0, 0, 0.78);
+  border-image-source: url("/game/ui/blau.webp");
 }
-.km-spell-slot-armed {
-  border-color: #f3ce7a !important;
-  box-shadow: 0 0 0 1px #f3ce7a, 0 0 12px rgba(243, 206, 122, 0.55), inset 0 1px 0 rgba(255, 245, 210, 0.35);
-  background: linear-gradient(180deg, #432b19 0%, #26160d 100%);
+.km-spell-slot:hover:not(:disabled) { border-image-source: url("/game/ui/blau-hell.webp"); }
+.km-spell-slot-armed, .km-spell-slot-armed:hover:not(:disabled) {
+  border-image-source: url("/game/ui/eisen-hell.webp");
+  filter: drop-shadow(0 0 6px rgba(243, 206, 122, 0.8));
 }
 
 .km-init-strip {
@@ -321,12 +303,17 @@
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
   animation: kmDmgPop 1700ms ease-out both;
 }
+@keyframes kmMoraleHold { from, to { opacity: 1; } }
 @keyframes kmDmgPop {
   0% { opacity: 0; transform: translateY(8px) scale(0.7); }
   12% { opacity: 1; transform: translateY(0) scale(1.12); }
   22% { transform: translateY(-2px) scale(1); }
   75% { opacity: 1; transform: translateY(-10px) scale(1); }
   100% { opacity: 0; transform: translateY(-22px) scale(0.96); }
+}
+.km-morale-note {
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
+  animation: kmDmgPop 2300ms 260ms ease-out both;
 }
 .km-active-marker {
   animation: kmActivePulse 1400ms ease-in-out infinite;
@@ -337,6 +324,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .km-hit-flash, .km-impact-ring, .km-dmg-pop, .km-active-marker { animation: none; }
+  .km-morale-note { animation: kmMoraleHold 2300ms linear both; }
 }
 
 /* Krisen-Entscheidung (M2-Krisen-Events): Grimdark-Glut, Siegel, Tasten 1–3, Delta-Chips. 0 backdrop-filter (Radeon 610M safe) */
@@ -513,13 +501,8 @@
 }
 
 .km-medieval-panel {
-  background: linear-gradient(180deg, #282018 0%, #1a140f 65%, #120e0a 100%);
-  border: 1.5px solid #a88340;
-  box-shadow:
-    inset 0 1px 0 rgba(246, 220, 152, 0.34),
-    inset 0 0 0 2px rgba(18, 13, 9, 0.82),
-    inset 0 0 0 3px rgba(145, 110, 52, 0.28),
-    0 10px 28px rgba(0, 0, 0, 0.78);
+  border: 1.5px solid transparent;
+  border-image: url("/game/ui/stein.webp") 60 fill / 20px round;
 }
 
 .km-medieval-inset {
@@ -537,25 +520,27 @@
 }
 
 .km-medieval-btn {
-  background: linear-gradient(180deg, #32271d 0%, #1f1812 100%);
-  border: 1px solid rgba(176, 138, 68, 0.5);
-  box-shadow: inset 0 1px 0 rgba(245, 217, 146, 0.22);
+  border: 1px solid transparent;
+  border-image: url("/game/ui/eisen.webp") 28 fill / 8px stretch;
+  text-shadow: 0 1px 2px #000;
 }
-.km-medieval-btn:hover {
-  background: linear-gradient(180deg, #433425 0%, #2a2017 100%);
-  border-color: #d6ae5e;
+.km-medieval-btn:hover:not(:disabled), .km-pressed {
+  border-image-source: url("/game/ui/eisen-hell.webp");
 }
 
+.km-red { border-image-source: url("/game/ui/rot.webp"); }
+.km-red:hover:not(:disabled) { border-image-source: url("/game/ui/rot-hell.webp"); }
+.km-medieval-btn:active:not(:disabled), .km-endturn-btn:active { transform: translateY(1px); filter: brightness(0.8); }
+/* Gesperrt: stumpfe Platte statt durchsichtiger, damit die Schrift lesbar bleibt. */
+.km-medieval-btn:disabled { border-image-source: url("/game/ui/eisen-matt.webp"); opacity: 1; color: #b3a68f; cursor: not-allowed; }
+
 .km-endturn-btn {
-  background: linear-gradient(180deg, #9a2a24 0%, #731815 55%, #4f0e0d 100%);
-  border: 1.5px solid #d4a852;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 222, 164, 0.45),
-    inset 0 0 0 2px rgba(48, 8, 8, 0.6),
-    0 8px 24px rgba(0, 0, 0, 0.72);
+  border: 1.5px solid transparent;
+  border-image: url("/game/ui/rot.webp") 28 fill / 14px stretch;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.7));
 }
 .km-endturn-btn:hover {
-  filter: brightness(1.1);
+  border-image-source: url("/game/ui/rot-hell.webp");
 }
 
 /* M4B: leichte Animationen gebauter Festungsgebaeude (nur transform/opacity, 60-FPS-freundlich) */

@@ -204,7 +204,7 @@ import {
   sendCoopResources,
   AI_ABILITY_SPEC,
   aiChooseAbility,
-  aiChooseDefend, AI_WAIT_SPEC, aiChooseWait, AI_TARGET_SPEC, aiChooseTarget,
+  campFormation, CAMP_STACKS_MAX, aiChooseDefend, AI_WAIT_SPEC, aiChooseWait, AI_TARGET_SPEC, aiChooseTarget,
   AI_DEFEND_SPEC,
   explored,
   inSight,
@@ -5768,7 +5768,7 @@ function totalHp(u: Combatant) {
   const fty = fh0.y;
   gFlank.terrain[fty * gFlank.w + ftx] = "grass";
   gFlank.seen[0][fty * gFlank.w + ftx] = true;
-  gFlank.monsters = [{ x: ftx, y: fty, name: "Flank-Test-Bande", army: [{ unitId: "bandit", count: 12 }] }];
+  gFlank.monsters = [{ x: ftx, y: fty, name: "Flank-Test-Bande", army: [{ unitId: "bandit", count: 48 }] }];
   // Partner nah (<=3 Felder) mit lebenden Truppen
   fh1.x = Math.min(gFlank.w - 2, ftx + COOP_FLANKING_MAX_DIST);
   fh1.y = fty;
@@ -13480,7 +13480,11 @@ function makeCombatFixture(
     owSrc.includes('window.addEventListener("pointermove", onEdgeMove') &&
     owSrc.includes('document.documentElement.addEventListener("pointerleave", onEdgeLeave)');
   const noLabels = !drawSrc.includes("yieldBadge(") && !drawSrc.includes("nameplate(") && !drawSrc.includes("deferredLabels");
-  const continuousGround = drawSrc.includes("createPattern(g ? c : img, \"repeat\")") && !drawSrc.includes("grass2.png") && !drawSrc.includes("if (reach.has(key)) {\n          ctx.fillStyle");
+  // Boden: einmal pro Ausschnitt durchgehend gemalt, kein Fuellen je Feld; nicht nahtlose Texturen gespiegelt gekachelt.
+  const continuousGround =
+    (drawSrc.match(/drawGround\(ctx, game, cam, viewW, viewH, bgPad\);/g) ?? []).length === 1 &&
+    drawSrc.includes('mirrored(sheet("/game/water.png"))') &&
+    !/fillPattern|paintBase|paintTerrainWash/.test(drawSrc) && !drawSrc.includes("grass2.png") && !drawSrc.includes("if (reach.has(key)) {\n          ctx.fillStyle");
   check(
     "M4A.1 edgeScroll & largeText Optionen vorhanden, in kronmark-ui gespeichert & per Standard zurueckgesetzt; 0 backdrop-filter: blur in src/",
     blurHits.length === 0 && persisted && sections,
@@ -14180,6 +14184,30 @@ function decodeKmTexts(buf: Buffer): Buffer {
     blockGone76 && figureUsesPortrait76 && helms76 && reacts76 && medallion76 && hudPortrait76 && noNewAssets76,
     JSON.stringify({ blockGone76, figureUsesPortrait76, helms76, reacts76, medallion76, hudPortrait76, noNewAssets76 }),
   );
+}
+
+// Einschlag: die Arena meldet einen Schuss erst, wenn der Pfeil ankommt, genau einmal; Moral-Ansagen folgen der Engine.
+{
+  const { CombatArena25D } = await import("../src/game/combat25d.ts");
+  const { hasExtraTurn, moraleNews } = await import("../src/game/combatBeat.ts");
+  type Arena = InstanceType<typeof CombatArena25D>;
+  const landed: { seq: number; at: number }[] = [];
+  let clock = 0;
+  const arena = Object.create(CombatArena25D.prototype) as Arena & Record<string, unknown> & { update(dt: number): void };
+  Object.assign(arena, {
+    width: 1366, height: 768, reducedMotion: false, quality: "perf", unitAnims: new Map(), dyingUnits: [], dustPuffs: [], projectiles: [], bursts: [], goreFx: [], goreDecals: [], floaters: [],
+    shakeT: 0, shakeAmp: 0, hitstopT: 0, hitstopDelay: 0, hitstopPending: 0, heroCastT: 0, enemyHeroCastT: 0, impact: null, presentationWasBusy: false,
+    units: [{ key: "u-0", unitId: "bow", side: 0, col: 1, row: 2, alive: true }, { key: "u-1", unitId: "wolf", side: 1, col: 7, row: 2, alive: true }],
+    onImpact: (seq: number) => landed.push({ seq, at: clock }),
+  });
+  arena.triggerCombatAction({ seq: 7, actorKey: "u-0", targetKey: "u-1", kind: "ranged", ranged: true, actorUnitId: "bow", dmg: 30, killed: 2 });
+  const calmAtShot = arena.shakeT === 0 && (arena.floaters as unknown[]).length === 0;
+  for (; clock < 1.5; clock += 1 / 60) arena.update(1 / 60);
+  const once = landed.length === 1 && landed[0].seq === 7 && landed[0].at > 0.3 && landed[0].at < 0.5;
+  const u = (over: object) => ({ side: 0, unitId: "bow", count: 5, topHp: 8, acted: false, moraleDone: false, ...over }) as never;
+  const news = moraleNews([u({}), u({}), u({ moraleDone: true, acted: true })], [u({ moraleDone: true }), u({ moraleDone: true, acted: true }), u({ moraleDone: true, acted: true })]);
+  const moral = JSON.stringify(news) === '[{"idx":0,"high":true},{"idx":1,"high":false}]' && hasExtraTurn(u({ moraleDone: true })) && !hasExtraTurn(u({}));
+  check("Kampf: Treffer meldet sich erst beim Einschlag und nur einmal, Bild bebt nicht schon beim Schuss, Moral-Ansage stimmt", calmAtShot && once && moral, JSON.stringify({ calmAtShot, landed, news }));
 }
 
 // ── GB-77 Kampf-HUD & Treffer-Feedback: Zugfolge lesbar, LP-Badges, Schadenszahl/Treffer-Blitz sichtbar, deutsche Beschriftung ──
@@ -16462,6 +16490,47 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     words.join() === "leicht,fordernd,gefährlich,übermächtig" && archers[0] === 0 && archers[1] > 0 && archers[2] > archers[1], JSON.stringify({ words, archers }));
   const ui = readFileSync("src/components/Kronmark.tsx", "utf8");
   check("Chronik im Menü zeigt die neuesten Einträge", ui.includes("state.chronicle.slice(0, 15)") && !ui.includes("state.chronicle].reverse()"));
+}
+
+// P-02/P-10/P-11: Lager stehen in mehreren Haufen, Nahkaempfer warten nicht im Beschuss.
+{
+  const camp: Stack[] = [{ unitId: "wolf", count: 21 }, { unitId: "bandit", count: 4 }];
+  const sum = (a: Stack[], id: string) => a.filter((s) => s.unitId === id).reduce((n, s) => n + s.count, 0);
+  const fields = Array.from({ length: 30 }, (_, i) => [i * 3 + 1, i * 7 % 40] as const);
+  const mean = (["relaxed", "kronmark", "iron"] as const).map((difficulty) => {
+    const forms = fields.map(([x, y]) => campFormation({ difficulty }, camp, x, y));
+    const ok = forms.every((f, i) => sum(f, "wolf") === 21 && sum(f, "bandit") === 4 && f.length <= CAMP_STACKS_MAX && f.length >= camp.length &&
+      JSON.stringify(f) === JSON.stringify(campFormation({ difficulty }, camp, ...fields[i])));
+    return ok ? forms.reduce((n, f) => n + f.length, 0) / forms.length : -1;
+  });
+  const tiny = campFormation({ difficulty: "iron" }, [{ unitId: "ogre", count: 3 }], 5, 5);
+  const g = startGame(newGame(3, "foe", 84, "iron", { gameMode: "solo" }));
+  const h = g.players[0].hero;
+  g.monsters = [{ x: h.x + 1, y: h.y, name: "Wolfsrudel", army: camp }];
+  g.terrain[h.y * g.w + h.x + 1] = "grass";
+  h.mp = 20;
+  const fight = tryMove(g, h.x + 1, h.y);
+  const inField = fight.combat?.units.filter((u) => u.side === 1).length ?? 0;
+  check("Lager teilen sich zu Kampfbeginn in Haufen: gleiche Gesamtzahl, nach Grad gestaffelt, fest nach Ort, kleine Lager bleiben ganz",
+    mean[0] > 0 && mean[0] < mean[1] && mean[1] < mean[2] && tiny.length === 1 && inField === campFormation(g, camp, h.x + 1, h.y).length && inField > camp.length,
+    JSON.stringify({ mean, tiny, inField }));
+
+  // Gleiche Lage zweimal: allein gegen Nahkaempfer lohnt Warten, mit Schuetzen im Heer des Spielers nicht.
+  const waits = [false, true].map((archers) => {
+    const s = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "solo" }));
+    const p = s.players[0].hero;
+    s.monsters = [{ x: p.x + 1, y: p.y, name: "Banden", army: [{ unitId: "pike", count: 6 }] }];
+    s.terrain[p.y * s.w + p.x + 1] = "grass";
+    p.mp = 20;
+    p.army = [{ unitId: "pike", count: 6 }, ...(archers ? [{ unitId: "bow" as const, count: 6 }] : [])];
+    const f = tryMove(s, p.x + 1, p.y);
+    const c = f.combat!;
+    const foe = c.units.findIndex((u) => u.side === 1);
+    c.order = [foe, ...c.order.filter((i) => i !== foe)];
+    c.cursor = 0;
+    return aiChooseWait(f)?.reason ?? null;
+  });
+  check("Nahkämpfer der KI warten nicht ab, wenn der Spieler Schützen hat", waits[0] !== null && waits[1] === null, JSON.stringify(waits));
 }
 
 // Paket C2: Hofhaltung daempft gehortetes Gold ab Tag 16, arme Kassen zahlen nichts, Rundenvorschau nennt den Abzug.

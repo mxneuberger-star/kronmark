@@ -175,8 +175,8 @@ export const HeroSheetModal = memo(function HeroSheetModal({
 
         {tab === "tree" && (
           <div data-testid="hero-panel-tree" className="mt-2.5 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-gold/25 bg-[#090c14] px-3 py-2">
-              <div className="grid flex-1 grid-cols-5 gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-gold/25 bg-black/35 px-3 py-2">
+              <div className="grid flex-1 basis-full grid-cols-2 sm:grid-cols-3 lg:basis-0 lg:grid-cols-5 gap-1.5">
                 {HERO_ATTR_IDS.map((id) => {
                   const def = HERO_ATTR_DEFS[id];
                   const val = attrs[id] ?? 0;
@@ -228,7 +228,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               </div>
             </div>
 
-            <div className="grid min-h-0 flex-1 grid-cols-3 gap-3">
+            <div className="grid min-h-0 flex-1 grid-cols-1 sm:grid-cols-3 gap-3">
               {TALENT_BRANCH_IDS.map((bid) => {
                 const branch = TALENT_TREE[bid];
                 const branchPts = getTalentBranchPoints(hero, bid);
@@ -265,7 +265,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                         </span>
                       </div>
                       <p className="mt-1 text-[12px] leading-tight text-parchment/75">{def.blurb}</p>
-                      <div className="mt-1 flex items-center justify-between text-[12px]">
+                      <div className="mt-1 flex flex-wrap items-center justify-between text-[12px]">
                         <span className="text-sky-300/90">{def.synergy ? "Passt zu: " + def.synergy : ""}</span>
                         <span className={maxed ? "font-bold text-amber-300" : locked ? "text-muted" : "text-gold"}>
                           {maxed ? "VOLL AUSGEBAUT" : check.ok ? "FREISCHALTBAR" : cur > 0 ? "AKTIV" : "GESPERRT"}
@@ -279,7 +279,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                   <section
                     key={bid}
                     data-testid={"talent-branch-" + bid}
-                    className="flex flex-col justify-between rounded-sm border border-gold/25 bg-[#090c14] p-2.5"
+                    className="flex flex-col justify-between rounded-sm border border-gold/25 bg-black/35 p-2.5"
                   >
                     <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
                       <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">{branch.label}</h3>
@@ -356,7 +356,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                                   {owned && <Award className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
                                 </div>
                                 <p className="mt-0.5 text-[12px] leading-tight text-parchment/75">{kdef.blurb}</p>
-                                <div className="mt-1 flex items-center justify-between text-[12px]">
+                                <div className="mt-1 flex flex-wrap items-center justify-between text-[12px]">
                                   <span className="text-sky-300/85">{kdef.synergy}</span>
                                   <span className={owned ? "font-bold text-amber-300" : lockedBySibling ? "text-rose-400" : "text-muted"}>
                                     {owned ? "AKTIV" : lockedBySibling ? "GESPERRT" : check.ok ? "WÄHLEN" : "4+ PKT"}
@@ -377,7 +377,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
 
         {tab === "gear" && (
           <div data-testid="hero-panel-gear" className="mt-2.5 grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[330px_minmax(0,1fr)_310px]">
-            <section className="flex flex-col justify-between rounded-sm border border-gold/25 bg-[#090c14] p-3">
+            <section className="flex flex-col justify-between rounded-sm border border-gold/25 bg-black/35 p-3">
               <div>
                 <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
                   <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">Ausrüstung · 6 Plätze</h3>
@@ -450,7 +450,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               </div>
             </section>
 
-            <section className="flex flex-col rounded-sm border border-gold/25 bg-[#090c14] p-3">
+            <section className="flex flex-col rounded-sm border border-gold/25 bg-black/35 p-3">
               <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
                 <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">
                   Beutel ({hero.bag.length}/6)
@@ -510,7 +510,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
 
             <aside
               data-testid="gear-preview-card"
-              className="flex flex-col justify-between rounded-sm border border-gold/35 bg-[#090c14] p-3"
+              className="flex flex-col justify-between rounded-sm border border-gold/35 bg-black/35 p-3"
             >
               {preview ? (
                 <div className="space-y-2.5">

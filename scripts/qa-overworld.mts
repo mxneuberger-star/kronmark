@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { cameraOn, iso, setViewZoom } from "../src/game/draw";
-import { battleOutlookPreview, courtLevyWarning, deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
+import { battleOutlookPreview, courtLevyWarning, deserializeSave, inSight, newGame, npcAlertsFor, serializeSave, startGame, syncSupplyRoutes, terrainAt, type Game } from "../src/game/engine";
 
 const DIST = process.env.KM_DIST ?? join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -186,6 +186,10 @@ for (const viewport of viewports) {
   g3.monsters.push({ x: hx + 8, y: hy - 8, name: "Schattengegner", army: [{ unitId: "ogre", count: 1 }] });
   g3.monsters.find((m) => m.x === hx + 2 && m.y === hy)!.rebelTownId = g3.towns.find((t) => t.owner === 0)!.id;
   if (inSight(g3, hx - 8, hy + 8)) throw new Error("Aufbau: Nebelgegner muss ausser Sicht stehen");
+  // Eine ruhige Versorgungsroute reicht bis zum Vordermann.
+  g3.mines = [{ x: hx + 5, y: hy + 3, resource: "ore", yield: 2, owner: 0 }] as Game["mines"];
+  // So weit draußen findet die Wegsuche keine Straße, darum steht der Weg hier fest.
+  for (const r of syncSupplyRoutes(g3)) Object.assign(r, { unbrokenDays: 2, path: [{ x: r.mineX, y: r.mineY }, g3.towns.find((t) => t.id === r.townId)!].map(({ x, y }) => ({ x, y })) });
   const p3 = await open(g3);
   if (SHOTS) await p3.screenshot({ path: join(SHOTS, `klickziele-${tag}.png`) });
   const targets: Array<[string, number, number, number, string]> = [
@@ -201,6 +205,7 @@ for (const viewport of viewports) {
   check(`${tag} Hinweis nennt die Ordnung nach dem Sieg`, rebels.includes(`Sieg: Ordnung in ${g3.towns.find((t) => t.owner === 0)!.name} +20`), rebels);
   const says = battleOutlookPreview(g3, hx + 2, hy)?.summaryDe;
   check(`${tag} Lagebericht nennt den Ausgang des Schnellkampfs`, !!says && rebels.includes(`Schnellkampf jetzt: ${says}`), rebels);
+  check(`${tag} Lagebericht nennt den Nachschub`, rebels.includes("Nachschub: +1 Moral"), rebels);
   if (SHOTS) await p3.screenshot({ path: `${SHOTS}/lagebericht-${viewport.width}.png` });
   // Kopf des Vordermanns liegt auf dem Fußpunkt des Hintermanns: Die vordere Figur gewinnt.
   const front = await hover(p3, at(g3, hx + 2, hy, 0.95));
@@ -260,6 +265,171 @@ for (const viewport of viewports) {
   check(`${tag} Klick auf den Gegnerkörper beginnt den Kampf`, (await read(p3c)).mode === "combat");
   await p3c.close();
 
+  // 3d. Anmarsch: Der Held läuft sichtbar zum Gegner, erst dann beginnt der Kampf. Ein weiterer Klick kürzt ab.
+  const g3d = baseGame();
+  const h3d = g3d.players[0].hero;
+  g3d.monsters = [{ x: h3d.x + 3, y: h3d.y, name: "Lager", army: [{ unitId: "bandit", count: 3 }] }];
+  const inFight = (p: Page) => p.evaluate(() => { const s = localStorage.getItem("kronmark-v2") ?? ""; return s.includes('"mode":"combat"') || !document.querySelector('[data-testid="hud-hero-sheet-btn"]'); });
+  const march = async (skip: boolean) => {
+    const p = await open(g3d);
+    const q = at(g3d, h3d.x + 3, h3d.y, 0.8);
+    const t0 = Date.now();
+    await p.mouse.click(q.x, q.y);
+    await p.waitForTimeout(150);
+    const early = await inFight(p);
+    if (skip) await p.mouse.click(q.x, q.y);
+    else if (SHOTS) await p.screenshot({ path: join(SHOTS, `anmarsch-${tag}.png`) });
+    let ms = -1;
+    for (let i = 0; i < 100 && ms < 0; i++) { if (await inFight(p)) ms = Date.now() - t0; else await p.waitForTimeout(40); }
+    const mode = (await read(p)).mode;
+    await p.close();
+    return { early, ms, mode };
+  };
+  const walked = await march(false);
+  check(`${tag} Anmarsch: Der Held läuft erst zum Gegner, dann beginnt der Kampf`, !walked.early && walked.ms > 300 && walked.mode === "combat", JSON.stringify(walked));
+  const cut = await march(true);
+  check(`${tag} Anmarsch: Ein weiterer Klick kürzt den Weg ab`, cut.ms > 0 && cut.mode === "combat", JSON.stringify(cut));
+
+  // Eine Taste während des Laufs öffnet keine Tafel und kein Menü: Sie beendet den Lauf, der Zug geht nie verloren.
+  for (const key of ["w", "Escape"]) {
+    const p = await open(g3d);
+    const q = at(g3d, h3d.x + 3, h3d.y, 0.8);
+    await p.mouse.click(q.x, q.y);
+    await p.getByTestId("hero-march").waitFor({ timeout: 2000 });
+    await p.keyboard.press(key);
+    await p.waitForTimeout(400);
+    const open2 = await p.locator('[role="dialog"]:visible').count();
+    const g = await read(p);
+    check(`${tag} Anmarsch: Taste ${key} beendet den Lauf, der Kampf beginnt, nichts anderes öffnet sich`, g.mode === "combat" && g.players[0].hero.x === h3d.x + 2 && open2 === 0, JSON.stringify({ mode: g.mode, x: g.players[0].hero.x - h3d.x, open2 }));
+    await p.close();
+  }
+
+  // 3g. Verschobener Kartengrund: Das weiterverwendete Bild mit nachgemalten Rändern gleicht einem ganz neu gemalten.
+  {
+    const p = await open(g3d);
+    // Umschalt+Pfeil schiebt nur die Karte. Der erste Weg lädt die Bilder der Gegend (das malt alles neu),
+    // der Rückweg danach verwendet nur noch das verschobene Bild mit nachgemalten Rändern.
+    await p.keyboard.down("Shift");
+    for (const [key, ms] of [["ArrowRight", 3500], ["ArrowDown", 2000], ["", 2500], ["ArrowLeft", 1800], ["ArrowUp", 900]] as const) {
+      if (key) await p.keyboard.down(key);
+      await p.waitForTimeout(ms);
+      if (key) await p.keyboard.up(key);
+    }
+    await p.keyboard.up("Shift");
+    await p.waitForTimeout(1500);
+    const clip = { x: 340, y: 60, width: viewport.width - 680, height: viewport.height - 260 };
+    // Je drei Bilder: Was sich dazwischen von selbst bewegt (Held, Zielring, Vögel), gehört nicht zum Kartengrund.
+    const shots = async () => {
+      const out: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        out.push((await p.screenshot({ clip })).toString("base64"));
+        await p.waitForTimeout(450);
+      }
+      return out;
+    };
+    const scrolled = await shots();
+    // Eine andere Fenstergröße lässt den ganzen Grund in einem Stück neu malen, die Kamera bleibt stehen.
+    await p.setViewportSize({ width: viewport.width, height: viewport.height + 40 });
+    await p.waitForTimeout(900);
+    await p.setViewportSize(viewport);
+    await p.waitForTimeout(1500);
+    const fresh = await shots();
+    const seam = await p.evaluate(async (all) => {
+      const px: Uint8ClampedArray[] = [];
+      let w = 0;
+      let h = 0;
+      for (const src of all) {
+        const img = new Image();
+        img.src = `data:image/png;base64,${src}`;
+        await img.decode();
+        const c = document.createElement("canvas");
+        w = c.width = Math.floor(img.width / 4);
+        h = c.height = Math.floor(img.height / 4);
+        const k = c.getContext("2d")!;
+        k.drawImage(img, 0, 0, w, h);
+        px.push(k.getImageData(0, 0, w, h).data);
+      }
+      const moving = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (![[0, 1], [1, 2], [3, 4], [4, 5]].some(([a, b]) => Math.abs(px[a][i] - px[b][i]) + Math.abs(px[a][i + 1] - px[b][i + 1]) > 12)) continue;
+        for (let v = Math.max(0, y - 2); v <= Math.min(h - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(w - 1, x + 2); u++) moving[v * w + u] = 1;
+      }
+      let still = 0;
+      let off = 0;
+      for (let n = 0; n < moving.length; n++) if (!moving[n]) { still++; if (Math.abs(px[2][n * 4] - px[3][n * 4]) + Math.abs(px[2][n * 4 + 1] - px[3][n * 4 + 1]) > 60) off++; }
+      return { abweichend: off / still, geprüft: still / moving.length };
+    }, [...scrolled, ...fresh]);
+    if (SHOTS) await p.screenshot({ path: join(SHOTS, `verschoben-${tag}.png`) });
+    check(`${tag} Verschobene Karte ohne Lücken und Nähte`, seam.abweichend < 0.01 && seam.geprüft > 0.6, JSON.stringify(seam));
+    await p.close();
+  }
+
+  // 3e. Wasser ist im Bild zu sehen: blaugrüne Bildpunkte auf Wasserfeldern, keine auf der Wiese.
+  const gw = baseGame();
+  const wet = (x: number, y: number) => x > 0 && y > 0 && x < gw.w && y < gw.h && terrainAt(gw, x, y) === "water";
+  const lake = gw.terrain.map((_, i) => ({ x: i % gw.w, y: Math.floor(i / gw.w) })).find((q) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => wet(q.x + dx, q.y + dy))) && q.x > 6 && q.y > 6)!;
+  const share = async (g: Game, x: number, y: number) => {
+    const p = await open(g);
+    const q = at(g, x, y);
+    const png = (await p.screenshot({ clip: { x: Math.round(q.x - 30), y: Math.round(q.y - 14), width: 60, height: 28 } })).toString("base64");
+    const part = await p.evaluate(async (src) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${src}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const k = c.getContext("2d")!;
+      k.drawImage(img, 0, 0);
+      const d = k.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 12) n++;
+      return n / (d.length / 4);
+    }, png);
+    await p.close();
+    return part;
+  };
+  const dry = await share(gw, gw.players[0].hero.x + 2, gw.players[0].hero.y - 1);
+  // Der Held steht neben dem See, damit er die Probe nicht verdeckt.
+  Object.assign(gw.players[0].hero, { x: lake.x - 3, y: lake.y });
+  const seen = await share(gw, lake.x, lake.y);
+  check(`${tag} Wasser ist auf der Karte zu sehen`, seen > 0.6 && dry < 0.1, JSON.stringify({ see: seen, wiese: dry }));
+
+  // 3f. Zugende: Erst zieht der Händler sichtbar, dann gilt der neue Tag.
+  const gn = baseGame();
+  const hn = gn.players[0].hero;
+  gn.merchants = [{ ...newGame(3, "off", 84, "kronmark", { gameMode: "solo" }).merchants![0], x: hn.x + 2, y: hn.y + 1 }];
+  const night = async (skip: boolean) => {
+    const p = await open(gn);
+    // Im Browser mit Uhrzeit mitschreiben, damit langsame Bilder die Messung nicht verfälschen. Gespeichert wird erst, wenn der neue Tag gilt.
+    await p.evaluate(`window.qaNight = []; window.qaSave = localStorage.getItem("kronmark-v2"); window.qaTimer = setInterval(() => window.qaNight.push([performance.now(), !!document.querySelector('[data-testid="npc-show"]'), localStorage.getItem("kronmark-v2") !== window.qaSave]), 50)`);
+    const end = (await p.getByRole("button", { name: /Zug beenden/i }).first().boundingBox())!;
+    const spot = [end.x + end.width / 2, end.y + end.height / 2] as const;
+    // Ein versehentlicher Doppelklick überspringt nichts und beendet keinen zweiten Tag.
+    await p.mouse.dblclick(...spot);
+    await p.getByTestId("npc-show").waitFor({ timeout: 5000 });
+    if (SHOTS && !skip) await p.waitForTimeout(350).then(() => p.screenshot({ path: join(SHOTS, `zugende-${tag}.png`) }));
+    if (skip) {
+      await p.waitForTimeout(500);
+      await p.mouse.click(viewport.width / 2, viewport.height / 2);
+    }
+    await p.getByTestId("npc-show").waitFor({ state: "detached", timeout: 15000 });
+    await p.waitForTimeout(400);
+    const log = (await p.evaluate("clearInterval(window.qaTimer), window.qaNight")) as [number, boolean, boolean][];
+    const g = await read(p);
+    await p.close();
+    const on = log.filter((r) => r[1]);
+    return {
+      ms: on.length ? Math.round(on[on.length - 1][0] - on[0][0]) : 0, early: on.slice(0, -1).some((r) => r[2]), saved: log[log.length - 1][2], day: g.day - gn.day,
+      moved: g.merchants![0].x !== hn.x + 2 || g.merchants![0].y !== hn.y + 1, hero: g.players[0].hero.x === hn.x && g.players[0].hero.y === hn.y,
+    };
+  };
+  const watched = await night(false);
+  check(`${tag} Zugende: Der Händler zieht sichtbar, danach beginnt genau ein neuer Tag`, watched.ms > 450 && !watched.early && watched.saved && watched.day === 1 && watched.moved, JSON.stringify(watched));
+  const skipped = await night(true);
+  check(`${tag} Zugende: Ein Klick überspringt die Züge und tut sonst nichts`, skipped.day === 1 && skipped.moved && skipped.hero, JSON.stringify(skipped));
+
   // 4. Eigenes Feld des Helden.
   const p4 = await open(g1);
   const h4 = g1.players[0].hero;
@@ -301,6 +471,31 @@ for (const viewport of viewports) {
     check(`${tag} Hofhaltung ${mode}, ${gold} Gold: ${gold > 20000 ? "Betrag steht" : "kein Hinweis"} am Knopf`,
       shown === want && /−\d+ Gold/.test(shown) === gold > 20000, `${shown} | ${want}`);
     await p6.close();
+  }
+
+  // 7. Streifzug: Die Warnung steht auf der Karte, "Zeigen" führt zur Mine, "Schließen" räumt sie weg. Ohne Streifzug steht nichts da.
+  for (const raid of [true, false]) {
+    const g7 = baseGame();
+    const h7 = g7.players[0].hero;
+    const at7 = { x: h7.x + 3, y: h7.y };
+    g7.mines = [{ ...at7, resource: "ore", yield: 2, owner: 0 }];
+    g7.towns.forEach((t) => { t.buildings = t.buildings.filter((b) => b !== "watch" && b !== "citadel"); });
+    g7.monsters = [{ x: at7.x + 7, y: at7.y, name: "Wolfsrudel", army: [{ unitId: "wolf", count: 9 }], ...(raid ? { raid: { ...at7, home: { x: at7.x + 7, y: at7.y } } } : {}) }];
+    const want = npcAlertsFor(g7, 0)[0]?.textDe ?? "";
+    const p7 = await open(g7);
+    const box = p7.getByTestId("npc-alerts");
+    const text = (await box.isVisible()) ? await box.innerText() : "";
+    if (SHOTS) await p7.screenshot({ path: join(SHOTS, `streifzug-${raid}-${tag}.png`) });
+    check(`${tag} Streifzug ${raid ? "steht mit Ziel und Frist auf der Karte" : "fehlt, wenn keiner läuft"}`, raid ? want.includes("frühestens in 3 Nächten") && text.includes(want) : text === "" && want === "", `${text} | ${want}`);
+    if (raid) {
+      await box.getByRole("button", { name: "Zeigen" }).click();
+      await p7.waitForTimeout(1500);
+      const there = await hover(p7, at(g7, h7.x, h7.y));
+      check(`${tag} Streifzug: "Zeigen" zentriert die Mine`, there.includes(` ${at7.x},${at7.y} `), there);
+      await p7.getByTestId("npc-alerts-close").click();
+      check(`${tag} Streifzug: "Schließen" räumt die Meldung weg`, !(await box.isVisible()));
+    }
+    await p7.close();
   }
 
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));

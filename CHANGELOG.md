@@ -1,4 +1,53 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Knöpfe und Fenster aus Eisen, Messing und Stein
+- **Bedienung:** Karte, Menü, alle Fenster, Stadt und Kampf nutzen eine Bauart: gebürstetes Eisen mit Messingkante, roter Lack für das Wichtigste, blauer Lack für Zauber, Stein für Fenster. Die Kartenleiste trägt gegossene Messingzeichen. Alle Flächen rechnet `scripts/ui-metall.py`, fremde Bilder sind nicht dabei.
+## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)
+- **Verknüpfung:** Läuft eine eigene Minenroute seit mindestens zwei Tagen ungestört, kämpft jedes eigene Heer im Umkreis von 3 Feldern mit +1 Moral. Lagebericht und Kampfchronik nennen den Bonus. Blockierte und geplünderte Routen geben nichts.
+- **Fehler:** Der Kampf zeigte als Moral nur den Anteil aus der Truppenmischung, gerechnet wurde mit Führung, Provinz, Kronrat, Marsch und mehr. Jetzt stehen der wirkliche Wert und seine Gründe da (`combatMoraleParts`).
+- **Schmiede:** Der Ausbau nennt alle Kosten und bei einem gesperrten Knopf, was fehlt.
+- **Ansagen vor der Entscheidung:** Das Urteil „leicht“ bis „übermächtig“ folgt dem Lagebericht, wenn der Gegner in Reichweite ist, auch im Zielhinweis (P-27). Fässer, Säulen und Pylone zeigen vor dem Klick Ziel, Schaden und dass sie den Zug kosten (P-28). Die Zauber-Vorschau nennt „Brennend“ (P-29).
+- **Kettenreaktionen:** Die Vorschau eines Fasses nennt jeden getroffenen Haufen mit seinen eigenen Verlusten, eigene Truppen rot umrandet. Vorher stand die Summe beim ersten Ziel. Telekinese verspricht „Brennend“ nur noch, wenn das Ziel danach brennt.
+- **Nachschub erklärt:** Die Mine zeigt unter dem Zeiger, ob ihr Weg versorgt, blockiert oder geplündert ist; die Kampfchronik nennt die Bedingung. Außer Reichweite heißt das Urteil „(geschätzt)“.
+- **Spielstände:** Ein unlesbarer Rufwert fällt auf den Startwert zurück statt auf 0.
+## 2026-12-30 — Züge der anderen nach „Zug beenden“ sichtbar
+- **Karte:** Calder, Händler, Rudel, Nebelwehrs Trupps und der Weltboss laufen ihren Weg vor den Augen des Spielers, mit goldener (Händler) oder roter Spur (Gegner). Was sie bewirken, steht oben im Bild. Danach beginnt der neue Tag.
+- **Tempo:** Nur Bedrohungen fahren die Kamera hin und halten das Zugende auf. Klick oder Taste überspringt alles; ein Doppelklick auf „Zug beenden“ zählt einmal. Bäume und Burg vor der ziehenden Bedrohung werden durchscheinend. „Schnell“ verkürzt, bei reduzierter Bewegung entfällt die Vorführung.
+- **Technik:** `src/game/npcShow.ts` spielt `npcMovesFor` über dem alten Spielstand ab, Regeln unverändert. Zu zweit sieht sie bisher nur, wer den Tag beendet.
+- **Prüfungen angepasst:** `qa-input-context` wartet das Ende der Züge ab; `qa-battle-menus` zählt Haufen ab dem Ausgangswert statt fest ab vier (Lager stehen jetzt in mehreren Haufen).
+## 2026-12-30 — Kampf: Treffer im richtigen Augenblick, Extrazug sichtbar
+- **Einschlag:** Schadenszahl, Lebenspunkte, Blitz, Klang und Erschütterung kommen erst, wenn Pfeil oder Klinge ankommt. Die Zahl erscheint einmal statt doppelt; ein vernichteter Haufen behält sein Schild bis zum Treffer.
+- **Moral:** „Gute Moral: zieht noch einmal“ mit Lichtwelle und Horn, Schild „Extrazug“ am Haufen; „Schlechte Moral: setzt aus“ ebenso. Regeln unverändert.
+## 2026-12-30 — Wandernder Runenschmied
+- **Neue Figur:** „Max der Coole“ zieht als erster Händler jeder neuen Karte umher, mit eigener Kartenfigur, gemaltem Porträt im Händlerfenster und einem Spruch je Tag. Ware, Preise und Rabatt folgen den bisherigen Händlerregeln; alte Spielstände behalten ihre Händler.
+## 2026-12-30 — Versorgungswege sichtbar
+- **Karte:** Eigene Versorgungswege haben Fahrspur, Träger und Planwagen mit der passenden Fracht. Der Wagen steht dort, wo ihn die Regeln führen, und fährt nach dem Tageswechsel weiter (`src/game/supplyArt.ts`).
+- **Blockade:** Blockierte und geplünderte Wege sind rot bzw. orange gestrichelt, der Wagen trägt ein Warnschild. Die Hinweiszeile nennt Ursache und Ertrag.
+- Regeln und Erträge sind unverändert.
+## 2026-12-30 — Weltkarte neu gemalt, Kartenanimationen
+- **Boden:** Wasser war durch einen Maskenfehler unsichtbar und ist jetzt zu sehen. Ufer, Wald, Sand und Fels haben glatte Umrisse statt Rautenkanten; vier Landschaften mit eigenen Farben (`src/game/worldArt.ts`).
+- **Tiefe:** Bäume, Berge und Gebäude werfen Schatten; Bäume vor dem Helden werden durchscheinend.
+- **Bewegung:** Brandung, Wellen, Wind in den Bäumen, Wolkenschatten, Vögel; Marschweg als goldenes Band.
+- **Anmarsch:** Vor Kampf, Stadt, Ort und Händler läuft der Held sichtbar hin, statt zu springen (`approachRoute` in `heroWalk.ts`); jede Eingabe kürzt ab.
+- **Kein verlorener Zug:** Solange der Held läuft, beendet die erste Taste oder der erste Klick nur den Lauf. Vorher konnte eine Tafel dazwischen den Zug verschlucken, oder Esc legte das Menü über den beginnenden Kampf.
+- **Sicht:** Auch die Burg wird durchscheinend, wenn der eigene Held dahinter steht (P-24).
+- **Tempo:** Auf „Leicht“ liegen Bäume und Gipfel fertig gemalt im Zwischenspeicher und stehen still; nur vor Figuren wird nachgezeichnet.
+- **Verschieben:** Der fertige Kartengrund wird weiterverwendet, nur die neuen Ränder werden gemalt (`staticPatches` in `draw.ts`). Messen mit `npx tsx scripts/measure-map-fps.mts`.
+- **Effekte:** Einsammeln, Erobern, Sieg und Tagesanbruch sind auf der Karte zu sehen (`src/game/mapFx.ts`); aus bei reduzierter Bewegung.
+- **Prüfung:** M4A.2 liest jetzt den neuen Bodenaufbau statt der alten Funktionsnamen.
+## 2026-12-30 — Schwüre, Wertung und Bestmarke (nicht veröffentlicht)
+- **Schwüre:** Beim Vorbereiten eines Feldzugs (Solo, Koop) lassen sich bis zu drei freiwillige Bürden wählen. Sie wirkten seit Dezember in der Engine, kein Bildschirm bot sie an. Der Text zur Brennenden Mark nannte falsche Zahlen und sagt jetzt, was passiert.
+- **Spielende:** Die Wertung steht Zeile für Zeile da, dazu die eigene Bestmarke, der Code der Karte und „Gleiche Karte noch einmal“. Schwierigkeit zählt mit (−25 % / 0 / +40 %), Tempo nur noch bei Siegen; früher brachte eine schnelle Niederlage mehr Punkte als eine späte.
+- **Karten-Code:** Trägt Größe, Schwierigkeit, Koop, Schwüre und Landschaft. Alte Codes gelten weiter.
+## 2026-12-30 — Die Welt handelt nach „Zug beenden“ (nicht veröffentlicht)
+- **Händler** reisen bis zu 3 Felder am Tag von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer 80 Gold Marktgeld. Vorher liefen sie ziellos ein Feld.
+- **Streifzüge:** Ab Tag 9 (Entspannt: Tag 18, seltener) ziehen höchstens 1 / 2 / 3 Rudel je Grad zugleich gegen Minen der Spieler. Die Meldung „Späher melden“ steht mindestens eine Nacht vorher auf der Karte, mit Ziel, Frist und Sprung zur Mine. Nach dem Überfall kehrt das Rudel in sein Lager zurück, jeder weitere braucht eine neue Warnung. Ein Held auf der Mine hält sie, Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern. Es brechen nur Rudel bis 80 % der Heldenmacht auf. Zu zweit erfährt nur der Betroffene davon.
+- **Nebelwehr (nur Solo)** schickt alle 3 Tage einen Trupp zur nächsten freien Mine auf seiner Seite. Je mehr Minen es hält, desto mehr Verteidiger mustert es (70 % ohne Mine, 100 % mit drei, höchstens 120 %). Wer ihm Minen nimmt, schwächt es.
+- **Anzeige:** `npcMovesFor(g, side)` liefert Weg und Wirkung aller Figuren des letzten Tageswechsels, im Nebel verborgene Züge ausgenommen. Die Animation baut der Karten-Thread.
+- **Behoben:** Der Hinweis auf die Hofhaltung fehlte bei negativem Tagesgold.
+## 2026-12-30 — Kleine Lager fordern den Spieler (nicht veröffentlicht)
+- **Aufstellung:** Lager stehen im Kampf in mehreren Haufen statt in einem (Grundzahl 2 / 4 / 5 je Grad, je Feld einer mehr oder weniger, höchstens 5). Anzahl und Macht bleiben gleich, ein einzelner Schlag beendet den Kampf seltener. Vorbild Heroes III. Gilt auch für alte Spielstände.
+- **Gegner-KI:** Nahkämpfer warten auf Normal und Eisern nicht mehr ab, solange der Spieler Schützen hat (P-11).
+- **Messung (Bot-Spieler auf Normal):** Siege ohne Verlust 43 bis 59 % statt 78 bis 85 %, Median 2 Runden statt 1.
 ## 2026-12-30 — Geführter Einstieg und erzählte Szenen (nicht veröffentlicht)
 - **Erste Schritte:** Sieben Handgriffe vom Wachturm bis zu den ersten Truppen, in Solo und Koop bis Tag 10 im Zielkasten. Jeder nennt, wo man klickt und was es bringt; der passende Knopf leuchtet. Gezeigt wird nur, was heute geht. Ausblendbar.
 - **Szenen:** Bergleute, ein Späher, die Hanse, die Siegelwächter und Calder melden sich alle zwei bis vier Tage. Der Knopf nennt die Folgen, spätere Szenen greifen frühere Entscheidungen und die Kampagnenwahl auf (`src/game/story.ts`).
