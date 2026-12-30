@@ -8,6 +8,7 @@ import {
   type CampaignActId,
   type Game,
 } from "@/game/engine";
+import { goalHint } from "@/game/goal";
 import { LORE_CATEGORIES, LORE_CODEX } from "@/game/content";
 
 interface CampaignModalProps {
@@ -119,6 +120,7 @@ export const CampaignModal = memo(function CampaignModal({
         )}
         {!loreOpen && (
         <>
+        <p data-testid="campaign-goal" className="mt-3 text-sm font-semibold text-gold">Dein Ziel: {goalHint(state).goal}.</p>
         {/* 3-Akt-Fortschrittsleiste */}
         <div className="mt-3 grid grid-cols-3 gap-2">
           {CAMPAIGN_CHAPTERS_DE.map((ch) => {
