@@ -26,7 +26,7 @@ Aktuelle Anweisung von Max, dann diese Datei, dann `TEAM.md`, dann alles andere.
 - Stil gemalt und düster wie Heroes III und Die Siedler, keine Pixel-Art, kein Hochglanz. Jede fremde Datei mit Lizenz in `CREDITS.md`.
 - Spieltexte in natürlichem Deutsch. Informationstext ab 12 px, Menütext ab 14 px. Jedes Fenster trägt `role="dialog"` und `aria-modal="true"`.
 - Zielrechner: Lenovo V15 mit Radeon 610M und 8 GB RAM.
-- Nie auf `main` schreiben, nie veröffentlichen. Beides nur der Integrator und nur mit Freigabe von Max.
+- Nie auf `main` schreiben, nie veröffentlichen. Beides nur der Integrator und nur mit Freigabe von Max. Für die Tagesrunde hat Max sie am 2026-12-30 dauerhaft erteilt, gebunden an K1 bis K3 mit Beleg (`TEAM.md`).
 
 ## Prüfen
 | Befehl | Wann |

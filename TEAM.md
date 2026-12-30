@@ -25,7 +25,7 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 | Schwierigkeit, Wirtschaft, Kampfwerte | mechanicus |
 | Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
-Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max. Höchstens drei Agenten arbeiten gleichzeitig, Entwickler nie an derselben Datei.
+Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, sobald K1 bis K3 belegt sind. Höchstens drei Agenten arbeiten gleichzeitig, Entwickler nie an derselben Datei.
 
 ## Kreislauf: spielen, auswerten, verbessern
 1. **Spielen.** Drei Tester mit getrennten Blickwinkeln im Browser, ohne Projektwissen. Dazu 25 Partien der Bot-Spieler (`npm run playtest`).
@@ -43,7 +43,7 @@ Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; g
 | K1 | Verantwortlicher | Funktioniert es? | `npm run gate -- --voll` |
 | K2 | auditor | Stimmt es wirklich? Schlägt der Test ohne die Änderung fehl? | Urteil, Gegenprobe |
 | K3 | meldender Tester | Merkt der Spieler es? | Nachspiel mit Screenshot |
-| K4 | Max | Gefällt es, darf es live? | Pull Request |
+| K4 | Max | Gefällt es, darf es live? | Pull Request; in der Tagesrunde Bericht nach dem Veröffentlichen, missfällt es ihm, zurücknehmen |
 | K5 | captain | Arbeiten wir gut? | Funk-Zeile `RETRO` mit Zahlen |
 
 Bei CONCERNS oder REJECT geht der Punkt einmal zurück. Scheitert er wieder, wird er aus dem Lauf genommen und mit Grund in `team/befunde.md` vermerkt.
