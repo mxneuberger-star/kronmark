@@ -1993,6 +1993,9 @@ export const COOP_TRADE_MAX_GOLD_PER_DAY = 180 as const;
 
 export const REBEL_ORDER_THRESHOLD = -80 as const;
 export const REBEL_ORDER_RESET = -30 as const;
+/** Ordnung in der nächsten eigenen Festung nach einem Sieg über ein Lager bzw. über ihre Aufständischen. */
+export const VICTORY_ORDER_CAMP = 6 as const;
+export const VICTORY_ORDER_REBELS = 20 as const;
 export const REBEL_COOLDOWN_DAYS = 5 as const;
 
 // ── Pass 16: Einheiten-Evolution (T1→T4), 3 Spezial-Einheiten & Reliquiar-Schmiede ──

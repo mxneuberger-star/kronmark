@@ -6,6 +6,9 @@
 - **Spieltest:** „Feldzug starten“ fragt nach, bevor ein Spielstand überschrieben wird (P-04), ebenso jedes Laden, das den laufenden Stand ersetzt (P-15). Die automatische Sicherung nennt den richtigen Tag (P-16), „Wirklich löschen?“ bleibt nicht mehr stehen (P-19). Die Speichermeldung liegt vor dem Menü (P-06). Der erste Hinweis nennt den Knopf „Kampagne“ statt „Chronik“ (P-05, teilweise).
 - **Schwierigkeit:** Die Wirkung der gewählten Stufe steht unter der Auswahl.
 - **Technik:** `MenuTree.tsx`, Browser-Prüfung `scripts/qa-menu.mts`. Nicht erreichbare Aktionen (`drop`, `debug`, `grant`, `load`, `diplomacy`, `mapEvent`) und ungenutzte Zustände aus `Kronmark.tsx` entfernt, damit das Gzip-Budget wieder passt.
+## 2026-12-30 — Kampf wirkt auf das Reich
+- **Verknüpfung:** Ein Sieg über ein Lager im Umkreis von 7 Feldern hebt die Ordnung der nächsten eigenen Festung um 6, ein Sieg über Aufständische die ihrer Herkunftsfestung um 20. Der Kartenhinweis nennt den Wert vor dem Angriff, der Siegbericht danach.
+- **Fortschritt:** `fortschritt/fortschritt.json` ist die Quelle der Fortschrittsseite; die Prozente rechnet die Seite selbst.
 ## 2026-12-30 — Teamworkflow, automatische Spieltester, ein Prüfbefehl (kein Spielcode geändert)
 - **Regelwerk:** `CLAUDE.md` als Leitanweisung für jeden Agenten, `TEAM.md` 3.0 mit Kreislauf aus Spielen, Auswerten und Verbessern, fünfstufiger Kontrollkette und kurzem Nachrichtenformat.
 - **Tester:** drei Browser-Tester mit eigenem Blickwinkel und fünf Bot-Spielertypen (`npm run playtest`), Ergebnisse in `team/befunde.md` und `playtest-report.md`.
