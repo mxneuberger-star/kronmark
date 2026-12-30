@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { HeroPortrait } from "@/components/HeroPortrait";
 import {
   ArrowRight,
@@ -30,6 +30,7 @@ import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/cont
 import { calendar, courtLevyWarning, current, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, zoneLockedDe, type ZoneId } from "@/game/world/zones";
+import { goalHint } from "@/game/goal";
 import { voiceToggleLabel } from "@/game/act1Prologue";
 
 const RES_ICONS: Record<ResKey, typeof Coins> = {
@@ -54,6 +55,7 @@ export interface OverworldHudProps {
   onToggleFullscreen: () => void;
   onOpenMainMenu: () => void;
   onChangeStance: (stance: HeroStance) => void;
+  onShowGoal: (gx: number, gy: number) => void;
   onMinimapSelect: (gx: number, gy: number) => void;
   onOpenTown: () => void;
   onOpenResearch: () => void;
@@ -80,6 +82,7 @@ export const OverworldHud = memo(function OverworldHud({
   onToggleFullscreen,
   onOpenMainMenu,
   onChangeStance,
+  onShowGoal,
   onMinimapSelect,
   onOpenTown,
   onOpenResearch,
@@ -102,6 +105,10 @@ export const OverworldHud = memo(function OverworldHud({
   const mpCap = Math.max(hero.maxMp, moveOf(hero));
   const mpPct = mpCap > 0 ? Math.max(0, Math.min(100, (hero.mp / mpCap) * 100)) : 0;
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
+  const hint = goalHint(state);
+  const [goalOpen, setGoalOpen] = useState(() => {
+    try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
+  });
   const curStance: HeroStance = hero.marchStance ?? "normal";
 
   const SeasonIcon =
@@ -270,6 +277,30 @@ export const OverworldHud = memo(function OverworldHud({
         </div>
         </div>
       </header>
+
+      {/* Ziel und nächster Schritt: bleiben stehen, bis man sie zuklappt */}
+      <details
+        open={goalOpen}
+        onToggle={(e) => {
+          setGoalOpen(e.currentTarget.open);
+          try { localStorage.setItem("kronmark-goal-open", e.currentTarget.open ? "1" : "0"); } catch { /* Speicher gesperrt: gilt dann nur bis zum nächsten Laden */ }
+        }}
+        data-testid="hud-goal"
+        className="km-medieval-panel pointer-events-auto absolute top-14 left-3 w-[300px] rounded-md px-3 py-2 text-[13px] text-parchment"
+      >
+        <summary className="cursor-pointer font-serif text-sm font-semibold text-gold">Dein Ziel</summary>
+        <p className="mt-1">{hint.goal}.</p>
+        <p className="mt-1.5 text-amber-100">Nächster Schritt: {hint.step}.</p>
+        {hint.at && (
+          <button
+            type="button"
+            className="km-medieval-btn mt-1.5 rounded px-2.5 py-1 font-semibold text-amber-200"
+            onClick={() => onShowGoal(hint.at!.x, hint.at!.y)}
+          >
+            Auf der Karte zeigen
+          </button>
+        )}
+      </details>
 
       {/* ANCHOR 2: Compact Bottom-Left Dock (Hero Card + Framed Minimap) */}
       <section

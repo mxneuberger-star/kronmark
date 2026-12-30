@@ -9,6 +9,13 @@
 - **Aufstellung:** Lager stehen im Kampf in mehreren Haufen statt in einem (Grundzahl 2 / 4 / 5 je Grad, je Feld einer mehr oder weniger, höchstens 5). Anzahl und Macht bleiben gleich, ein einzelner Schlag beendet den Kampf seltener. Vorbild Heroes III. Gilt auch für alte Spielstände.
 - **Gegner-KI:** Nahkämpfer warten auf Normal und Eisern nicht mehr ab, solange der Spieler Schützen hat (P-11).
 - **Messung (Bot-Spieler auf Normal):** Siege ohne Verlust 43 bis 59 % statt 78 bis 85 %, Median 2 Runden statt 1.
+## 2026-12-30 — Ziel sichtbar, Rückfragen im Spielstil
+- **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, „Auf der Karte zeigen“ markiert das Feld samt Weg (P-23). Der Schritt nennt nur, was jetzt möglich ist, etwa den Bau vor den Truppen (P-20); hält Calder deine Festung, steht die Rückeroberung zuerst. Auch Prolog und Kampagne nennen das Ziel (P-05).
+- **Fenster:** Knöpfe in Kampagne, Reich, Forschung und Kronrat sind mindestens 32 px hoch (P-17).
+- **Rückfragen:** eigenes Fenster im Spielstil statt Browserfenster. Esc bricht nur die Rückfrage ab, Tab bleibt darin (P-21).
+- **Karte:** Das Feldinfo-Schild liegt über der unteren Leiste statt auf dem Knopf „Stadt“ (P-22). Enter löst einen mit der Tastatur gewählten Knopf aus, statt den Tag zu beenden.
+- **Verzeichnis:** Ein aufgeklappter Ordner zeigt gleich seine erste Seite.
+- **Entfernt:** Taste M und Regler „Seitenleiste“; die Seitenleiste gibt es nicht mehr, beides wirkte nicht (P-18).
 ## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte (nicht veröffentlicht)
 - **Lager der Wildnis:** Größe zu Spielbeginn ×1 / ×1,3 / ×1,6 (Entspannt / Normal / Eisern), dazu 4 / 8 / 12 % Zuwachs je Woche bis Tag 57. Vorher waren sie auf jedem Grad gleich und wuchsen nie.
 - **Nebelwehr (nur Solo):** Der Verteidiger wirbt jede Woche an (Faktor 0,5 / 1 / 1,25), in den ersten vier Wochen steigend. Vorher blieb er das ganze Spiel bei 44 Mann.
