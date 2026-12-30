@@ -282,6 +282,27 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await p.close();
   }
 
+  if (run("11")) {
+    // Schmiede: Der Verkaufsknopf nennt den Betrag, den die Engine zahlt, auch bei Zweitstück und verschmolzener Stufe.
+    const g = baseGame();
+    const town = g.towns.find((t) => t.owner === 0)!;
+    Object.assign(g.players[0].hero, { x: town.x, y: town.y, worn: {}, bag: ["sword", "sword"], gearUpgrades: { sword: 3 }, gearTiers: { sword: 2 } });
+    g.mode = "town";
+    g.focusTown = town.id;
+    const p = await open(g, "stronghold-3d-root");
+    const paid: string[] = [];
+    await p.getByRole("button", { name: "Schmiede" }).first().click();
+    for (let i = 0; i < 2; i++) {
+      const before = (await read(p)).players[0].resources.gold;
+      const label = Number((await p.getByTestId("sell-sword").innerText()).replace(/\D/g, ""));
+      if (!i) await shot(p, "schmiede");
+      await p.getByTestId("sell-sword").click();
+      paid.push(`${label}=${(await read(p)).players[0].resources.gold - before}`);
+    }
+    check(`${tag} Schmiede: Verkaufsknopf nennt den bezahlten Betrag, Zweitstück und Ausbau`, paid.every((x) => x.split("=")[0] === x.split("=")[1]) && paid[0] !== paid[1], paid.join(" "));
+    await p.close();
+  }
+
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
 }
 await browser.close();

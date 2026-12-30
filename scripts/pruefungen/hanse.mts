@@ -1,5 +1,5 @@
 // Ruf bei der Hanse verändert die Karawanenpreise: Anzeige = Kauf, Handel hebt den Ruf, übliche Preise bei neutralem Ruf.
-import { GEAR_PRICES, buyFromMerchant, deserializeSave, gearSellValue, getFactionMemory, getFactionTradeBonusPct, merchantGearPrice, newGame, recordFactionMemory, sellGear, serializeSave, setTownTax, tradeMerchantBundle, type Game } from "../../src/game/engine";
+import { GEAR_PRICES, buyFromMerchant, deserializeSave, gearSellValue, gearUpgradeCost, getFactionMemory, getFactionTradeBonusPct, merchantGearPrice, newGame, recordFactionMemory, sellGear, serializeSave, setTownTax, tradeMerchantBundle, transmuteArtifacts, upgradeGear, type Game } from "../../src/game/engine";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -61,8 +61,35 @@ export default function (check: Check) {
   const nextDay = getFactionMemory(setTownTax(tax, a.id, "extortion")).guild.attitude;
   check("Hanse: Hohe Steuer schadet dem Ruf höchstens einmal am Tag", once === start - 10 && nextDay === start - 20, JSON.stringify({ start, once, nextDay }));
 
-  const broken = scene(5);
-  delete broken.factionMemory!.guild;
-  const loaded = deserializeSave(serializeSave(broken));
-  check("Hanse: Spielstand ohne Hanse-Eintrag lädt mit Startwert", loaded != null && getFactionMemory(loaded).guild?.attitude === start);
+  const twin = scene(0);
+  Object.assign(twin.players[0].hero, { worn: {}, bag: ["sword", "sword"], gearUpgrades: { sword: 3 }, faction: "ironpact" });
+  twin.players[0].resources = { gold: 9000, wood: 20, ore: 20, crystal: 20, gems: 20 };
+  const single = structuredClone(twin);
+  single.players[0].hero.bag = ["sword"];
+  const full = gearSellValue(single.players[0].hero, "sword");
+  const fused = gearSellValue(transmuteArtifacts(twin, "sword", "sword").players[0].hero, "sword");
+  const parts = full + gearSellValue(twin.players[0].hero, "sword");
+  check("Verschmelzen mit einem Zweitstück senkt den Wert des ausgebauten Stücks nicht und bleibt unter der Summe beider", fused >= full && fused < parts, JSON.stringify({ full, parts, fused }));
+
+  twin.players[0].hero.gearUpgrades = { sword: 1 };
+  const cost = gearUpgradeCost(twin, "sword")!;
+  const forged = upgradeGear(twin, "sword").players[0].resources;
+  check("Schmiede: angezeigte Kosten = bezahlte Kosten, auch mit Fraktionsrabatt",
+    forged.gold === 9000 - cost.gold && forged.ore === 20 - cost.ore && forged.crystal === 20 - cost.crystal && cost.gold < 800, JSON.stringify({ cost, forged }));
+
+  const damage: ((g: Game) => void)[] = [
+    (x) => { delete x.factionMemory!.guild; },
+    (x) => { (x as { factionMemory: unknown }).factionMemory = "kaputt"; },
+    (x) => { (x as { factionMemory: unknown }).factionMemory = []; },
+    (x) => { (x.factionMemory!.guild as unknown as { entries: unknown[] }).entries = [null]; x.factionMemory!.guild.attitude = start; },
+  ];
+  const states = damage.map((hurt) => {
+    const x = scene(5);
+    x.towns[0].owner = 0;
+    x.tradeRoutes = [{ id: "r", fromTownId: x.towns[0].id, toTownId: x.towns[1].id }] as unknown as Game["tradeRoutes"];
+    hurt(x);
+    const loaded = deserializeSave(serializeSave(x));
+    return loaded && [getFactionMemory(loaded).guild?.attitude, getFactionMemory(setTownTax(loaded, x.towns[0].id, "extortion")).guild?.attitude].join();
+  });
+  check("Hanse: Beschädigte Spielstände laden mit Startwert, Handel und Steuer laufen weiter", states.every((v) => v === `${start},${start - 10}`), JSON.stringify(states));
 }

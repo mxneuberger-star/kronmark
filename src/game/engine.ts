@@ -12435,6 +12435,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       g.marketState.dailyUsed = [blankMarketUsage(), blankMarketUsage()];
     }
   }
+  if (g.factionMemory != null && (typeof g.factionMemory !== "object" || Array.isArray(g.factionMemory))) delete g.factionMemory;
   if (g.factionMemory && typeof g.factionMemory === "object") {
     for (const [fid, fm] of Object.entries(g.factionMemory)) {
       if (!fm || typeof fm !== "object") {
@@ -12443,7 +12444,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       }
       fm.attitude = clampFactionAttitude(typeof fm.attitude === "number" ? fm.attitude : 0);
       fm.stance = stanceForAttitude(fm.attitude);
-      fm.entries = Array.isArray(fm.entries) ? fm.entries.slice(-PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES) : [];
+      fm.entries = Array.isArray(fm.entries) ? fm.entries.filter((e) => e && typeof e === "object").slice(-PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES) : [];
     }
     g.factionMemory = { ...getFactionMemory({ ...g, factionMemory: undefined }), ...g.factionMemory };
   }
@@ -14038,16 +14039,19 @@ export function buyTownGear(state: Game, townId: number, artId: ArtId): Game {
   return g;
 }
 
+/** Verkaufswert, den Knopf, Verkauf und Verschmelzen nutzen. Ausbauten gehören zum letzten Exemplar: Ein zweites Stück bringt nur seinen Grundwert. */
 export function gearSellValue(hero: Hero, artId: ArtId): number {
-  // Ausbauten gehören zum letzten Exemplar: Ein zweites, frisch gekauftes Stück bringt nur seinen Grundwert.
-  const spare = Object.values(hero.worn).filter((id) => id === artId).length + hero.bag.filter((id) => id === artId).length > 1;
+  return gearValue(hero, artId, Object.values(hero.worn).filter((id) => id === artId).length + hero.bag.filter((id) => id === artId).length > 1);
+}
+
+function gearValue(hero: Hero, artId: ArtId, spare: boolean): number {
   const upg = spare ? 0 : hero.gearUpgrades?.[artId] ?? 0;
   const base = Math.round(GEAR_PRICES[artId] * 0.5) + upg * 200;
   const t = spare ? 1 : hero.gearTiers?.[artId] ?? 1;
   let val = base;
   if (t === 2) val = Math.floor(base * 1.4);
   else if (t >= 3) val = Math.floor(Math.floor(base * 1.4) * 1.4);
-  const cap = hero.gearSellCap?.[artId];
+  const cap = spare ? undefined : hero.gearSellCap?.[artId];
   if (cap != null) val = Math.min(val, cap);
   return Math.max(1, val);
 }
@@ -14095,21 +14099,28 @@ export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): 
   return g;
 }
 
+/** Schmiedekosten der nächsten Stufe samt Rabatten; Knopf und Schmiede nutzen dieselben Zahlen. Null auf Maximalstufe. */
+export function gearUpgradeCost(state: Game, artId: ArtId): { gold: number; ore: number; crystal: number } | null {
+  const h0 = state.players[state.turn].hero;
+  const rawCost = GEAR_UPGRADE_COSTS[h0.gearUpgrades?.[artId] ?? 0];
+  if (!rawCost) return null;
+  const tbGear = getTechBonuses(state, state.turn);
+  const goldMult = Math.max(0.5, 1 - (h0.faction === "ironpact" ? 0.2 : 0) - tbGear.forgeDiscountPct);
+  const matMult = Math.max(0.5, 1 - tbGear.forgeDiscountPct - (h0.doctrine === "iron_technocrat" ? 0.15 : 0));
+  return {
+    gold: Math.max(1, Math.round(rawCost.gold * goldMult)),
+    ore: rawCost.ore > 0 ? Math.max(1, Math.round(rawCost.ore * matMult)) : 0,
+    crystal: rawCost.crystal > 0 ? Math.max(1, Math.round(rawCost.crystal * matMult)) : 0,
+  };
+}
+
 export function upgradeGear(state: Game, artId: ArtId): Game {
   const h0 = state.players[state.turn].hero;
   const owns = Object.values(h0.worn).includes(artId) || h0.bag.includes(artId);
   if (!owns) return noted(state, "Gegenstand nicht im Besitz.");
   const tier = h0.gearUpgrades?.[artId] ?? 0;
-  if (tier >= MAX_GEAR_TIER) return noted(state, `${ARTS[artId].name} ist bereits auf Maximalstufe +${MAX_GEAR_TIER}.`);
-  const rawCost = GEAR_UPGRADE_COSTS[tier];
-  const tbGear = getTechBonuses(state, state.turn);
-  const goldMult = Math.max(0.5, 1 - (h0.faction === "ironpact" ? 0.2 : 0) - tbGear.forgeDiscountPct);
-  const matMult = Math.max(0.5, 1 - tbGear.forgeDiscountPct - (h0.doctrine === "iron_technocrat" ? 0.15 : 0));
-  const cost = {
-    gold: Math.max(1, Math.round(rawCost.gold * goldMult)),
-    ore: rawCost.ore > 0 ? Math.max(1, Math.round(rawCost.ore * matMult)) : 0,
-    crystal: rawCost.crystal > 0 ? Math.max(1, Math.round(rawCost.crystal * matMult)) : 0,
-  };
+  const cost = gearUpgradeCost(state, artId);
+  if (!cost) return noted(state, `${ARTS[artId].name} ist bereits auf Maximalstufe +${MAX_GEAR_TIER}.`);
   const res = state.players[state.turn].resources;
   if (res.gold < cost.gold || res.ore < cost.ore || res.crystal < cost.crystal) {
     return noted(state, `Schmiedekosten nicht gedeckt (${cost.gold}G, ${cost.ore} Erz, ${cost.crystal} Kristall).`);
@@ -17207,7 +17218,8 @@ export function transmuteArtifacts(state: Game, targetArtId: ArtId, sacrificeArt
 
   const g = cloneGame(state);
   const p = g.players[g.turn];
-  const sellA = gearSellValue(p.hero, targetArtId);
+  // Das Ziel behält seinen Ausbau, geopfert wird höchstens das Zweitstück.
+  const sellA = gearValue(p.hero, targetArtId, false);
   const sellB = gearSellValue(p.hero, sacrificeArtId);
   const sellCap = Math.floor((sellA + sellB) * TRANSMUTE_SELL_CAP_RATIO);
 
