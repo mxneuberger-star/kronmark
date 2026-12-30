@@ -305,16 +305,21 @@ export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> =
 /**
  * Stellschrauben je Schwierigkeitsgrad, gemessen mit scripts/measure-balance.mts.
  * campStart: Groesse der neutralen Lager zu Spielbeginn. campGrowth: ihr Zuwachs je Woche (wie in Heroes III), bis Tag GROWTH_LAST_DAY.
+ * campStacks: Zahl der Haufen, in die sich ein Lager zu Kampfbeginn aufteilt (campFormation).
  * packArchers: Wegelagerer (Fernkampf) je Wolf in reinen Wolfsrudeln, damit Langbogen den Startkampf nicht allein entscheiden.
  * defenderMuster: Faktor auf den Wochenzuwachs des Solo-Verteidigers der Gegnerfestung.
  */
-export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number; packArchers: number }> = {
-  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5, packArchers: 0 },
-  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1, packArchers: 0.2 },
-  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.25, packArchers: 0.25 },
+export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number; packArchers: number; campStacks: number }> = {
+  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5, packArchers: 0, campStacks: 2 },
+  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1, packArchers: 0.2, campStacks: 4 },
+  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.25, packArchers: 0.25, campStacks: 5 },
 };
 /** Letzter Wochenbeginn, an dem Lager und Solo-Verteidiger noch wachsen. */
 export const GROWTH_LAST_DAY = 57;
+/** Kleinster Haufen, der beim Aufteilen eines Lagers entsteht. */
+export const CAMP_STACK_MIN = 3;
+/** Mehr Haufen passen nicht in die Startaufstellung einer Seite. */
+export const CAMP_STACKS_MAX = 5;
 /** Zuwachs des Solo-Verteidigers in der ersten Woche bei Faktor 1; steigt bis zur DEFENDER_MUSTER_MAX_WEEK auf das Vierfache. */
 export const DEFENDER_MUSTER_MAX_WEEK = 4;
 export const DEFENDER_WEEKLY_MUSTER: readonly { unitId: UnitId; count: number }[] = [
@@ -4569,9 +4574,12 @@ export function aiChooseWait(g: Game): AiWaitChoice | null {
     if (ev && (!best || ev.score > best.score)) best = ev;
   }
   if (best && best.reachable && best.kill) return null;
+  // Gegen Schuetzen ist Abwarten ein Geschenk: Nahkaempfer ruecken dann vor.
+  const melee = !UNITS[att.unitId].ranged;
+  const shotAt = melee && c.units.some((u) => u.side === 0 && u.count > 0 && UNITS[u.unitId].ranged);
 
   const S = AI_WAIT_SPEC;
-  if (fasterFoes > 0) {
+  if (fasterFoes > 0 && !shotAt) {
     return {
       reason: "faster-foe",
       score: S.fasterFoeBase + fasterFoes * S.perUnitBonus,
@@ -4584,7 +4592,7 @@ export function aiChooseWait(g: Game): AiWaitChoice | null {
     };
   }
   const ranged = UNITS[att.unitId].ranged;
-  if (!ranged && c.grid && att.x != null && att.y != null && (!best || !best.reachable) && pendingMeleeFoes > 0) {
+  if (!ranged && !shotAt && c.grid && att.x != null && att.y != null && (!best || !best.reachable) && pendingMeleeFoes > 0) {
     return {
       reason: "out-of-reach",
       score: S.outOfReachBase + pendingMeleeFoes * S.perUnitBonus,
@@ -6243,6 +6251,28 @@ export function autoResolveCombat(state: Game): Game {
   return runAutoResolve(state).game;
 }
 
+/**
+ * Aufstellung eines Lagers zu Kampfbeginn: Wie in Heroes III steht es in mehreren Haufen, damit ein einzelner Schlag nicht alles trifft.
+ * Gesamtzahl und Macht bleiben gleich. Je nach Feld einer mehr oder weniger, fest nach Ort; der Grad bestimmt die Grundzahl.
+ */
+export function campFormation(g: Pick<Game, "difficulty">, army: Stack[], x: number, y: number): Stack[] {
+  const shift = (((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 3) - 1;
+  const goal = Math.min(CAMP_STACKS_MAX, DIFFICULTY_RULES[g.difficulty ?? "kronmark"].campStacks + shift);
+  const parts = army.map(() => 1);
+  for (let n = army.length; n < goal; n++) {
+    let best = -1;
+    let bestPower = 0;
+    for (let i = 0; i < army.length; i++) {
+      if (Math.floor(army[i].count / (parts[i] + 1)) < CAMP_STACK_MIN) continue;
+      const each = power([army[i]]) / parts[i];
+      if (each > bestPower) { best = i; bestPower = each; }
+    }
+    if (best < 0) break;
+    parts[best]++;
+  }
+  return army.flatMap((s, i) => Array.from({ length: parts[i] }, (_, k) => ({ ...s, count: Math.floor(s.count / parts[i]) + (k < s.count % parts[i] ? 1 : 0) })));
+}
+
 function beginCombat(
   g: Game,
   kind: Combat["kind"],
@@ -6463,7 +6493,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     hero.x = prev.x;
     hero.y = prev.y;
     recordMove();
-    beginCombat(g, "monster", g.monsters[mi].army, mi, dest.x, dest.y, prev.x, prev.y);
+    beginCombat(g, "monster", campFormation(g, g.monsters[mi].army, dest.x, dest.y), mi, dest.x, dest.y, prev.x, prev.y);
     pushLog(g, `${g.monsters[mi].name} stellt sich.`);
     return g;
   }

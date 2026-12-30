@@ -33,7 +33,7 @@ Messung `scripts/measure-balance.mts`, Solo, 84×84, Seeds 3/11/27/42/77, Spielw
 | Eisern | 4/5, 1 % | 4/5, 20 % | 5/5, 0 % | 2/5, 100 % | 6 % → 20 % |
 
 Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 8/10 Siege, 13 % Verlust; Eisern 6/10 Siege, 44 % Verlust. Erste Calder-Schlacht dort: Normal 9 Siege, 0 Niederlagen, Median 4 Runden; Eisern 7 zu 3, Median 5 Runden. Erster Kontakt mit Calder an Tag 12–18 auf Normal: 3/5 statt 4/5, frische Seeds 7/10 statt 8/10. Hofhaltung ist enthalten: Goldvorrat an Tag 40 höchstens 24.133 statt bis zu 134.805.
-**Nicht gelöst (P-02):** Die Bot-Spieler gewinnen weiter 78 bis 85 % ihrer Kämpfe ohne Verlust (vorher 75 bis 79 %). Schwerer sind die Entscheidungsschlachten, nicht die Lager.
+**Lager (P-02, P-10):** Seit der Aufstellung in mehreren Haufen gewinnen die Bot-Spieler auf Normal 43 bis 59 % ihrer Kämpfe ohne Verlust (vorher 78 bis 85 %), Median 2 Runden. Nebelwehr T40 danach: Normal 4/5 und auf frischen Seeds 8/10, Eisern 3/5 und 6/10. Offen: 14 Piken, 8 Bogen und Blitz verlieren auf Normal im Median weiter nichts.
 
 ## Offen
 1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
