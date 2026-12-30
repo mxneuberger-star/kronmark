@@ -23,7 +23,7 @@ const open = conflicts.filter((f) => f !== TABLE);
 if (open.length) stop(1, `Von Hand lösen: ${open.join(", ")}\nDanach: npx vite build --config vite.pages.config.ts, git add ${open.join(" ")} ${TABLE}, git commit`);
 if (!/Already up to date/.test(merge.stdout)) {
   const build = spawnSync("npx", ["vite", "build", "--config", "vite.pages.config.ts"], { cwd: root, encoding: "utf8" });
-  if (build.status) {
+  if (build.status !== 0) {
     git("checkout", "HEAD", "--", TABLE);
     git("merge", "--abort");
     stop(1, `${build.stderr.slice(-1500)}\nBuild mit dem Hauptstand schlägt fehl. Der Merge ist zurückgenommen, dein Zweig ist unverändert. Neue Pakete? Dann git merge origin/main, npm ci und die Ursache beheben.`);
