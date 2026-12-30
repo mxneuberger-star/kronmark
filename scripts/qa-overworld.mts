@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { cameraOn, iso, setViewZoom } from "../src/game/draw";
-import { battleOutlookPreview, courtLevyWarning, deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
+import { battleOutlookPreview, courtLevyWarning, deserializeSave, inSight, newGame, serializeSave, startGame, syncSupplyRoutes, terrainAt, type Game } from "../src/game/engine";
 
 const DIST = process.env.KM_DIST ?? join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -187,10 +187,9 @@ for (const viewport of viewports) {
   g3.monsters.find((m) => m.x === hx + 2 && m.y === hy)!.rebelTownId = g3.towns.find((t) => t.owner === 0)!.id;
   if (inSight(g3, hx - 8, hy + 8)) throw new Error("Aufbau: Nebelgegner muss ausser Sicht stehen");
   // Eine ruhige Versorgungsroute reicht bis zum Vordermann.
-  g3.supplyRoutes = [{
-    id: "qa", owner: 0, townId: 0, mineX: hx + 5, mineY: hy + 3, resource: "ore", baseYield: 2, tier: 1, path: [{ x: hx + 5, y: hy + 3 }],
-    progress: 0, direction: 1, status: "active", blockaded: false, plunderCooldown: 0, unbrokenDays: 2,
-  }];
+  g3.mines = [{ x: hx + 5, y: hy + 3, resource: "ore", yield: 2, owner: 0 }] as Game["mines"];
+  // So weit draußen findet die Wegsuche keine Straße, darum steht der Weg hier fest.
+  for (const r of syncSupplyRoutes(g3)) Object.assign(r, { unbrokenDays: 2, path: [{ x: r.mineX, y: r.mineY }, g3.towns.find((t) => t.id === r.townId)!].map(({ x, y }) => ({ x, y })) });
   const p3 = await open(g3);
   if (SHOTS) await p3.screenshot({ path: join(SHOTS, `klickziele-${tag}.png`) });
   const targets: Array<[string, number, number, number, string]> = [
