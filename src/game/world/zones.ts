@@ -58,7 +58,7 @@ export const DEFAULT_ZONE_ID: ZoneId = "kronmark_moor";
 
 /** Nur das Grenzland hat eine Karte in der Engine; die übrigen Sektoren sind gesperrt. */
 export function zoneLockedDe(z: ZoneConfig): string | null {
-  return z.id === DEFAULT_ZONE_ID ? null : `${z.shortLabel}: noch nicht bereisbar. Dieser Sektor hat noch keine Karte, gespielt wird nur im Grenzland.`;
+  return z.id === DEFAULT_ZONE_ID ? null : `${z.shortLabel} ist noch nicht bereisbar (keine Karte).`;
 }
 
 export const ZONES: readonly ZoneConfig[] = [
