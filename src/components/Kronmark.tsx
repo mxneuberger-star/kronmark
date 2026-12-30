@@ -28,7 +28,7 @@ import {
 } from "@/game/act1Prologue";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
-import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
+import { DEFAULT_ZONE_ID, ZONE_BY_ID, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { Coins, Crown, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, X, Zap } from "lucide-react";
 import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
 
@@ -1701,7 +1701,18 @@ export function Kronmark() {
             <OverworldHud
               state={state}
               zoneId={activeZoneId}
-              onChangeZone={(next) => { setActiveZoneId(next); }}
+              onChangeZone={(next) => {
+                const lockedDe = zoneLockedDe(ZONE_BY_ID[next]);
+                if (lockedDe) {
+                  sfx("error");
+                  setReachToast(lockedDe);
+                  if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
+                  reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                  return;
+                }
+                setActiveZoneId(next);
+                focus3dTile(player.hero.x, player.hero.y);
+              }}
               isFullscreen={isFullscreen}
               townActionable={state.towns.some((t) => t.owner === state.turn && !t.builtToday)}
               researchActionable={!getResearchState(state).active && getAvailableTechs(state).length > 0}

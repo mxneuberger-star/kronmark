@@ -29,7 +29,7 @@ import {
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
 import { calendar, current, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { OverworldMinimap } from "./OverworldMinimap";
-import { ZONES, type ZoneId } from "@/game/world/zones";
+import { ZONES, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { voiceToggleLabel } from "@/game/act1Prologue";
 
 const RES_ICONS: Record<ResKey, typeof Coins> = {
@@ -200,17 +200,21 @@ export const OverworldHud = memo(function OverworldHud({
           >
             {ZONES.map((z) => {
               const active = z.id === zoneId;
+              const lockedDe = zoneLockedDe(z);
               return (
                 <button
                   key={z.id}
                   type="button"
                   data-zone-id={z.id}
                   aria-pressed={active}
+                  aria-disabled={lockedDe != null}
                   onClick={() => onChangeZone(z.id)}
-                  title={z.name}
+                  title={lockedDe ?? z.name}
                   className={
                     active
                       ? "rounded bg-amber-600/30 px-2 py-0.5 text-[12px] font-semibold tracking-wide text-amber-200 ring-1 ring-amber-400/60 transition"
+                      : lockedDe
+                      ? "cursor-not-allowed rounded px-2 py-0.5 text-[12px] font-medium text-parchment/55"
                       : "rounded px-2 py-0.5 text-[12px] font-medium text-parchment/80 transition hover:bg-white/6 hover:text-parchment"
                   }
                 >

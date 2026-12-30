@@ -142,6 +142,29 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   check(`${tag} Rand-Scrollen am freien Kartenrand geht weiter`, !(await centered(p1, g1)).ok);
   await p1.close();
 
+  // 2. Sektorknöpfe: gesperrte Sektoren lassen die Karte stehen und nennen den Grund, "Grenzland" führt zum Helden zurück.
+  const p2 = await open(g1);
+  const zone = (id: string) => p2.locator(`[data-zone-id="${id}"]`);
+  for (const id of ["sektor_muenster", "alien_frontier"]) {
+    // Gesperrter Knopf: echter Mausklick auf seine Mitte (locator.click() wartet sonst auf "enabled").
+    const box = (await zone(id).boundingBox())!;
+    await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await p2.waitForTimeout(1200);
+    const reason = await p2.getByText(/noch nicht bereisbar/).count();
+    if (SHOTS) await p2.screenshot({ path: join(SHOTS, `${id}-${tag}.png`) });
+    check(`${tag} ${id}: gesperrt mit sichtbarem Grund, Grenzland bleibt gewählt`,
+      reason > 0 && (await zone(id).getAttribute("aria-disabled")) === "true" && (await zone("kronmark_moor").getAttribute("aria-pressed")) === "true");
+    await p2.waitForTimeout(2300);
+    const c = await centered(p2, g1);
+    check(`${tag} ${id}: Karte bleibt beim Helden`, c.ok, c.text);
+  }
+  await pan(p2);
+  await zone("kronmark_moor").click();
+  await p2.waitForTimeout(1500);
+  const cz = await centered(p2, g1);
+  check(`${tag} Knopf "Grenzland" setzt die Kamera auf den Helden`, cz.ok, cz.text);
+  await p2.close();
+
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
 }
 await browser.close();
