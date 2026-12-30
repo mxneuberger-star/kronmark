@@ -95,3 +95,7 @@ All 12 animated unit and hero spritesheets in `public/game/sheets/*.webp` (`idle
 - **Ansimuz (Luis Zuno)** — *Gothicvania Church Pack – Hell Hound* (`wolf`, Shadow Wolf idle/run/pounce spritesheets).
   - License: **CC0 1.0 Universal** (verified on OpenGameArt).
   - Source: https://opengameart.org/content/gothicvania-church-pack
+
+## Titelbild
+
+- `public/og.jpg` und die unveränderte Kopie `fortschritt/titel.jpg` (Fortschrittsseite) — seit dem ersten Commit `69df7b7` im Repository. **Herkunft und Lizenz sind nicht dokumentiert** und müssen vor einer kommerziellen Veröffentlichung geklärt werden.

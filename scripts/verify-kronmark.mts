@@ -7,6 +7,7 @@ import {
   takeSeat,
   findPath,
   tryMove,
+  victoryOrderPreview,
   OVERWORLD_MOVE_THREAT_SPEC,
   movePreview,
   endTurn,
@@ -16411,6 +16412,31 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   trackMapFx(looted, 30, true);
   const onReduced = mapFxActive();
   check("Karteneffekte: Truhe löst aus, Laden und reduzierte Bewegung nicht", !onLoad && onLoot && !onReduced, JSON.stringify({ onLoad, onLoot, onReduced }));
+}
+
+// Verknüpfung Kampf -> Reich: Siege über Lager beruhigen die nahe Festung, Vorschau = Ergebnis.
+{
+  const fight = (dx: number, order: number, rebel: boolean, owner: 0 | null = 0) => {
+    const g = { ...newGame(1801, "foe", 60), mode: "map" as const };
+    const t = g.towns[0];
+    t.owner = owner;
+    t.economy = getTownEconomy(g, t.id);
+    t.economy.order = order;
+    for (let i = 0; i <= dx; i++) g.terrain[t.y * g.w + t.x + i] = "grass";
+    const h = g.players[0].hero;
+    Object.assign(h, { x: t.x + dx - 1, y: t.y, mp: 20, army: [{ unitId: "pike", count: 400 }] });
+    g.seen[0].fill(true);
+    g.monsters = [{ x: t.x + dx, y: t.y, name: "Lager", army: [{ unitId: "bandit", count: 1 }], ...(rebel ? { rebelTownId: t.id } : {}) }];
+    const pv = victoryOrderPreview(g, t.x + dx, t.y);
+    let s = tryMove(g, t.x + dx, t.y);
+    for (let i = 0; i < 40 && s.combat; i++) s = autoResolveCombat(s);
+    return { won: s.lastCombatSummary?.victor === "player", pv, order: getTownEconomy(s, t.id).order, shown: s.lastCombatSummary?.orderGain?.gain ?? 0 };
+  };
+  const near = fight(2, 25, false), far = fight(9, 25, false), rebelFar = fight(9, -30, true), cap = fight(2, 98, false), foreign = fight(2, 25, false, null);
+  check("Sieg über ein Lager hebt die Ordnung der nahen eigenen Festung, Vorschau = Ergebnis",
+    [near, far, rebelFar, cap, foreign].every((r) => r.won && (r.pv?.gain ?? 0) === r.shown) &&
+    near.order === 31 && near.pv?.orderAfter === 31 && far.order === 25 && rebelFar.order === -10 && cap.order === 100 && cap.shown === 2 && foreign.order === 25,
+    JSON.stringify({ near, far, rebelFar, cap, foreign }));
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

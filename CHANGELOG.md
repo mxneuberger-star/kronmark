@@ -5,6 +5,14 @@
 - **Bewegung:** Brandung, Wellen, Wind in den Bäumen, Wolkenschatten, Vögel; Marschweg als goldenes Band.
 - **Effekte:** Einsammeln, Erobern, Sieg und Tagesanbruch sind auf der Karte zu sehen (`src/game/mapFx.ts`); aus bei reduzierter Bewegung.
 - **Prüfung:** M4A.2 liest jetzt den neuen Bodenaufbau statt der alten Funktionsnamen.
+## 2026-12-30 — Kampf wirkt auf das Reich
+- **Verknüpfung:** Ein Sieg über ein Lager im Umkreis von 7 Feldern hebt die Ordnung der nächsten eigenen Festung um 6, ein Sieg über Aufständische die ihrer Herkunftsfestung um 20. Der Kartenhinweis nennt den Wert vor dem Angriff, der Siegbericht danach.
+- **Fortschritt:** `fortschritt/fortschritt.json` ist die Quelle der Fortschrittsseite; die Prozente rechnet die Seite selbst.
+## 2026-12-30 — Teamworkflow, automatische Spieltester, ein Prüfbefehl (kein Spielcode geändert)
+- **Regelwerk:** `CLAUDE.md` als Leitanweisung für jeden Agenten, `TEAM.md` 3.0 mit Kreislauf aus Spielen, Auswerten und Verbessern, fünfstufiger Kontrollkette und kurzem Nachrichtenformat.
+- **Tester:** drei Browser-Tester mit eigenem Blickwinkel und fünf Bot-Spielertypen (`npm run playtest`), Ergebnisse in `team/befunde.md` und `playtest-report.md`.
+- **Prüfen:** `npm run gate` startet alles parallel, GitHub wiederholt es bei jedem Pull Request. `npm run wissen` durchsucht Lehren, Methoden und Entscheidungen.
+- **Tagesrunde:** `.claude/skills/kronmark-tagesrunde`.
 ## 2026-12-30 — Runde 2: Fehler aus dem Neulingstest, Calder-Schlacht
 - **Karte:** Kamera-Knopf zentriert den Helden; Klick trifft die sichtbare Figur; Mausrad-Zoom springt nicht mehr; Sektor Münster und Kepler-IX sind gesperrt und nennen den Grund statt Schwarz zu zeigen.
 - **Kampf:** Verteidigen, Warten und Reliquie nennen den Sperrgrund; Zustandsschilder verdecken sich nicht; Schlachtfeld springt beim Zielen nicht; Siegbericht nennt die Beute.

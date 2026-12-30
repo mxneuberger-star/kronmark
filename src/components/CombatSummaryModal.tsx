@@ -135,6 +135,12 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
           </div>
         )}
 
+        {summary.orderGain && (
+          <p data-testid="combat-order-gain" className="mt-3 rounded border border-gold/30 bg-black/40 px-3 py-2.5 text-sm text-parchment">
+            {summary.orderGain.townName} atmet auf: Ordnung +{summary.orderGain.gain}, jetzt {summary.orderGain.orderAfter}.
+          </p>
+        )}
+
         <div className="mt-4 flex justify-end">
           <button type="button" className="btn btn-primary" onClick={onDismiss}>
             Weiter (Enter)

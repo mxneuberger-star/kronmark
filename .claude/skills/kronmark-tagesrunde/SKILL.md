@@ -1,0 +1,53 @@
+---
+name: kronmark-tagesrunde
+description: Tägliche Entwicklungsrunde für Kronmark. Tester spielen, Entwickler werten die Kritik aus und verbessern das Spiel, Prüfer kontrollieren, Max bekommt einen Pull Request. Nutzen, wenn die Tagesroutine startet oder Max eine Spieltest- oder Verbesserungsrunde möchte.
+---
+
+# Tagesrunde
+
+Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.md`. Diese Runde nutzt ausdrücklich Unteragenten aus `.claude/agents/`; höchstens drei gleichzeitig.
+
+## 1. Lage (kurz)
+- `git fetch origin`, vom aktuellen `origin/main` starten, `npm ci`.
+- `npm run -s wissen -- lage`. Offene Pull Requests der Tagesrunde und Antworten von Max ansehen.
+- **Rückstau:** Sind schon zwei Pull Requests der Tagesrunde offen, keinen dritten beginnen. Dann nur offene Anmerkungen von Max darin bearbeiten, spielen, Befunde festhalten.
+- Kommt eine laufende Arbeit eines anderen Zweigs derselben Datei in die Quere, anderen Punkt wählen.
+- `npm run -s gate`. Ist main rot, ist das der erste Punkt des Tages.
+
+## 2. Spielen
+- Spiel bauen und starten (Befehle in `CLAUDE.md`), Adresse an die Tester geben.
+- Parallel starten: `playtester`, `tester-taktiker`, `tester-aufbau`. Im Auftrag stehen nur: Adresse, Schwerpunkt des Tages, Screenshot-Ordner unter `artifacts/`, Funk-Format. Keine bekannten Fehler, keine Projektdokumente.
+- Schwerpunkt wechselt: Mo Erststart und Menü, Di Kampf, Mi Karte und Animation, Do Stadt und Wirtschaft, Fr Mittelspiel ab Tag 15, Sa Texte und Welt, So Gesamteindruck. Offene Kritik von Max geht vor.
+- Währenddessen `npm run -s playtest -- --write` und mit dem letzten Bericht vergleichen (`git diff playtest-report.md`).
+
+## 3. Auswerten
+- Befunde gegen `team/befunde.md` abgleichen, Doppeltes zusammenlegen, neue Nummern vergeben. Kommt ein geschlossener Befund wieder, zählt er als `durchgerutscht` und braucht einen Test.
+- Je Kandidat fragt der captain den Verantwortlichen nach Ursache mit Datei:Zeile und Aufwand. Widerspruch mit Beleg ist erwünscht.
+- Höchstens 3 Punkte wählen (Reihenfolge in `TEAM.md`). Zu jedem den Satz „Der Spieler sieht danach …“ und ein Abnahmekriterium.
+- Lohnt nichts: Spiel nicht ändern. Befunde und Retro in den offenen Pull Request der Tagesrunde schreiben, sonst in einen neuen („nur Befunde“), damit sie erhalten bleiben. Max in zwei Sätzen Bescheid geben.
+
+## 4. Verändern
+- Je Punkt ein Verantwortlicher im eigenen Worktree, ein Commit, ein Test, der vorher fehlschlägt. Teilen sich Punkte eine Datei, nacheinander.
+- Neue Methode nötig: gezielt recherchieren, Quelle und Kern ins Playbook. Kostenpflichtige Erzeugung (Bilder, Ton, Video, 3D) nur, wenn Max für diesen Zweck einen Betrag freigegeben hat.
+- Werkzeug nach Bedarf, sonst keins laden:
+
+| Punkt | Werkzeug, falls vorhanden |
+|---|---|
+| Menü, Schrift, Fenster | Skills `ui-design-review:review` und `frontend-design` |
+| Fehler unklarer Ursache | Skill `superpowers:systematic-debugging` |
+| Bibliothek (Three.js, Vite, React) | Context7, sonst offizielle Doku per Websuche |
+| Spielmethode, Vorbild | `npm run -s wissen -- suche`, dann erst Websuche |
+| Bilder und Modelle | zuerst freie Quellen (CC0) mit Eintrag in `CREDITS.md` |
+- Balance: Messlauf vorher und nachher, eine Stellschraube.
+
+## 5. Kontrollieren
+- K1 `npm run -s gate -- --voll`, danach nur Rotes wiederholen.
+- K2 `auditor` mit Auftrag, Kriterium und Diff, ohne Begründung des Entwicklers.
+- K3 neu bauen, der meldende Tester spielt seine Schritte nach.
+- Höchstens zwei Versuche je Punkt, dann herausnehmen und Grund notieren. Lieber ein fertiger Punkt als drei halbe.
+
+## 6. Abschließen
+- `team/befunde.md`, `STATE.md`, `CHANGELOG.md`, bei Bedarf Lernlog und Playbook. Funk-Datei des Tages mit `UEBERGABE` und `RETRO`. Sonntags K5-Vergleich aus `TEAM.md`.
+- Fortschrittsseite für Max (Artefakt `1e71d351-230a-4055-93dc-2440639a151f`): nur `fortschritt/fortschritt.json` ändern, dann mit `publish_files` als `fortschritt.json` aktualisieren, `index.html` nie. `stand` immer (Berliner Zeit); `s: "fertig"` nur, wenn auf main und geprüft, mit `beleg`; `messwerte` aus `artifacts/gate/ergebnis.json` und Messlauf; `erkenntnisse` neueste zuerst, höchstens 6. Meilensteine nur ergänzen, nie löschen. Keine geschätzten Prozente, keine Fachkürzel.
+- Ein Pull Request, Titel beginnt mit `Tagesrunde <Datum>:`. Text: was der Spieler jetzt sieht, Vorher- und Nachher-Bild, geprüft mit Zahlen, nicht geprüft, Vorschläge. Nicht zusammenführen, nicht veröffentlichen.
+- Nachricht an Max, höchstens 80 Wörter, ohne Fachwörter: was besser ist, was er entscheiden muss, Link.

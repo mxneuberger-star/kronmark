@@ -1,68 +1,92 @@
-# TEAM — Projekt Kronmark (Protokoll 2.1)
+# TEAM — Projekt Kronmark (Protokoll 3.0)
 
-Gilt ab 2026-12-30 für Claude-Team und Grok-Team. Bei Widerspruch gilt diese Reihenfolge:
-**aktuelle Anweisung von Max → TEAM.md → SYSTEMPROMPT-KRONMARK.md → übrige Dokumente.**
+Gilt ab 2026-12-30 für Claude-Team und Grok-Team. Regeln für jeden Agenten stehen in `CLAUDE.md`, hier steht die Zusammenarbeit.
 Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entscheidung aufheben.
 
 ## Zeitplan
-- bis 2027-01-02: Claude-Team übernimmt alle Bereiche, auch die des Grok-Teams (Vorgabe von Max, 2026-12-30).
-- 2027-01-03 bis 2027-01-20: Claude-Team und Grok-Team arbeiten parallel.
+- bis 2027-01-02: Claude-Team übernimmt alle Bereiche (Vorgabe von Max, 2026-12-30).
+- 2027-01-03 bis 2027-01-20: beide Teams parallel. Das Grok-Team bekommt abgeschlossene Aufträge, siehe unten.
 - ab 2027-01-21: Claude-Team übernimmt wieder alle Bereiche.
 
 ## Rollen
-| Immer aktiv | Aufgabe |
+| In jedem Tageslauf | Aufgabe |
 |---|---|
-| kronmark-captain | Plan, Reihenfolge, Umfang begrenzen |
-| engine-smith | Code |
-| auditor | Unabhängige Prüfung, nie der eigenen Arbeit |
-| integrator (neu) | Einziger, der main und die Live-Seite anfasst |
+| playtester, tester-taktiker, tester-aufbau | spielen im Browser, melden Befunde, spielen Behobenes nach |
+| kronmark-captain | wertet Befunde aus, wählt höchstens 3 Punkte, begrenzt den Umfang |
+| mechanicus | liest den Bericht der Bot-Spieler, besitzt Schwierigkeit und Balance |
+| ein Verantwortlicher je Punkt | setzt ihn von der Regel bis zum Bildschirm um |
+| auditor | prüft unabhängig, nie die eigene Arbeit |
 
-| Auf Abruf | Aufgabe |
+| Verantwortlich für Punkte aus | Rolle |
 |---|---|
-| mechanicus | Balancing mit Messung |
-| playtester (neu) | Spielt im Browser aus Sicht eines Neulings |
-| pixel-smith, herald, lorekeeper, cartographer, bard | Grafik, Bedienung, Texte, Karten, Ton |
+| Regeln, KI, Spielstand, Leistung | engine-smith |
+| Animation, Spielgefühl, Karte, Einheiten | pixel-smith |
+| Menüs, Lesbarkeit, Bedienung | herald |
+| Schwierigkeit, Wirtschaft, Kampfwerte | mechanicus |
+| Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
-Eine Rolle wird nur gestartet, wenn ein konkreter Auftrag sie braucht.
+Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max. Höchstens drei Agenten arbeiten gleichzeitig, Entwickler nie an derselben Datei.
 
-## Zuständigkeit je Datei (2027-01-03 bis 2027-01-20)
-| Bereich | Team |
-|---|---|
-| src/game/engine.ts, src/components/, src/styles.css, inputContext.ts, content.ts | Claude |
-| scripts/, budgets.json, package.json, Zusammenführen, Veröffentlichen | Claude |
-| src/game/draw.ts, combat25d.ts, physics25d.ts, spriteRig.ts, spriteSheet.ts | Grok |
-| src/game/sound.ts, public/game/ (Bilder, Ton), CREDITS.md, lore-bibel.md | Grok |
+## Kreislauf: spielen, auswerten, verbessern
+1. **Spielen.** Drei Tester mit getrennten Blickwinkeln im Browser, ohne Projektwissen. Dazu 25 Partien der Bot-Spieler (`npm run playtest`).
+2. **Auswerten.** Der captain legt Doppeltes zusammen, trennt Fehler von Eindruck und trägt Befunde in `team/befunde.md` ein. Der Verantwortliche belegt die Ursache oder widerspricht mit Beleg.
+3. **Wählen.** Höchstens 3 Punkte: zuerst Max’ offene Kritik, dann S1, dann S2. Zu jedem Punkt ein Satz: „Der Spieler sieht danach …“. Gibt es keinen solchen Satz, wird der Punkt nicht gebaut.
+4. **Verändern.** Umsetzung mit einem Test, der vorher fehlschlägt.
+5. **Nachspielen.** Derselbe Tester wiederholt dieselben Schritte. Nur sein „zu“ schließt den Befund, sonst geht er zurück.
+6. **Lernen.** Retro, siehe Kontrollkette. Findet ein Lauf nichts Lohnendes, bleibt das Spiel unverändert; nur Befunde und Retro werden gesichert.
 
-Wer eine Datei des anderen Teams braucht, schreibt einen Auftrag in die Übergabeliste und ändert sie nicht selbst.
-Neue Tests liefert das Grok-Team im Übergabetext mit, das Claude-Team baut sie ein.
-public/game/km-texts.bin wird nur beim Zusammenführen neu erzeugt.
+Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; größere zeigt der Pull Request zuerst als Probebild. Agenten messen Verständlichkeit und Fehler; ob es Spaß macht, entscheidet Max.
 
-## Ablauf
-1. Aktuellen Stand von origin/main holen, eigener Zweig: `claude/<thema>` oder `grok/<thema>`.
-2. Kurzcheck: passende Lektion, möglicher blinder Fleck, Test, der ohne die Änderung fehlschlägt.
-3. Ein Punkt = ein Commit.
-4. Prüfungen: `npx tsc --noEmit`, `npx tsx scripts/verify-kronmark.mts`, `npm run build`, `node scripts/check-budgets.mjs`, bei Bedienung zusätzlich `npx tsx scripts/qa-input-context.mts`.
-5. Übergabe, dann Auditor des **anderen** Teams oder einer unbeteiligten Rolle.
-6. Integrator führt zusammen. Veröffentlicht wird mit Freigabe von Max.
+## Kontrollkette
+| Stufe | Wer | Frage | Beleg |
+|---|---|---|---|
+| K1 | Verantwortlicher | Funktioniert es? | `npm run gate -- --voll` |
+| K2 | auditor | Stimmt es wirklich? Schlägt der Test ohne die Änderung fehl? | Urteil, Gegenprobe |
+| K3 | meldender Tester | Merkt der Spieler es? | Nachspiel mit Screenshot |
+| K4 | Max | Gefällt es, darf es live? | Pull Request |
+| K5 | captain | Arbeiten wir gut? | Funk-Zeile `RETRO` mit Zahlen |
 
-## Übergabeformat
+Bei CONCERNS oder REJECT geht der Punkt einmal zurück. Scheitert er wieder, wird er aus dem Lauf genommen und mit Grund in `team/befunde.md` vermerkt.
+
+**K5 verbessert die Arbeitsweise:** Jeder Lauf schreibt `befunde`, `behoben`, `zurueck` (von K2 oder K3 abgelehnt), `durchgerutscht` (Fehler, die erst Max oder ein späterer Lauf fand). Sonntags vergleicht der captain die letzten 7 Zeilen und ändert höchstens **eine** Sache am Ablauf. Eintrag in `decisions.md`: was, welche Zahl sich verbessern soll, Prüfdatum. Hat sie sich bis dahin nicht verbessert, wird die Änderung zurückgenommen.
+
+## Funk: Sprache unter Agenten
+Agenten schreiben einander eine JSON-Zeile je Nachricht, keinen Fließtext:
 ```
-[AN: Claude-Team | Grok-Team]
-Zweig und Commit:
-Was ist anders:
-Geprüft (mit Zahlen):
-Nicht geprüft:
-Berührte Dateien:
-Offene Frage:
+{"t":"2026-12-30","von":"tester-taktiker","an":"captain","art":"BEFUND","ref":"P-07","was":"Blitz tötet 4 von 5 Wölfen in Runde 1","beleg":["Seed 11 Tag 2","shots/p07.png"],"offen":["nur 1366x768 gespielt"]}
 ```
+- `art`: `AUFTRAG` `BEFUND` `PLAN` `UEBERGABE` `URTEIL` `NACHTEST` `HILFE` `RETRO`
+- `ref`: Befund (P-xx), Lehre (F-xx) oder `zweig@commit`. Verweisen statt wiederholen.
+- `was` höchstens 25 Wörter. `beleg` und `offen` sind Pflicht, notfalls leer. Weitere Felder: `kriterium` bei AUFTRAG, `urteil` bei URTEIL und NACHTEST, `zahlen` bei RETRO, `versucht` bei HILFE.
+- `HILFE` geht vor: Wer passt, antwortet zuerst darauf.
+
+Erhalten bleiben nur UEBERGABE, HILFE mit Lösung und RETRO, je Lauf in einer eigenen Datei `team/funk/<Datum>-<thema>.jsonl`, damit parallele Zweige nicht kollidieren. Das Format ist lesbar gehalten: Ein Geheimcode müsste jedem Agenten erst erklärt werden und kostet damit mehr, als er spart.
+Menschen bekommen nie Funk, sondern normales Deutsch.
+
+## Aufträge an das Grok-Team (2027-01-03 bis 2027-01-20)
+Entscheidung von Max, 2026-12-30: Das Grok-Team bekommt abgeschlossene Aufträge statt fester Dateibereiche, zum Beispiel „neue Kampfanimation für den Bogenschützen, komplett“.
+- Jeder Auftrag hat einen eigenen Zweig `grok/<thema>`, ein Abnahmekriterium und eine Dateiliste in der Übergabeliste.
+- Eine Datei gehört je Auftrag nur einem Team. Überschneidet sich etwas, wartet der zweite Auftrag.
+- Zusammenführen, Veröffentlichen, `budgets.json` und `package.json` bleiben beim Claude-Team.
+- Übergabe als Funk-Zeile `UEBERGABE`. Geprüft wird vom Auditor des anderen Teams.
+
+## Ablauf je Punkt
+1. Aktuellen Stand von `origin/main` holen, eigener Zweig `claude/<thema>` oder `grok/<thema>`.
+2. Kurzcheck aus `CLAUDE.md`, dann umsetzen. Ein Punkt, ein Commit.
+3. K1 bis K3, dann Pull Request für Max. GitHub wiederholt das Gate automatisch.
 
 ## Dokumente
-- STATE.md: aktueller Stand, wird ersetzt statt oben ergänzt.
-- decisions.md: Entscheidungen. Ein zweites Decision Log gibt es nicht.
-- lessons-kronmark.md: Fehler und Regeln. game-dev-playbook.md: Methoden.
-- STATUS.md und die Pass-Liste in MASTERPLAN.md sind veraltet und keine Arbeitsgrundlage.
+| Datei | Inhalt |
+|---|---|
+| `CLAUDE.md` | Leitanweisung, liest jeder Agent automatisch |
+| `STATE.md` | aktueller Stand, wird ersetzt statt oben ergänzt |
+| `team/befunde.md` | Befunde der Tester mit Status |
+| `playtest-report.md` | letzter Lauf der Bot-Spieler, automatisch erzeugt |
+| `lessons-kronmark.md` / `game-dev-playbook.md` | Fehler und Regeln / Methoden |
+| `decisions.md` | Entscheidungen, einziges Log dieser Art |
+| `docs/archiv/` | veraltet, keine Arbeitsgrundlage |
 
 ## Übergabeliste
-| Datum | Von | An | Auftrag | Status |
-|---|---|---|---|---|
-| – | – | – | – | – |
+| Datum | Von | An | Auftrag und Kriterium | Dateien | Zweig | Status |
+|---|---|---|---|---|---|---|
+| – | – | – | – | – | – | – |

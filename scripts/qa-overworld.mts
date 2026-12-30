@@ -68,7 +68,10 @@ const hoverText = async (p: Page) => {
   return (await el.count()) ? ((await el.first().textContent()) ?? "") : "";
 };
 
-for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+// KM_VIEWPORT=1920 oder 1366 prüft nur eine Größe (das Gate startet beide parallel). Ohne Angabe laufen beide.
+const viewports = [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].filter((v) => !process.env.KM_VIEWPORT || String(v.width) === process.env.KM_VIEWPORT);
+if (!viewports.length) throw new Error(`KM_VIEWPORT unbekannt: ${process.env.KM_VIEWPORT}`);
+for (const viewport of viewports) {
   const tag = `${viewport.width}x${viewport.height}`;
   const errors: string[] = [];
   const open = async (g: Game) => {
@@ -181,6 +184,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   // Unerkundeter Streifen rechts; dort steht ein weiterer Gegner.
   for (let y = 0; y < g3.h; y++) for (let x = 0; x < g3.w; x++) if (x - y > hx - hy + 14) g3.seen[0][y * g3.w + x] = false;
   g3.monsters.push({ x: hx + 8, y: hy - 8, name: "Schattengegner", army: [{ unitId: "ogre", count: 1 }] });
+  g3.monsters.find((m) => m.x === hx + 2 && m.y === hy)!.rebelTownId = g3.towns.find((t) => t.owner === 0)!.id;
   if (inSight(g3, hx - 8, hy + 8)) throw new Error("Aufbau: Nebelgegner muss ausser Sicht stehen");
   const p3 = await open(g3);
   if (SHOTS) await p3.screenshot({ path: join(SHOTS, `klickziele-${tag}.png`) });
@@ -192,6 +196,9 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const got = await intent(p3);
     check(`${tag} ${name}: Zeiger auf dem Körper nennt das Feld der Figur`, text.includes(` ${x},${y} `) && got === want, `${text} [${got}]`);
   }
+  // Aufständische: Der Hinweis nennt schon vor dem Angriff, welche Festung der Sieg beruhigt.
+  const rebels = await hover(p3, at(g3, hx + 2, hy, 0.8));
+  check(`${tag} Hinweis nennt die Ordnung nach dem Sieg`, rebels.includes(`Sieg: Ordnung in ${g3.towns.find((t) => t.owner === 0)!.name} +20`), rebels);
   // Kopf des Vordermanns liegt auf dem Fußpunkt des Hintermanns: Die vordere Figur gewinnt.
   const front = await hover(p3, at(g3, hx + 2, hy, 0.95));
   check(`${tag} Überlappung: vorderste Figur gewinnt`, front.includes("Vordermann"), front);
