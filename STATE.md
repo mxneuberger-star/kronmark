@@ -39,7 +39,7 @@ Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 8/10 Siege, 13 % Verlust
 1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
 2. PR 2: Koop und Spiel zu zweit sind mit den neuen Schwierigkeitswerten nicht gemessen.
 3. Kämpfe sind zu leicht, jetzt gemessen: Befund P-02.
-4. Sektor Münster und Kepler-IX haben keine Karte. `src/game/rpg/` und `economySim.ts` sind nicht ins Spiel eingebunden.
+4. Sektor Münster und Kepler-IX haben keine Karte. Aus `src/game/rpg/` läuft nur die Bunkerszene (`dialogueEngine.ts`) im Spiel, `economySim.ts` gar nicht.
 5. Neue Helden können ohne Schild oder Harnisch nicht verteidigen.
 6. Menütexte 12 px statt 14 px. Three.js-Paket bei 97,9 % seiner Grenze.
 7. Zeittests (M1, Pass 17) schlagen unter Rechnerlast fehl.

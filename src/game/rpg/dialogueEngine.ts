@@ -379,6 +379,15 @@ function resolveCheckModifiers(
   };
 }
 
+/** Erfolgsaussicht einer Probe in Prozent, nach denselben Regeln wie `performSkillCheck` (1 scheitert, 20 gelingt immer). */
+export function successChancePct(check: { dc: number; totalBonus: number; rollMode: "normal" | "advantage" | "disadvantage" | "auto_pass" }): number {
+  if (check.rollMode === "auto_pass") return 100;
+  let hits = 1;
+  for (let d = 2; d < 20; d++) if (d + check.totalBonus >= check.dc) hits++;
+  const p = hits / 20;
+  return Math.round(100 * (check.rollMode === "advantage" ? 1 - (1 - p) ** 2 : check.rollMode === "disadvantage" ? p * p : p));
+}
+
 export function performSkillCheck(
   check: SkillCheckSpec,
   state: DialogueState,
@@ -550,7 +559,7 @@ export function advanceDialogue(
 }
 
 // ---------------------------------------------------------------------------
-// Beispielszene: Sektor Muenster — Prinzipalmarkt-Relais / St.-Paulus-Dom-Bunker
+// Beispielszene: Sektor Münster — Prinzipalmarkt-Relais / St.-Paulus-Dom-Bunker
 // ---------------------------------------------------------------------------
 
 export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
@@ -590,23 +599,23 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     bunker_entry: {
       id: "bunker_entry",
       speakerId: "klara_voss",
-      locationTag: "Sektor Muenster — St.-Paulus-Dom-Bunker (Untergeschoss II)",
+      locationTag: "Sektor Münster — St.-Paulus-Dom-Bunker (Untergeschoss II)",
       stageDirection:
-        "Regenwasser tropft durch zerschossene Sandsteinrippen auf ein surrendes Orbital-Relais. Hinter dem Panzerschott frisst sich ein Thermit-Schneidbrenner durch den Stahl. Zwischen Max und Klara Voss liegt ein toter Eisenkrone-Kurier — seine schwarze Aether-Blackbox brummt im Takt der Funkstoerungen.",
+        "Regenwasser tropft durch zerschossene Sandsteinrippen auf ein surrendes Orbital-Relais. Hinter dem Panzerschott frisst sich ein Thermit-Schneidbrenner durch den Stahl. Zwischen Max und Klara Voss liegt ein toter Eisenkrone-Kurier — seine schwarze Äther-Blackbox brummt im Takt der Funkstörungen.",
       text:
-        "Langsam mit dem Spulenkarabiner, Kommandant. Wenn du abdrueckst, fliegt das Prinzipalmarkt-Relais in die Luft und wir beide kriegen einen kostenlosen Freiflug bis zur Promenade. Ach ja — die nette Kirche draussen? Die hat noch vier Minuten, bis das Schott schmilzt. Also: kaufen wir uns Zeit, oder reden wir ueber den toten Jungen zu deinen Fuessen?",
+        "Langsam mit dem Spulenkarabiner, Kommandant. Wenn du abdrückst, fliegt das Prinzipalmarkt-Relais in die Luft und wir beide kriegen einen kostenlosen Freiflug bis zur Promenade. Ach ja — die nette Kirche draußen? Die hat noch vier Minuten, bis das Schott schmilzt. Also: kaufen wir uns Zeit, oder reden wir über den toten Jungen zu deinen Füßen?",
       onEnterEffects: [
         { type: "start_quest", questId: "q_muenster_blackbox", stage: "confrontation_dom_bunker" },
       ],
       choices: [
         {
           id: "inspect_courier_blunt",
-          text: "„Spar dir die Verkaufsrede. Wer hat den Kurier abgeknallt — du oder die frommen Pyromanen draussen?“",
+          text: "„Spar dir die Verkaufsrede. Wer hat den Kurier abgeknallt — du oder die frommen Pyromanen draußen?“",
           toneTag: "blunt",
           onceOnly: true,
           skillCheck: {
             id: "chk_voss_interrogation",
-            label: "Verhoer (Kaltschnaeuzigkeit)",
+            label: "Verhör (Kaltschnäuzigkeit)",
             skill: "interrogation",
             dc: 12,
             advantageTag: "perk_deadpan_nerves",
@@ -617,7 +626,7 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
         },
         {
           id: "seize_bunker_grid",
-          text: "[Taktik] Die Bunker-Geschuetzsteuerung am Prinzipalmarkt-Terminal uebernehmen, bevor das Schott faellt.",
+          text: "[Taktik] Die Bunker-Geschützsteuerung am Prinzipalmarkt-Terminal übernehmen, bevor das Schott fällt.",
           toneTag: "tactical",
           skillCheck: {
             id: "chk_bunker_command",
@@ -636,11 +645,11 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
         },
         {
           id: "splice_blackbox_direct",
-          text: "[Psionik / Tech] Die summende Blackbox direkt anzapfen, waehrend Voss noch plaudert.",
+          text: "[Psionik / Tech] Die summende Blackbox direkt anzapfen, während Voss noch plaudert.",
           toneTag: "occult",
           skillCheck: {
             id: "chk_blackbox_splice",
-            label: "Tech-Spleiss (Aether-Blackbox)",
+            label: "Technik (Äther-Blackbox)",
             skill: "tech_splice",
             dc: 14,
             advantageTag: "origin_muenster",
@@ -659,7 +668,7 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
         },
         {
           id: "cut_syndicate_deal",
-          text: "„Klingt nach einem schlechten Tag fuer Patriotismus. Was zahlt das Syndikat fuer stillen Abzug durch die Krypta?“",
+          text: "„Klingt nach einem schlechten Tag für Patriotismus. Was zahlt das Syndikat für stillen Abzug durch die Krypta?“",
           toneTag: "syndicate",
           nextNodeId: "syndicate_pact_ending",
           effects: [
@@ -675,15 +684,15 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     voss_cracks: {
       id: "voss_cracks",
       speakerId: "klara_voss",
-      locationTag: "Sektor Muenster — St.-Paulus-Dom-Bunker",
+      locationTag: "Sektor Münster — St.-Paulus-Dom-Bunker",
       stageDirection:
-        "Voss' kuenstliche Iris zuckt einen Takt zu spaet. Sie hebt die Haende einen Zentimeter hoeher, waehrend hinter dem Schott Funken wie Schwefelregen auf den Basalt fallen.",
+        "Voss' künstliche Iris zuckt einen Takt zu spät. Sie hebt die Hände einen Zentimeter höher, während hinter dem Schott Funken wie Schwefelregen auf den Basalt fallen.",
       text:
-        "Verfluchte Veteranen-Augen... Gut: Ich habe ihn nicht erschossen. Er kam schon mit einem halben Lungenfluegel hier runter. Das Archon-Direktorat will die Koordinaten der alten Orbitalbatterie unter dem Aasee loeschen — und die Inquisition draussen soll gleich die Zeugen mit ausbrennen. Wenn du die Tuer haeltst, gehoert der Kasten dir.",
+        "Verfluchte Veteranen-Augen... Gut: Ich habe ihn nicht erschossen. Er kam schon mit einem halben Lungenflügel hier runter. Das Archon-Direktorat will die Koordinaten der alten Orbitalbatterie unter dem Aasee löschen — und die Inquisition draußen soll gleich die Zeugen mit ausbrennen. Wenn du die Tür hältst, gehört der Kasten dir.",
       choices: [
         {
           id: "take_control_with_intel",
-          text: "„Dann arbeitest du ab sofort fuer die Eisenkrone. Relais sperren, Geschuetze scharf — wir lassen Kommissar Dorn anklopfen.“",
+          text: "„Dann arbeitest du ab sofort für die Eisenkrone. Relais sperren, Geschütze scharf — wir lassen Kommissar Dorn anklopfen.“",
           toneTag: "tactical",
           nextNodeId: "ironcrown_victory_ending",
           effects: [
@@ -694,7 +703,7 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
         },
         {
           id: "lure_inquisition_ambush",
-          text: "„Noch besser: Wir oeffnen das Schott drei Sekunden frueher und servieren dem Beichtvater eine Bunkerladung.“",
+          text: "„Noch besser: Wir öffnen das Schott drei Sekunden früher und servieren dem Beichtvater eine Bunkerladung.“",
           toneTag: "cynical",
           nextNodeId: "inquisition_ambush_ending",
           effects: [
@@ -710,11 +719,11 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     voss_deflects: {
       id: "voss_deflects",
       speakerId: "kommissar_dorn",
-      locationTag: "Sektor Muenster — St.-Paulus-Dom-Bunker (Schott bricht)",
+      locationTag: "Sektor Münster — St.-Paulus-Dom-Bunker (Schott bricht)",
       stageDirection:
-        "Voss grinst kalt und tritt hinter einen Pfeiler. Im selben Moment knallt die Durchsage ueber die Lautsprecher: 'Das Oberkommando garantiert 14 Prozent Ueberlebenschance — melden Sie Zweifel Ihrem Blockwart.' Dann scheppert Beichtvater Dorns Stimme durch die Gegensprechanlage.",
+        "Voss grinst kalt und tritt hinter einen Pfeiler. Im selben Moment knallt die Durchsage über die Lautsprecher: 'Das Oberkommando garantiert 14 Prozent Überlebenschance — melden Sie Zweifel Ihrem Blockwart.' Dann scheppert Beichtvater Dorns Stimme durch die Gegensprechanlage.",
       text:
-        "Kommandant Max. Laut Dienstakte sind Sie seit dem Aschegrat vermisst — was buerokratisch fast so schlimm ist wie Ketzerei. Uebergeben Sie die Datenhehlerin und die Blackbox, dann ueberleben Sie das Verhoer vielleicht mit beiden Kniescheiben.",
+        "Kommandant Max. Laut Dienstakte sind Sie seit dem Aschegrat vermisst — was bürokratisch fast so schlimm ist wie Ketzerei. Übergeben Sie die Datenhehlerin und die Blackbox, dann überleben Sie das Verhör vielleicht mit beiden Kniescheiben.",
       choices: [
         {
           id: "ambush_dorn_now",
@@ -729,7 +738,7 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
         },
         {
           id: "escape_with_syndicate",
-          text: "Mit Voss durch den ueberfluteten Krypta-Abfluss verschwinden und die Inquisition ins Leere stuermen lassen.",
+          text: "Mit Voss durch den überfluteten Krypta-Abfluss verschwinden und die Inquisition ins Leere stürmen lassen.",
           toneTag: "syndicate",
           nextNodeId: "syndicate_pact_ending",
           effects: [
@@ -744,15 +753,15 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     bunker_turrets_online: {
       id: "bunker_turrets_online",
       speakerId: "hero_max",
-      locationTag: "Sektor Muenster — Dom-Bunker Kommandopult",
+      locationTag: "Sektor Münster — Dom-Bunker Kommandopult",
       stageDirection:
-        "Zwei verstaubte Eisenkrone-Selbstschusslaffetten fahren aus den neogotischen Boegen herunter und rasten klackend auf den Eingang ein. Voss pfeift leise durch die Zaehne.",
+        "Zwei verstaubte Eisenkrone-Selbstschusslaffetten fahren aus den neogotischen Bögen herunter und rasten klackend auf den Eingang ein. Voss pfeift leise durch die Zähne.",
       text:
-        "Alte Kronmark-Hardware. Rostet seit zwanzig Jahren, schiesst aber immer noch sauberer als die neuen Archon-Spielzeuge. Die Tuer gehoert uns, Voss — und die Blackbox auch. Entweder du gibst jetzt den Entschluesselungscode raus, oder du klaerst deine Gewerkschaftsfragen draussen mit dem Flammenwerfer.",
+        "Alte Kronmark-Hardware. Rostet seit zwanzig Jahren, schießt aber immer noch sauberer als die neuen Archon-Spielzeuge. Die Tür gehört uns, Voss — und die Blackbox auch. Entweder du gibst jetzt den Entschlüsselungscode raus, oder du klärst deine Gewerkschaftsfragen draußen mit dem Flammenwerfer.",
       choices: [
         {
           id: "claim_for_ironcrown",
-          text: "Bunker fuer die Eisenkrone sichern und die Aasee-Koordinaten direkt an das Kronmark-Netz senden.",
+          text: "Bunker für die Eisenkrone sichern und die Aasee-Koordinaten direkt an das Kronmark-Netz senden.",
           toneTag: "tactical",
           nextNodeId: "ironcrown_victory_ending",
           effects: [
@@ -762,7 +771,7 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
         },
         {
           id: "open_fire_on_dorn",
-          text: "Das Schott halb oeffnen und die Selbstschusslaffetten die Diskussion mit Beichtvater Dorn beenden lassen.",
+          text: "Das Schott halb öffnen und die Selbstschusslaffetten die Diskussion mit Beichtvater Dorn beenden lassen.",
           toneTag: "blunt",
           nextNodeId: "inquisition_ambush_ending",
           effects: [
@@ -777,15 +786,15 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     turrets_jammed: {
       id: "turrets_jammed",
       speakerId: "relais_pa",
-      locationTag: "Sektor Muenster — Dom-Bunker Kommandopult",
+      locationTag: "Sektor Münster — Dom-Bunker Kommandopult",
       stageDirection:
-        "Ein Kurzschluss schiesst aus der Konsole und versengt Max' Handschuh. Die Lautsprecher knacken stoisch.",
+        "Ein Kurzschluss schießt aus der Konsole und versengt Max' Handschuh. Die Lautsprecher knacken stoisch.",
       text:
-        "WARTUNGSFEHLER 409: Munitionszufuhr gesperrt. Bitte reichen Sie Formular 12-B im Buergeramt Prinzipalmarkt ein. Schoen, dass Sie heute fuer die Kronmark sterben!",
+        "WARTUNGSFEHLER 409: Munitionszufuhr gesperrt. Bitte reichen Sie Formular 12-B im Bürgeramt Prinzipalmarkt ein. Schön, dass Sie heute für die Kronmark sterben!",
       choices: [
         {
           id: "improvise_ambush",
-          text: "„Buerokratie ueberlebt selbst den Weltuntergang.“ Richtladung an die Tuer und raus hier.",
+          text: "„Bürokratie überlebt selbst den Weltuntergang.“ Richtladung an die Tür und raus hier.",
           toneTag: "cynical",
           nextNodeId: "inquisition_ambush_ending",
           effects: [
@@ -795,7 +804,7 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
         },
         {
           id: "take_voss_exit",
-          text: "Voss' Fluchtweg durch die Dom-Krypta annehmen — ueberleben schlaegt Heldentod.",
+          text: "Voss' Fluchtweg durch die Dom-Krypta annehmen — Überleben schlägt Heldentod.",
           toneTag: "pragmatic",
           nextNodeId: "syndicate_pact_ending",
           effects: [
@@ -809,11 +818,11 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     ironcrown_victory_ending: {
       id: "ironcrown_victory_ending",
       speakerId: "hero_max",
-      locationTag: "Sektor Muenster — Prinzipalmarkt-Relais (Gesichert)",
+      locationTag: "Sektor Münster — Prinzipalmarkt-Relais (Gesichert)",
       stageDirection:
-        "Die schweren Riegel rasten ein, das Relais faehrt auf volle Sendeleistung hoch, und draussen zieht sich der Inquisitions-Trupp fluchend in den Regen zurueck.",
+        "Die schweren Riegel rasten ein, das Relais fährt auf volle Sendeleistung hoch, und draußen zieht sich der Inquisitions-Trupp fluchend in den Regen zurück.",
       text:
-        "Prinzipalmarkt-Relais steht. Die Blackbox ist gesichert, und niemand musste heute ein Gebet sprechen. Melde Sektor Muenster als einsatzbereit — und sag der Logistik, sie sollen Kaffee schicken, keine Orden.",
+        "Prinzipalmarkt-Relais steht. Die Blackbox ist gesichert, und niemand musste heute ein Gebet sprechen. Melde Sektor Münster als einsatzbereit — und sag der Logistik, sie sollen Kaffee schicken, keine Orden.",
       onEnterEffects: [
         { type: "advance_quest", questId: "q_muenster_blackbox", stage: "secured_for_ironcrown" },
         { type: "set_flag", flag: "muenster_relais_ironcrown" },
@@ -826,11 +835,11 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     syndicate_pact_ending: {
       id: "syndicate_pact_ending",
       speakerId: "klara_voss",
-      locationTag: "Sektor Muenster — Ueberflutete Dom-Krypta",
+      locationTag: "Sektor Münster — Überflutete Dom-Krypta",
       stageDirection:
-        "Kniehoch im schwarzen Grundwasser oeffnet Voss eine versteckte Wartungsluke Richtung Aa-Kanal. Ueber ihnen grollt die Explosion des gesprengten Schotts.",
+        "Kniehoch im schwarzen Grundwasser öffnet Voss eine versteckte Wartungsluke Richtung Aa-Kanal. Über ihnen grollt die Explosion des gesprengten Schotts.",
       text:
-        "Gute Entscheidung, Kommandant. Die Eisenkrone zahlt in Fahnen, wir zahlen in funktionierenden Waffen und offenen Tueren. Wenn du das naechste Mal in Muenster untertauchen musst — das Syndikat laesst das Licht an.",
+        "Gute Entscheidung, Kommandant. Die Eisenkrone zahlt in Fahnen, wir zahlen in funktionierenden Waffen und offenen Türen. Wenn du das nächste Mal in Münster untertauchen musst — das Syndikat lässt das Licht an.",
       onEnterEffects: [
         { type: "advance_quest", questId: "q_muenster_blackbox", stage: "syndicate_extraction" },
         { type: "set_flag", flag: "muenster_syndicate_contact" },
@@ -843,11 +852,11 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     inquisition_ambush_ending: {
       id: "inquisition_ambush_ending",
       speakerId: "hero_max",
-      locationTag: "Sektor Muenster — Prinzipalmarkt-Arkaden (Nach dem Gefecht)",
+      locationTag: "Sektor Münster — Prinzipalmarkt-Arkaden (Nach dem Gefecht)",
       stageDirection:
-        "Rauch zieht durch die zerschossenen Giebelhaeuser. Die Inquisition leckt ihre Wunden hinter einem ausgebrannten Transporter, waehrend Max die Blackbox im Pelzmantel verstaut.",
+        "Rauch zieht durch die zerschossenen Giebelhäuser. Die Inquisition leckt ihre Wunden hinter einem ausgebrannten Transporter, während Max die Blackbox im Pelzmantel verstaut.",
       text:
-        "Beichtvater Dorn wird einen wuetenden Bericht schreiben. Zum Glueck liest hier unten niemand mehr Akten. Weiter — der Aasee wartet nicht.",
+        "Beichtvater Dorn wird einen wütenden Bericht schreiben. Zum Glück liest hier unten niemand mehr Akten. Weiter — der Aasee wartet nicht.",
       onEnterEffects: [
         { type: "advance_quest", questId: "q_muenster_blackbox", stage: "inquisition_repelled" },
         { type: "set_flag", flag: "muenster_inquisition_hostile" },
@@ -860,11 +869,11 @@ export const SEKTOR_MUENSTER_RELAIS_SCENE: DialogueScene = {
     blackbox_breach_ending: {
       id: "blackbox_breach_ending",
       speakerId: "hero_max",
-      locationTag: "Sektor Muenster — St.-Paulus-Dom-Bunker (Aether-Uplink)",
+      locationTag: "Sektor Münster — St.-Paulus-Dom-Bunker (Äther-Uplink)",
       stageDirection:
         "Die Blackbox klappt mit einem kalten blauen Lichtbogen auf. Auf dem zersprungenen Display erscheinen nicht nur Orbitalkoordinaten — sondern eine aktive Riss-Signatur tief unter dem Dom.",
       text:
-        "Das ist kein Archon-Befehl. Da unten schlaeft etwas, das aelter ist als die ganze Mark — und jemand am Prinzipalmarkt fuettert es mit Strom. Vergesst die Inquisition. Wir haben ein groesseres Problem.",
+        "Das ist kein Archon-Befehl. Da unten schläft etwas, das älter ist als die ganze Mark — und jemand am Prinzipalmarkt füttert es mit Strom. Vergesst die Inquisition. Wir haben ein größeres Problem.",
       onEnterEffects: [
         { type: "advance_quest", questId: "q_muenster_blackbox", stage: "pleroma_signal_discovered" },
         { type: "set_flag", flag: "dom_rift_anomaly_revealed" },

@@ -55,6 +55,24 @@ export default function (check: Check) {
     const did = triggerArenaProp(f, "p").combat!.lastAction!;
     return { kind, side, same: says.dmg === did.dmg && says.killed === did.killed && says.targetIdx === did.targetIdx, dmg: says.dmg };
   }));
+  // Aschemantel und Telekinese: Ein Fass hinter dem Ziel kann den Brand löschen oder das Ziel töten.
+  const pushes = ([null, "water_cask", "oil_barrel", "rune_pylon", "crumbling_pillar"] as const).flatMap((kind) => [1, 2, 40].flatMap((n) => (["grass", "water", "fire"] as const).map((surface) => {
+    const f = fight("grass", "bandit", n, true);
+    const c = f.combat!;
+    f.players[0].hero.spells = ["psy_telekinesis"];
+    const i = c.units.findIndex((u) => u.side === 1);
+    const u = c.units[i];
+    Object.assign(c.units.find((x) => x.side === 0)!, { x: 2, y: 2 });
+    Object.assign(u, { x: 5, y: 2 });
+    for (const t of c.grid!) if (t.y === 2 && t.x >= 5) Object.assign(t, { propId: null, surface });
+    c.props = kind ? [{ id: "k", kind, side: 1, intact: true, x: 6, y: 2, hp: 1 }] : [];
+    const says = spellPreview(f, "psy_telekinesis", i)!.note.includes("Brennend");
+    const after = castSpell(f, "psy_telekinesis", i).combat?.units[i];
+    return { kind, n, surface, says, does: !!after && after.count > 0 && (after.burning ?? 0) > 0 };
+  })));
+  check("Telekinese mit Aschemantel verspricht „Brennend“ nur, wenn das Ziel danach brennt",
+    pushes.every((x) => x.says === x.does) && pushes.some((x) => x.says) && pushes.some((x) => !x.says), JSON.stringify(pushes.filter((x) => x.says !== x.does)));
+
   // Kettenreaktion über mehrere Haufen, auf beiden Seiten: je Haufen dieselben Verluste wie danach im Kampf.
   const chains = ([0, 1] as const).flatMap((side) => (["crumbling_pillar", "oil_barrel", "rune_pylon", "water_cask"] as const).flatMap((first) => [1, 3, 40].map((small) => {
     const g = scene(40, 40);
