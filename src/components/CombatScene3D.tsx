@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { UNITS, type SpellId } from "@/game/content";
 import type { GfxQuality } from "@/game/draw";
 import type { Combat, CombatAction } from "@/game/engine";
+import { hasExtraTurn, moraleNews } from "@/game/combatBeat";
 import { CombatArena25D, type UnitScreenPos } from "@/game/combat25d";
 
 export interface CombatScene3DProps {
@@ -23,6 +24,10 @@ export interface CombatScene3DProps {
   damagePopups?: readonly { id: number; idx: number; text: string; tone: "hit" | "spell" }[];
   /** GB-77: Zielvorschau direkt am angepeilten Haufen (gleicher Wert wie die Vorschau oben). */
   hoverPreview?: { idx: number; text: string; tone: "hit" | "spell" } | null;
+  /** Der Schlag mit dieser Nummer ist angekommen: jetzt Zahl, Blitz und Klang. */
+  onImpact?: (seq: number) => void;
+  /** Ein Haufen gewinnt (true) oder verliert (false) durch Moral einen Zug. */
+  onMorale?: (high: boolean) => void;
   onCellClick: (x: number, y: number) => void;
   onCellHover: (cell: { x: number; y: number } | null) => void;
   onUnitClick: (unitIdx: number) => void;
@@ -39,6 +44,13 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   propsRef.current = props;
 
   const lastSeqRef = useRef(-1);
+  // Bis zum Einschlag zeigen die Schilder den Stand vor dem Schlag.
+  const la = props.combat.lastAction;
+  const [landedSeq, setLandedSeq] = useState(() => la?.seq ?? -1);
+  const held = Boolean(la && la.kind !== "wait" && la.seq !== landedSeq);
+  const [shown, setShown] = useState(() => ({ units: props.combat.units, round: props.combat.round }));
+  const badgeUnits = held ? props.combat.units.map((u, i) => shown.units[i] ?? u) : props.combat.units;
+  const [moraleNotes, setMoraleNotes] = useState<{ id: string; idx: number; high: boolean }[]>([]);
   const [badgePos, setBadgePos] = useState<Map<string, { x: number; y: number; visible: boolean }>>(
     () => new Map()
   );
@@ -82,6 +94,10 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       hasEnemyHero: propsRef.current.combat.kind === "hero" || propsRef.current.combat.kind === "siege",
       quality: propsRef.current.quality,
       reducedMotion,
+      onImpact: (seq) => {
+        setLandedSeq(seq);
+        propsRef.current.onImpact?.(seq);
+      },
       onFrameProject: (positions: UnitScreenPos[]) => {
         const now = performance.now();
         if (now - lastBadgeUpdate < 33) return;
@@ -194,6 +210,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
     if (!act || act.seq === lastSeqRef.current) return;
     lastSeqRef.current = act.seq;
     arenaRef.current?.triggerCombatAction({
+      seq: act.seq,
       actorKey: `u-${act.actorIdx}`,
       targetKey: act.targetIdx !== null ? `u-${act.targetIdx}` : null,
       kind: act.kind,
@@ -211,6 +228,25 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       propKind: act.propKind,
     });
   }, [props.activeAnim, props.combat.lastAction]);
+
+  // Nach dem Einschlag: neuen Stand uebernehmen und Moral-Ereignisse ansagen.
+  useEffect(() => {
+    if (held) {
+      // Im Hintergrund-Tab ruht die Arena; die Schilder duerfen dann nicht haengen bleiben.
+      const t = window.setTimeout(() => setLandedSeq(la?.seq ?? -1), 2600);
+      return () => window.clearTimeout(t);
+    }
+    if (shown.units === props.combat.units) return;
+    const news = moraleNews(shown.units, props.combat.units, shown.round !== props.combat.round);
+    setShown({ units: props.combat.units, round: props.combat.round });
+    if (news.length === 0) return;
+    const notes = news.map((n) => ({ ...n, id: `m-${props.combat.round}-${n.idx}` }));
+    setMoraleNotes((prev) => [...prev.filter((p) => !notes.some((n) => n.id === p.id)), ...notes]);
+    for (const n of news) {
+      if (n.high) arenaRef.current?.celebrateExtraTurn(`u-${n.idx}`);
+      propsRef.current.onMorale?.(n.high);
+    }
+  }, [held, la?.seq, shown, props.combat.units, props.combat.round]);
 
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const arena = arenaRef.current;
@@ -262,10 +298,13 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       <canvas ref={canvasRef} className="block h-full w-full" />
 
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {props.combat.units.map((u, idx) => {
+        {badgeUnits.map((u, idx) => {
           if (u.count <= 0) return null;
-          const pos = badgePos.get(`u-${idx}`);
+          const last = held && props.combat.units[idx].count <= 0 ? lastPosRef.current.get(`u-${idx}`) : undefined;
+          const pos = badgePos.get(`u-${idx}`) ?? (last && { ...last, visible: true });
           if (!pos || !pos.visible) return null;
+          const extraTurn = hasExtraTurn(props.combat.units[idx]) && !held;
+          const notes = moraleNotes.filter((n) => n.idx === idx);
           const def = UNITS[u.unitId];
           const hpPct = Math.max(4, Math.min(100, Math.round((u.topHp / Math.max(1, def.health)) * 100)));
           const isActive = idx === props.activeUnitIdx;
@@ -286,7 +325,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
               style={{ transform: `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0) translate(-50%, -100%)` }}
               className="absolute left-0 top-0 flex flex-col items-center gap-0.5"
             >
-              {pops.length > 0 && (
+              {(pops.length > 0 || notes.length > 0) && (
                 <div className="absolute bottom-full z-10 mb-0.5 flex flex-col items-center gap-0.5" data-testid="combat-damage-popup">
                   {pops.map((p) => (
                     <span
@@ -298,6 +337,18 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                       }`}
                     >
                       {p.text}
+                    </span>
+                  ))}
+                  {notes.map((n) => (
+                    <span
+                      key={n.id}
+                      data-testid="combat-morale-note"
+                      onAnimationEnd={() => setMoraleNotes((prev) => prev.filter((p) => p.id !== n.id))}
+                      className={`km-morale-note whitespace-nowrap rounded-[3px] border px-2 py-[3px] font-display text-[15px] font-extrabold leading-none ${
+                        n.high ? "border-amber-200 bg-amber-300 text-[#1a1206]" : "border-slate-400 bg-[#141821]/95 text-slate-200"
+                      }`}
+                    >
+                      {n.high ? "Gute Moral: zieht noch einmal" : "Schlechte Moral: setzt aus"}
                     </span>
                   ))}
                 </div>
@@ -314,7 +365,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
               )}
               {isActive && (
                 <div data-testid="combat-active-marker" className="km-active-marker mb-0.5 whitespace-nowrap rounded-[2px] border border-amber-200 bg-amber-300 px-1.5 py-[1px] text-[12px] font-extrabold uppercase tracking-wider text-[#1a1206] shadow-[0_0_10px_rgba(252,211,77,0.7)]">
-                  Am Zug
+                  {extraTurn ? "Extrazug" : "Am Zug"}
                 </div>
               )}
               <div
@@ -362,7 +413,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
         })}
         {(props.damagePopups ?? [])
           .filter((p) => {
-            const u = props.combat.units[p.idx];
+            const u = badgeUnits[p.idx];
             return !u || u.count <= 0;
           })
           .map((p) => {

@@ -1160,6 +1160,21 @@ export const MERCHANT_BUNDLES: Record<MerchantBundleId, MerchantBundleDef> = {
   war_chest: { id: "war_chest", name: "Kriegskasse", blurb: "Tausche 6 Erz & 6 Holz gegen +480 Gold.", pay: { ore: 6, wood: 6 }, gain: { gold: 480 } },
 };
 
+/** Wandernder Runenschmied: ein Händler mit eigenem Gesicht, eigener Kartenfigur und Sprüchen je Tag. */
+export const RUNE_SMITH = {
+  name: "Max der Coole",
+  figure: "/game/figuren/runenschmied.webp",
+  portrait: "/game/figuren/runenschmied-portrait.webp",
+  quotes: [
+    "Kalter Stahl, kühler Kopf. Such dir was aus.",
+    "Ich schmiede nicht schnell. Ich schmiede richtig.",
+    "Calder? Der soll sich hinten anstellen.",
+    "Der Hammer ist unverkäuflich. Der Rest nicht.",
+    "Heiß ist hier nur die Esse.",
+    "Wenn der Wyrm brüllt, nick einfach. Das macht ihn unsicher.",
+  ],
+} as const;
+
 // ── Pass 13b: BG3 / Divinity-Umgebung — Zerstörbare Arena-Objekte & Elementar-Flächen ──
 export type SurfaceId = "none" | "fire" | "water" | "oil" | "steam" | "electrified";
 export type CombatPropKind = "oil_barrel" | "water_cask" | "rune_pylon" | "crumbling_pillar" | "siege_gate";

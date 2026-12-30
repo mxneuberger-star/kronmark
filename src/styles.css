@@ -321,12 +321,17 @@
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
   animation: kmDmgPop 1700ms ease-out both;
 }
+@keyframes kmMoraleHold { from, to { opacity: 1; } }
 @keyframes kmDmgPop {
   0% { opacity: 0; transform: translateY(8px) scale(0.7); }
   12% { opacity: 1; transform: translateY(0) scale(1.12); }
   22% { transform: translateY(-2px) scale(1); }
   75% { opacity: 1; transform: translateY(-10px) scale(1); }
   100% { opacity: 0; transform: translateY(-22px) scale(0.96); }
+}
+.km-morale-note {
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
+  animation: kmDmgPop 2300ms 260ms ease-out both;
 }
 .km-active-marker {
   animation: kmActivePulse 1400ms ease-in-out infinite;
@@ -337,6 +342,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .km-hit-flash, .km-impact-ring, .km-dmg-pop, .km-active-marker { animation: none; }
+  .km-morale-note { animation: kmMoraleHold 2300ms linear both; }
 }
 
 /* Krisen-Entscheidung (M2-Krisen-Events): Grimdark-Glut, Siegel, Tasten 1–3, Delta-Chips. 0 backdrop-filter (Radeon 610M safe) */

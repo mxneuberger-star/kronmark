@@ -391,6 +391,40 @@ for (const viewport of viewports) {
   const seen = await share(gw, lake.x, lake.y);
   check(`${tag} Wasser ist auf der Karte zu sehen`, seen > 0.6 && dry < 0.1, JSON.stringify({ see: seen, wiese: dry }));
 
+  // 3f. Zugende: Erst zieht der Händler sichtbar, dann gilt der neue Tag.
+  const gn = baseGame();
+  const hn = gn.players[0].hero;
+  gn.merchants = [{ ...newGame(3, "off", 84, "kronmark", { gameMode: "solo" }).merchants![0], x: hn.x + 2, y: hn.y + 1 }];
+  const night = async (skip: boolean) => {
+    const p = await open(gn);
+    // Im Browser mit Uhrzeit mitschreiben, damit langsame Bilder die Messung nicht verfälschen. Gespeichert wird erst, wenn der neue Tag gilt.
+    await p.evaluate(`window.qaNight = []; window.qaSave = localStorage.getItem("kronmark-v2"); window.qaTimer = setInterval(() => window.qaNight.push([performance.now(), !!document.querySelector('[data-testid="npc-show"]'), localStorage.getItem("kronmark-v2") !== window.qaSave]), 50)`);
+    const end = (await p.getByRole("button", { name: /Zug beenden/i }).first().boundingBox())!;
+    const spot = [end.x + end.width / 2, end.y + end.height / 2] as const;
+    // Ein versehentlicher Doppelklick überspringt nichts und beendet keinen zweiten Tag.
+    await p.mouse.dblclick(...spot);
+    await p.getByTestId("npc-show").waitFor({ timeout: 5000 });
+    if (SHOTS && !skip) await p.waitForTimeout(350).then(() => p.screenshot({ path: join(SHOTS, `zugende-${tag}.png`) }));
+    if (skip) {
+      await p.waitForTimeout(500);
+      await p.mouse.click(viewport.width / 2, viewport.height / 2);
+    }
+    await p.getByTestId("npc-show").waitFor({ state: "detached", timeout: 15000 });
+    await p.waitForTimeout(400);
+    const log = (await p.evaluate("clearInterval(window.qaTimer), window.qaNight")) as [number, boolean, boolean][];
+    const g = await read(p);
+    await p.close();
+    const on = log.filter((r) => r[1]);
+    return {
+      ms: on.length ? Math.round(on[on.length - 1][0] - on[0][0]) : 0, early: on.slice(0, -1).some((r) => r[2]), saved: log[log.length - 1][2], day: g.day - gn.day,
+      moved: g.merchants![0].x !== hn.x + 2 || g.merchants![0].y !== hn.y + 1, hero: g.players[0].hero.x === hn.x && g.players[0].hero.y === hn.y,
+    };
+  };
+  const watched = await night(false);
+  check(`${tag} Zugende: Der Händler zieht sichtbar, danach beginnt genau ein neuer Tag`, watched.ms > 450 && !watched.early && watched.saved && watched.day === 1 && watched.moved, JSON.stringify(watched));
+  const skipped = await night(true);
+  check(`${tag} Zugende: Ein Klick überspringt die Züge und tut sonst nichts`, skipped.day === 1 && skipped.moved && skipped.hero, JSON.stringify(skipped));
+
   // 4. Eigenes Feld des Helden.
   const p4 = await open(g1);
   const h4 = g1.players[0].hero;

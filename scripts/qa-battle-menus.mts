@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { attackTarget, CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
 import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -301,6 +301,70 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     }
     check(`${tag} Schmiede: Verkaufsknopf nennt den bezahlten Betrag, Zweitstück und Ausbau`, paid.every((x) => x.split("=")[0] === x.split("=")[1]) && paid[0] !== paid[1], paid.join(" "));
     await p.close();
+  }
+
+  // 12. Schadenszahl, Lebenspunkte und Blitz erscheinen erst mit dem Pfeil, genau einmal; ein Extrazug wird angesagt.
+  if (run("12")) {
+    const bowGame = () => combatGame((x) => { x.players[0].hero.army = [{ unitId: "bow", count: 12 }, { unitId: "pike", count: 5 }]; });
+    // Ein Seed, bei dem der erste Schuss durch gute Moral einen zweiten Zug bringt.
+    const g = bowGame();
+    for (g.seed = 1; g.seed < 400 && !attackTarget(g, 2).combat?.units[0].moraleDone; g.seed++);
+    const p = await open(g, "combat-unit-badge");
+    await p.waitForTimeout(900);
+    const foe = p.getByTestId("combat-unit-badge").filter({ hasText: "/" }).last();
+    const boxes = await p.getByTestId("combat-unit-badge").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom }; }));
+    const aim = boxes.sort((a, b) => b.x - a.x)[0];
+    await foe.waitFor();
+    await p.evaluate("window.__name = (f) => f"); // Hilfsname, den tsx in Funktionen einsetzt
+    await p.evaluate(() => {
+      const w = window as unknown as { log: { t: number; pops: string[]; foe: string; note: string; mark: string }[]; t0: number };
+      w.log = []; w.t0 = 0;
+      window.addEventListener("click", () => { w.t0 = performance.now(); }, true);
+      const text = (q: string) => [...document.querySelectorAll(q)].map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " "));
+      const tick = () => {
+        if (w.t0) {
+          const bs = [...document.querySelectorAll('[data-testid="combat-unit-badge"]')].sort((a, b) => b.getBoundingClientRect().left - a.getBoundingClientRect().left);
+          w.log.push({ t: performance.now() - w.t0, pops: text('[data-testid="combat-damage-popup"]').filter((x) => /LP/.test(x)), foe: /(\d+)\s*[A-Za-zÄÖÜäöüß-]+\s*\d+\/\d+/.exec((bs[0] as HTMLElement | undefined)?.innerText ?? "")?.[0].replace(/\s+/g, " ") ?? "", note: text('[data-testid="combat-morale-note"]').join(), mark: text('[data-testid="combat-active-marker"]').join() });
+        }
+        requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    await p.mouse.move(aim.x, aim.y + viewport.height * 0.08);
+    await p.mouse.click(aim.x, aim.y + viewport.height * 0.08);
+    await p.waitForTimeout(150);
+    await shot(p, "schuss-0");
+    await p.waitForTimeout(250);
+    await shot(p, "schuss-1");
+    await p.waitForTimeout(1500);
+    const log = await p.evaluate(() => (window as unknown as { log: { t: number; pops: string[]; foe: string; note: string; mark: string }[] }).log);
+    const first = log.findIndex((l) => l.pops.length > 0);
+    const drop = log.findIndex((l) => l.foe !== log[0].foe);
+    const info = JSON.stringify([log.length, log[first], log[drop], log[0]]);
+    check(`${tag} Schuss: Schadenszahl erst beim Einschlag, nur eine`, first > 0 && log[first].t >= 250 && log.every((l) => l.pops.length <= 1), info);
+    check(`${tag} Schuss: Lebenspunkte am Schild sinken im selben Augenblick`, drop > 0 && Math.abs(log[drop].t - log[first].t) < 180, info);
+    check(`${tag} Extrazug: Ansage über dem Haufen und Schild „Extrazug“`, log.some((l) => /noch einmal/.test(l.note)) && /Extrazug/i.test(log[log.length - 1].mark), JSON.stringify(log[log.length - 1]));
+    await p.close();
+
+    // Ein vernichteter Haufen behält sein Schild, bis der Pfeil trifft.
+    const k = bowGame();
+    k.combat!.units.push({ ...k.combat!.units[2], count: 1, topHp: 3, x: 6, y: 0 });
+    k.combat!.order.push(3);
+    const p2 = await open(k, "combat-unit-badge");
+    await p2.waitForTimeout(900);
+    const weak = p2.getByTestId("combat-unit-badge").filter({ hasText: "3/" }).first();
+    const box = (await weak.boundingBox())!;
+    await p2.mouse.move(box.x + box.width / 2, box.y + box.height + viewport.height * 0.08);
+    await p2.evaluate(`window.kill = []; window.addEventListener("click", () => { const t0 = performance.now(); const f = () => { const q = (s) => document.querySelectorAll(s); window.kill.push([Math.round(performance.now() - t0), q('[data-testid="combat-unit-badge"]').length, [...q('[data-testid="combat-damage-popup"]')].filter((e) => /VERNICHTET/.test(e.innerText)).length]); if (performance.now() - t0 < 1200) requestAnimationFrame(f); }; f(); }, true);`);
+    await p2.mouse.click(box.x + box.width / 2, box.y + box.height + viewport.height * 0.08);
+    await p2.waitForTimeout(450);
+    await shot(p2, "vernichtet");
+    await p2.waitForTimeout(600);
+    const kill = await p2.evaluate(() => (window as unknown as { kill: number[][] }).kill);
+    const goneAt = kill.find((x) => x[1] < kill[0][1])?.[0] ?? -1;
+    const wordAt = kill.find((x) => x[2] > 0)?.[0] ?? -1;
+    check(`${tag} Vernichteter Haufen: Schild bleibt bis zum Einschlag, „VERNICHTET“ einmal`, goneAt >= 250 && wordAt >= 250 && Math.abs(goneAt - wordAt) < 180 && kill.every((x) => x[2] <= 1), JSON.stringify({ goneAt, wordAt }));
+    await p2.close();
   }
 
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
