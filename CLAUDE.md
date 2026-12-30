@@ -19,7 +19,7 @@ Aktuelle Anweisung von Max, dann diese Datei, dann `TEAM.md`, dann alles andere.
 ## Sicherheitsregeln von Max (2026-12-30, gelten für alle, auch in der Tagesrunde)
 - **Erst lesen, dann ändern.** Keine Änderung und kein Vorschlag dazu, bevor die betroffenen Stellen und alles, was sie benutzt, gelesen sind.
 - **Kleine, gezielte Änderungen.** Keine Datei komplett neu schreiben ohne ausdrückliche Freigabe von Max.
-- **Nichts still entfernen.** Funktionen, Spielwerte, Bilder, Töne und Bedienelemente nie ohne sein Ja löschen oder umbenennen. Werte ändern bleibt erlaubt, mit Messlauf. Die Prozess-Prüfung im Gate meldet Verstöße; frei gibt nur eine Zeile in `decisions.md`, die sein Ja nennt.
+- **Nichts still entfernen.** Funktionen, Spielwerte, Bilder, Töne und Bedienelemente nie ohne sein Ja löschen oder umbenennen. Werte ändern bleibt erlaubt, mit Messlauf. Die Prozess-Prüfung im Gate meldet fehlende Bilder, Töne und Spielwerte; auf Funktionen und Bedienelemente achtet der Auditor. Frei gibt nur eine Zeile in `decisions.md`, die sein Ja nennt.
 - **Vor großen Umbauten ein eigener Zweig** und ein gesicherter Zwischenstand, der spielbar ist.
 
 ## Unverhandelbar

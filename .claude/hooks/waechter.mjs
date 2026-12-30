@@ -5,27 +5,83 @@
 // Die ganze Prüfung bleibt das Gate. Bewusst kein automatisches Umformatieren: Das würde aus kleinen Änderungen große machen.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const RULES = /^src\/game\/(engine|content|goal|heroWalk)\.ts$|^src\/game\/(rpg|world)\//;
-const PROTECTED = /^(\.\/)?(src|public|scripts|team|docs|\.claude|\.github|\.git)(\/[\w.*-]*)?\/?$/;
+const PROTECTED = new Set(["src", "public", "scripts", "team", "docs", ".claude", ".github", ".git"]);
 
-export function blocked(command) {
-  for (const part of command.split(/\n|&&|\|\||[;|]/)) {
-    const words = part.trim().split(/\s+/).map((w) => w.replace(/^["']|["']$/g, ""));
-    while (/^\w+=/.test(words[0] ?? "")) words.shift();
+/** Zerlegt eine Befehlszeile in einzelne Befehle mit Wörtern. Anführungszeichen, Heredoc-Texte und Kommentare zählen nicht als Befehl. */
+export function commandsOf(line) {
+  const text = line.replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3");
+  const out = [[]];
+  let word = null;
+  const endWord = () => { if (word !== null) out.at(-1).push(word); word = null; };
+  const endCommand = () => { endWord(); if (out.at(-1).length) out.push([]); };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\\") { if (text[i + 1] !== "\n") word = (word ?? "") + (text[i + 1] ?? ""); i++; }
+    else if (ch === "'" || ch === '"') {
+      word ??= "";
+      for (i++; i < text.length && text[i] !== ch; i++) { if (ch === '"' && text[i] === "\\") i++; word += text[i] ?? ""; }
+    } else if (ch === "#" && word === null) { while (i + 1 < text.length && text[i + 1] !== "\n") i++; }
+    else if (/[\n;|()`]/.test(ch) || (ch === "&" && text[i - 1] !== ">" && text[i + 1] !== ">")) endCommand();
+    else if (/\s/.test(ch)) endWord();
+    else word = (word ?? "") + ch;
+  }
+  endWord();
+  return out.filter((c) => c.length).map((words) => {
+    const w = [...words];
+    while (w.length && /^(\w+=.*|\{|sudo|env|time|command|exec|nohup|then|do|else|if|!)$/s.test(w[0])) w.shift();
+    if (w[0] === "timeout") { w.shift(); while (w[0]?.startsWith("-")) w.shift(); w.shift(); }
+    if (w[0]) w[0] = w[0].split("/").at(-1);
+    return w;
+  });
+}
+
+const branchOf = (dir) => {
+  try {
+    return execFileSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+
+/** Trifft das Löschen das Projekt selbst oder einen seiner Hauptordner? Ganze Arbeitskopien (Worktrees) dürfen weg. */
+function hitsProject(path) {
+  for (let root = path; ; root = dirname(root)) {
+    if (existsSync(join(root, "team/bekannt.json"))) {
+      const inside = relative(root, path).split("/").filter(Boolean);
+      if (!inside.length || inside[0] === "*") return statSync(join(root, ".git"), { throwIfNoEntry: false })?.isDirectory() ?? false;
+      return PROTECTED.has(inside[0]) && inside.length <= 2;
+    }
+    if (dirname(root) === root) return false;
+  }
+}
+
+export function blocked(command, cwd = process.cwd(), branch = branchOf) {
+  let dir = cwd;
+  let current = null;
+  for (const words of commandsOf(command)) {
+    if (words[0] === "cd" && words[1]) dir = resolve(dir, words[1]);
     if (words[0] === "git") {
-      const at = words.indexOf("push");
-      if (at < 1 || words.slice(1, at).some((w, i, all) => !w.startsWith("-") && !/^-[Cc]$/.test(all[i - 1] ?? ""))) continue;
+      let at = 1;
+      let where = dir;
+      while (words[at]?.startsWith("-")) {
+        if (words[at] === "-C") where = resolve(dir, words[at + 1] ?? ".");
+        at += /^-[Cc]$/.test(words[at]) ? 2 : 1;
+      }
       const args = words.slice(at + 1);
+      if (["checkout", "switch"].includes(words[at])) current = args.filter((w) => !w.startsWith("-"))[0] ?? current;
+      if (words[at] !== "push") continue;
       const refs = args.filter((w) => !w.startsWith("-")).slice(1);
-      const targets = refs.map((r) => r.replace(/^\+/, "").split(":").at(-1).replace(/^refs\/heads\//, ""));
       if (args.some((w) => w === "--force" || /^-[a-z]*f[a-z]*$/.test(w)) || refs.some((r) => r.startsWith("+"))) return "Erzwungenes Überschreiben ist gesperrt. Hol den fremden Stand mit git fetch und git merge.";
       if (args.some((w) => ["--delete", "-d", "--mirror", "--prune"].includes(w)) || refs.some((r) => r.startsWith(":"))) return "Zweige löschen ist endgültig und braucht das Ja von Max.";
-      if (targets.some((t) => t === "main" || t === "gh-pages")) return "main und gh-pages ändert nur der integrator, über den Pull Request und scripts/publish-pages.mjs.";
+      const targets = refs.length ? refs.map((r) => r.split(":").at(-1).replace(/^refs\/heads\//, "")) : ["HEAD"];
+      const real = targets.map((t) => (t === "HEAD" || t === "@" ? (current ?? branch(where)) : t));
+      if (args.includes("--all") || real.some((t) => t === "main" || t === "gh-pages")) return "main und gh-pages ändert nur der integrator, über den Pull Request und scripts/publish-pages.mjs.";
     }
-    if (words[0] === "rm" && words.some((w) => /^-[a-zA-Z]*[rR]|^--recursive$/.test(w)) && words.slice(1).some((w) => PROTECTED.test(w)))
+    if (words[0] === "rm" && words.some((w) => /^-[a-zA-Z]*[rR]|^--recursive$/.test(w)) && words.slice(1).some((w) => !w.startsWith("-") && hitsProject(resolve(dir, w))))
       return "Projektordner werden nicht still gelöscht. Einzelne Dateien mit git rm und Begründung in decisions.md, Bestehendes nur mit Ja von Max.";
   }
   return null;
@@ -66,7 +122,7 @@ function main() {
     process.exitCode = 2;
   };
   if (input.hook_event_name === "PreToolUse") {
-    const why = blocked(input.tool_input?.command ?? "");
+    const why = blocked(input.tool_input?.command ?? "", input.cwd || process.cwd());
     return why ? stop(`Gesperrt: ${why}`) : undefined;
   }
   const path = input.tool_input?.file_path;

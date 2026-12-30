@@ -78,6 +78,9 @@ test("Umziehen in eine andere Datei ist kein Entfernen", () => {
 test("entferntes Bild wird gemeldet, Zustimmung in decisions.md erlaubt es", () => {
   assert.deepEqual(fehlt({ "public/game/wolf.webp": null }), ["public/game/wolf.webp"]);
   assert.deepEqual(fehlt({ "public/game/wolf.webp": null, "decisions.md": "- alt\n- Max: public/game/wolf.webp entfällt" }), []);
+  assert.deepEqual(fehlt({ "public/game/wolf.webp": null, "decisions.md": "- alt\n- Team: public/game/wolf.webp entfällt" }), ["public/game/wolf.webp"]);
+  assert.deepEqual(fehlt({ "src/game/orphan.ts": WERTE.replace("bow:", "archer:"), "decisions.md": "- alt\n- Max: UNITS.bowman neu" }), ["UNITS.bow"]);
+  assert.deepEqual(fehlt({ "src/game/orphan.ts": WERTE.replace("bow:", "archer:"), "decisions.md": "- alt\n- Max: UNITS.bow, heißt jetzt archer." }), []);
 });
 
 test("komplett neu geschriebene Datei wird gemeldet, gezielte Änderung nicht", () => {
@@ -86,6 +89,8 @@ test("komplett neu geschriebene Datei wird gemeldet, gezielte Änderung nicht", 
   const lauf = (text) => compare(tree(vorher), tree({ ...BASE, "src/game/orphan.ts": text })).map((f) => f.name);
   assert.deepEqual(lauf(zeilen("neu", 200)), []);
   assert.deepEqual(lauf(zeilen("neu", 50)), ["src/game/orphan.ts"]);
+  const geteilt = compare(tree(vorher), tree({ ...BASE, "src/game/orphan.ts": "export const alt = 1;", "src/components/Lazy.tsx": 'import "@/game/teil";', "src/game/teil.ts": zeilen("alt") }));
+  assert.deepEqual(geteilt.map((f) => f.name), []);
 });
 
 test("Importformen", () => {

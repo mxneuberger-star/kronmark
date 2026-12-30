@@ -123,17 +123,20 @@ export function removedValues(baseRoot, headRoot) {
   return [...gone].filter((v) => !gone.has(v.slice(0, v.lastIndexOf("."))));
 }
 
-function assetFiles(root, dir = "public/game") {
+function assetFiles(root, dir = "public") {
   if (!existsSync(join(root, dir))) return [];
   return readdirSync(join(root, dir)).flatMap((n) => (statSync(join(root, dir, n)).isDirectory() ? assetFiles(root, `${dir}/${n}`) : [`${dir}/${n}`])).filter((f) => !f.endsWith("/km-texts.bin")); // entsteht beim Build
 }
 
 /** Dateien ab 200 Zeilen, von denen über 60 % der alten Zeilen nicht mehr vorkommen. Gelöschte Dateien zählen mit. */
 export function rewrittenFiles(baseRoot, headRoot) {
+  const files = new Set(sourceFiles(headRoot));
+  const fresh = [...files].filter((f) => !existsSync(join(baseRoot, f)));
   return sourceFiles(baseRoot).filter((f) => {
     const old = read(baseRoot, f).split("\n").map((l) => l.trim()).filter((l) => l.length > 3);
     if (old.length < 200) return false;
-    const now = new Set(read(headRoot, f).split("\n").map((l) => l.trim()));
+    // Umgezogen oder aufgeteilt ist nicht neu geschrieben: neue Dateien zählen mit.
+    const now = new Set([f, ...fresh].map((p) => read(headRoot, p)).join("\n").split("\n").map((l) => l.trim()));
     return old.filter((l) => !now.has(l)).length > old.length * 0.6;
   });
 }
@@ -150,8 +153,7 @@ export function compare(baseRoot, headRoot) {
   const oldDecisions = new Set(read(baseRoot, "decisions.md").split("\n"));
   const approved = read(headRoot, "decisions.md")
     .split("\n")
-    .filter((l) => !oldDecisions.has(l))
-    .join("\n");
+    .filter((l) => !oldDecisions.has(l));
   const added = (fn) => {
     const old = new Set(fn(baseRoot));
     return fn(headRoot).filter((x) => !old.has(x));
@@ -162,11 +164,13 @@ export function compare(baseRoot, headRoot) {
     ...verifyNames(baseRoot).filter((n) => !nowNames.has(n)).map((name) => ({ kind: "Prüfung entfernt oder umbenannt", name })),
     ...added(unconnectedModules).map((name) => ({ kind: "Neues Modul ohne Anschluss ans Spiel", name })),
     ...added(unusedPreviews).map((name) => ({ kind: "Neue Vorschau, die das Spiel nie aufruft", name })),
-    ...assetFiles(baseRoot).filter((f) => !existsSync(join(headRoot, f))).map((name) => ({ kind: "Bild oder Ton entfernt oder umbenannt", name })),
-    ...removedValues(baseRoot, headRoot).map((name) => ({ kind: "Spielwert entfernt oder umbenannt", name })),
-    ...rewrittenFiles(baseRoot, headRoot).map((name) => ({ kind: "Datei weitgehend neu geschrieben oder gelöscht", name })),
+    ...assetFiles(baseRoot).filter((f) => !existsSync(join(headRoot, f))).map((name) => ({ kind: "Bild oder Ton entfernt oder umbenannt", max: true, name })),
+    ...removedValues(baseRoot, headRoot).map((name) => ({ kind: "Spielwert entfernt oder umbenannt", max: true, name })),
+    ...rewrittenFiles(baseRoot, headRoot).map((name) => ({ kind: "Datei weitgehend neu geschrieben oder gelöscht", max: true, name })),
   ];
-  return findings.filter((f) => !approved.includes(f.name));
+  // Ganzer Name, damit UNITS.pikeman nicht UNITS.pike freigibt. Die Sicherheitsregeln von Max hebt nur eine Zeile auf, die ihn nennt.
+  const named = (line, name) => line.split(name).some((_, i, parts) => i > 0 && !/^[\w.]*\w/.test(parts[i]) && !/[\w.]$/.test(parts[i - 1]));
+  return findings.filter((f) => !approved.some((l) => named(l, f.name) && (!f.max || /\bMax\b/.test(l))));
 }
 
 function main() {
@@ -176,7 +180,7 @@ function main() {
   try {
     // Gemeinsamer Vorfahr statt Spitze: Fortschritt anderer auf main gilt nicht als eigener Rückschritt.
     const base = git("merge-base", process.argv[2] ?? "origin/main", "HEAD").toString().trim();
-    execFileSync("tar", ["-x", "-C", tmp], { input: git("archive", base, "src", "scripts", "public/game", "budgets.json", "decisions.md") });
+    execFileSync("tar", ["-x", "-C", tmp], { input: git("archive", base, "src", "scripts", "public", "budgets.json", "decisions.md") });
     const findings = compare(tmp, root);
     for (const f of findings) console.log(`FAIL ${f.kind}: ${f.name}`);
     console.log(`Altbestand: ${unconnectedModules(root).length} Module ohne Anschluss, ${unusedPreviews(root).length} ungenutzte Vorschauen`);
