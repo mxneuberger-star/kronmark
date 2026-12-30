@@ -35,6 +35,9 @@ Messung `scripts/measure-balance.mts`, Solo, 84×84, Seeds 3/11/27/42/77, Spielw
 Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 8/10 Siege, 13 % Verlust; Eisern 6/10 Siege, 44 % Verlust. Erste Calder-Schlacht dort: Normal 9 Siege, 0 Niederlagen, Median 4 Runden; Eisern 7 zu 3, Median 5 Runden. Erster Kontakt mit Calder an Tag 12–18 auf Normal: 3/5 statt 4/5, frische Seeds 7/10 statt 8/10. Hofhaltung ist enthalten: Goldvorrat an Tag 40 höchstens 24.133 statt bis zu 134.805.
 **Lager (P-02, P-10):** Seit der Aufstellung in mehreren Haufen gewinnen die Bot-Spieler auf Normal 43 bis 59 % ihrer Kämpfe ohne Verlust (vorher 78 bis 85 %), Median 2 Runden. Nebelwehr T40 danach: Normal 4/5 und auf frischen Seeds 8/10, Eisern 3/5 und 6/10. Offen: 14 Piken, 8 Bogen und Blitz verlieren auf Normal im Median weiter nichts.
 
+**Züge der Figuren:** Händler, Streifzüge und Trupps aus Nebelwehr ändern die Schwierigkeit nur im Rahmen der Streuung. Nebelwehr T40, vorher → nachher: Normal 4/5 → 4/5 und frisch 8/10 → 8/10, Eisern 3/5 → 4/5 und frisch 6/10 → 6/10. Tageswechsel der KI auf 256×256 im Mittel rund 1,5 ms. Eine passive Partie verliert bis Tag 40 im Schnitt 1 / 2 / 3 Minen je Grad.
+**Messpunkt für die nächste Runde:** Starre Spielweise C gewinnt auf Tag 40 nur 2/5 auf Normal und 0/5 auf Eisern (Nachmessung der Prüfung zu PR 2).
+
 ## Offen
 1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
 2. PR 2: Koop und Spiel zu zweit sind mit den neuen Schwierigkeitswerten nicht gemessen.

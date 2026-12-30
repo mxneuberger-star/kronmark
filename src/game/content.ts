@@ -206,7 +206,7 @@ export const BUILDINGS: BuildingDef[] = [
   {
     id: "watch",
     name: "Wachturm",
-    blurb: "Torhaus. Ohne ihn kein Heer. Die Stadt sieht weiter.",
+    blurb: "Torhaus. Ohne ihn kein Heer. Die Stadt sieht weiter, Minen bis 7 Felder entfernt sind vor Streifzügen sicher.",
     cost: { gold: 1000, wood: 5 },
     requires: [],
   },
