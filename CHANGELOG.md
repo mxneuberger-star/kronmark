@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Ruf bei der Hanse verändert den Handel
+- **Verknüpfung:** Das Fenster „Diplomatie-Gedächtnis“ versprach „Handel +10 %“, ohne dass sich irgendwo ein Preis änderte. Jetzt wirkt der Ruf bei der Hanse auf die Ausrüstung der Karawanen: gewogen 10 % günstiger, misstrauisch 10 % und feindselig 20 % teurer. Jeder Handel hebt den Ruf um 4.
 ## 2026-12-30 — Lagebericht vor dem Angriff, Probe aller offenen Pakete
 - **Karte:** Zeigt man auf einen erreichbaren Gegner, nennt der Hinweis den Ausgang des Schnellkampfs samt Verlusten. Es ist derselbe Kampf, den der Knopf „Schnellkampf“ danach austrägt (`battleOutlookPreview`).
 - **Werkzeug:** `npm run probe` führt main und alle offenen Pull Requests in einem Wegwerf-Ordner zusammen, nennt Konflikte und prüft den gemeinsamen Stand, rund 40 Sekunden.

@@ -13956,10 +13956,20 @@ export function sellGear(state: Game, artId: ArtId): Game {
   return g;
 }
 
+/** Rabatt einer Karawane samt Ruf bei der Hanse, der sie gehört. Negativ heißt Aufschlag. */
+export function merchantDiscountPct(g: Game, m: { discountPct: number }): number {
+  return m.discountPct + getFactionTradeBonusPct(g, "guild");
+}
+
+/** Preis, den Fenster und Kauf gemeinsam nutzen. */
+export function merchantGearPrice(g: Game, m: { discountPct: number }, artId: ArtId): number {
+  return Math.max(100, Math.round(GEAR_PRICES[artId] * (1 - merchantDiscountPct(g, m) / 100)));
+}
+
 export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): Game {
   const m0 = state.merchants?.find((m) => m.id === merchantId);
   if (!m0 || !m0.stock.includes(artId)) return noted(state, "Beim Wanderhändler nicht mehr verfügbar.");
-  const price = Math.max(100, Math.round(GEAR_PRICES[artId] * (1 - m0.discountPct / 100)));
+  const price = merchantGearPrice(state, m0, artId);
   if (state.players[state.turn].resources.gold < price) return noted(state, `Zu wenig Gold (${price} benötigt).`);
   const g = cloneGame(state);
   const p = g.players[g.turn];
@@ -13968,7 +13978,8 @@ export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): 
   p.resources.gold -= price;
   m.stock = m.stock.filter((id) => id !== artId);
   if (m.stock.length === 0 && g.activeMerchantId === merchantId) g.activeMerchantId = null;
-  pushLog(g, `${p.hero.name} kauft ${ARTS[artId].name} von ${m.name} (-${price} Gold, -${m.discountPct}%).`);
+  pushLog(g, `${p.hero.name} kauft ${ARTS[artId].name} von ${m.name} (-${price} Gold).`);
+  recordFactionMemory(g, "guild", "caravan_trade");
   return g;
 }
 
@@ -14059,6 +14070,7 @@ export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: M
   const m = g.merchants!.find((x) => x.id === merchantId)!;
   m.tradesLeft = Math.max(0, (m.tradesLeft ?? 3) - 1);
   pushLog(g, `${g.players[g.turn].hero.name} handelt ${b.name} mit ${m.name}.`);
+  recordFactionMemory(g, "guild", "caravan_trade");
   return g;
 }
 
@@ -17307,6 +17319,8 @@ export function getFactionTradeBonusPct(g: Game, factionId = "rival"): number {
   const fm = getFactionMemory(g)[factionId];
   if (!fm) return 0;
   if (fm.stance === "sworn" || fm.stance === "favorable") return 10;
+  if (fm.stance === "suspicious") return -10;
+  if (fm.stance === "hostile") return -20;
   return 0;
 }
 

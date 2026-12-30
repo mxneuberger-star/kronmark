@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
 import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -258,6 +258,27 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const camp = await p.getByTestId("campaign-modal").innerText();
     check(`${tag} Kampagne erklärt Spieltag und Kalender`, /Spieltag 9.*Woche 2, Tag 2/.test(camp), camp.slice(0, 200));
     await shot(p, "texte-Kampagne");
+    await p.close();
+  }
+
+  if (run("10")) {
+    // Karawane: Der Knopf nennt den Preis samt Ruf bei der Hanse, bezahlt wird genau dieser, danach steigt der Ruf.
+    const g = baseGame();
+    g.players[0].resources.gold = 5000;
+    g.players[0].hero.bag = [];
+    g.merchants = [{ id: "qa-hanse", name: "Wagen", x: g.players[0].hero.x, y: g.players[0].hero.y, stock: ["sword", "shield"], discountPct: 10 }];
+    g.activeMerchantId = "qa-hanse";
+    recordFactionMemory(g, "guild", "trade_pact", 20);
+    const price = merchantGearPrice(g, g.merchants[0], "sword");
+    const p = await open(g, "guild-standing");
+    const win = p.locator('[role="dialog"]').last();
+    await win.waitFor();
+    const text = await win.innerText();
+    await shot(p, "karawane");
+    await win.getByRole("button", { name: `Kaufen (${price} G)` }).first().click();
+    const after = await read(p);
+    check(`${tag} Karawane: Ruf bei der Hanse senkt den angezeigten und bezahlten Preis`,
+      /20 % Rabatt/i.test(text) && text.includes("Gewogen (+30)") && after.players[0].resources.gold === 5000 - price && (await win.innerText()).includes("(+34)"), text.slice(0, 400));
     await p.close();
   }
 
