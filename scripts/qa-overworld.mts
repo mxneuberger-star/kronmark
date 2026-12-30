@@ -210,14 +210,19 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   while (zoom > 0.65) { await p3.mouse.wheel(0, 100); zoom = Math.max(0.65, zoom * 0.92); await p3.waitForTimeout(40); }
   await p3.keyboard.press("Home");
   await p3.waitForTimeout(1300);
+  // Erkundet, aber ausser Sicht: warten, bis der Hinweis wirklich dieses Feld nennt (sonst prüfte der Test alten Text).
+  let foggy = "";
+  for (let i = 0; i < 12 && !foggy.includes(` ${hx - 8},${hy + 8} `); i++) foggy = await hover(p3, at(g3, hx - 8, hy + 8, 0, 0, zoom));
+  check(`${tag} Ausser Sicht: Hinweis nennt das Feld, aber keinen Gegner`,
+    foggy.includes(` ${hx - 8},${hy + 8} `) && !/gegner|Macht/i.test(foggy) && (await intent(p3)) !== "attack", foggy);
   let leak = "";
-  for (const [x, y] of [[hx - 8, hy + 8], [hx + 8, hy - 8]]) for (const up of [0, 0.6, 0.9]) {
-    const text = await hover(p3, at(g3, x, y, up, 0, zoom));
-    if (/gegner|Macht/i.test(text) || (await intent(p3)) === "attack") leak += `${x},${y}/${up}: ${text} [${await intent(p3)}] `;
+  for (const up of [0, 0.6, 0.9]) {
+    const text = await hover(p3, at(g3, hx + 8, hy - 8, up, 0, zoom));
+    if (/gegner|Macht/i.test(text) || (await intent(p3)) === "attack") leak += `${up}: ${text} [${await intent(p3)}] `;
   }
   const hero3 = await hover(p3, at(g3, hx, hy, 0, 0, zoom));
   if (SHOTS) await p3.screenshot({ path: join(SHOTS, `nebel-${tag}.png`) });
-  check(`${tag} Nebel: Zeiger und Hinweis verraten keine unsichtbaren Gegner`, leak === "" && hero3.includes(` ${hx},${hy} `), leak + "| " + hero3);
+  check(`${tag} Unerkundet: Zeiger und Hinweis verraten keinen Gegner`, leak === "" && hero3.includes(` ${hx},${hy} `), leak + "| " + hero3);
   await p3.close();
   // Klick (nicht nur Zeigen) auf den Körper führt zur Figur.
   const p3b = await open(g3);
