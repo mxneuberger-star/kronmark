@@ -1,4 +1,5 @@
 @import "tailwindcss" source("./components");
+@import "./touch.css";
 @source "./routes";
 @source "./lib/error-component.tsx";
 @source not "./components/TownPanorama.tsx";

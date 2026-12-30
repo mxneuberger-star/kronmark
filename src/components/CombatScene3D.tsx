@@ -3,6 +3,7 @@ import { UNITS, type SpellId } from "@/game/content";
 import type { GfxQuality } from "@/game/draw";
 import type { Combat, CombatAction } from "@/game/engine";
 import { CombatArena25D, type UnitScreenPos } from "@/game/combat25d";
+import { tapPulse } from "@/game/touchGesture";
 
 export interface CombatScene3DProps {
   combat: Combat;
@@ -212,19 +213,12 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
     });
   }, [props.activeAnim, props.combat.lastAction]);
 
-  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const arena = arenaRef.current;
-    const host = hostRef.current;
-    if (!arena || !host) return;
-    const cell = arena.pickCell(e.clientX, e.clientY, host.getBoundingClientRect());
+  // Am Handy zeigt der erste Tipp die Vorschau, der zweite auf dasselbe Feld führt aus.
+  const byTouch = useRef(false);
+  const tapRef = useRef<{ key: string; combat: typeof props.combat } | null>(null);
+  const showCell = (cell: { x: number; y: number } | null) => {
     const p = propsRef.current;
-    if (!cell) {
-      p.onCellHover(null);
-      p.onUnitHover(null);
-      p.onPropHover(null);
-      return;
-    }
-    const key = `${cell.x},${cell.y}`;
+    const key = cell ? `${cell.x},${cell.y}` : "";
     const uIdx = lookupRef.current.unitAt.get(key);
     const pId = lookupRef.current.propAt.get(key);
     p.onUnitHover(uIdx ?? null);
@@ -232,13 +226,36 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
     p.onCellHover(uIdx === undefined && pId === undefined ? cell : null);
   };
 
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return;
+    const arena = arenaRef.current;
+    const host = hostRef.current;
+    if (!arena || !host) return;
+    const cell = arena.pickCell(e.clientX, e.clientY, host.getBoundingClientRect());
+    showCell(cell);
+  };
+
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const arena = arenaRef.current;
     const host = hostRef.current;
     if (!arena || !host) return;
     const cell = arena.pickCell(e.clientX, e.clientY, host.getBoundingClientRect());
-    if (!cell) return;
+    if (!cell) {
+      if (byTouch.current) { tapRef.current = null; showCell(null); }
+      return;
+    }
     const key = `${cell.x},${cell.y}`;
+    if (byTouch.current) {
+      const { combat } = propsRef.current;
+      if (tapRef.current?.key !== key || tapRef.current.combat !== combat) {
+        tapRef.current = { key, combat };
+        showCell(cell);
+        return;
+      }
+      tapRef.current = null;
+      showCell(null);
+      tapPulse();
+    }
     const uIdx = lookupRef.current.unitAt.get(key);
     const pId = lookupRef.current.propAt.get(key);
     if (uIdx !== undefined) propsRef.current.onUnitClick(uIdx);
@@ -251,11 +268,8 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       ref={hostRef}
       data-kronmark-3d-stage="combat"
       onPointerMove={onMove}
-      onPointerLeave={() => {
-        propsRef.current.onCellHover(null);
-        propsRef.current.onUnitHover(null);
-        propsRef.current.onPropHover(null);
-      }}
+      onPointerDown={(e) => { byTouch.current = e.pointerType === "touch"; }}
+      onPointerLeave={(e) => { if (e.pointerType !== "touch") showCell(null); }}
       onClick={onClick}
       className="relative h-full w-full cursor-crosshair select-none overflow-hidden bg-[#080a10]"
     >

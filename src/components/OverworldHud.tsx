@@ -109,7 +109,9 @@ export const OverworldHud = memo(function OverworldHud({
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
   const hint = useMemo(() => goalHint(state), [state]);
   const [goalOpen, setGoalOpen] = useState(() => {
-    try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
+    // Ohne eigene Wahl: am Handy zugeklappt, damit die Karte frei bleibt.
+    const wide = !window.matchMedia("(max-width: 1023px), (max-height: 480px)").matches;
+    try { return (localStorage.getItem("kronmark-goal-open") ?? (wide ? "1" : "0")) !== "0"; } catch { return wide; }
   });
   const curStance: HeroStance = hero.marchStance ?? "normal";
 
@@ -148,7 +150,7 @@ export const OverworldHud = memo(function OverworldHud({
       >
         {/* Left: Realm & Date + Weather SVG */}
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 font-serif text-sm font-semibold tracking-wide text-gold">
+          <div data-hud-wide className="flex items-center gap-1.5 font-serif text-sm font-semibold tracking-wide text-gold">
             <Crown className="size-4 text-gold" aria-hidden />
             <span>{factionName}</span>
           </div>
@@ -249,12 +251,13 @@ export const OverworldHud = memo(function OverworldHud({
             }
           >
             {voiceOn ? <Volume2 className="size-3.5" aria-hidden /> : <VolumeX className="size-3.5" aria-hidden />}
-            <span className="whitespace-nowrap">{voiceToggleLabel(voiceOn)}</span>
+            <span data-hud-wide className="whitespace-nowrap">{voiceToggleLabel(voiceOn)}</span>
           </button>
           <button
             type="button"
             onClick={onCenterHero}
             title="Kamera auf Held zentrieren"
+            aria-label="Zum Helden"
             className="km-medieval-btn flex h-7 w-7 items-center justify-center rounded text-parchment/90 transition hover:text-amber-200"
           >
             <Crosshair className="size-3.5" aria-hidden />
@@ -263,6 +266,7 @@ export const OverworldHud = memo(function OverworldHud({
             type="button"
             onClick={onToggleFullscreen}
             title={isFullscreen ? "Fenstermodus" : "Vollbild"}
+            aria-label={isFullscreen ? "Fenstermodus" : "Vollbild"}
             className="km-medieval-btn flex h-7 w-7 items-center justify-center rounded text-parchment/90 transition hover:text-amber-200"
           >
             {isFullscreen ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}

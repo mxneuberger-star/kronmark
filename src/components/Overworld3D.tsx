@@ -26,6 +26,7 @@ import {
   clickRippleProgress,
   type TileIntent,
 } from "@/game/tileIntent";
+import { TouchGesture, tapPulse } from "@/game/touchGesture";
 import { DEFAULT_ZONE_ID, type ZoneId } from "@/game/world/zones";
 
 /** GB-70: Nebelfeld unter dem Zeiger (pickTile überspringt unerkundete Felder). */
@@ -175,6 +176,8 @@ const Overworld3D = memo(function Overworld3D({
   // GB-70: Maus-Feedback — Zielfeld unter dem Zeiger (auch Nebel, den pickTile auslässt) + Klick-Ripple
   const feedbackTileRef = useRef<{ x: number; y: number } | null>(null);
   const pointerInsideRef = useRef(false);
+  // Am Handy gibt es kein Überfahren: Der erste Tipp wählt das Feld und zeigt Weg und Feldinfo, der zweite reitet los.
+  const tapRef = useRef<{ x: number; y: number; state: Game } | null>(null);
   const rippleRef = useRef<{ x: number; y: number; intent: TileIntent; startedAt: number } | null>(null);
 
   // GB-83 A2: Kamerafolge — die Kamera folgt der angezeigten Heldenposition mit Totzone statt aufs Zielfeld zu springen.
@@ -224,6 +227,7 @@ const Overworld3D = memo(function Overworld3D({
         const { x, y } = focusTarget;
         hoverTileRef.current = { x, y };
         feedbackTileRef.current = { x, y };
+        tapRef.current = { x, y, state: stateRef.current };
         pathRef.current = findPath(stateRef.current, x, y) ?? [];
         hoverRef.current?.({ x, y });
       }
@@ -239,7 +243,9 @@ const Overworld3D = memo(function Overworld3D({
     if (!ctx) return;
 
     setGfxQuality(qualityRef.current);
-    setViewZoom(1.42);
+    // Kleiner Bildschirm: weiter weg beginnen, sonst sind nur drei Felder nebeneinander zu sehen.
+    const startZoom = window.matchMedia("(max-width: 767px), (max-height: 480px)").matches ? 0.85 : 1.42;
+    setViewZoom(startZoom);
 
     const syncSize = () => {
       const rect = host.getBoundingClientRect();
@@ -273,7 +279,50 @@ const Overworld3D = memo(function Overworld3D({
     let lastX = 0;
     let lastY = 0;
 
+    const dragMap = (dx: number, dy: number) => {
+      targetCamRef.current = null;
+      followHeroRef.current = false;
+      applyCameraDrag(camRef.current, dx, dy);
+      const vw = viewRef.current;
+      const g = stateRef.current;
+      clampCameraToMap(camRef.current, vw.w, vw.h, g.w, g.h);
+    };
+    const touch = new TouchGesture();
+    const setTouchTile = (tile: { x: number; y: number } | null) => {
+      tapRef.current = tile && { ...tile, state: stateRef.current };
+      hoverTileRef.current = tile;
+      feedbackTileRef.current = tile;
+      pathRef.current = tile ? (findPath(stateRef.current, tile.x, tile.y) ?? []) : [];
+      hoverRef.current?.(tile);
+    };
+    const onTap = (sx: number, sy: number) => {
+      const g = stateRef.current;
+      const tile = pickTile(sx, sy, camRef.current, g);
+      if (!tile) {
+        setTouchTile(null);
+        return;
+      }
+      const chosen = tapRef.current;
+      const again = chosen !== null && chosen.state === g && chosen.x === tile.x && chosen.y === tile.y;
+      const ownTown = g.towns.some((t) => t.owner === g.turn && !t.lordHold && t.x === tile.x && t.y === tile.y);
+      // Eigene Stadt öffnet sofort, ein unerreichbares Feld nennt sofort den Grund: Beides kostet keinen Marsch.
+      if (!again && !ownTown && reachSetRef.current.has(`${tile.x},${tile.y}`)) {
+        setTouchTile(tile);
+        return;
+      }
+      const intent = classifyTileIntent(g, tile.x, tile.y);
+      if (intent !== "blocked") rippleRef.current = { x: tile.x, y: tile.y, intent, startedAt: -1 };
+      setTouchTile(null);
+      tapPulse();
+      clickRef.current(tile.x, tile.y);
+    };
+
     const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "touch") {
+        touch.down(e.pointerId, e.clientX, e.clientY);
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       if (e.button !== 0 && e.button !== 1) return;
       pointerDown = true;
       dragged = false;
@@ -289,6 +338,14 @@ const Overworld3D = memo(function Overworld3D({
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
 
+      if (e.pointerType === "touch") {
+        const m = touch.move(e.pointerId, e.clientX, e.clientY);
+        if (!m) return;
+        dragMap(m.dx, m.dy);
+        if (m.ratio !== 1) zoomTo(getViewZoom() * m.ratio, m.mx - rect.left, m.my - rect.top);
+        return;
+      }
+
       if (pointerDown) {
         const dx = e.clientX - lastX;
         const dy = e.clientY - lastY;
@@ -298,12 +355,7 @@ const Overworld3D = memo(function Overworld3D({
           dragged = true;
         }
         if (dragged) {
-          targetCamRef.current = null;
-          followHeroRef.current = false;
-          applyCameraDrag(camRef.current, dx, dy);
-          const vw = viewRef.current;
-          const g = stateRef.current;
-          clampCameraToMap(camRef.current, vw.w, vw.h, g.w, g.h);
+          dragMap(dx, dy);
           return;
         }
       }
@@ -322,6 +374,11 @@ const Overworld3D = memo(function Overworld3D({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === "touch") {
+        const rect = canvas.getBoundingClientRect();
+        if (touch.up(e.pointerId, e.type === "pointercancel")) onTap(e.clientX - rect.left, e.clientY - rect.top);
+        return;
+      }
       if (!pointerDown) return;
       pointerDown = false;
       try {
@@ -349,6 +406,7 @@ const Overworld3D = memo(function Overworld3D({
     let edgeDY = 0;
     const EDGE = 28;
     const onEdgeMove = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return; // Der Finger verschiebt die Karte selbst, am Rand liefe sie sonst weiter.
       const w = window.innerWidth;
       const h = window.innerHeight;
       edgeDX = e.clientX <= EDGE ? -1 : e.clientX >= w - EDGE ? 1 : 0;
@@ -367,8 +425,8 @@ const Overworld3D = memo(function Overworld3D({
     document.documentElement.addEventListener("pointerleave", onEdgeLeave);
     window.addEventListener("blur", onEdgeLeave);
 
-    const onPointerLeave = () => {
-      if (!pointerDown) {
+    const onPointerLeave = (e: PointerEvent) => {
+      if (!pointerDown && e.pointerType !== "touch") {
         hoverTileRef.current = null;
         pathRef.current = [];
         hoverRef.current?.(null);
@@ -378,7 +436,6 @@ const Overworld3D = memo(function Overworld3D({
       }
     };
 
-    const startZoom = 1.42;
     /** Zoomt auf die Zielstufe; der Kartenpunkt bei (mx, my) bleibt stehen, die Karte bleibt im Bild. */
     const zoomTo = (target: number, mx: number, my: number) => {
       const cur = getViewZoom();
@@ -436,7 +493,7 @@ const Overworld3D = memo(function Overworld3D({
     let rafId = 0;
 
     (window as unknown as Record<string, unknown>).__kronmarkOverworld3d = {
-      getStats: () => ({ mode: "2.5d-homm", fps, quality: qualityRef.current, zoom: getViewZoom(), drawCalls: 1 }),
+      getStats: () => ({ mode: "2.5d-homm", fps, quality: qualityRef.current, zoom: getViewZoom(), camera: { ...camRef.current }, drawCalls: 1 }),
       centerOnHero: () => {
         const h = stateRef.current.players[stateRef.current.turn].hero;
         centerOnTile(h.x, h.y, false);
@@ -538,7 +595,7 @@ const Overworld3D = memo(function Overworld3D({
       if (rippleNow !== null && rippleNow.startedAt < 0) rippleNow.startedAt = now;
       const rippleActive = rippleNow !== null && clickRippleProgress(rippleNow.startedAt, now) !== null;
       if (rippleNow !== null && !rippleActive) rippleRef.current = null;
-      if (camMoved || stateChanged || hoverChanged || feedbackChanged || rippleActive || targetCamRef.current || heroWalkActive || keys.size > 0 || pointerDown) busyUntil = now + 900;
+      if (camMoved || stateChanged || hoverChanged || feedbackChanged || rippleActive || targetCamRef.current || heroWalkActive || keys.size > 0 || pointerDown || touch.active) busyUntil = now + 900;
       lastCamX = camRef.current.x;
       lastCamY = camRef.current.y;
       lastStateSeen = stateRef.current;
@@ -597,7 +654,7 @@ const Overworld3D = memo(function Overworld3D({
 
   return (
     <div ref={hostRef} className="fixed inset-0 h-full w-full overflow-hidden select-none bg-[#0b080c]">
-      <canvas ref={canvasRef} className="block h-full w-full cursor-grab active:cursor-grabbing" />
+      <canvas ref={canvasRef} className="block h-full w-full touch-none cursor-grab active:cursor-grabbing" />
     </div>
   );
 });

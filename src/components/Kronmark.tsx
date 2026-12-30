@@ -2141,10 +2141,11 @@ export function Kronmark() {
                 Schnellkampf jetzt: {outlook.summaryDe}
               </p>
             )}
+            {path.length > 0 && <p className="km-touch-only text-center text-[13px] text-amber-200">Noch einmal antippen: losreiten</p>}
           </div>
         )}
         {reachToast && state.mode === "map" && (
-          <div className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
+          <div data-testid="kronmark-reach-toast" className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
             {reachToast}
           </div>
         )}
