@@ -28,6 +28,8 @@ import {
 } from "@/game/act1Prologue";
 import { GameConfirm, type Question } from "@/components/GameConfirm";
 import { goalHint } from "@/game/goal";
+import { StoryDialog } from "@/components/StoryDialog";
+import { chooseStory, epilogue, finishBunker } from "@/game/story";
 import { MenuTree, type MenuNode } from "@/components/MenuTree";
 import { CharacterCreatorOverlay, CLASS_DEFAULT_ATTRS, type CreatorPlayerDraft } from "@/components/CharacterCreatorOverlay";
 import { HeroSheetModal } from "@/components/HeroSheetModal";
@@ -331,6 +333,8 @@ type Action =
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig; heroCfgP2?: HeroConfig }
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "dismissSummary" }
+  | { type: "story"; scene: string; choice: string }
+  | { type: "bunker"; outcome: string }
   | { type: "replace"; game: Game };
 
 function reducer(state: Game, action: Action): Game {
@@ -473,6 +477,10 @@ function reducer(state: Game, action: Action): Game {
       if (action.play && started.mode !== "title") saveGame(started);
       return started;
     }
+    case "story":
+      return chooseStory(state, action.scene, action.choice);
+    case "bunker":
+      return finishBunker(state, action.outcome);
     case "dismissSummary":
       return dismissCombatSummary(state);
     case "event":
@@ -696,6 +704,7 @@ export function Kronmark() {
   const replaceGame = async (game: Game) => {
     if ((state.mode !== "title" || canLoad) && !(await ask(`Spielstand von Tag ${game.day} laden? Dein aktueller Spielstand wird überschrieben.`, "Laden"))) return false;
     dispatch({ type: "replace", game });
+    setLoadNo((n) => n + 1);
     setShowMainMenu(false);
     return true;
   };
@@ -705,7 +714,7 @@ export function Kronmark() {
     const res = loadNewestSave(window.localStorage);
     if (res.ok) {
       // „Fortsetzen“ im Startmenü lädt genau den vorhandenen Stand, dort geht nichts verloren.
-      if (state.mode === "title") dispatch({ type: "replace", game: res.game });
+      if (state.mode === "title") { dispatch({ type: "replace", game: res.game }); setLoadNo((n) => n + 1); }
       else if (!(await replaceGame(res.game))) return;
       if (res.noticeDe) {
         setSlotNotice(res.noticeDe);
@@ -847,6 +856,9 @@ export function Kronmark() {
   const [introOpen, setIntroOpen] = useState(false);
   // GB-71: ueberspringbarer Tag-1-Akt-I-Prolog (genau einmal, in localStorage vermerkt)
   const [prologueOpen, setPrologueOpen] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(false);
+  /** Zählt Ladevorgänge: Ein halb geführtes Gespräch endet mit dem Stand, zu dem es gehört. */
+  const [loadNo, setLoadNo] = useState(0);
   const prologueOpenRef = useRef(false);
   prologueOpenRef.current = prologueOpen;
   const [introIdx, setIntroIdx] = useState(0);
@@ -1436,6 +1448,7 @@ export function Kronmark() {
   const menuNavRef = useRef({ menuTab, creating });
   menuNavRef.current = { menuTab, creating };
   const modalStackRef = useRef({
+    storyOpen: false,
     introOpen: false,
     prologueOpen: false,
     showSet: false,
@@ -1451,6 +1464,7 @@ export function Kronmark() {
     combatDrawerOpen: false,
   });
   modalStackRef.current = {
+    storyOpen,
     introOpen,
     prologueOpen,
     showSet,
@@ -1476,7 +1490,7 @@ export function Kronmark() {
       const summaryOpen = stK.mode === "map" && !!stK.lastCombatSummary;
       // Diese Fenster verlangen eine Entscheidung: kein Wechsel in ein anderes Fenster per Buchstabentaste.
       const blocking =
-        showMainMenuRef.current || mEnter.introOpen || mEnter.prologueOpen || summaryOpen ||
+        showMainMenuRef.current || mEnter.introOpen || mEnter.prologueOpen || mEnter.storyOpen || summaryOpen ||
         (stK.mode !== "handoff" &&
           (!!stK.activeCrisisEvent || !!stK.activeMapEvent || !!stK.event || stK.offer === stK.turn || !!stK.activeMerchantId));
       const panelOpen =
@@ -1669,6 +1683,7 @@ export function Kronmark() {
                 focusTarget={focus3dTarget}
                 edgeScroll={
                   edgeScroll &&
+                  !storyOpen &&
                   !introOpen &&
                   !showMainMenu &&
                   !showCampaign &&
@@ -1798,7 +1813,7 @@ export function Kronmark() {
             />
           </>
         ) : null}
-        {state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
+        {!storyOpen && state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
           <div role="dialog" aria-modal="true" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
             <div className="frame w-full max-w-md p-6">
               <p className="text-xs tracking-[0.18em] text-gold uppercase">Stufe {player.hero.level}</p>
@@ -1909,6 +1924,15 @@ export function Kronmark() {
             </section>
           </div>
         )}
+        <StoryDialog
+          key={loadNo}
+          state={state}
+          free={state.mode === "map" && !introOpen && !showMainMenu && !prologueOpen && !state.lastCombatSummary && !showSet && !showTechTree && !showCouncil && !showEco &&
+            !showReliquary && !showHeroSheet && !showWorldIntel && !showCampaign}
+          onOpenChange={setStoryOpen}
+          onChoose={(scene, choice) => { sfx("altar"); dispatch({ type: "story", scene, choice }); }}
+          onBunker={(outcome) => dispatch({ type: "bunker", outcome })}
+        />
         {introOpen && (() => {
           const sc = INTRO_SCENES[introIdx] ?? INTRO_SCENES[0];
           const closeIntro = () => {
@@ -2884,9 +2908,15 @@ export function Kronmark() {
           const coop = isCoop(state);
           const summary = coop ? coopSummary(state) : null;
           const coopWon = summary?.outcome === "victory";
+          const lines = epilogue(state);
+          const story = lines.length > 0 && (
+            <div data-testid="epilogue" className="mt-4 max-h-[46vh] space-y-2.5 overflow-y-auto border-y border-gold/30 py-4 text-left font-serif text-[16px] leading-relaxed text-parchment/90">
+              {lines.map((line) => <p key={line}>{line}</p>)}
+            </div>
+          );
           return (
             <div ref={focusDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Spielende" className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4 outline-none">
-              <div className={`frame w-full ${coop ? "max-w-lg border-sky-400/70" : "max-w-md"} p-6 text-center`}>
+              <div className={`frame w-full ${coop ? "max-w-2xl border-sky-400/70" : lines.length > 0 ? "max-w-2xl" : "max-w-md"} p-6 text-center`}>
                 {coop && summary ? (
                   <>
                     <p className="text-xs uppercase tracking-[0.2em] text-sky-300">
@@ -2913,6 +2943,7 @@ export function Kronmark() {
                     <p className="mt-3 text-xs text-sky-200">
                       Gemeinsame Erkundung: {summary.sharedExploredPct} % · Fürst Calder: {summary.lordAlive ? `Aktiv (${summary.lordPower})` : "Besiegt"}
                     </p>
+                    {story}
                     <button
                       className="btn btn-primary mt-5"
                       onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } }); }}
@@ -2933,6 +2964,7 @@ export function Kronmark() {
                         <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
                       </>
                     )}
+                    {story}
                     <button className="btn btn-primary mt-5" onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize }); }}>
                       Neuer Feldzug
                     </button>
