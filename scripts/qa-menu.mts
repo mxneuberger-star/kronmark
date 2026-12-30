@@ -80,6 +80,16 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   check("Schwierigkeit: Wirkung der gewählten Stufe steht darunter", blurb.length > 10, blurb);
   await shot("karte");
   await back();
+  await pick("oaths");
+  const calm = await id("oath-total").innerText();
+  await id("oath-iron_tithe").click();
+  await id("oath-archon_silence").click();
+  await id("oath-burning_march").click();
+  await id("oath-burning_march").click();
+  check("Schwüre: wählbar, abwählbar, die Wertung steht darunter", calm.includes("140 %") && (await id("oath-total").innerText()).includes("195 %")
+    && (await page.locator("[data-testid^=oath-][aria-pressed=true]").count()) === 2, [calm, await id("oath-total").innerText()]);
+  await shot("schwuere");
+  await back();
   await pick("hero1");
   check("Verzeichnis: Nur ein Ordner ist offen", (await page.locator("nav [aria-expanded=true]").count()) === 1);
   for (const entry of ["1name", "1look", "1faction", "1origin", "1class", "1attrs"]) {
@@ -115,7 +125,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   const loaded = deserializeSave(raw ?? "") as unknown as Game & { game?: Game };
   const g = (loaded?.game ?? loaded) as Game;
   const hero = g.players[0].hero;
-  check("Gewählte Werte kommen im Spiel an", g.w === 36 && g.difficulty === "iron" && hero.faction === "ash" && hero.classId === "arcanist", { w: g.w, difficulty: g.difficulty, faction: hero.faction, classId: hero.classId });
+  check("Gewählte Werte kommen im Spiel an", g.w === 36 && g.difficulty === "iron" && g.oaths?.join() === "iron_tithe,archon_silence" && hero.faction === "ash" && hero.classId === "arcanist", { w: g.w, difficulty: g.difficulty, oaths: g.oaths, faction: hero.faction, classId: hero.classId });
   const toastOnTop = await page.evaluate(() => {
     const toast = [...document.querySelectorAll('[role="status"]')].find((el) => el.textContent?.startsWith("Speicherstand"));
     const layer = document.querySelector('[data-testid="kronmark-main-menu"]');

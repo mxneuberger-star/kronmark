@@ -26,6 +26,7 @@ import {
   nextVoiceToggle,
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
+import { RunScore } from "@/components/RunScore";
 import { GameConfirm, type Question } from "@/components/GameConfirm";
 import { goalHint, outlookAt } from "@/game/goal";
 import { StoryDialog } from "@/components/StoryDialog";
@@ -242,6 +243,7 @@ import {
   getFactionTradeBonusPct,
   merchantGearPrice,
   buildExpeditionChronicleEntry,
+  encodeShareSeed,
   decodeShareSeed,
   evaluateRouteSafety,
   getReliquaryDiscount,
@@ -823,8 +825,82 @@ export function Kronmark() {
       const attrs = sameHero ? d.attrs : h.attrs;
       return { name: h.name, faction: h.faction, origin: h.origin, traits: i === 0 ? h.traits : undefined, portrait: h.portrait, doctrine: h.doctrine, crest: h.crest, epithet: h.epithet, classId: h.classId, look: h.look, attrs };
     };
-    const heroCfg: HeroConfig = { ...pick(0), biome: state.biome, gameMode: mode, solo: mode === "solo", coop: mode === "coop" };
+    const heroCfg: HeroConfig = { ...pick(0), biome: state.biome, oaths: state.oaths, gameMode: mode, solo: mode === "solo", coop: mode === "coop" };
     return mode === "solo" ? { heroCfg } : { heroCfg, heroCfgP2: { ...pick(1), coop: mode === "coop" } };
+  };
+  // Helden aus der Feldzugvorbereitung, für "Feldzug starten" und Karten-Codes am Titelbild.
+  const draftCfg = (mode: GameMode, vows: ExpeditionOathId[], biome: MapBiome): { heroCfg: HeroConfig; heroCfgP2?: HeroConfig } => ({
+    heroCfg: {
+      name: p1Draft.name.trim() || undefined,
+      faction: p1Draft.faction,
+      origin: p1Draft.origin,
+      classId: p1Draft.classId,
+      attrs: p1Draft.attrs,
+      traits: startTraits,
+      doctrine: startDoctrine,
+      crest: p1Draft.crest,
+      look: p1Draft.look,
+      biome,
+      oaths: mode === "hotseat" ? [] : vows,
+      gameMode: mode,
+      solo: mode === "solo",
+      coop: mode === "coop",
+    },
+    heroCfgP2:
+      mode !== "solo"
+        ? {
+            name: p2Draft.name.trim() || "Seraphina Aschevogt",
+            faction: p2Draft.faction,
+            origin: p2Draft.origin,
+            classId: p2Draft.classId,
+            attrs: p2Draft.attrs,
+            doctrine: p2Doctrine,
+            crest: p2Draft.crest,
+            look: p2Draft.look,
+            coop: mode === "coop",
+          }
+        : undefined,
+  });
+  // Der neue Code trägt Schwierigkeit, Koop, Schwüre und Landschaft. Das Duell am selben PC und andere Haltungen Calders kennt nur der alte.
+  const mapCode = (g: Game) =>
+    getGameMode(g) === "hotseat" || g.lord?.stance !== "foe"
+      ? exportSeedCode(g)
+      : encodeShareSeed({ size: g.w, seed: g.seed, difficulty: g.difficulty ?? "kronmark", coop: Boolean(g.coop), oaths: g.oaths ?? [], biome: g.biome });
+  const startFromCode = async (code: string) => {
+    const full = decodeShareSeed(code);
+    const parsed = full ? { ...full, stance: "foe" as Stance } : parseSeedCode(code);
+    if (!parsed) {
+      setSeedMsg("Diesen Code kennt das Spiel nicht. Er sieht so aus: KM2-84-3VE3-K-S-0 oder KM-42-84-foe.");
+      return;
+    }
+    if (!(await confirmRestart())) return;
+    const title = state.mode === "title";
+    const grade = full?.difficulty ?? (title ? difficulty : state.difficulty ?? "kronmark");
+    const mode: GameMode = full ? (full.coop ? "coop" : "solo") : gameMode;
+    // Am Titelbild und bei anderer Spielweise zählt der vorbereitete Held, sonst der laufende.
+    const cfg: { heroCfg?: HeroConfig; heroCfgP2?: HeroConfig } = {
+      ...(state.mode === "title" ? {} : restartCfg()),
+      ...(title || (full && mode !== getGameMode(state)) ? draftCfg(mode, oaths, mapBiome) : {}),
+    };
+    if (full) cfg.heroCfg = { ...cfg.heroCfg, oaths: full.oaths, biome: full.biome ?? "kronmark" };
+    setStance(parsed.stance);
+    setMapSize(parsed.size);
+    dispatch({ type: "fresh", seed: parsed.seed, play: true, stance: parsed.stance, size: parsed.size, difficulty: grade, ...cfg });
+    setSeedMsg(`Karte ${code.trim()} gestartet.`);
+    setShowMainMenu(false);
+  };
+  /** Zurück zur Feldzugvorbereitung, alles wie eben: gleiche Karte, Grad, Landschaft und Schwüre. */
+  const replayMap = () => {
+    const grade = state.difficulty ?? "kronmark";
+    const lordStance = state.lord?.stance ?? "off";
+    setGameMode(getGameMode(state));
+    setStance(lordStance);
+    setMapSize(state.w);
+    setDifficulty(grade);
+    setMapBiome(state.biome ?? "kronmark");
+    setOaths(state.oaths ?? []);
+    setCreating(true);
+    dispatch({ type: "fresh", seed: state.seed, stance: lordStance, size: state.w, difficulty: grade });
   };
   const confirmRestart = () =>
     state.mode === "title"
@@ -962,21 +1038,24 @@ export function Kronmark() {
     prevOpenedSealsRef.current = opened;
   }, [state]);
   const chronicleSavedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (state.mode !== "victory") return;
-    const key = `${state.seed}-${state.day}-${state.winner ?? "none"}`;
-    if (chronicleSavedRef.current === key) return;
-    chronicleSavedRef.current = key;
+  const runOutcome = useMemo(() => {
+    if (state.mode !== "victory") return null;
     const seals = getSevenSealsSummary(state);
     // LOK-5: Koop-Niederlage nicht als Sieg werten.
     const coopOutcome = state.coop ? coopSummary(state).outcome : null;
-    const outcome = seals.sealedCount >= 7 ? "sealed" : state.coop ? (coopOutcome === "victory" ? "victory" : "defeat") : state.winner === 0 ? "victory" : "defeat";
+    return seals.sealedCount >= 7 ? "sealed" : state.coop ? (coopOutcome === "victory" ? "victory" : "defeat") : state.winner === 0 ? "victory" : "defeat";
+  }, [state]);
+  useEffect(() => {
+    if (!runOutcome) return;
+    const key = `${state.seed}-${state.day}-${state.winner ?? "none"}`;
+    if (chronicleSavedRef.current === key) return;
+    chronicleSavedRef.current = key;
     try {
-      recordExpeditionChronicle(state, outcome);
+      recordExpeditionChronicle(state, runOutcome);
     } catch {
       /* ignore storage errors */
     }
-  }, [state]);
+  }, [state, runOutcome]);
   useEffect(() => {
     
   }, [mapLens]);
@@ -1002,6 +1081,7 @@ export function Kronmark() {
   const [difficulty, setDifficulty] = useState<Difficulty>("kronmark");
   const [mapSize, setMapSize] = useState<number>(MAP_W);
   const [mapBiome, setMapBiome] = useState<MapBiome>("kronmark");
+  const [oaths, setOaths] = useState<ExpeditionOathId[]>([]);
   const zoomRef = useRef(1);
   const wrapRef = useRef<HTMLDivElement>(null);
   const smoothAnimRef = useRef(true);
@@ -2077,35 +2157,7 @@ export function Kronmark() {
             stance: coopMode ? "foe" : stance,
             size: mapSize,
             difficulty,
-            heroCfg: {
-              name: p1Draft.name.trim() || undefined,
-              faction: p1Draft.faction,
-              origin: p1Draft.origin,
-              classId: p1Draft.classId,
-              attrs: p1Draft.attrs,
-              traits: startTraits,
-              doctrine: startDoctrine,
-              crest: p1Draft.crest,
-              look: p1Draft.look,
-              biome: mapBiome,
-              gameMode,
-              solo: gameMode === "solo",
-              coop: coopMode,
-            },
-            heroCfgP2:
-              gameMode !== "solo"
-                ? {
-                    name: p2Draft.name.trim() || "Seraphina Aschevogt",
-                    faction: p2Draft.faction,
-                    origin: p2Draft.origin,
-                    classId: p2Draft.classId,
-                    attrs: p2Draft.attrs,
-                    doctrine: p2Doctrine,
-                    crest: p2Draft.crest,
-                    look: p2Draft.look,
-                    coop: coopMode,
-                  }
-                : undefined,
+            ...draftCfg(gameMode, oaths, mapBiome),
           });
         };
 
@@ -2181,6 +2233,8 @@ export function Kronmark() {
                 onLaunch={launchCampaign}
                 biome={mapBiome}
                 onChangeBiome={setMapBiome}
+                oaths={oaths}
+                onChangeOaths={setOaths}
               />
             </main>
             </>
@@ -2866,11 +2920,11 @@ export function Kronmark() {
                 <section className="mb-5 grid gap-2">
                   <h3 className="font-display text-xl text-gold">Karten-Code &amp; Partie</h3>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <code className="border border-gold-dim/40 bg-ink/60 px-2 py-1 text-parchment">{exportSeedCode(state)}</code>
+                    <code className="border border-gold-dim/40 bg-ink/60 px-2 py-1 text-parchment">{mapCode(state)}</code>
                     <button
                       className="btn btn-tiny"
                       onClick={() => {
-                        const code = exportSeedCode(state);
+                        const code = mapCode(state);
                         void navigator.clipboard?.writeText(code).catch(() => {});
                         setSeedMsg("Karten-Code kopiert.");
                       }}
@@ -2883,24 +2937,13 @@ export function Kronmark() {
                       type="text"
                       value={seedInput}
                       onChange={(e) => setSeedInput(e.target.value)}
-                      placeholder="KM-42-84-foe"
+                      aria-label="Karten-Code eingeben"
+                      placeholder="KM2-84-3VE3-K-S-0"
                       className="min-w-0 flex-1 border border-gold-dim/50 bg-ink/70 px-2 py-1 text-xs text-parchment"
                     />
                     <button
                       className="btn btn-tiny"
-                      onClick={async () => {
-                        const parsed = parseSeedCode(seedInput);
-                        if (!parsed) {
-                          setSeedMsg("Ungültiger Code (Format: KM-Karten-Code-Größe-Haltung).");
-                          return;
-                        }
-                        if (!(await confirmRestart())) return;
-                        setStance(parsed.stance);
-                        setMapSize(parsed.size);
-                        dispatch({ type: "fresh", seed: parsed.seed, play: true, stance: parsed.stance, size: parsed.size, difficulty: state.mode === "title" ? difficulty : state.difficulty, ...(state.mode === "title" ? {} : restartCfg()) });
-                        setSeedMsg(`Partie ${exportSeedCode({ seed: parsed.seed, w: parsed.size, lord: parsed.stance === "off" ? null : { stance: parsed.stance } as Game["lord"] })} gestartet.`);
-                        setShowMainMenu(false);
-                      }}
+                      onClick={() => void startFromCode(seedInput)}
                     >
                       Starten
                     </button>
@@ -2970,13 +3013,13 @@ export function Kronmark() {
           const coopWon = summary?.outcome === "victory";
           const lines = epilogue(state);
           const story = lines.length > 0 && (
-            <div data-testid="epilogue" className="mt-4 max-h-[46vh] space-y-2.5 overflow-y-auto border-y border-gold/30 py-4 text-left font-serif text-[16px] leading-relaxed text-parchment/90">
+            <div data-testid="epilogue" className="mt-4 min-h-28 max-h-[46vh] !shrink space-y-2.5 overflow-y-auto border-y border-gold/30 py-4 text-left font-serif text-[16px] leading-relaxed text-parchment/90">
               {lines.map((line) => <p key={line}>{line}</p>)}
             </div>
           );
           return (
             <div ref={focusDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Spielende" className="absolute inset-0 flex items-center justify-center bg-ink/90 p-4 outline-none">
-              <div className={`frame w-full ${coop ? "max-w-2xl border-sky-400/70" : lines.length > 0 ? "max-w-2xl" : "max-w-md"} p-6 text-center`}>
+              <div className={`frame w-full ${coop ? "max-w-2xl border-sky-400/70" : lines.length > 0 ? "max-w-2xl" : "max-w-md"} flex max-h-full flex-col overflow-y-auto p-6 text-center [&>*]:shrink-0`}>
                 {coop && summary ? (
                   <>
                     <p className="text-xs uppercase tracking-[0.2em] text-sky-300">
@@ -3004,12 +3047,18 @@ export function Kronmark() {
                       Gemeinsame Erkundung: {summary.sharedExploredPct} % · Fürst Calder: {summary.lordAlive ? `Aktiv (${summary.lordPower})` : "Besiegt"}
                     </p>
                     {story}
+                    {runOutcome && <RunScore state={state} outcome={runOutcome} />}
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                    <button data-testid="replay-map-btn" className="btn" onClick={replayMap}>
+                      Gleiche Karte noch einmal
+                    </button>
                     <button
-                      className="btn btn-primary mt-5"
+                      className="btn btn-primary"
                       onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance: "foe", size: mapSize, difficulty, heroCfg: { coop: true } }); }}
                     >
                       Neuer Koop-Feldzug
                     </button>
+                    </div>
                   </>
                 ) : (
                   <>
@@ -3025,9 +3074,15 @@ export function Kronmark() {
                       </>
                     )}
                     {story}
-                    <button className="btn btn-primary mt-5" onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize }); }}>
+                    {state.solo && runOutcome && <RunScore state={state} outcome={runOutcome} />}
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                    <button data-testid="replay-map-btn" className="btn" onClick={replayMap}>
+                      Gleiche Karte noch einmal
+                    </button>
+                    <button className="btn btn-primary" onClick={() => { setCreating(true); dispatch({ type: "fresh", seed: (state.seed + 1) % 9000, stance, size: mapSize }); }}>
                       Neuer Feldzug
                     </button>
+                    </div>
                   </>
                 )}
               </div>
