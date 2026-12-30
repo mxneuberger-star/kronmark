@@ -1259,7 +1259,7 @@ export class CombatArena25D {
 
   private renderProp(ctx: CanvasRenderingContext2D, p: CombatPropSync): void {
     const c = this.cellCenter(p.col, p.row);
-    const size = this.height * 0.135 * c.scale * (p.kind === "siege_wall" ? 1.6 : 1);
+    const size = this.height * 0.135 * c.scale * (p.kind.startsWith("siege_") ? 1.6 : 1);
 
     if (p.kind === "oil_barrel") {
       const glow = ctx.createRadialGradient(c.x, c.y - size * 0.28, size * 0.06, c.x, c.y - size * 0.28, size * 0.56);
