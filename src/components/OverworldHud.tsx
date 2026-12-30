@@ -27,7 +27,7 @@ import {
   Wind,
 } from "lucide-react";
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
-import { calendar, courtLevyWarning, current, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
+import { calendar, courtLevyWarning, current, npcAlertsFor, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { goalHint } from "@/game/goal";
@@ -101,6 +101,9 @@ export const OverworldHud = memo(function OverworldHud({
   const hero = player.hero;
   const income = incomeOf(state, state.turn);
   const levyDe = useMemo(() => courtLevyWarning(state), [state]);
+  const alerts = useMemo(() => npcAlertsFor(state, state.turn), [state]);
+  const [alertsClosed, setAlertsClosed] = useState("");
+  const alertKey = `${state.day}-${state.turn}`;
   const cal = calendar(state.day);
   const season = seasonOfWeek(state.day);
   const factionName = hero.faction ? PLAYABLE_FACTIONS[hero.faction]?.name ?? "Kronmark" : "Kronmark";
@@ -144,6 +147,30 @@ export const OverworldHud = memo(function OverworldHud({
         >
           Erobere deine Festung zurück: noch {state.coopCapitalCountdown.daysLeft} {state.coopCapitalCountdown.daysLeft === 1 ? "Tag" : "Tage"}
         </div>
+      )}
+      {alerts.length > 0 && alertsClosed !== alertKey && (
+        <section
+          data-testid="npc-alerts"
+          role="status"
+          className="km-medieval-panel pointer-events-auto absolute top-14 right-3 w-[320px] rounded-md px-3 py-2 text-[13px] text-parchment"
+        >
+          <div className="mb-1 flex items-center justify-between">
+            <span className="font-serif text-sm font-semibold text-red-200">Späher melden</span>
+            <button type="button" data-testid="npc-alerts-close" onClick={() => setAlertsClosed(alertKey)} className="rounded px-2 py-0.5 text-[13px] text-parchment/85 hover:bg-white/10">
+              Schließen
+            </button>
+          </div>
+          <ul className="space-y-1.5">
+            {alerts.map((a) => (
+              <li key={`${a.x}-${a.y}-${a.textDe}`} className="flex items-start justify-between gap-2">
+                <span>{a.textDe}</span>
+                <button type="button" onClick={() => onShowGoal(a.x, a.y)} className="km-medieval-btn shrink-0 rounded px-2 py-0.5 text-[13px] font-semibold text-amber-200">
+                  Zeigen
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {/* ANCHOR 1: Slim 44px Top Bar */}
       <header

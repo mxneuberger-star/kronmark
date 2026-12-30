@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { cameraOn, iso, setViewZoom } from "../src/game/draw";
-import { battleOutlookPreview, courtLevyWarning, deserializeSave, inSight, newGame, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
+import { battleOutlookPreview, courtLevyWarning, deserializeSave, inSight, newGame, npcAlertsFor, serializeSave, startGame, terrainAt, type Game } from "../src/game/engine";
 
 const DIST = process.env.KM_DIST ?? join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -301,6 +301,31 @@ for (const viewport of viewports) {
     check(`${tag} Hofhaltung ${mode}, ${gold} Gold: ${gold > 20000 ? "Betrag steht" : "kein Hinweis"} am Knopf`,
       shown === want && /−\d+ Gold/.test(shown) === gold > 20000, `${shown} | ${want}`);
     await p6.close();
+  }
+
+  // 7. Streifzug: Die Warnung steht auf der Karte, "Zeigen" führt zur Mine, "Schließen" räumt sie weg. Ohne Streifzug steht nichts da.
+  for (const raid of [true, false]) {
+    const g7 = baseGame();
+    const h7 = g7.players[0].hero;
+    const at7 = { x: h7.x + 3, y: h7.y };
+    g7.mines = [{ ...at7, resource: "ore", yield: 2, owner: 0 }];
+    g7.towns.forEach((t) => { t.buildings = t.buildings.filter((b) => b !== "watch" && b !== "citadel"); });
+    g7.monsters = [{ x: at7.x + 7, y: at7.y, name: "Wolfsrudel", army: [{ unitId: "wolf", count: 9 }], ...(raid ? { raid: { ...at7, home: { x: at7.x + 7, y: at7.y } } } : {}) }];
+    const want = npcAlertsFor(g7, 0)[0]?.textDe ?? "";
+    const p7 = await open(g7);
+    const box = p7.getByTestId("npc-alerts");
+    const text = (await box.isVisible()) ? await box.innerText() : "";
+    if (SHOTS) await p7.screenshot({ path: join(SHOTS, `streifzug-${raid}-${tag}.png`) });
+    check(`${tag} Streifzug ${raid ? "steht mit Ziel und Frist auf der Karte" : "fehlt, wenn keiner läuft"}`, raid ? want.includes("frühestens in 3 Nächten") && text.includes(want) : text === "" && want === "", `${text} | ${want}`);
+    if (raid) {
+      await box.getByRole("button", { name: "Zeigen" }).click();
+      await p7.waitForTimeout(1500);
+      const there = await hover(p7, at(g7, h7.x, h7.y));
+      check(`${tag} Streifzug: "Zeigen" zentriert die Mine`, there.includes(` ${at7.x},${at7.y} `), there);
+      await p7.getByTestId("npc-alerts-close").click();
+      check(`${tag} Streifzug: "Schließen" räumt die Meldung weg`, !(await box.isVisible()));
+    }
+    await p7.close();
   }
 
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));

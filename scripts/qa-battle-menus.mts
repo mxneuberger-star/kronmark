@@ -132,7 +132,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await p.waitForTimeout(600);
     const boxes = await p.getByTestId("combat-unit-badge").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: (e as HTMLElement).innerText.replace(/\s+/g, " "), l: r.left, r: r.right, o: r.top, u: r.bottom }; }));
     const hits = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.l < b.r - 1 && b.l < a.r - 1 && a.o < b.u - 1 && b.o < a.u - 1).map((b) => a.t + " / " + b.t));
-    check(`${tag} Zustandsschilder von vier Nachbartrupps verdecken sich nicht`, boxes.length === 5 && hits.length === 0, JSON.stringify([boxes.length, hits]));
+    check(`${tag} Zustandsschilder von vier Nachbartrupps verdecken sich nicht`, boxes.length === g.combat!.units.length && hits.length === 0, JSON.stringify([boxes.length, hits]));
     await shot(p, "schilder");
     await p.close();
   }

@@ -3,6 +3,16 @@
 - **Schwüre:** Beim Vorbereiten eines Feldzugs (Solo, Koop) lassen sich bis zu drei freiwillige Bürden wählen. Sie wirkten seit Dezember in der Engine, kein Bildschirm bot sie an. Der Text zur Brennenden Mark nannte falsche Zahlen und sagt jetzt, was passiert.
 - **Spielende:** Die Wertung steht Zeile für Zeile da, dazu die eigene Bestmarke, der Code der Karte und „Gleiche Karte noch einmal“. Schwierigkeit zählt mit (−25 % / 0 / +40 %), Tempo nur noch bei Siegen; früher brachte eine schnelle Niederlage mehr Punkte als eine späte.
 - **Karten-Code:** Trägt Größe, Schwierigkeit, Koop, Schwüre und Landschaft. Alte Codes gelten weiter.
+## 2026-12-30 — Die Welt handelt nach „Zug beenden“ (nicht veröffentlicht)
+- **Händler** reisen bis zu 3 Felder am Tag von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer 80 Gold Marktgeld. Vorher liefen sie ziellos ein Feld.
+- **Streifzüge:** Ab Tag 9 (Entspannt: Tag 18, seltener) ziehen höchstens 1 / 2 / 3 Rudel je Grad zugleich gegen Minen der Spieler. Die Meldung „Späher melden“ steht mindestens eine Nacht vorher auf der Karte, mit Ziel, Frist und Sprung zur Mine. Nach dem Überfall kehrt das Rudel in sein Lager zurück, jeder weitere braucht eine neue Warnung. Ein Held auf der Mine hält sie, Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern. Es brechen nur Rudel bis 80 % der Heldenmacht auf. Zu zweit erfährt nur der Betroffene davon.
+- **Nebelwehr (nur Solo)** schickt alle 3 Tage einen Trupp zur nächsten freien Mine auf seiner Seite. Je mehr Minen es hält, desto mehr Verteidiger mustert es (70 % ohne Mine, 100 % mit drei, höchstens 120 %). Wer ihm Minen nimmt, schwächt es.
+- **Anzeige:** `npcMovesFor(g, side)` liefert Weg und Wirkung aller Figuren des letzten Tageswechsels, im Nebel verborgene Züge ausgenommen. Die Animation baut der Karten-Thread.
+- **Behoben:** Der Hinweis auf die Hofhaltung fehlte bei negativem Tagesgold.
+## 2026-12-30 — Kleine Lager fordern den Spieler (nicht veröffentlicht)
+- **Aufstellung:** Lager stehen im Kampf in mehreren Haufen statt in einem (Grundzahl 2 / 4 / 5 je Grad, je Feld einer mehr oder weniger, höchstens 5). Anzahl und Macht bleiben gleich, ein einzelner Schlag beendet den Kampf seltener. Vorbild Heroes III. Gilt auch für alte Spielstände.
+- **Gegner-KI:** Nahkämpfer warten auf Normal und Eisern nicht mehr ab, solange der Spieler Schützen hat (P-11).
+- **Messung (Bot-Spieler auf Normal):** Siege ohne Verlust 43 bis 59 % statt 78 bis 85 %, Median 2 Runden statt 1.
 ## 2026-12-30 — Geführter Einstieg und erzählte Szenen (nicht veröffentlicht)
 - **Erste Schritte:** Sieben Handgriffe vom Wachturm bis zu den ersten Truppen, in Solo und Koop bis Tag 10 im Zielkasten. Jeder nennt, wo man klickt und was es bringt; der passende Knopf leuchtet. Gezeigt wird nur, was heute geht. Ausblendbar.
 - **Szenen:** Bergleute, ein Späher, die Hanse, die Siegelwächter und Calder melden sich alle zwei bis vier Tage. Der Knopf nennt die Folgen, spätere Szenen greifen frühere Entscheidungen und die Kampagnenwahl auf (`src/game/story.ts`).
