@@ -180,7 +180,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                               : "Held muss innerhalb von 2 Feldern am Riss stehen"
                           }
                         >
-                          Versiegeln ({SEVEN_SEALS_RIFT_SEAL_COST.gold}G / {SEVEN_SEALS_RIFT_SEAL_COST.crystal} Kristall)
+                          Versiegeln ({SEVEN_SEALS_RIFT_SEAL_COST.gold} Gold / {SEVEN_SEALS_RIFT_SEAL_COST.crystal} Kristall)
                         </button>
                       </div>
                     )}
@@ -224,9 +224,9 @@ export const WorldIntelModal = memo(function WorldIntelModal({
 
             {/* Welt-Boss & Karawanen-Gefahr */}
             <div className="mt-3 border-t border-gold-dim/25 pt-2.5">
-              <strong className="mb-1 block text-xs text-gold">Welt-Boss &amp; Karawanen-Sicherheit</strong>
+              <strong className="mb-1 block text-xs text-gold">Wandernder Schrecken &amp; Karawanen-Sicherheit</strong>
               {bosses.length === 0 ? (
-                <div className="text-[12px] text-muted">Derzeit kein aktiver Welt-Boss auf der Karte.</div>
+                <div className="text-[12px] text-muted">Derzeit zieht kein großer Schrecken über die Karte.</div>
               ) : (
                 bosses.map((b) => {
                   const seen = inSight(state, b.x, b.y);
@@ -248,7 +248,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                     const col = rep.dangerWarning ? "#ef4444" : rep.threatScore >= 30 ? "#f97316" : "#22c55e";
                     return (
                       <div key={r.id} className="flex items-center justify-between text-[12px]">
-                        <span>Route #{r.fromTownId}⇄#{r.toTownId}</span>
+                        <span>Handelsroute {r.fromTownId}⇄{r.toTownId}</span>
                         <span style={{ color: col }}>
                           {rep.dangerWarning ? "HOHE GEFAHR" : "Stabil"} ({Math.round(rep.threatScore)}% · Empf. Eskorte {rep.recommendedEscort})
                         </span>

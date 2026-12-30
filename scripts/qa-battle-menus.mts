@@ -94,7 +94,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const skip = page.getByTestId("act1-prologue-skip");
     if (await skip.isVisible().catch(() => false)) await skip.click();
     // Selbst öffnende Fenster (Kampagne) schließen.
-    if (g.mode === "map") for (let i = 0; i < 3 && (await page.locator('[role="dialog"]').count()); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); }
+    if (g.mode === "map" && !g.activeCrisisEvent) for (let i = 0; i < 3 && (await page.locator('[role="dialog"]').count()); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); }
     return page;
   };
 
@@ -231,7 +231,33 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await p.close();
   }
 
-  // --- weitere Punkte ---
+  // 9. Keine Technikwörter in den Fenstern; die Kampagne nennt Spieltag und Kalender der Kopfzeile zugleich.
+  if (run("9")) {
+    const g = baseGame();
+    g.day = 9;
+    if (g.campaign) g.campaign.completedActs = [1];
+    const p = await open(g, "hud-hero-sheet-btn");
+    const bad = /\bT[1-4]\b|\bSlots?\b|Cooldown|9×5|Grid|gedeckelt|additiv|Spread|refinery|cathedral|\bXP\b|Autosave|->|\d ?G\b|G\/T\b/;
+    const tabs: [string, string, string?][] = [["Forschung", "t"], ["Kronrat", "c"], ["Reich", "w"], ["Handel", "w", "Handel & Markt"], ["Kriegskasse", "w", "Kriegskasse"], ["Evolution", "e"], ["Reliquiar", "e", "Reliquiar-Schmiede"], ["Heldenbogen", "h"]];
+    for (const [name, key, tab] of tabs) {
+      await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      if (key === "t") await p.getByRole("button", { name: "Forschung" }).first().click(); else await p.keyboard.press(key);
+      const win = p.locator('[role="dialog"]').last();
+      await win.waitFor();
+      if (tab) await win.getByRole("button", { name: new RegExp(tab) }).first().click();
+      const hit = (await win.innerText()).split("\n").filter((l) => bad.test(l));
+      check(`${tag} ${name}: keine Technikwörter`, hit.length === 0, JSON.stringify(hit.slice(0, 5)));
+      await shot(p, "texte-" + name);
+      await p.keyboard.press("Escape");
+      await p.waitForTimeout(150);
+    }
+    await p.getByRole("button", { name: /Kampagne/ }).first().click();
+    const camp = await p.getByTestId("campaign-modal").innerText();
+    check(`${tag} Kampagne erklärt Spieltag und Kalender`, /Spieltag 9.*Woche 2, Tag 2/.test(camp), camp.slice(0, 200));
+    await shot(p, "texte-Kampagne");
+    await p.close();
+  }
+
   check(`${tag} 0 Konsolen- und Netzwerkfehler`, errors.length === 0, errors.slice(0, 4).join(" | "));
 }
 await browser.close();
