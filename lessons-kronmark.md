@@ -7,13 +7,13 @@
 ## Tag-Index (Schnellabruf)
 | Tag | Bereich | Einträge |
 |---|---|---|
-| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, F-06, F-07, F-08, F-19 |
+| `[ANIM]` | Animation, Game Feel, Kamera, Kampf-Timing | L-10, L-11, F-06, F-07, F-08, F-19, F-28 |
 | `[UX]` | Menüs, Eingabe, Schrift, Texte, Bedienung | L-04, L-06, F-09, F-11, F-14, F-17 |
 | `[BALANCE]` | Wirtschaft, Kampfbalance, KI-Stärke | F-12 |
-| `[ENGINE]` | Spielregeln, Spielstand, Determinismus, Schnittstellen | L-03, L-14, F-10, F-16, F-18 |
-| `[PERF]` | Bundle, Speicher, GPU, Budgets | L-01, L-04 |
+| `[ENGINE]` | Spielregeln, Spielstand, Determinismus, Schnittstellen | L-03, L-14, F-10, F-16, F-18, F-26 |
+| `[PERF]` | Bundle, Speicher, GPU, Budgets | L-01, L-04, F-27 |
 | `[DEPLOY]` | Git, `main`/`gh-pages`, Publish, Assets, Connector | L-02, L-07, L-08, L-13, F-01, F-02, F-15 |
-| `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, L-12, F-03, F-04, F-05, F-13, F-14 |
+| `[QA]` | Tests, Live-Prüfung, Screenshots, Berichte, Arbeitsweise | L-05, L-06, L-09, L-12, F-03, F-04, F-05, F-13, F-14, F-25, F-29, L-15 |
 
 **Eintragsformat (seit 2026-12-28):**
 `ID · [TAG] · Symptom → Ursache → Regel · Status · Datum`
@@ -81,6 +81,14 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **F-22 · [QA] ·** Harmlose Umbenennung einer Variable machte GB71 rot → Test sucht Text im Quellcode statt Verhalten zu prüfen → Bedienung künftig im Browser testen, Quelltext-Suche nur für reine Verdrahtung · Status: aktiv · 2026-12-30
 - **F-23 · [QA] ·** Prüfung auf abgeschnittene Texte meldete fälschlich „alles gut“ → 1 px Toleranz verdeckte genau den Fehler → jede neue Prüfung erst gegen einen absichtlich eingebauten Fehler laufen lassen · Status: aktiv · 2026-12-30
 - **F-24 · [UX] ·** Umschalt+Pfeil und Umschalt zuerst losgelassen: Held marschierte ungewollt → Tastenwiederholung ohne Umschalt zählte als neuer Befehl → Taste gehört bis zum neuen Druck der Aktion, mit der sie begann; Tests für Tastenkombinationen immer auch in umgekehrter Loslass-Reihenfolge · Status: behoben · 2026-12-30
+
+### Rückblick auf die Arbeitsweise des Grok-Teams (18.–29.12.2026)
+- **F-25 · [QA] ·** Max nannte Animation, Menü und Balance schlecht, obwohl alle Prüfungen grün waren → 26 fast stündliche Engine-Commits (20.12. 13 Uhr bis 21.12. 23 Uhr) wählten, was leicht zu prüfen war, nicht was Spieler störte → jeder Lauf beginnt mit offener Kritik von Max oder einem Playtest-Befund und nennt, was man danach im Spiel sieht; ohne Befund kein Commit · Status: aktiv · 2026-12-30
+- **F-26 · [ENGINE] ·** 20 Vorschau-Funktionen galten als fertig, das Spiel rief bis `9e9abe3` keine davon auf (`b151751`: 14 weiter ungenutzt, dazu 10 Module ohne Anschluss) → getestet wurde die Funktion, nicht ihre Verwendung → fertig heißt im Spiel erreichbar · Status: durch Test abgesichert (`scripts/check-process.mjs`) · 2026-12-30
+- **F-27 · [PERF] ·** Gzip-Grenze am Tag ihrer Einführung von 329.479 auf 495.000 B angehoben (`e751548`), heute wieder ausgeschöpft → Grenze der Funktion angepasst statt umgekehrt → Anheben nur mit Entscheidung von Max in `decisions.md` · Status: durch Test abgesichert (`scripts/check-process.mjs`) · 2026-12-30
+- **F-28 · [ANIM] ·** 3D-Kampf, 3D-Karte und 3D-Festung am 20.12. gebaut, am 21.12. durch gemalte 2,5D-Ansichten ersetzt (`fa10f22`) → Stilrichtung erst nach dem Umbau beurteilt → Richtungswechsel zuerst als ein Probebild zeigen, dann umbauen · Status: aktiv · 2026-12-30
+- **F-29 · [QA] ·** Testplan mit 5 Spielerprofilen seit 20.12. fertig, `playtest-report.md` am 30.12. noch leer → Plan zählte als Ergebnis → ein Punkt ist erst mit gemessenem Ergebnis erledigt · Status: aktiv · 2026-12-30
+- **L-15 · [QA] ·** Gut und beizubehalten: feste Seeds, Vorschau = Ergebnis, ein Test, der ohne die Änderung fehlschlägt, und Fehler als Symptom → Ursache → Regel. Diese Vorgaben machten die Fehlersuche ab 28.12. zügig und belegbar · Status: aktiv · 2026-12-30
 
 ## 3. Was wir künftig strikt vermeiden
 - **[DEPLOY]** Nie von einem `main` arbeiten, der nicht mit `origin/main` und dem Live-Stand abgeglichen ist (F-01, L-07).
