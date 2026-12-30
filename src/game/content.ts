@@ -1884,7 +1884,7 @@ export const PROVINCE_EDICTS: Record<EdictId, ProvinceEdictDef> = {
   nigredo_harvest: {
     id: "nigredo_harvest",
     name: "Nigredo-Raffination",
-    blurb: "+1 Kristall/Tag, +1 Forschung alle 4 Tage, −4 Ordnung/Tag, 35 G Unterhalt.",
+    blurb: "+1 Kristall/Tag, +1 Forschung alle 4 Tage, −4 Ordnung/Tag, 35 Gold Unterhalt.",
     orderPerDay: -4,
     taxGoldMulDelta: 0,
     resourceProdPct: 0,

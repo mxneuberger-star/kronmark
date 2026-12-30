@@ -74,7 +74,7 @@ const read = async (p: Page): Promise<Game> => {
 for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
   const tag = `${viewport.width}x${viewport.height}`;
   const errors: string[] = [];
-  const shot = async (p: Page, name: string) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, `${name}-${tag}.png`) }); };
+  const shot = async (p: Page, name: string) => { if (SHOTS) await p.waitForTimeout(350).then(() => p.screenshot({ path: join(SHOTS, `${name}-${tag}.png`) })); };
   const open = async (g: Game, ready: string) => {
     const page = await browser.newPage({ viewport });
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

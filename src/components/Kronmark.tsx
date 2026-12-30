@@ -3064,7 +3064,7 @@ export function Kronmark() {
                 <p className="relative mt-3 text-sm leading-relaxed text-[#cbbda7]">{ce.text}</p>
                 <div className="relative mt-3 flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.18em]">
                   <span className="km-crisis-stat">
-                    <Coins size={12} /> Kriegskasse {purse} G
+                    <Coins size={12} /> Kriegskasse {purse} Gold
                   </span>
                   {calderCount > 0 && (
                     <span className="km-crisis-stat km-crisis-stat-foe">
@@ -3080,7 +3080,7 @@ export function Kronmark() {
                     const shortfall = pv != null && pv.goldCost > purse ? pv.goldCost - purse : 0;
                     const chips: { label: string; tone: "good" | "bad" | "gold" }[] = [];
                     if (pv && pv.allowed) {
-                      if (pv.goldDelta !== 0) chips.push({ label: sign(pv.goldDelta) + " G", tone: pv.goldDelta > 0 ? "gold" : "bad" });
+                      if (pv.goldDelta !== 0) chips.push({ label: sign(pv.goldDelta) + " Gold", tone: pv.goldDelta > 0 ? "gold" : "bad" });
                       if (pv.armyCountDelta !== 0) chips.push({ label: sign(pv.armyCountDelta) + " Truppen", tone: pv.armyCountDelta > 0 ? "good" : "bad" });
                       if (pv.calderArmyDelta !== 0) chips.push({ label: "Calder " + sign(pv.calderArmyDelta), tone: pv.calderArmyDelta < 0 ? "good" : "bad" });
                       if (pv.attackDelta !== 0) chips.push({ label: sign(pv.attackDelta) + " Angriff", tone: pv.attackDelta > 0 ? "good" : "bad" });
@@ -3107,7 +3107,7 @@ export function Kronmark() {
                             <span className="font-display text-sm text-parchment sm:text-base">{ch.label}</span>
                             {pv && pv.goldCost > 0 && (
                               <span className={"shrink-0 text-xs font-semibold " + (shortfall > 0 ? "text-[#ff5a4e]" : "text-gold")}>
-                                −{pv.goldCost} G
+                                −{pv.goldCost} Gold
                               </span>
                             )}
                           </span>
@@ -3121,13 +3121,13 @@ export function Kronmark() {
                           )}
                           {pv && pv.allowed && pv.goldDelta !== 0 && (
                             <span className="text-[12px] uppercase tracking-[0.16em] text-muted">
-                              Kasse danach: {purse + pv.goldDelta} G
+                              Kasse danach: {purse + pv.goldDelta} Gold
                             </span>
                           )}
                           {blocked && (
                             <span className="km-crisis-lock text-[12px]">
                               Gesperrt: {pv?.reasonDe ?? "Nicht möglich"}
-                              {shortfall > 0 ? " · es fehlen " + shortfall + " G" : ""}
+                              {shortfall > 0 ? " · es fehlen " + shortfall + " Gold" : ""}
                             </span>
                           )}
                         </span>

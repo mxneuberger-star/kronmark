@@ -53,11 +53,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
           const myTown = state.towns.find((t) => t.owner === state.turn) ?? null;
           const equippedArts = Object.values(hero.worn).filter((a): a is ArtId => Boolean(a));
           const allOwnedArts = Array.from(new Set<ArtId>([...equippedArts, ...hero.bag]));
-          const specialUnits: Array<{ id: UnitId; req: string }> = [
-            { id: "alchemist", req: "Nigredo-Raffinerie Stufe 2" },
-            { id: "automaton", req: "Schlacke-Schmiede Stufe 2" },
-            { id: "inquisitor", req: "Archonten-Kathedrale Stufe 2" },
-          ];
+          const specialUnits: Array<{ id: UnitId }> = [{ id: "alchemist" }, { id: "automaton" }, { id: "inquisitor" }];
           const transTry = transTarget && transSac ? transmuteArtifacts(state, transTarget, transSac) : null;
           const transOk = !!transTry && transTry.players[state.turn].hero.bag.length < hero.bag.length;
           const transTier = transTarget ? hero.gearTiers?.[transTarget] ?? 1 : 1;
@@ -182,7 +178,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                               <div className="flex items-center justify-between text-xs">
                                 <strong className="text-gold">{uDef.name}</strong>
                                 <span className={unlocked ? "text-emerald-400 font-semibold" : "text-muted"}>
-                                  {unlocked ? "Rekrutierbar" : `Gesperrt: ${su.req}`}
+                                  {unlocked ? "Rekrutierbar" : "Gesperrt"}
                                 </span>
                               </div>
                               <div className="mt-1 text-[12px] text-muted">
