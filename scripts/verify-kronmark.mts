@@ -13,6 +13,7 @@ import {
   GROWTH_LAST_DAY,
   END_TURN_PREVIEW_SPEC,
   courtLevyWarning,
+  threatDe,
   endTurnPreview,
   openTown,
   build,
@@ -257,6 +258,7 @@ import {
   HERO_EPITHETS,
   OCCULT_RELIC_EVENT_IDS,
   type Game,
+  type Stack,
   type Combat,
   type Combatant,
   FORTRESS_SLOT_COUNT,
@@ -16437,6 +16439,18 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   const legacy = structuredClone(start[1]) as Partial<Game> & Game;
   delete legacy.difficulty;
   check("Schwierigkeit: Spielstand ohne Grad wächst wie Kronmark", heads(week(legacy)) === heads(week(start[1])));
+}
+
+// Spieltester 2026-12-30: Urteil vor dem Angriff, Fernkaempfer in fruehen Rudeln, Chronik mit Neuestem zuerst.
+{
+  const army = (count: number): Stack[] => [{ unitId: "pike", count }];
+  const words = [10, 40, 80, 120].map((n) => threatDe(army(n), army(100)).split(" · ")[2]);
+  const archers = (["relaxed", "kronmark", "iron"] as const).map((d) =>
+    newGame(3, "foe", 84, d, { gameMode: "solo" }).monsters.filter((m) => m.name === "Wolfsrudel").flatMap((m) => m.army).filter((s) => s.unitId === "bandit").reduce((n, s) => n + s.count, 0));
+  check("Stärke-Urteil steigt mit der Gegnermacht; Wolfsrudel führen auf Normal und Eisern Wegelagerer",
+    words.join() === "leicht,fordernd,gefährlich,übermächtig" && archers[0] === 0 && archers[1] > 0 && archers[2] > archers[1], JSON.stringify({ words, archers }));
+  const ui = readFileSync("src/components/Kronmark.tsx", "utf8");
+  check("Chronik im Menü zeigt die neuesten Einträge", ui.includes("state.chronicle.slice(0, 15)") && !ui.includes("state.chronicle].reverse()"));
 }
 
 // Paket C2: Hofhaltung daempft gehortetes Gold ab Tag 16, arme Kassen zahlen nichts, Rundenvorschau nennt den Abzug.

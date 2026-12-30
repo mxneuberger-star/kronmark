@@ -301,12 +301,13 @@ export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> =
 /**
  * Stellschrauben je Schwierigkeitsgrad, gemessen mit scripts/measure-balance.mts.
  * campStart: Groesse der neutralen Lager zu Spielbeginn. campGrowth: ihr Zuwachs je Woche (wie in Heroes III), bis Tag GROWTH_LAST_DAY.
+ * packArchers: Wegelagerer (Fernkampf) je Wolf in reinen Wolfsrudeln, damit Langbogen den Startkampf nicht allein entscheiden.
  * defenderMuster: Faktor auf den Wochenzuwachs des Solo-Verteidigers der Gegnerfestung.
  */
-export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number }> = {
-  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5 },
-  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1 },
-  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.5 },
+export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number; packArchers: number }> = {
+  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5, packArchers: 0 },
+  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1, packArchers: 0.2 },
+  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.25, packArchers: 0.25 },
 };
 /** Letzter Wochenbeginn, an dem Lager und Solo-Verteidiger noch wachsen. */
 export const GROWTH_LAST_DAY = 57;
@@ -2421,6 +2422,17 @@ export function power(army: Stack[]) {
     n += s.count * (u.min + u.max) * (u.attack + u.defense + (s.upgraded ? UPGRADE_PREVIEW_SPEC.powerStatBonus : 0));
   }
   return Math.round(n / 10);
+}
+
+/**
+ * Staerke-Urteil vor dem Angriff. Grenzen aus 455 Probekaempfen ohne Zauber auf Kartenlagern (Normal, 5 Seeds):
+ * unter 0,2 fast ohne Verluste, bis 0,6 immer gewonnen, bis 1 teils verloren, darueber 1 Sieg in 60 Kaempfen.
+ */
+export function threatDe(foe: Stack[], mine: Stack[]): string {
+  const f = power(foe);
+  const own = power(mine);
+  const r = f / Math.max(1, own);
+  return `Gegner ${f} · Du ${own} · ${r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig"}`;
 }
 
 function xpNeed(level: number) {
@@ -10132,7 +10144,7 @@ function musterSoloDefender(g: Game): void {
     else army.push({ unitId, count: n });
   }
   g.players[1].hero.army = army;
-  pushLog(g, `${town.name} mustert neue Verteidiger.`);
+  pushLog(g, `${town.name} mustert neue Verteidiger. Späher schätzen das Heer auf Macht ${power(army)}.`);
 }
 
 function actLord(g: Game, clash: [boolean]): number {
@@ -11827,8 +11839,12 @@ export function newGame(
       : [],
   };
   game.difficulty = difficulty;
-  const campStart = DIFFICULTY_RULES[difficulty].campStart;
-  for (const m of game.monsters) m.army = m.army.map((s) => ({ ...s, count: Math.max(1, Math.round(s.count * campStart)) }));
+  const { campStart, packArchers } = DIFFICULTY_RULES[difficulty];
+  for (const m of game.monsters) {
+    const archers = m.army.length === 1 && m.army[0].unitId === "wolf" ? Math.round(m.army[0].count * packArchers) : 0;
+    m.army = m.army.map((s) => ({ ...s, count: Math.max(1, Math.round(s.count * campStart)) }));
+    if (archers > 0) m.army.push({ unitId: "bandit", count: archers });
+  }
   if (difficulty === "relaxed") {
     for (const p of game.players) {
       p.resources.gold += 1000;
