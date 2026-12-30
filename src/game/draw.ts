@@ -6,6 +6,7 @@ import {
   createWalkTrack,
   getHeroDisplayPos,
   heroApproachFor,
+  heroGaitPhase,
   heroGallopPose,
   heroWalkFor,
   sampleInterpolatedLift,
@@ -14,6 +15,7 @@ import {
   type WalkPoint,
   type WalkTrack,
 } from "./heroWalk";
+import { GAIT_TALL, gaitFrame } from "./heroGait";
 import { getSpriteFootAnchorY, getSpriteMetrics } from "./spriteRig";
 import {
   BIOME_LOOK,
@@ -458,7 +460,10 @@ function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number;
 interface BlitOpts {
   breath?: number;
   lean?: number;
-  flipX?: 1 | -1;
+  /** Vorzeichen ist die Blickrichtung; Werte dazwischen zeigen die Drehung. */
+  flipX?: number;
+  /** Bewegtes Bild an Stelle des gemalten, unten um GAIT_TALL laenger. */
+  frame?: HTMLCanvasElement;
   noShadow?: boolean;
   /** Scherung um den Fusspunkt: Wind und Gewichtsverlagerung. */
   sway?: number;
@@ -470,6 +475,14 @@ interface BlitOpts {
 
 // Track persistent hero facing on Overworld so the horse faces its travel direction smoothly
 const heroLastFacing: Record<number, 1 | -1> = { 0: 1, 1: -1 };
+const heroTurnAt: Record<number, number> = {};
+/** Wenden in rund 150 ms statt Umklappen von einem Bild zum naechsten. */
+function heroTurn(i: number, want: 1 | -1, dt: number, reduced: boolean): number {
+  const at = heroTurnAt[i] ?? want;
+  const now = reduced ? want : want > at ? Math.min(1, at + dt * 13) : Math.max(-1, at - dt * 13);
+  heroTurnAt[i] = now;
+  return (now < 0 ? -1 : 1) * Math.max(0.3, Math.abs(now));
+}
 
 function blit(
   ctx: CanvasRenderingContext2D,
@@ -499,7 +512,7 @@ function blit(
     if (lean !== 0) ctx.rotate(lean);
     if (sway !== 0) ctx.transform(1, 0, -sway, 1, 0, 0);
     ctx.scale(flipX * (1 - breath * 0.5), 1 + breath);
-    ctx.drawImage(img, -w / 2, -height * footAnchorY, w, height);
+    ctx.drawImage(opts?.frame ?? img, -w / 2, -height * footAnchorY, w, opts?.frame ? height * GAIT_TALL : height);
     ctx.restore();
   } else {
     ctx.drawImage(img, footX - w / 2, footY - height * footAnchorY, w, height);
@@ -1932,7 +1945,8 @@ function renderWorldLayers(
               const knightFoot = hfoot + 1;
               if (look) drawHeroLookOverlay(ctx, look, hcx, knightFoot - clampedLift, th() * 1.72, desiredFacing, isMoving);
               blit(ctx, knightImg, hcx, knightFoot, th() * 2.25, {
-                flipX: desiredFacing,
+                flipX: heroTurn(i, desiredFacing, dt, reduced),
+                frame: reduced ? undefined : gaitFrame(knightImg, String(i), isMoving ? heroGaitPhase(tr) : time / 2600, isMoving ? tr.speedFrac : 0),
                 noShadow: true,
                 footAnchorY: 318 / 320,
                 stepLift: clampedLift,
@@ -2461,9 +2475,9 @@ function ensureCanvas(
 
 /**
  * Aufteilung in Haeppchen fuer je ein Bild. Ohne `shift` der ganze Grund in Streifen; mit `shift` nur die Raender,
- * die nach dem Verschieben des fertigen Bilds frei liegen.
+ * die nach dem Verschieben des fertigen Bilds frei liegen; mit `only` nur dieser Ausschnitt.
  */
-export function staticPatches(viewW: number, viewH: number, dpr: number, shift: { x: number; y: number } | null): Patch[] {
+export function staticPatches(viewW: number, viewH: number, dpr: number, shift: { x: number; y: number } | null, only?: Patch): Patch[] {
   const all = { x0: -STATIC_PAD, x1: viewW + STATIC_PAD, y0: -STATIC_PAD, y1: viewH + STATIC_PAD };
   // Kanten auf ganze Geraetepixel legen, sonst bleibt dort eine dunkle Haarlinie.
   const snap = (v: number) => Math.round(v * dpr) / dpr;
@@ -2475,6 +2489,11 @@ export function staticPatches(viewW: number, viewH: number, dpr: number, shift: 
     const cut = (i: number) => (i === 0 ? r.y0 : i === n ? r.y1 : snap(r.y0 + ((r.y1 - r.y0) * i) / n));
     for (let i = 0; i < n; i++) out.push({ x0: r.x0, x1: r.x1, y0: cut(i), y1: cut(i + 1) });
   };
+  if (only) {
+    const x0 = Math.max(all.x0, snap(only.x0)), x1 = Math.min(all.x1, snap(only.x1)), y0 = Math.max(all.y0, snap(only.y0)), y1 = Math.min(all.y1, snap(only.y1));
+    if (x1 > x0 && y1 > y0) split({ x0, x1, y0, y1 });
+    return out;
+  }
   if (!shift || Math.abs(shift.x) >= all.x1 - all.x0 || Math.abs(shift.y) >= all.y1 - all.y0) {
     split(all);
     return out;
@@ -2488,6 +2507,30 @@ export function staticPatches(viewW: number, viewH: number, dpr: number, shift: 
   split({ ...keep, y0: all.y0, y1: keep.y0 });
   split({ ...keep, y0: keep.y1, y1: all.y1 });
   return out;
+}
+
+/**
+ * Felder, an denen der gemalte Grund anders aussieht: neu aufgedeckt, Lichtung oder Ort dazu oder weg. Null, wenn alles gleich bleibt.
+ * Besitzer, Kalendertag und Figuren stehen nicht im Grund. In Schirmkoordinaten ohne Kamera: sx = x - y, sy = x + y.
+ */
+export function groundChange(a: Game, b: Game): { sx0: number; sx1: number; sy0: number; sy1: number } | null {
+  const W = b.w;
+  const r = { sx0: Infinity, sx1: -Infinity, sy0: Infinity, sy1: -Infinity };
+  const mark = (k: number) => {
+    const x = k % W, y = (k - x) / W;
+    r.sx0 = Math.min(r.sx0, x - y);
+    r.sx1 = Math.max(r.sx1, x - y);
+    r.sy0 = Math.min(r.sy0, x + y);
+    r.sy1 = Math.max(r.sy1, x + y);
+  };
+  const ia = getEntityIndex(a), ib = getEntityIndex(b), sa = a.seen[a.turn], sb = b.seen[b.turn];
+  const land = a.terrain !== b.terrain;
+  for (let k = 0; k < sb.length; k++) if (sa[k] !== sb[k] || ia.clearing[k] !== ib.clearing[k] || (land && a.terrain[k] !== b.terrain[k])) mark(k);
+  for (const f of ["townMap", "mineMap", "siteMap", "eventSiteMap"] as const) {
+    for (const k of ia[f].keys()) if (!ib[f].has(k)) mark(k);
+    for (const k of ib[f].keys()) if (!ia[f].has(k)) mark(k);
+  }
+  return r.sx1 < r.sx0 ? null : r;
 }
 
 function paintStaticBand(
@@ -2615,7 +2658,15 @@ function stepStaticJob(
     const shift = scroll ? { x: Math.round((dirX + leadX) * dpr) / dpr, y: Math.round((dirY + leadY) * dpr) / dpr } : null;
     const camX = shift ? staticCamX + shift.x : cam.x + leadX;
     const camY = shift ? staticCamY + shift.y : cam.y + leadY;
-    staticJob = { camX, camY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, shift), shift, dpr, viewW, viewH };
+    const change = !scroll && staticGame && staticKey === key ? groundChange(staticGame, game) : null;
+    if (change) {
+      // Nur der veraenderte Ausschnitt; Rand fuer Baumhoehe, Schatten und Nachbarfelder (Strassen, Ufer).
+      const only = {
+        x0: staticCamX + (change.sx0 - 3) * (tw() / 2), x1: staticCamX + (change.sx1 + 3) * (tw() / 2),
+        y0: staticCamY + change.sy0 * (th() / 2) - th() * 5, y1: staticCamY + change.sy1 * (th() / 2) + th() * 3.5,
+      };
+      staticJob = { camX: staticCamX, camY: staticCamY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, null, only), shift: { x: 0, y: 0 }, dpr, viewW, viewH };
+    } else staticJob = { camX, camY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, shift), shift, dpr, viewW, viewH };
   }
   const job = staticJob;
   const cw = Math.ceil((viewW + STATIC_PAD * 2) * dpr);
@@ -2686,8 +2737,12 @@ export function renderWorld(
   }
   const dpr = ctx.getTransform().a || 1;
   bakedFlora = currentGfxQuality === "perf";
-  const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.day}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
+  const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
   const viewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+  if (staticCache && staticGame && staticGame !== game && staticKey === key && staticJob?.game !== game && !groundChange(staticGame, game)) {
+    if (staticJob?.game === staticGame) staticJob.game = game;
+    staticGame = game;
+  }
   const contentDirty = !staticCache || (staticGame !== game && staticGame !== npcGroundOf(game)) || staticKey !== key;
   const viewChanged = !staticCache || staticViewKey !== viewKey;
   if (contentDirty && viewChanged) {
