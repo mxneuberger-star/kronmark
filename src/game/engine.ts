@@ -9704,7 +9704,7 @@ export const TRADE_PREVIEW_SPEC = {
 
 export type TradeDirection = "buy" | "sell";
 
-export type TradePreviewStatus = "ready" | "no_market" | "cannot_afford_gold" | "insufficient_resource";
+export type TradePreviewStatus = "ready" | "no_market" | "cannot_afford_gold" | "insufficient_resource" | "daily_limit";
 
 export interface TradePreviewResult {
   allowed: boolean;
@@ -9730,15 +9730,26 @@ export interface TradePreviewResult {
 const TRADE_NO_MARKET_NOTE = "Diese Stadt hat keinen Marktplatz.";
 const TRADE_NEED_GOLD_NOTE = "Der Markt will mehr Gold.";
 const tradeNeedResourceNote = (resource: MarketGood) => `Zu wenig ${RES_LABEL[resource]}.`;
+const tradeDailyLimitNote = (resource: MarketGood) => `${RES_LABEL[resource]}: Die Tagesmenge ist verkauft, morgen kauft der Markt wieder an.`;
+
+/**
+ * Preise des Marktplatzes. Gekauft wird zum Festpreis ohne Tageslimit. Verkauft wird zum Kurs des
+ * Regionalmarkts und auf dessen Tagesmenge: Zwei Ankaufspreise für dieselbe Ware wären eine Geldmaschine.
+ */
+export function townMarketRate(g: Game, townId: number, resource: MarketGood) {
+  const rate = MARKET[resource];
+  const q = getMarketQuotes(g, g.turn, townId)[resource];
+  return { ...rate, sellGold: Math.min(rate.sellGold, q.sellPrice * rate.sellQty), sellsLeft: Math.floor(q.dailyRemaining / rate.sellQty), regionalBuy: q.buyPrice };
+}
 
 export function trade(state: Game, resource: MarketGood, dir: TradeDirection): Game {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
-  const rate = MARKET[resource];
-  if (!rate) return state;
+  if (!MARKET[resource]) return state;
   const town0 = state.towns.find((t) => t.id === state.focusTown);
   if (!town0 || town0.owner !== state.turn || !nearTown(state, town0) || !town0.buildings.includes(TRADE_PREVIEW_SPEC.requiredBuilding)) {
     return state;
   }
+  const rate = townMarketRate(state, town0.id, resource);
   const g = cloneGame(state);
   const res = g.players[g.turn].resources;
   const name = RES_LABEL[resource];
@@ -9755,8 +9766,15 @@ export function trade(state: Game, resource: MarketGood, dir: TradeDirection): G
       g.note = tradeNeedResourceNote(resource);
       return g;
     }
+    if (rate.sellsLeft < 1) {
+      g.note = tradeDailyLimitNote(resource);
+      return g;
+    }
+    const ms = ensureMarketState(g);
     res[resource] -= rate.sellQty;
     res.gold += rate.sellGold;
+    ms.dailyUsed[g.turn][resource] += rate.sellQty;
+    ms.priceIndex[resource] = clampMarketIndex(ms.priceIndex[resource] - MARKET_DRIFT_PER_UNIT * rate.sellQty);
     pushLog(g, `Verkauft: ${rate.sellQty} ${name} für ${rate.sellGold} Gold.`);
   }
   return g;
@@ -9769,10 +9787,10 @@ export function tradePreview(
   dir: TradeDirection,
 ): TradePreviewResult | null {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
-  const rate = MARKET[resource];
-  if (!rate) return null;
+  if (!MARKET[resource]) return null;
   const town = state.towns.find((t) => t.id === state.focusTown);
   if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+  const rate = townMarketRate(state, town.id, resource);
 
   const side = state.turn;
   const res = state.players[side].resources;
@@ -9786,7 +9804,7 @@ export function tradePreview(
     ? 0
     : dir === "buy"
       ? Math.floor(res.gold / Math.max(TRADE_PREVIEW_SPEC.minGoldAmount, rate.buyGold))
-      : Math.floor(res[resource] / Math.max(TRADE_PREVIEW_SPEC.minResourceQty, rate.sellQty));
+      : Math.min(rate.sellsLeft, Math.floor(res[resource] / Math.max(TRADE_PREVIEW_SPEC.minResourceQty, rate.sellQty)));
 
   const missingResources: Partial<Record<ResKey, number>> = {};
   let status: TradePreviewStatus = "ready";
@@ -9802,6 +9820,9 @@ export function tradePreview(
     status = "insufficient_resource";
     reasonDe = tradeNeedResourceNote(resource);
     missingResources[resource] = rate.sellQty - res[resource];
+  } else if (dir === "sell" && rate.sellsLeft < 1) {
+    status = "daily_limit";
+    reasonDe = tradeDailyLimitNote(resource);
   }
 
   if (status !== "ready") {
@@ -14629,6 +14650,18 @@ export function enchantGear(state: Game, artId: ArtId, runeId: GearRuneId): Game
   return g;
 }
 
+/**
+ * Heutiger Preis eines Rohstoffpakets, für Fenster und Tausch. Pakete gegen Gold kosten mindestens
+ * etwas mehr, als der Regionalmarkt heute für die Ware zahlt.
+ */
+export function merchantBundlePay(g: Game, bundleId: MerchantBundleId): Partial<Record<ResKey, number>> {
+  const { pay, gain } = MERCHANT_BUNDLES[bundleId];
+  if (!pay.gold) return pay;
+  const quotes = getMarketQuotes(g);
+  const worth = MARKET_GOODS.reduce((sum, k) => sum + (gain[k] ?? 0) * quotes[k].sellPrice, 0);
+  return { ...pay, gold: Math.max(pay.gold, (Math.floor(worth / 10) + 1) * 10) };
+}
+
 export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: MerchantBundleId): Game {
   const m0 = state.merchants?.find((m) => m.id === merchantId);
   if (!m0) return noted(state, "Händler-Karawane nicht gefunden.");
@@ -14640,13 +14673,14 @@ export function tradeMerchantBundle(state: Game, merchantId: string, bundleId: M
   const left = m0.tradesLeft ?? 3;
   if (left <= 0) return noted(state, `${m0.name} hat heute keine Rohstoffpakete mehr übrig.`);
   const b = MERCHANT_BUNDLES[bundleId];
+  const pay = Object.entries(merchantBundlePay(state, bundleId)) as Array<[ResKey, number]>;
   const res0 = state.players[state.turn].resources;
-  for (const [k, v] of Object.entries(b.pay) as Array<[ResKey, number]>) {
+  for (const [k, v] of pay) {
     if (res0[k] < v) return noted(state, `Zu wenig ${RES_LABEL[k]} für ${b.name}.`);
   }
   const g = cloneGame(state);
   const res = g.players[g.turn].resources;
-  for (const [k, v] of Object.entries(b.pay) as Array<[ResKey, number]>) res[k] -= v;
+  for (const [k, v] of pay) res[k] -= v;
   for (const [k, v] of Object.entries(b.gain) as Array<[ResKey, number]>) res[k] += v;
   const m = g.merchants!.find((x) => x.id === merchantId)!;
   m.tradesLeft = Math.max(0, (m.tradesLeft ?? 3) - 1);

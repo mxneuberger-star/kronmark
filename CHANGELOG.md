@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Kein Gold mehr aus dem Nichts am Markt (P-37, nicht veröffentlicht)
+- **Behoben:** Waren vom Regionalmarkt oder von der Karawane ließen sich im Marktplatz der Festung sofort teurer verkaufen, Kristall etwa für 220 Gold gekauft und für 400 verkauft, ohne Tageslimit.
+- **Marktplatz:** Er kauft jetzt zum Kurs des Regionalmarkts an (bei üblichem Kurs 2 Holz für 100 statt 250 Gold, 1 Kristall für 129 statt 400) und auf dieselbe Tagesmenge von 10 je Ware. Einkaufen bleibt unverändert: Festpreis ohne Tageslimit. Die Zeile nennt den günstigeren Preis des Regionalmarkts.
+- **Karawane:** Rohstoffpakete kosten immer etwas mehr, als der Markt heute für die Ware zahlt. Die Erz-Fuhre bleibt bei üblichem Kurs bei 600 Gold, die Kristall-Truhe kostet dann 850 statt 750. Der Knopf nennt den Preis.
 ## 2026-12-30 — Die Welt handelt nach „Zug beenden“ (nicht veröffentlicht)
 - **Händler** reisen bis zu 3 Felder am Tag von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer 80 Gold Marktgeld. Vorher liefen sie ziellos ein Feld.
 - **Streifzüge:** Ab Tag 9 (Entspannt: Tag 18, seltener) ziehen höchstens 1 / 2 / 3 Rudel je Grad zugleich gegen Minen der Spieler. Die Meldung „Späher melden“ steht mindestens eine Nacht vorher auf der Karte, mit Ziel, Frist und Sprung zur Mine. Nach dem Überfall kehrt das Rudel in sein Lager zurück, jeder weitere braucht eine neue Warnung. Ein Held auf der Mine hält sie, Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern. Es brechen nur Rudel bis 80 % der Heldenmacht auf. Zu zweit erfährt nur der Betroffene davon.

@@ -237,6 +237,7 @@ import {
   getWorldTicker,
   getFactionMemory,
   getFactionTradeBonusPct,
+  merchantBundlePay,
   merchantGearPrice,
   buildExpeditionChronicleEntry,
   decodeShareSeed,
@@ -3207,7 +3208,8 @@ export function Kronmark() {
                   <div className="mt-2 grid gap-1.5">
                     {(Object.keys(MERCHANT_BUNDLES) as MerchantBundleId[]).map((bid) => {
                       const b = MERCHANT_BUNDLES[bid];
-                      const canB = (Object.entries(b.pay) as Array<[keyof typeof player.resources, number]>).every(
+                      const pay = merchantBundlePay(state, bid);
+                      const canB = (Object.entries(pay) as Array<[keyof typeof player.resources, number]>).every(
                         ([k, v]) => player.resources[k] >= v,
                       );
                       return (
@@ -3221,7 +3223,7 @@ export function Kronmark() {
                             disabled={!canB || (merch.tradesLeft ?? 3) <= 0}
                             onClick={() => { sfx("gold"); dispatch({ type: "tradeMerchantBundle", merchantId: merch.id, bundleId: bid }); }}
                           >
-                            Tauschen
+                            Tauschen{pay.gold ? ` (${pay.gold} Gold)` : ""}
                           </button>
                         </div>
                       );

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   ARTS,
   BUILDINGS,
-  MARKET,
   MARKET_GOODS,
   RES_KEYS,
   RES_LABEL,
@@ -27,6 +26,7 @@ import {
   gearUpgradeCost,
   MAX_GEAR_TIER,
   recruitPreview,
+  townMarketRate,
   townMerchantOffer,
   upgradeCost,
   type Game,
@@ -485,15 +485,21 @@ export default function Stronghold3D({
                     <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">
                       Marktplatz
                     </p>
+                    <p className="mt-1 text-[12px] text-slate-300">
+                      Kauf zum Festpreis ohne Tageslimit. Verkauf zum Kurs des Regionalmarkts, zusammen 10 Einheiten je Ware und Tag.
+                    </p>
                     <div className="mt-1.5 space-y-1.5">
                       {MARKET_GOODS.map((key) => {
-                        const rate = MARKET[key];
+                        const rate = townMarketRate(state, town.id, key);
                         return (
                           <div
                             key={key}
                             className="flex items-center justify-between border border-slate-700/50 bg-[#0d121d]/80 px-2 py-1 text-[12px]"
                           >
-                            <span className="text-slate-200">{RES_LABEL[key]}</span>
+                            <span className="text-slate-200">
+                              {RES_LABEL[key]}
+                              <span className="block text-slate-400">Regional: {rate.regionalBuy} Gold</span>
+                            </span>
                             <div className="flex gap-1">
                               <button
                                 className="border border-slate-600 px-1.5 py-0.5 text-[12px] text-amber-100 hover:border-amber-400 disabled:opacity-40"
@@ -507,7 +513,8 @@ export default function Stronghold3D({
                               </button>
                               <button
                                 className="border border-slate-600 px-1.5 py-0.5 text-[12px] text-slate-200 hover:border-amber-400 disabled:opacity-40"
-                                disabled={player.resources[key] < rate.sellQty}
+                                disabled={player.resources[key] < rate.sellQty || rate.sellsLeft < 1}
+                                title={rate.sellsLeft < 1 ? "Tagesmenge verkauft, morgen wieder" : undefined}
                                 onClick={() => {
                                   onSfx("gold");
                                   onDispatch({ type: "trade", resource: key, dir: "sell" });
