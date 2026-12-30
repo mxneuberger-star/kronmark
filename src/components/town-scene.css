@@ -10,8 +10,9 @@
 .kmt-ring { position: absolute; left: 4%; top: 54%; width: 82%; height: 44%; border-radius: 50%; opacity: 0; transition: opacity .18s; background: radial-gradient(closest-side, rgba(255, 196, 96, .55), rgba(255, 170, 70, .28) 62%, transparent); }
 .kmt-on .kmt-ring { opacity: .5; }
 .kmt-hov .kmt-ring { opacity: 1; }
-.kmt-name { position: absolute; z-index: 1200; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; white-space: nowrap; pointer-events: none; font-size: 13px; line-height: 18px; font-weight: 600; color: #e9dcc0; background: rgba(16, 12, 16, .9); border: 1px solid rgba(212, 170, 96, .5); }
-.kmt-name[data-sel="1"] { color: #fff0cf; border-color: rgba(251, 191, 36, .85); }
+.kmt-name { position: absolute; z-index: 1200; pointer-events: none; }
+.kmt-name b { position: absolute; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; white-space: nowrap; font-size: 13px; line-height: 18px; font-weight: 600; color: #e9dcc0; background: rgba(16, 12, 16, .9); border: 1px solid rgba(212, 170, 96, .5); }
+.kmt-name b[data-sel="1"] { color: #fff0cf; border-color: rgba(251, 191, 36, .85); }
 .kmt-name i { width: 6px; height: 6px; border-radius: 50%; background: #fbbf24; }
 
 .kmt-torch { position: absolute; width: 0; height: 0; z-index: 1; }
@@ -21,12 +22,12 @@
 .kmt-post { left: -.17em; top: -3em; width: .34em; height: 3em; background: linear-gradient(90deg, #2a2020, #0f0b0d); }
 .kmt-flame { left: -.45em; top: -4.6em; width: .9em; height: 1.9em; border-radius: 50% 50% 46% 46% / 72% 72% 30% 30%; background: radial-gradient(ellipse at 50% 74%, #ffe9ae 8%, #ffab3d 42%, rgba(226, 84, 22, .75) 68%, transparent 76%); transform-origin: 50% 100%; animation: kmt-flame .9s ease-in-out infinite; }
 
-.kmt-flag { position: absolute; width: 5em; height: 5.4em; margin: -5em 0 0 -.15em; }
-.kmt-flag::before { content: ""; position: absolute; left: 0; top: 0; width: .32em; height: 100%; background: #17110f; }
-.kmt-flag::after { content: ""; position: absolute; left: .3em; top: .2em; width: 4.4em; height: 2.4em; background: linear-gradient(90deg, #6a1418, #a5282a 45%, #74181b 70%, #96242a); clip-path: polygon(0 0, 100% 34%, 78% 52%, 100% 78%, 0 100%); transform-origin: 0 50%; animation: kmt-wave 2.4s ease-in-out infinite; animation-delay: inherit; }
+.kmt-flag { position: absolute; width: 4em; height: 4.4em; margin: -4.2em 0 0 -.13em; }
+.kmt-flag::before { content: ""; position: absolute; left: 0; top: 0; width: .26em; height: 100%; background: #17110f; }
+.kmt-flag::after { content: ""; position: absolute; left: .24em; top: .15em; width: 3.3em; height: 1.7em; background: linear-gradient(90deg, #501114, #832226 45%, #591417 70%, #742024); clip-path: polygon(0 0, 100% 34%, 78% 52%, 100% 78%, 0 100%); transform-origin: 0 50%; animation: kmt-wave 2.4s ease-in-out infinite; animation-delay: inherit; }
 .kmt-blue::after { background: linear-gradient(90deg, #1b3c69, #2f6096 45%, #1f4474 70%, #2c598c); }
 
-.kmt-smoke { position: absolute; width: 4em; height: 4em; margin: -3em 0 0 -2em; border-radius: 50%; background: radial-gradient(closest-side, rgba(150, 138, 144, .5), rgba(120, 108, 116, .22) 55%, transparent); opacity: 0; animation: kmt-smoke 6.4s linear infinite; }
+.kmt-smoke { position: absolute; width: 4.6em; height: 4.6em; margin: -3.4em 0 0 -2.3em; border-radius: 50%; background: radial-gradient(closest-side, rgba(172, 160, 164, .78), rgba(132, 120, 126, .4) 55%, transparent); opacity: 0; animation: kmt-smoke 6.4s linear infinite; }
 .kmt-mist { position: absolute; left: -20em; width: 200em; height: 24em; pointer-events: none; opacity: .5; background: radial-gradient(closest-side at 30% 50%, rgba(150, 130, 146, .30), transparent), radial-gradient(closest-side at 72% 55%, rgba(140, 122, 138, .26), transparent); animation: kmt-mist 46s ease-in-out infinite alternate; }
 .kmt-mist-b { animation-duration: 63s; animation-direction: alternate-reverse; opacity: .38; }
 
@@ -42,7 +43,7 @@
 @keyframes kmt-glow { 0%, 100% { opacity: .55; } 22% { opacity: .95; } 41% { opacity: .68; } 63% { opacity: 1; } 82% { opacity: .74; } }
 @keyframes kmt-flame { 0%, 100% { transform: scale(1, 1) skewX(0); } 30% { transform: scale(.88, 1.16) skewX(4deg); } 62% { transform: scale(1.06, .9) skewX(-5deg); } }
 @keyframes kmt-wave { 0%, 100% { transform: scaleX(1) skewY(3deg); } 50% { transform: scaleX(.84) skewY(-6deg); } }
-@keyframes kmt-smoke { 0% { opacity: 0; transform: translate(0, .6em) scale(.35); } 14% { opacity: .85; } 100% { opacity: 0; transform: translate(4.6em, -9em) scale(1.7); } }
+@keyframes kmt-smoke { 0% { opacity: 0; transform: translate(0, .6em) scale(.35); } 14% { opacity: .9; } 55% { opacity: .5; } 100% { opacity: 0; transform: translate(4.6em, -9em) scale(1.7); } }
 @keyframes kmt-mist { from { transform: translateX(-10em); } to { transform: translateX(14em); } }
 @keyframes kmt-rise { from { clip-path: inset(92% 0 0 0); transform: translateY(5%); } to { clip-path: inset(0); transform: none; } }
 @keyframes kmt-late { 0%, 72% { opacity: 0; } 100% { opacity: .8; } }

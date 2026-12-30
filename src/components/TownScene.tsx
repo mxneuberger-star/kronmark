@@ -18,11 +18,11 @@ interface Plot {
 }
 
 const PLOTS: readonly Plot[] = [
-  { id: "citadel", x: 560, y: 432, f: 0.913, flags: [[29.2, 33.6], [68.8, 33.6]],
+  { id: "citadel", x: 560, y: 432, f: 0.913, flags: [[28.9, 38.7], [70.2, 39.4]],
     hull: "45% 11%,42% 21%,38% 31%,28% 41%,12% 51%,11% 61%,9% 71%,15% 80%,22% 90%,65% 90%,74% 80%,81% 71%,79% 61%,78% 51%,70% 41%,58% 31%,53% 21%,50% 11%" },
   { id: "spire", x: 912, y: 452, f: 0.788,
     hull: "40% 10%,34% 20%,33% 30%,38% 40%,37% 50%,33% 60%,30% 70%,30% 80%,36% 90%,52% 90%,60% 80%,58% 70%,55% 60%,52% 50%,51% 40%,55% 30%,52% 20%,48% 10%" },
-  { id: "watch", x: 196, y: 470, f: 0.718, smoke: [[56.7, 14.8]], flags: [[24.2, 36.8]],
+  { id: "watch", x: 196, y: 470, f: 0.718, smoke: [[56.7, 14.8]],
     hull: "39% 10%,35% 20%,34% 30%,25% 40%,24% 50%,26% 60%,24% 70%,24% 80%,38% 91%,50% 91%,66% 80%,65% 70%,64% 60%,62% 50%,62% 40%,60% 30%,58% 20%,52% 10%" },
   { id: "foundry", x: 1212, y: 486, f: 0.745, smoke: [[46.7, 8.8], [51.9, 8.8]],
     hull: "45% 9%,44% 19%,37% 29%,19% 40%,20% 50%,17% 60%,17% 70%,19% 80%,40% 91%,61% 91%,72% 80%,72% 70%,70% 60%,68% 50%,67% 40%,65% 29%,58% 19%,53% 9%" },
@@ -32,11 +32,11 @@ const PLOTS: readonly Plot[] = [
     hull: "30% 12%,30% 22%,25% 32%,13% 42%,12% 52%,11% 61%,14% 71%,27% 81%,36% 91%,51% 91%,65% 81%,75% 71%,78% 61%,78% 52%,78% 42%,70% 32%,54% 22%,37% 12%" },
   { id: "hall", x: 640, y: 704, f: 0.897, smoke: [[60.5, 25.5]], flags: [[28.1, 10.0]],
     hull: "28% 11%,26% 21%,23% 31%,16% 41%,14% 51%,15% 61%,12% 71%,13% 81%,32% 91%,63% 91%,77% 81%,77% 71%,76% 61%,75% 51%,69% 41%,67% 31%,47% 21%,29% 11%" },
-  { id: "sawmill", x: 1292, y: 744, f: 0.825, smoke: [[55.5, 15.3]],
+  { id: "sawmill", x: 1268, y: 744, f: 0.825, smoke: [[55.5, 15.3]],
     hull: "54% 15%,37% 24%,31% 34%,26% 43%,22% 53%,18% 62%,16% 72%,20% 81%,32% 91%,52% 91%,65% 81%,74% 72%,71% 62%,69% 53%,66% 43%,62% 34%,57% 24%,57% 15%" },
   { id: "range", x: 330, y: 884, f: 0.811,
     hull: "34% 10%,32% 20%,27% 30%,23% 40%,18% 50%,19% 60%,17% 70%,19% 80%,34% 91%,43% 91%,70% 80%,73% 70%,72% 60%,70% 50%,68% 40%,65% 30%,60% 20%,54% 10%" },
-  { id: "market", x: 752, y: 1000, f: 0.910, smoke: [[57.8, 11.1]], flags: [[34.1, 9.3]],
+  { id: "market", x: 752, y: 1000, f: 0.910, smoke: [[57.8, 11.1]], flags: [[44.4, 10.6]],
     hull: "43% 9%,33% 19%,31% 30%,24% 40%,22% 50%,18% 60%,13% 70%,17% 80%,37% 91%,61% 91%,73% 80%,77% 70%,72% 60%,73% 50%,69% 40%,68% 30%,61% 19%,58% 9%" },
   { id: "silo", x: 1150, y: 1010, f: 0.798,
     hull: "32% 9%,22% 19%,20% 29%,20% 40%,19% 50%,16% 60%,16% 70%,19% 80%,37% 91%,59% 91%,66% 80%,74% 70%,72% 60%,69% 50%,69% 40%,68% 29%,65% 19%,57% 9%" },
@@ -44,8 +44,8 @@ const PLOTS: readonly Plot[] = [
 
 /** Fackeln an den Wegen: Fußpunkt und Maßstab. */
 const TORCHES: ReadonlyArray<readonly [number, number, number]> = [
-  [770, 512, 0.6], [868, 506, 0.6], [404, 505, 0.6], [826, 680, 0.75], [925, 690, 0.75],
-  [590, 842, 0.88], [1210, 812, 0.88], [862, 1062, 1.1], [1052, 1062, 1.1],
+  [868, 506, 0.6], [404, 505, 0.6], [850, 694, 0.75], [925, 690, 0.75],
+  [1210, 812, 0.88], [862, 1062, 1.1], [1052, 1062, 1.1],
 ];
 const DUST = [-46, -24, 0, 22, 44];
 const em = (px: number) => `${(px / 10).toFixed(2)}em`;
@@ -68,7 +68,7 @@ interface TownSceneProps {
 
 function Torch({ x, y, s, marker }: { x: number; y: number; s: number; marker?: boolean }) {
   return (
-    <span className={marker ? "kmt-torch kmt-marker" : "kmt-torch"} style={marker ? undefined : { left: em(x), top: em(y), transform: `scale(${s})` }}>
+    <span className={marker ? "kmt-torch kmt-marker" : "kmt-torch"} style={marker ? { fontSize: `${s}em` } : { left: em(x), top: em(y), transform: `scale(${s})` }}>
       <i className="kmt-halo" />
       <i className="kmt-post" />
       <i className="kmt-flame" style={{ animationDelay: `${-((x * 7) % 13) / 10}s` }} />
@@ -159,7 +159,7 @@ export function TownScene({ town, selectedId, hoveredId, buildable, lite, still,
                 ))}
               </>
             ) : (
-              buildable(p.id) && <Torch marker x={i} y={0} s={1} />
+              buildable(p.id) && <Torch marker x={i} y={0} s={p.f} />
             )}
           </div>
         );
@@ -171,9 +171,11 @@ export function TownScene({ town, selectedId, hoveredId, buildable, lite, still,
         </>
       )}
       {PLOTS.filter((p) => p.id === selectedId || p.id === hoveredId).map((p) => (
-        <span key={p.id} className="kmt-name" data-sel={p.id === selectedId ? "1" : "0"} style={{ left: em(p.x), top: em(p.y - 6) }}>
-          {buildable(p.id) && <i />}
-          {nameOf(p.id)}
+        <span key={p.id} className="kmt-name" style={{ left: em(p.x), top: em(p.y - 6) }}>
+          <b data-sel={p.id === selectedId ? "1" : "0"}>
+            {buildable(p.id) && <i />}
+            {nameOf(p.id)}
+          </b>
         </span>
       ))}
     </div>

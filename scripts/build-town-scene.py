@@ -22,7 +22,7 @@ PLOTS = {
     "watch":    (196, 470, 196, 150, .20), "citadel": (560, 432, 430, 215, .20),
     "spire":    (912, 452, 156, 165, .18), "foundry": (1212, 486, 272, 150, .16),
     "barracks": (226, 700, 340, 60, .07),  "hall":    (640, 704, 384, 70, .06),
-    "stable":   (1000, 668, 262, 70, .08), "sawmill": (1292, 744, 306, 45, .05),
+    "stable":   (1000, 668, 262, 70, .08), "sawmill": (1268, 744, 306, 45, .05),
     "range":    (330, 884, 292, 10, .02),  "market":  (752, 1000, 372, 0, 0), "silo": (1150, 1010, 300, 0, 0),
 }
 CW = dict(barracks=433, citadel=471, foundry=365, hall=428, market=409, range=360, sawmill=371, silo=376, spire=198, stable=345, watch=273)
@@ -231,7 +231,7 @@ hcol = np.where(isw[..., None], plaster, roof); col = col * (1 - Hm) + hcol * Hm
 wx_ = np.mod(ua / 17, 1); wy_ = (HH - Hb) / 21
 lit = (Hm[..., 0] > .6) & isw & (wx_ > .40) & (wx_ < .74) & (np.mod(wy_, 1) > .32) & (np.mod(wy_, 1) < .82) & (np.mod(np.sin(np.floor(ua / 17) * 5.3 + np.floor(wy_) * 9.1 + Id) * 917.3, 1) > .62)
 L = smp(lamb)[..., None]; S_ = smp(sh)[..., None]; A = smp(ao)[..., None]
-light = np.array([.60, .58, .72]) * (1 - .55 * np.clip(A, 0, 1)) + np.array([1.30, 1.08, .98]) * L * (1 - .8 * S_)
+light = np.array([.56, .59, .72]) * (1 - .55 * np.clip(A, 0, 1)) + np.array([1.14, 1.06, 1.00]) * L * (1 - .8 * S_)
 col = col * light * (.82 + .36 * wob2)
 win = nd.gaussian_filter(lit.astype(np.float32), .6)[..., None]
 halo = nd.gaussian_filter(lit.astype(np.float32), 7)[..., None]
@@ -239,7 +239,7 @@ col = col * (1 - win) + np.array([.80, .44, .16]) * win + np.array([.60, .28, .0
 # warmer Lichtsee auf dem Platz, damit der Blick zur Mitte geht
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
 pool = np.exp(-(((xx - 850) / 420) ** 2 + ((yy - 790) / 190) ** 2))[..., None]
-col *= 1 + pool * np.array([.26, .17, .08])
+col *= 1 + pool * np.array([.20, .15, .08])
 
 # Himmel und ferne Silhouetten aus dem vorhandenen Gemaelde
 sky = Image.open(G + "combat-bg-ashfog.jpg").convert("RGB").resize((W, 1282), Image.LANCZOS)
