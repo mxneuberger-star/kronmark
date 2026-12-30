@@ -271,7 +271,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <span className="font-semibold text-parchment">{fm.name}</span>
                     <span className="text-[12px] text-gold">
-                      {DIPLOMACY_STANCE_LABELS_DE[fm.stance].name} ({fm.attitude >= 0 ? `+${fm.attitude}` : fm.attitude}){fm.factionId !== "guild" ? "" : bonus ? ` · Karawanen ${Math.abs(bonus)} % ${bonus > 0 ? "günstiger" : "teurer"}` : " · Karawanen zum üblichen Preis"}
+                      {DIPLOMACY_STANCE_LABELS_DE[fm.stance].name} ({fm.attitude >= 0 ? `+${fm.attitude}` : fm.attitude}){fm.factionId !== "guild" ? "" : bonus ? ` · Ausrüstung bei Karawanen ${Math.abs(bonus)} % ${bonus > 0 ? "günstiger" : "teurer"}` : " · Karawanen zum üblichen Preis"}
                     </span>
                   </div>
                   <div className="mb-1.5 h-1.5 w-full overflow-hidden rounded bg-white/10">

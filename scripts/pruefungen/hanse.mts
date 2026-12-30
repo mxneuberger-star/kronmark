@@ -1,5 +1,5 @@
 // Ruf bei der Hanse verändert die Karawanenpreise: Anzeige = Kauf, Handel hebt den Ruf, übliche Preise bei neutralem Ruf.
-import { GEAR_PRICES, buyFromMerchant, gearSellValue, getFactionMemory, merchantDiscountPct, merchantGearPrice, newGame, recordFactionMemory, tradeMerchantBundle, type Game } from "../../src/game/engine";
+import { GEAR_PRICES, buyFromMerchant, deserializeSave, gearSellValue, getFactionMemory, getFactionTradeBonusPct, merchantGearPrice, newGame, recordFactionMemory, sellGear, serializeSave, setTownTax, tradeMerchantBundle, type Game } from "../../src/game/engine";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -19,11 +19,11 @@ export default function (check: Check) {
     const m = g.merchants![0];
     const price = merchantGearPrice(g, m, "sword");
     const paid = 9000 - buyFromMerchant(g, m.id, "sword").players[0].resources.gold;
-    return { shift, stance: getFactionMemory(g).guild.stance, pct: merchantDiscountPct(g, m), price, paid };
+    return { shift, stance: getFactionMemory(g).guild.stance, pct: getFactionTradeBonusPct(g, "guild"), price, paid };
   });
   check("Hanse: Ruf verändert den Karawanenpreis, angezeigter Preis = bezahlter Preis, neutral bleibt alles beim Alten",
-    rows.every((r) => r.price === r.paid) && rows.map((r) => r.pct).join() === "-10,0,10,20,20" &&
-      rows[2].price === Math.max(100, Math.round(GEAR_PRICES.sword * 0.9)), JSON.stringify(rows));
+    rows.every((r) => r.price === r.paid) && rows.map((r) => r.pct).join() === "-20,-10,0,10,10" &&
+      rows.every((r) => r.price === Math.round(GEAR_PRICES.sword * 0.9 * (1 - r.pct / 100))), JSON.stringify(rows));
 
   let g = scene(0);
   const start = getFactionMemory(g).guild.attitude;
@@ -37,9 +37,32 @@ export default function (check: Check) {
   check("Hanse: Jeder Handel hebt den Ruf um 4, ein abgelehnter Kauf nicht",
     bought === start + 4 && traded === start + 8 && refused === start, JSON.stringify({ start, bought, traded, refused }));
 
-  // Höchster Rabatt des Spiels (20 %) samt Ruf: Kaufen und Weiterverkaufen darf nie Gold bringen.
-  const best = scene(90);
-  best.merchants![0].discountPct = 20;
-  const gain = (Object.keys(GEAR_PRICES) as (keyof typeof GEAR_PRICES)[]).filter((id) => gearSellValue(best.players[0].hero, id) > merchantGearPrice(best, best.merchants![0], id));
-  check("Hanse: Weiterverkauf bringt auch mit bestem Rabatt kein Gold", gain.length === 0, gain.join(", "));
+  // Bester Rabatt samt Ruf, erstes Stück voll ausgebaut: Ein zweites kaufen und verkaufen darf nie Gold bringen.
+  const gains = (Object.keys(GEAR_PRICES) as (keyof typeof GEAR_PRICES)[]).filter((id) => {
+    const b = scene(90);
+    b.merchants![0] = { ...b.merchants![0], discountPct: 20, stock: [id] };
+    b.players[0].hero.worn = {};
+    b.players[0].hero.bag = [id];
+    b.players[0].hero.gearUpgrades = { [id]: 3 };
+    const kept = gearSellValue(b.players[0].hero, id);
+    const done = sellGear(buyFromMerchant(b, "hanse", id), id);
+    if (gearSellValue(done.players[0].hero, id) !== kept) return true;
+    return done.players[0].resources.gold >= 9000;
+  });
+  check("Hanse: Zweites Stück kaufen und verkaufen bringt auch bei Ausbau +3 kein Gold, das ausgebaute behält seinen Wert", gains.length === 0, gains.join(", "));
+
+  let tax = scene(0);
+  const [a, b] = tax.towns;
+  a.owner = 0;
+  tax.tradeRoutes = [{ id: "r", fromTownId: a.id, toTownId: b.id }] as unknown as Game["tradeRoutes"];
+  for (let i = 0; i < 4; i++) tax = setTownTax(setTownTax(tax, a.id, "extortion"), a.id, "normal");
+  const once = getFactionMemory(tax).guild.attitude;
+  tax.day++;
+  const nextDay = getFactionMemory(setTownTax(tax, a.id, "extortion")).guild.attitude;
+  check("Hanse: Hohe Steuer schadet dem Ruf höchstens einmal am Tag", once === start - 10 && nextDay === start - 20, JSON.stringify({ start, once, nextDay }));
+
+  const broken = scene(5);
+  delete broken.factionMemory!.guild;
+  const loaded = deserializeSave(serializeSave(broken));
+  check("Hanse: Spielstand ohne Hanse-Eintrag lädt mit Startwert", loaded != null && getFactionMemory(loaded).guild?.attitude === start);
 }

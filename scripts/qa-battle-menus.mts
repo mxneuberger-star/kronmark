@@ -278,7 +278,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await win.getByRole("button", { name: `Kaufen (${price} G)` }).first().click();
     const after = await read(p);
     check(`${tag} Karawane: Ruf bei der Hanse senkt den angezeigten und bezahlten Preis`,
-      /20 % Rabatt/i.test(text) && text.includes("Gewogen (+30)") && after.players[0].resources.gold === 5000 - price && (await win.innerText()).includes("(+34)"), text.slice(0, 400));
+      /10 % Rabatt/i.test(text) && text.includes("Ausrüstung ist dadurch 10 % günstiger") && text.includes("Gewogen (+30)") && after.players[0].resources.gold === 5000 - price && (await win.innerText()).includes("(+34)"), text.slice(0, 400));
     await p.close();
   }
 

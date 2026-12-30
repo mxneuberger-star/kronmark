@@ -1,6 +1,7 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Ruf bei der Hanse verändert den Handel
-- **Verknüpfung:** Das Fenster „Diplomatie-Gedächtnis“ versprach „Handel +10 %“, ohne dass sich irgendwo ein Preis änderte. Jetzt wirkt der Ruf bei der Hanse auf die Ausrüstung der Karawanen: gewogen 10 % günstiger, misstrauisch 10 % und feindselig 20 % teurer. Jeder Handel hebt den Ruf um 4.
+- **Verknüpfung:** Das Fenster „Diplomatie-Gedächtnis“ versprach „Handel +10 %“, ohne dass sich irgendwo ein Preis änderte. Jetzt wirkt der Ruf bei der Hanse auf die Ausrüstung der Karawanen: gewogen 10 % günstiger, misstrauisch 10 % und feindselig 20 % teurer. Jeder Handel hebt den Ruf um 4, Tauschpakete kosten weiter dasselbe. Hohe Steuern schaden dem Ruf höchstens einmal am Tag.
+- **Fehler:** Ein zweites, frisch gekauftes Stück ließ sich zum Wert des ausgebauten verkaufen und brachte so Gold aus dem Nichts.
 ## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte (nicht veröffentlicht)
 - **Lager der Wildnis:** Größe zu Spielbeginn ×1 / ×1,3 / ×1,6 (Entspannt / Normal / Eisern), dazu 4 / 8 / 12 % Zuwachs je Woche bis Tag 57. Vorher waren sie auf jedem Grad gleich und wuchsen nie.
 - **Nebelwehr (nur Solo):** Der Verteidiger wirbt jede Woche an (Faktor 0,5 / 1 / 1,25), in den ersten vier Wochen steigend. Vorher blieb er das ganze Spiel bei 44 Mann.

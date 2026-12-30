@@ -12445,6 +12445,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       fm.stance = stanceForAttitude(fm.attitude);
       fm.entries = Array.isArray(fm.entries) ? fm.entries.slice(-PASS17_AI_LIMITS.FACTION_MEMORY_MAX_ENTRIES) : [];
     }
+    g.factionMemory = { ...getFactionMemory({ ...g, factionMemory: undefined }), ...g.factionMemory };
   }
   if (g.worldTicker && !Array.isArray(g.worldTicker)) {
     g.worldTicker = [];
@@ -14038,9 +14039,11 @@ export function buyTownGear(state: Game, townId: number, artId: ArtId): Game {
 }
 
 export function gearSellValue(hero: Hero, artId: ArtId): number {
-  const upg = hero.gearUpgrades?.[artId] ?? 0;
+  // Ausbauten gehören zum letzten Exemplar: Ein zweites, frisch gekauftes Stück bringt nur seinen Grundwert.
+  const spare = Object.values(hero.worn).filter((id) => id === artId).length + hero.bag.filter((id) => id === artId).length > 1;
+  const upg = spare ? 0 : hero.gearUpgrades?.[artId] ?? 0;
   const base = Math.round(GEAR_PRICES[artId] * 0.5) + upg * 200;
-  const t = hero.gearTiers?.[artId] ?? 1;
+  const t = spare ? 1 : hero.gearTiers?.[artId] ?? 1;
   let val = base;
   if (t === 2) val = Math.floor(base * 1.4);
   else if (t >= 3) val = Math.floor(Math.floor(base * 1.4) * 1.4);
@@ -14070,14 +14073,9 @@ export function sellGear(state: Game, artId: ArtId): Game {
   return g;
 }
 
-/** Rabatt einer Karawane samt Ruf bei der Hanse, der sie gehört. Negativ heißt Aufschlag. */
-export function merchantDiscountPct(g: Game, m: { discountPct: number }): number {
-  return m.discountPct + getFactionTradeBonusPct(g, "guild");
-}
-
-/** Preis, den Fenster und Kauf gemeinsam nutzen. */
+/** Preis, den Fenster und Kauf gemeinsam nutzen: erst der Rabatt der Karawane, darauf der Ruf bei der Hanse, der sie gehört. */
 export function merchantGearPrice(g: Game, m: { discountPct: number }, artId: ArtId): number {
-  return Math.max(100, Math.round(GEAR_PRICES[artId] * (1 - merchantDiscountPct(g, m) / 100)));
+  return Math.max(100, Math.round(GEAR_PRICES[artId] * (1 - m.discountPct / 100) * (1 - getFactionTradeBonusPct(g, "guild") / 100)));
 }
 
 export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): Game {
@@ -16686,7 +16684,8 @@ export function setTownTax(state: Game, townId: number, tax: TaxLevel): Game {
   if (eco.tax === tax) return state;
   eco.tax = tax;
   if (tax === "extortion" && (g.tradeRoutes ?? []).some((r) => r.fromTownId === townId || r.toTownId === townId)) {
-    recordFactionMemory(g, "guild", "high_tariff");
+    // Umschalten am selben Tag zählt nur einmal, sonst zerstört Ausprobieren den Ruf.
+    if (!getFactionMemory(g).guild.entries.some((e) => e.reason === "high_tariff" && e.day === g.day)) recordFactionMemory(g, "guild", "high_tariff");
   }
   pushLog(g, `${town.name}: Steuersatz auf „${TAX_TIERS[tax].name}“ gesetzt.`);
   return g;
