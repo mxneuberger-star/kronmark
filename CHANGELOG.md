@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Vorlesestimme ab Werk aus (nicht veröffentlicht)
+- **Stimme:** Die Computerstimme liest nichts mehr vor, solange man sie nicht selbst einschaltet, auch bei bestehenden Einstellungen. Der Schalter bleibt oben rechts und unter „Stimmen“.
 ## 2026-12-30 — Platz im Spiel geschaffen (nicht veröffentlicht)
 - **Größe:** Aus Three.js fallen der Teil für VR-Brillen und die Shader nie benutzter Materialien weg, rund 6.000 Byte gzip. Das Titelbild bleibt gleich. Benutzt später jemand ein gestrichenes Material, bricht der Bau mit Hinweis ab (`scripts/three-diet-plugin.mjs`).
 ## 2026-12-30 — Folgen und Chancen vorher sehen (nicht veröffentlicht)
