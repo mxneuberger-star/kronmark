@@ -46,7 +46,7 @@
     "src/lib/app-data/client.server.ts no-empty": 1
   },
   "mindestTests": {
-    "skripte": 215,
+    "skripte": 218,
     "app": 59
   }
 }
