@@ -1,0 +1,53 @@
+{
+ "stand": "2026-12-30 07:05",
+ "bereiche": [
+  {"name": "Karte und Animationen", "ziel": "Karte stilvoller, Animationen spürbar besser", "punkte": [
+   {"t": "Held läuft seinen echten Weg, die Kamera folgt, im Kampf stehen gemalte Einheiten", "s": "fertig", "beleg": "Paket A, 28.12.2026"},
+   {"t": "Kartenstil überarbeitet: Ufer, Wasser, Fels, Waldboden, Straßen, Schatten", "s": "arbeit", "beleg": "gebaut, noch nicht zusammengeführt"},
+   {"t": "Bewegung auf der Karte: Wind, Wellen, Nebel, Kreaturen", "s": "arbeit"},
+   {"t": "Bildrate vorher und nachher gemessen", "s": "offen"},
+   {"t": "Zusammenhängende gemalte Stadt statt Kacheln", "s": "arbeit", "beleg": "Entwurf liegt vor"},
+   {"t": "Eigene Kampfanimation für jede Einheit", "s": "offen"}]},
+  {"name": "Menü", "ziel": "Nicht mehr alles auf einmal sehen", "punkte": [
+   {"t": "Titelbild, Heldenerstellung und Hauptmenü mit aufklappbaren Verzeichnissen", "s": "arbeit", "beleg": "112 von 112 Prüfpunkten im Browser bestanden, noch nicht zusammengeführt"},
+   {"t": "Wirkung des Schwierigkeitsgrads steht direkt unter der Auswahl", "s": "arbeit"},
+   {"t": "Menütexte mindestens 14 Pixel groß", "s": "offen"}]},
+  {"name": "Schwierigkeit und Balance", "ziel": "Fordernd, aber fair", "punkte": [
+   {"t": "Messlauf über 40 Tage auf fünf festen Karten", "s": "fertig", "beleg": "scripts/measure-balance.mts"},
+   {"t": "Schlacht gegen Calder dauert 4 bis 6 Runden", "s": "fertig", "beleg": "Median 5 Runden, vorher 2"},
+   {"t": "Drei Schwierigkeitsgrade verändern Lager und Nebelwehr", "s": "arbeit", "beleg": "Pull Request 2, 570 von 570 Prüfungen"},
+   {"t": "Höchstens 25.000 Gold an Tag 40 auf allen fünf Karten", "s": "arbeit", "beleg": "bisher auf 3 von 5"},
+   {"t": "Startkämpfe kosten Verluste", "s": "offen"},
+   {"t": "Ein Neulingstester hat alle drei Grade gespielt", "s": "arbeit"}]},
+  {"name": "Mechaniken verknüpfen", "ziel": "Karte, Kampf und Reich wirken aufeinander", "punkte": [
+   {"t": "Konzept aus deinen Vorbildern", "s": "arbeit"},
+   {"t": "Siege beruhigen die nahe Festung", "s": "arbeit", "beleg": "gebaut und geprüft, noch nicht zusammengeführt"},
+   {"t": "Nachschub wirkt auf das Heer im Kampf", "s": "offen"},
+   {"t": "Lagebericht vor dem Angriff", "s": "offen"},
+   {"t": "Ruf bei den Fraktionen verändert den Handel", "s": "offen"}]},
+  {"name": "Team und Qualität", "ziel": "Professioneller Ablauf, der sich selbst prüft", "punkte": [
+   {"t": "Lehren aus der Arbeit des Grok-Teams festgehalten", "s": "fertig", "beleg": "Pull Request 1"},
+   {"t": "Automatische Prüfung gegen unverbundene Funktionen und gelöschte Tests", "s": "fertig", "beleg": "scripts/check-process.mjs"},
+   {"t": "Feste Spieletester und Auswertung durch die Entwickler", "s": "arbeit"},
+   {"t": "Eine Prüfkette für alles, auch auf GitHub", "s": "arbeit"},
+   {"t": "Tagesroutine um 7 Uhr", "s": "offen"}]}
+ ],
+ "messwerte": [
+  {"n": "Regelprüfungen bestanden", "ist": 566, "von": 566, "ziel": "alle", "gut": true},
+  {"n": "Allgemeine Tests bestanden", "ist": 188, "von": 204, "ziel": "alle", "gut": false},
+  {"n": "Karten ohne Goldüberfluss", "ist": 3, "von": 5, "ziel": "alle fünf", "gut": false},
+  {"n": "Genutzte Größe des Spiels in Kilobyte", "ist": 449, "von": 495, "ziel": "höchstens 495", "gut": true}
+ ],
+ "erkenntnisse": [
+  {"d": "30.12.", "t": "Fertig heißt im Spiel erreichbar", "x": "20 geprüfte Vorschau-Funktionen des Grok-Teams waren im Spiel nie eingebaut. Das wird jetzt automatisch geprüft."},
+  {"d": "30.12.", "t": "Grüne Tests ersetzen keinen Spieler", "x": "Der Neulingstest fand Kamera-, Klick- und Textfehler, die kein automatischer Test gezeigt hatte."},
+  {"d": "30.12.", "t": "Wasser war auf der Karte unsichtbar", "x": "Das fiel erst beim Vergleich der Vorher-Bilder auf und wird mit dem neuen Kartenstil behoben."},
+  {"d": "30.12.", "t": "Die Schwierigkeitsgrade wirkten kaum", "x": "Gegnerlager waren auf jedem Grad gleich stark und wuchsen nie."},
+  {"d": "30.12.", "t": "Viele Systeme, wenige Verbindungen", "x": "Ein gewonnener Kampf änderte bisher weder die Ordnung in der Festung noch das Verhältnis zu den Fraktionen."}
+ ],
+ "hilfe": [
+  {"t": "Zehn Minuten selbst spielen", "x": "Schreib danach einfach auf, was dich gestört hat. Ob es Spaß macht, können Tester-Agenten nicht verlässlich beurteilen."},
+  {"t": "Einmal auf deinem Laptop testen", "x": "Ruckelt die Karte beim Verschieben? Auf dem Lenovo V15 wurde die Bildrate noch nie gemessen."},
+  {"t": "Bilder, die dir gefallen", "x": "Zwei oder drei Bildschirmfotos aus deinen Vorbildern zeigen uns die gewünschte Richtung für Karte und Menü genauer als Worte."}
+ ]
+}
