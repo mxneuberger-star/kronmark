@@ -6,6 +6,14 @@
 - **Karte:** Das Feldinfo-Schild liegt über der unteren Leiste statt auf dem Knopf „Stadt“ (P-22). Enter löst einen mit der Tastatur gewählten Knopf aus, statt den Tag zu beenden.
 - **Verzeichnis:** Ein aufgeklappter Ordner zeigt gleich seine erste Seite.
 - **Entfernt:** Taste M und Regler „Seitenleiste“; die Seitenleiste gibt es nicht mehr, beides wirkte nicht (P-18).
+## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte (nicht veröffentlicht)
+- **Lager der Wildnis:** Größe zu Spielbeginn ×1 / ×1,3 / ×1,6 (Entspannt / Normal / Eisern), dazu 4 / 8 / 12 % Zuwachs je Woche bis Tag 57. Vorher waren sie auf jedem Grad gleich und wuchsen nie.
+- **Nebelwehr (nur Solo):** Der Verteidiger wirbt jede Woche an (Faktor 0,5 / 1 / 1,25), in den ersten vier Wochen steigend. Vorher blieb er das ganze Spiel bei 44 Mann.
+- **Hofhaltung:** Ab Tag 16 kosten Goldvorräte über 20.000 täglich 40 % des Überschusses. Rundenvorschau und Chronik nennen den Betrag.
+- **Texte:** Die Beschreibung jedes Grades nennt die neuen Regeln. Alle Werte stehen in `DIFFICULTY_RULES` (`src/game/engine.ts`).
+- **Wolfsrudel:** Auf Normal und Eisern begleiten Wegelagerer mit Bogen die reinen Wolfsrudel (0,2 / 0,25 je Wolf). Auf Entspannt unverändert.
+- **Stärke lesbar:** Der Zeiger nennt bei Lagern, Calder und Festungsheld „Gegner X · Du Y“ mit Urteil leicht, fordernd, gefährlich oder übermächtig (an 455 Probekämpfen geeicht). Späher melden Nebelwehrs Aufrüstung mit geschätzter Macht.
+- **Behoben:** Die Chronik zeigte die ältesten statt der neuesten Einträge zuerst. „Nicht erreichbar“ nennt jetzt den wirklichen Grund. Zu zweit sieht auch Spieler 1 die Hofhaltung vor dem Zugende.
 ## 2026-12-30 — Lagebericht vor dem Angriff, Probe aller offenen Pakete
 - **Karte:** Zeigt man auf einen erreichbaren Gegner, nennt der Hinweis den Ausgang des Schnellkampfs samt Verlusten. Es ist derselbe Kampf, den der Knopf „Schnellkampf“ danach austrägt (`battleOutlookPreview`).
 - **Werkzeug:** `npm run probe` führt main und alle offenen Pull Requests in einem Wegwerf-Ordner zusammen, nennt Konflikte und prüft den gemeinsamen Stand, rund 40 Sekunden.

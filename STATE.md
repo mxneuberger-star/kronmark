@@ -24,9 +24,20 @@ Gold, Kontakt und Rundenzahl hängen von der Spielweise des Mess-Bots ab.
 - verify 566/566 · Browser: Bedienung 40, Karte 54, Kampf und Menüs 52, Schrift 22 Ansichten, alle grün.
 - Calder-Schlacht: Median A/B 5 Runden (vorher 2), auf 10 frischen Seeds 4 bis 4,5. Starre Spielweise C liegt mit 7 bis 8 über dem Ziel.
 
+## Schwierigkeit (Zweig claude/project-thread-04urac)
+Messung `scripts/measure-balance.mts`, Solo, 84×84, Seeds 3/11/27/42/77, Spielweise A (vernünftiger Aufbau). Probekampf gegen Nebelwehr: Siege und Median-Verlust.
+| Grad | T20 vorher | T20 nachher | T40 vorher | T40 nachher | Startkampf 14 Piken mit Blitz, Verlust vorher → nachher |
+|---|---|---|---|---|---|
+| Entspannt | 5/5, 0 % | 5/5, 2 % | 5/5, 0 % | 5/5, 2 % | 6 % → 6 % |
+| Normal | 5/5, 0 % | 4/5, 11 % | 5/5, 0 % | 3/5, 7 % | 6 % → 20 % |
+| Eisern | 4/5, 1 % | 4/5, 20 % | 5/5, 0 % | 2/5, 100 % | 6 % → 20 % |
+
+Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 8/10 Siege, 13 % Verlust; Eisern 6/10 Siege, 44 % Verlust. Erste Calder-Schlacht dort: Normal 9 Siege, 0 Niederlagen, Median 4 Runden; Eisern 7 zu 3, Median 5 Runden. Erster Kontakt mit Calder an Tag 12–18 auf Normal: 3/5 statt 4/5, frische Seeds 7/10 statt 8/10. Hofhaltung ist enthalten: Goldvorrat an Tag 40 höchstens 24.133 statt bis zu 134.805.
+**Nicht gelöst (P-02):** Die Bot-Spieler gewinnen weiter 78 bis 85 % ihrer Kämpfe ohne Verlust (vorher 75 bis 79 %). Schwerer sind die Entscheidungsschlachten, nicht die Lager.
+
 ## Offen
 1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
-2. Hofhaltung (`claude/paket-c`, `6a227d5`): dämpft Goldvorräte über 20.000, neue Regel, wartet auf Entscheidung von Max.
+2. PR 2: Koop und Spiel zu zweit sind mit den neuen Schwierigkeitswerten nicht gemessen.
 3. Kämpfe sind zu leicht, jetzt gemessen: Befund P-02.
 4. Sektor Münster und Kepler-IX haben keine Karte. `src/game/rpg/` und `economySim.ts` sind nicht ins Spiel eingebunden.
 5. Neue Helden können ohne Schild oder Harnisch nicht verteidigen.

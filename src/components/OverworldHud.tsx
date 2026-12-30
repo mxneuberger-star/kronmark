@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { HeroPortrait } from "@/components/HeroPortrait";
 import {
   ArrowRight,
@@ -27,7 +27,7 @@ import {
   Wind,
 } from "lucide-react";
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
-import { calendar, current, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
+import { calendar, courtLevyWarning, current, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { goalHint } from "@/game/goal";
@@ -97,6 +97,7 @@ export const OverworldHud = memo(function OverworldHud({
   const player = current(state);
   const hero = player.hero;
   const income = incomeOf(state, state.turn);
+  const levyDe = useMemo(() => courtLevyWarning(state), [state]);
   const cal = calendar(state.day);
   const season = seasonOfWeek(state.day);
   const factionName = hero.faction ? PLAYABLE_FACTIONS[hero.faction]?.name ?? "Kronmark" : "Kronmark";
@@ -410,7 +411,10 @@ export const OverworldHud = memo(function OverworldHud({
           onClick={onEndTurn}
           className="km-endturn-btn flex h-12 items-center gap-2 rounded-md px-4 font-serif text-xs font-bold tracking-wider text-amber-100 uppercase transition active:scale-[0.98]"
         >
-          <span>Zug beenden</span>
+          <span className="text-left">
+            Zug beenden
+            {levyDe ? <span data-testid="court-levy" title={levyDe} className="block font-sans tracking-normal text-amber-200 normal-case">{levyDe.split(" (")[0]}</span> : null}
+          </span>
           <ArrowRight className="size-4 text-amber-200" aria-hidden />
         </button>
       </section>
