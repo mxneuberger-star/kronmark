@@ -27,10 +27,11 @@ import {
   Wind,
 } from "lucide-react";
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
-import { calendar, courtLevyWarning, current, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
+import { calendar, courtLevyWarning, current, npcAlertsFor, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { goalHint } from "@/game/goal";
+import { firstSteps } from "@/game/firstSteps";
 import { voiceToggleLabel } from "@/game/act1Prologue";
 
 const RES_ICONS: Record<ResKey, typeof Coins> = {
@@ -100,6 +101,9 @@ export const OverworldHud = memo(function OverworldHud({
   const hero = player.hero;
   const income = incomeOf(state, state.turn);
   const levyDe = useMemo(() => courtLevyWarning(state), [state]);
+  const alerts = useMemo(() => npcAlertsFor(state, state.turn), [state]);
+  const [alertsClosed, setAlertsClosed] = useState("");
+  const alertKey = `${state.day}-${state.turn}`;
   const cal = calendar(state.day);
   const season = seasonOfWeek(state.day);
   const factionName = hero.faction ? PLAYABLE_FACTIONS[hero.faction]?.name ?? "Kronmark" : "Kronmark";
@@ -107,7 +111,10 @@ export const OverworldHud = memo(function OverworldHud({
   const mpCap = Math.max(hero.maxMp, moveOf(hero));
   const mpPct = mpCap > 0 ? Math.max(0, Math.min(100, (hero.mp / mpCap) * 100)) : 0;
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
-  const hint = useMemo(() => goalHint(state), [state]);
+  const [stepsOff, setStepsOff] = useState(() => { try { return localStorage.getItem("kronmark-steps-off") === "1"; } catch { return false; } });
+  const lesson = useMemo(() => (stepsOff ? null : firstSteps(state)), [state, stepsOff]);
+  const goal = useMemo(() => goalHint(state), [state]);
+  const hint = lesson ? { goal: goal.goal, step: lesson.title, at: lesson.at, ride: lesson.ride } : goal;
   const [goalOpen, setGoalOpen] = useState(() => {
     try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
   });
@@ -140,6 +147,30 @@ export const OverworldHud = memo(function OverworldHud({
         >
           Erobere deine Festung zurück: noch {state.coopCapitalCountdown.daysLeft} {state.coopCapitalCountdown.daysLeft === 1 ? "Tag" : "Tage"}
         </div>
+      )}
+      {alerts.length > 0 && alertsClosed !== alertKey && (
+        <section
+          data-testid="npc-alerts"
+          role="status"
+          className="km-medieval-panel pointer-events-auto absolute top-14 right-3 w-[320px] rounded-md px-3 py-2 text-[13px] text-parchment"
+        >
+          <div className="mb-1 flex items-center justify-between">
+            <span className="font-serif text-sm font-semibold text-red-200">Späher melden</span>
+            <button type="button" data-testid="npc-alerts-close" onClick={() => setAlertsClosed(alertKey)} className="rounded px-2 py-0.5 text-[13px] text-parchment/85 hover:bg-white/10">
+              Schließen
+            </button>
+          </div>
+          <ul className="space-y-1.5">
+            {alerts.map((a) => (
+              <li key={`${a.x}-${a.y}-${a.textDe}`} className="flex items-start justify-between gap-2">
+                <span>{a.textDe}</span>
+                <button type="button" onClick={() => onShowGoal(a.x, a.y)} className="km-medieval-btn shrink-0 rounded px-2 py-0.5 text-[13px] font-semibold text-amber-200">
+                  Zeigen
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {/* ANCHOR 1: Slim 44px Top Bar */}
       <header
@@ -292,7 +323,17 @@ export const OverworldHud = memo(function OverworldHud({
       >
         <summary className="cursor-pointer font-serif text-sm font-semibold text-gold">Dein Ziel</summary>
         <p className="mt-1">{hint.goal}.</p>
+        {lesson && (
+          <p data-testid="first-steps" className="mt-2 flex items-center gap-2 border-t border-gold/25 pt-2 text-[12px] text-parchment/75">
+            Erste Schritte
+            <span className="flex gap-1" aria-hidden="true">
+              {Array.from({ length: lesson.total }, (_, i) => <i key={i} className={`h-1.5 w-3 rounded-sm ${i < lesson.done ? "bg-amber-400" : "bg-parchment/20"}`} />)}
+            </span>
+            {lesson.done} von {lesson.total}
+          </p>
+        )}
         <p className="mt-1.5 text-amber-100">Nächster Schritt: {hint.step}.</p>
+        {lesson && <p className="mt-1 leading-snug text-parchment/85">{lesson.how}</p>}
         {hint.at && (
           <button
             type="button"
@@ -310,6 +351,15 @@ export const OverworldHud = memo(function OverworldHud({
             onClick={() => onRide(hint.ride!.x, hint.ride!.y)}
           >
             Hinreiten
+          </button>
+        )}
+        {lesson && (
+          <button
+            type="button"
+            className="ml-auto mt-1.5 block text-[12px] text-parchment/65 underline underline-offset-2 hover:text-parchment"
+            onClick={() => { setStepsOff(true); try { localStorage.setItem("kronmark-steps-off", "1"); } catch { /* gilt dann nur bis zum nächsten Laden */ } }}
+          >
+            Hilfe ausblenden
           </button>
         )}
       </details>
@@ -395,8 +445,9 @@ export const OverworldHud = memo(function OverworldHud({
               key={id}
               type="button"
               onClick={onClick}
+              aria-current={lesson?.button === id ? "step" : undefined}
               data-testid={id === "quest" && pendingAct != null ? "hud-campaign-pulse" : undefined}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[12px] font-medium text-parchment/90 transition hover:bg-white/8 hover:text-gold${id === "quest" && pendingAct != null ? " km-campaign-pulse" : ""}`}
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded px-2.5 py-1.5 text-[12px] font-medium text-parchment/90 transition hover:bg-white/8 hover:text-gold${lesson ? (lesson.button === id ? " km-campaign-pulse" : "") : id === "quest" && pendingAct != null ? " km-campaign-pulse" : ""}`}
             >
               {pendingAct != null ? (
                 <span
@@ -421,7 +472,8 @@ export const OverworldHud = memo(function OverworldHud({
         <button
           type="button"
           onClick={onEndTurn}
-          className="km-endturn-btn flex h-12 items-center gap-2 rounded-md px-4 font-serif text-xs font-bold tracking-wider text-amber-100 uppercase transition active:scale-[0.98]"
+          aria-current={lesson?.button === "end" ? "step" : undefined}
+          className={`km-endturn-btn relative flex h-12 items-center gap-2 rounded-md px-4 font-serif text-xs font-bold tracking-wider text-amber-100 uppercase transition active:scale-[0.98]${lesson?.button === "end" ? " km-campaign-pulse" : ""}`}
         >
           <span className="text-left">
             Zug beenden

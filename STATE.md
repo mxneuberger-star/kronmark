@@ -33,13 +33,16 @@ Messung `scripts/measure-balance.mts`, Solo, 84×84, Seeds 3/11/27/42/77, Spielw
 | Eisern | 4/5, 1 % | 4/5, 20 % | 5/5, 0 % | 2/5, 100 % | 6 % → 20 % |
 
 Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 8/10 Siege, 13 % Verlust; Eisern 6/10 Siege, 44 % Verlust. Erste Calder-Schlacht dort: Normal 9 Siege, 0 Niederlagen, Median 4 Runden; Eisern 7 zu 3, Median 5 Runden. Erster Kontakt mit Calder an Tag 12–18 auf Normal: 3/5 statt 4/5, frische Seeds 7/10 statt 8/10. Hofhaltung ist enthalten: Goldvorrat an Tag 40 höchstens 24.133 statt bis zu 134.805.
-**Nicht gelöst (P-02):** Die Bot-Spieler gewinnen weiter 78 bis 85 % ihrer Kämpfe ohne Verlust (vorher 75 bis 79 %). Schwerer sind die Entscheidungsschlachten, nicht die Lager.
+**Lager (P-02, P-10):** Seit der Aufstellung in mehreren Haufen gewinnen die Bot-Spieler auf Normal 43 bis 59 % ihrer Kämpfe ohne Verlust (vorher 78 bis 85 %), Median 2 Runden. Nebelwehr T40 danach: Normal 4/5 und auf frischen Seeds 8/10, Eisern 3/5 und 6/10. Offen: 14 Piken, 8 Bogen und Blitz verlieren auf Normal im Median weiter nichts.
+
+**Züge der Figuren:** Händler, Streifzüge und Trupps aus Nebelwehr ändern die Schwierigkeit nur im Rahmen der Streuung. Nebelwehr T40 mit Haufen → mit Zügen: Normal 4/5 → 4/5 und frisch 8/10 → 8/10, Eisern 3/5 → 4/5 und frisch 6/10 → 6/10 (Verlust 24 → 51 %), Entspannt 5/5 und frisch 9/10 unverändert. Tageswechsel auf 256×256: Median 3,6 ms statt 2,3 ohne Händler. Eine passive Partie verliert bis Tag 40 im Schnitt 3 bis 4 Minen, jede mit eigener Warnung. Neue Prüfungen durch acht gezielte Eingriffe in die Engine gegengeprüft.
+**Messpunkt für die nächste Runde:** Starre Spielweise C gewinnt auf Tag 40 nur 2/5 auf Normal und 0/5 auf Eisern (Nachmessung der Prüfung zu PR 2).
 
 ## Offen
 1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
 2. PR 2: Koop und Spiel zu zweit sind mit den neuen Schwierigkeitswerten nicht gemessen.
 3. Kämpfe sind zu leicht, jetzt gemessen: Befund P-02.
-4. Sektor Münster und Kepler-IX haben keine Karte. `src/game/rpg/` und `economySim.ts` sind nicht ins Spiel eingebunden.
+4. Sektor Münster und Kepler-IX haben keine Karte. Aus `src/game/rpg/` läuft nur die Bunkerszene (`dialogueEngine.ts`) im Spiel, `economySim.ts` gar nicht.
 5. Neue Helden können ohne Schild oder Harnisch nicht verteidigen.
 6. Menütexte 12 px statt 14 px. Three.js-Paket bei 97,9 % seiner Grenze.
 7. Zeittests (M1, Pass 17) schlagen unter Rechnerlast fehl.
