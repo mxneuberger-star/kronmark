@@ -16438,6 +16438,32 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   check("Schwierigkeit: Spielstand ohne Grad wächst wie Kronmark", heads(week(legacy)) === heads(week(start[1])));
 }
 
+// Paket C2: Hofhaltung daempft gehortetes Gold ab Tag 16, arme Kassen zahlen nichts, Rundenvorschau nennt den Abzug.
+{
+  const day = (d: number, gold: number) => {
+    const g = startGame(newGame(27, "foe", 36, "kronmark", { gameMode: "solo" }));
+    g.day = d - 1;
+    g.lord!.alive = false; g.lord!.army = []; g.lord!.gold = 0;
+    g.players[0].resources.gold = gold;
+    const pv = endTurnPreview(g);
+    const n = endTurn(deserializeSave(serializeSave(g))!);
+    return { n, pv, gold: n.players[0].resources.gold, line: n.log.find((l) => l.startsWith("Hofhaltung")) ?? "" };
+  };
+  const base = day(16, 10000);
+  const net = base.gold - 10000;
+  const rich = day(16, 60000), early = day(15, 60000), edge = day(16, 20000 - net), poor = day(30, 500);
+  const before = 60000 + net, levy = Math.round((before - 20000) * 0.4);
+  check(
+    "C2 Hofhaltung: ab Tag 16 taeglich 40 % des Vorrats ueber 20000, darunter und vorher nichts, Vorschau und Text nennen den Betrag",
+    rich.gold === before - levy && rich.pv?.players[0].resourcesAfter.gold === rich.gold &&
+      rich.line === `Hofhaltung von ${rich.n.players[0].name}: −${levy} Gold (täglich 40 % des Vorrats über 20000).` &&
+      !!rich.pv?.warningsDe.some((w) => w.startsWith("Hofhaltung: −" + levy + " Gold")) &&
+      early.line === "" && early.gold > 60000 - 1000 && edge.gold === 20000 && edge.line === "" && poor.line === "" && base.line === "" &&
+      !base.pv?.warningsDe.some((w) => w.includes("Hofhaltung")),
+    JSON.stringify({ net, rich: rich.gold, levy, line: rich.line, warn: rich.pv?.warningsDe, early: early.gold, edge: edge.gold }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

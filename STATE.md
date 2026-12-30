@@ -27,14 +27,14 @@ Messung `scripts/measure-balance.mts`, Solo, 84×84, Seeds 3/11/27/42/77, Spielw
 | Grad | T20 vorher | T20 nachher | T40 vorher | T40 nachher | Startkampf 14 Piken mit Blitz, Verlust vorher → nachher |
 |---|---|---|---|---|---|
 | Entspannt | 5/5, 0 % | 5/5, 2 % | 5/5, 0 % | 5/5, 2 % | 6 % → 6 % |
-| Normal | 5/5, 0 % | 4/5, 8 % | 5/5, 0 % | 4/5, 10 % | 6 % → 14 % |
-| Eisern | 4/5, 1 % | 4/5, 19 % | 5/5, 0 % | 3/5, 57 % | 6 % → 20 % |
+| Normal | 5/5, 0 % | 4/5, 8 % | 5/5, 0 % | 4/5, 21 % | 6 % → 14 % |
+| Eisern | 4/5, 1 % | 4/5, 19 % | 5/5, 0 % | 2/5, 100 % | 6 % → 20 % |
 
-Gegenprobe Normal auf 10 frischen Seeds: Nebelwehr T40 9/10 Siege, 6 % Verlust; erste Calder-Schlacht 9/0 gewonnen, Median 4 Runden. Erster Kontakt mit Calder an Tag 12–18: auf den fünf Seeds 3/5 statt 4/5 (auf Seed 27 kommt es bis Tag 40 zu keinem Kampf), auf den 10 frischen 9/10 statt 8/10. Koop und Spiel zu zweit sind nicht gemessen.
+Nachher einschließlich Hofhaltung. Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 9/10 Siege, 6 % Verlust; Eisern 7/10 Siege, 18 % Verlust. Normal: erste Calder-Schlacht 9/0 gewonnen, Median 4 Runden. Erster Kontakt mit Calder an Tag 12–18: auf den fünf Seeds 3/5 statt 4/5 (auf Seed 27 kommt es bis Tag 40 zu keinem Kampf), auf den 10 frischen 9/10 statt 8/10. Koop und Spiel zu zweit sind nicht gemessen.
 
 ## Offen
 1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
-2. Hofhaltung (`claude/paket-c`, `6a227d5`): dämpft Goldvorräte über 20.000, neue Regel, wartet auf Entscheidung von Max.
+2. Hofhaltung ist eingebaut (Max hat am 2026-12-30 alle genannten Ideen freigegeben): Goldvorrat an Tag 40 auf allen Graden höchstens 24.583 statt bis zu 134.805.
 3. Startkämpfe: mit Langbogen und Blitz weiter meist ohne Verluste (Median 0 auf allen Graden).
 4. Sektor Münster und Kepler-IX haben keine Karte. `src/game/rpg/` und `economySim.ts` sind nicht ins Spiel eingebunden.
 5. Neue Helden können ohne Schild oder Harnisch nicht verteidigen.
