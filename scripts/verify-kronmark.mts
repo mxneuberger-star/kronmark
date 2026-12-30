@@ -16269,6 +16269,57 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   check("B3–B5 Menüführung: Umschalt+Pfeil nur Kamera, keine Schrift unter 12 px, Rekrutieren mit Vorschau und Sperrgrund", b3 && small.length === 0 && b5, JSON.stringify({ b3, small: small.slice(0, 5), b5 }));
 }
 
+// Paket C1: Schlacht gegen Calder im Solo-Spiel dauert 4-6 Runden, Vorschau = Ergebnis, andere Kaempfe unveraendert.
+{
+  const engage = (solo: boolean): Game => {
+    const g = startGame(newGame(77, "foe", 36, "kronmark", solo ? { gameMode: "solo" } : undefined));
+    g.mode = "map";
+    g.day = 17;
+    g.monsters = [];
+    g.sites = [];
+    const h = g.players[0].hero;
+    const lord = g.lord!;
+    const spot = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([dx, dy]) => ({ x: lord.x + dx, y: lord.y + dy }))
+      .find((p) => !["water", "mountain"].includes(g.terrain[p.y * g.w + p.x]))!;
+    h.x = spot.x; h.y = spot.y; h.mp = 40;
+    // Held und Heer wie im Messlauf Seed 27, Tag 17 (Aufbau A).
+    h.attack = 11; h.defense = 4; h.skills = { luck: 1, tactics: 2, offense: 1 };
+    h.army = [{ unitId: "pike", count: 53, upgraded: true }, { unitId: "bow", count: 28, upgraded: true }, { unitId: "rider", count: 16, upgraded: true }];
+    lord.army = [{ unitId: "wolf", count: 175 }, { unitId: "bandit", count: 37 }];
+    g.seen[0].fill(true);
+    return tryMove(g, lord.x, lord.y);
+  };
+  const solo = engage(true);
+  const pvAuto = autoResolvePreview(solo);
+  const end = autoResolveCombat(solo);
+  const rounds = end.lastCombatSummary?.turnCount ?? 0;
+  // Vorschau = Ergebnis bei jedem Schlag der ganzen Schlacht, auch nach Speichern und Laden mitten im Kampf.
+  let g = solo, strikes = 0, parity = true, text = false;
+  for (let i = 0; i < 200 && g.mode === "combat" && g.combat; i++) {
+    if (i === 6) g = deserializeSave(serializeSave(g))!;
+    if (activeUnit(g.combat!)?.side === 1) { g = aiStrike(g); continue; }
+    const act = autoChoosePlayerAction(g);
+    if (!act) break;
+    const pv = act.kind === "ability" ? abilityPreview(g, act.targetIdx) : preview(g, act.targetIdx);
+    if (act.kind === "strike" && preview(g, act.targetIdx)?.note?.includes("Zähes Ringen −55 %")) text = true;
+    const n = act.kind === "ability" ? useUnitAbility(g, act.targetIdx) : attackTarget(g, act.targetIdx);
+    const la = n.combat?.lastAction;
+    if (la) { strikes++; parity &&= pv?.hit === la.dmg && (pv?.back ?? 0) === (la.backDmg ?? 0); }
+    g = n;
+  }
+  const hot = engage(false);
+  const sLog = solo.combat?.log.join(" ") ?? "", hLog = hot.combat?.log.join(" ") ?? "";
+  check(
+    "C1 Calder-Schlacht: Solo 4-6 Runden, Vorschau = Ergebnis je Schlag, Schnellkampf-Prognose stimmt, Text nennt den Faktor, Hotseat unveraendert",
+    solo.combat?.kind === "lord" && rounds >= 4 && rounds <= 6 && end.lastCombatSummary?.victor === "player" &&
+      pvAuto?.turnCount === rounds && pvAuto?.victor === end.lastCombatSummary?.victor &&
+      strikes >= 6 && parity && g.lastCombatSummary?.turnCount === rounds && text &&
+      sLog.includes("dein Schaden −55 %, seiner −65 %") && hot.combat?.kind === "lord" && !hLog.includes("Ringen") &&
+      (autoResolveCombat(hot).lastCombatSummary?.turnCount ?? 9) < rounds,
+    JSON.stringify({ rounds, victor: end.lastCombatSummary?.victor, pv: pvAuto?.turnCount, strikes, parity, step: g.lastCombatSummary?.turnCount, text, sLog, hot: autoResolveCombat(hot).lastCombatSummary?.turnCount }),
+  );
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

@@ -744,6 +744,13 @@ export const CALDER_BOSS_SPEC = {
     kronmark: 10,
     iron: 16,
   },
+  /**
+   * Paket C1: Schadensfaktor je Seite für Schläge, Gegenschläge und Fähigkeiten in der Schlacht gegen Calder.
+   * Ohne ihn verliert Calders Heer in Runde 1 schon 40-70 % seiner Lebenspunkte und die Schlacht endet in Runde 2.
+   * Nur im Solo-Spiel: nur dort wächst Calders Heer mit dem Tag (NAS 2b), nur dort ist es gemessen.
+   * Zauber, Fässer und Rückstoß bleiben ungedämpft. Seite 0 = Spieler, Seite 1 = Calder.
+   */
+  soloDamageMul: { 0: 0.45, 1: 0.35 },
   phase1Spells: ["bolt", "shatter", "slow"] as readonly SpellId[],
   phase2ExtraSpells: ["psy_mind_rend", "psy_shatter_will"] as readonly SpellId[],
 } as const;
@@ -2227,6 +2234,11 @@ function blowBetween(g: Game, att: Combatant, def: Combatant, opts?: Parameters<
   return blow(g, att, def, sideBonus(g, att.side, "attack"), sideBonus(g, def.side, "defense"), opts);
 }
 
+/** Paket C1: Schadensfaktor der Calder-Schlacht für den Schlagenden (1 außerhalb des Solo-Spiels und jeder anderen Schlacht). */
+function calderDamageMul(g: Pick<Game, "combat" | "solo" | "coop">, side: Side): number {
+  return g.combat?.kind === "lord" && g.solo && !g.coop ? CALDER_BOSS_SPEC.soloDamageMul[side] : 1;
+}
+
 function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonus: number, opts?: { ignoreDefense?: boolean; abilityMult?: number; isRetaliation?: boolean; isFire?: boolean; abilityId?: string | null }) {
   const A = UNITS[att.unitId];
   const D = UNITS[def.unitId];
@@ -2362,6 +2374,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     raw *= 1 - anchorMit;
   }
   if ((defSurface === "fire" || defTile?.surface === "fire") && opts?.isFire) raw *= 1.1;
+  raw *= calderDamageMul(g, att.side);
   return Math.max(1, Math.floor(raw));
 }
 
@@ -3345,6 +3358,7 @@ export function preview(
     (def.psyPrecog ?? 0) > 0 ? "Präkognition" : "",
     (att.psyWillBroken ?? 0) > 0 ? "Willensbruch" : "",
     c.terrain === "forest" ? "Wald-Deckung" : "",
+    calderDamageMul(g, 0) < 1 ? `Zähes Ringen −${Math.round((1 - calderDamageMul(g, 0)) * 100)} %` : "",
     c.arenaMod ? ARENA_MODIFIERS[c.arenaMod].name : "",
     ranged && surfaceOf(c, def.side) === "steam" ? "Dampfnebel −15 %" : "",
     getSiegeCoverReduction(c, def, ranged) > 0 ? `Wehrgang −${Math.round(getSiegeCoverReduction(c, def, ranged) * 100)} %` : "",
@@ -6247,7 +6261,7 @@ function beginCombat(
   const startLogLine = siegeState
     ? `Belagerung von ${siegeState.fortressName}: Festungsmauer (Spalte ${siegeState.wallCol + 1}) & Torhaus (${siegeState.gateMaxHp} LP).`
     : bossState
-      ? `${bossState.lordName} stellt sich zur 9×5-Boss-Schlacht (Phase I · Aura +${bossState.auraAttackBonus}/+${bossState.auraDefenseBonus}).`
+      ? `${bossState.lordName} stellt sich zur 9×5-Boss-Schlacht (Phase I · Aura +${bossState.auraAttackBonus}/+${bossState.auraDefenseBonus}${g.solo && !g.coop ? ` · zähes Ringen: dein Schaden −${Math.round((1 - CALDER_BOSS_SPEC.soloDamageMul[0]) * 100)} %, seiner −${Math.round((1 - CALDER_BOSS_SPEC.soloDamageMul[1]) * 100)} %` : ""}).`
       : terrainNote
         ? `Das Feld ist offen (${terrainNote}).`
         : "Das Feld ist offen.";
