@@ -3,6 +3,8 @@
 - **Behoben:** Waren vom Regionalmarkt oder von der Karawane ließen sich im Marktplatz der Festung sofort teurer verkaufen, Kristall etwa für 220 Gold gekauft und für 400 verkauft, ohne Tageslimit.
 - **Marktplatz:** Er kauft jetzt zum Kurs des Regionalmarkts an (bei üblichem Kurs 2 Holz für 100 statt 250 Gold, 1 Kristall für 129 statt 400) und auf dieselbe Tagesmenge von 10 je Ware. Einkaufen bleibt unverändert: Festpreis ohne Tageslimit. Die Zeile nennt den günstigeren Preis des Regionalmarkts.
 - **Karawane:** Rohstoffpakete kosten immer etwas mehr, als der Markt für die Ware zahlt, auch wenn man den Kurs vorher selbst gedrückt hat. Die Erz-Fuhre bleibt bei üblichem Kurs bei 600 Gold, die Kristall-Truhe kostet dann 850 statt 750. Der Knopf nennt den Preis.
+## 2026-12-30 — Platz im Spiel geschaffen (nicht veröffentlicht)
+- **Größe:** Aus Three.js fallen der Teil für VR-Brillen und die Shader nie benutzter Materialien weg, rund 6.000 Byte gzip. Das Titelbild bleibt gleich. Benutzt später jemand ein gestrichenes Material, bricht der Bau mit Hinweis ab (`scripts/three-diet-plugin.mjs`).
 ## 2026-12-30 — Folgen und Chancen vorher sehen (nicht veröffentlicht)
 - **Dom-Bunker (P-33):** Jeder Knopf nennt, wohin er führt: Das Gespräch geht weiter, oder es endet mit genau diesen Folgen, getrennt nach gelungenem und misslungenem Wurf. Vorher kamen −4 Ordnung überraschend.
 - **Krise „Verfluchtes Archonten-Siegel“ (P-33):** Das Wagnis nennt 50 % und beide Ausgänge. Vorher standen dort die Werte des feststehenden Ausgangs, ohne Chance und ohne Hinweis, dass es der wirkliche war. Danach sagt eine Meldung, wie es ausging.
