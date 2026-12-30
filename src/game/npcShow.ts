@@ -7,10 +7,10 @@ const WALK_MAX_MS = 1600;
 const GOOD = new Set(["trade", "grow", "flee"]);
 /** Bedroht der Zug den Spieler? Nur dann fährt die Kamera hin und die Meldung hält das Zugende auf. */
 export const npcThreat = (m: NpcMove) => !!m.effect && !GOOD.has(m.effect.type);
-/** So lange bleibt die Meldung nach dem Lauf stehen: Bedrohungen lang genug zum Lesen, Harmloses kurz. */
-const holdMs = (m: NpcMove) => (npcThreat(m) ? Math.max(1400, Math.min(3200, 900 + m.effect!.textDe.length * 24)) : m.effect ? 1100 : 0);
-/** Züge ohne Wirkung überlappen sich, damit viele Figuren nicht lange aufhalten. */
-const OVERLAP_MS = 320;
+/** So lange bleibt die Meldung nach dem Lauf stehen: Bedrohungen lang genug zum Lesen, Harmloses gar nicht. */
+const holdMs = (m: NpcMove) => (npcThreat(m) ? Math.max(1400, Math.min(3200, 900 + m.effect!.textDe.length * 24)) : 0);
+/** Harmlose Züge überlappen sich, damit viele Figuren nicht lange aufhalten. */
+const OVERLAP_MS = 160;
 
 export interface NpcStep { move: NpcMove; at: number; walk: number; end: number }
 export interface NpcActor { key: string; move: NpcMove; x: number; y: number; dir: number; walking: boolean; from: { x: number; y: number }; done: number; army?: Game["monsters"][number]["army"] }
@@ -34,7 +34,7 @@ export function planNpcSteps(moves: readonly NpcMove[], pace = 1): NpcStep[] {
     const end = at + walk + holdMs(move) * pace;
     steps.push({ move, at, walk, end });
     busy.set(keyOf(move), end);
-    next = move.effect ? end : at + OVERLAP_MS * pace;
+    next = npcThreat(move) ? end : at + OVERLAP_MS * pace;
   }
   return steps;
 }
@@ -117,11 +117,11 @@ export function npcActorsAt(now: number): NpcActor[] {
   return [...out.values()];
 }
 
-/** Die Figur, um die es gerade geht: Bäume und Burg vor ihr werden durchscheinend wie vor dem eigenen Helden. */
-export function npcSpotlight(now: number): NpcActor | undefined {
+/** Die Figur, um die es gerade geht, danach der Ort ihrer Wirkung: Bäume und Burg vor ihr werden durchscheinend wie vor dem eigenen Helden. */
+export function npcSpotlight(now: number): { x: number; y: number } | undefined {
   const t = now - (show?.start ?? 0);
   const step = show?.steps.find((s) => npcThreat(s.move) && t >= s.at && t < s.end);
-  return step && npcActorsAt(now).find((a) => a.key === keyOf(step.move));
+  return step && (t > step.at + step.walk ? step.move.effect : npcActorsAt(now).find((a) => a.key === keyOf(step.move)));
 }
 
 /** Spur hinter der Figur (liegt am Boden) oder Ring am Ort der Wirkung (liegt über allem). */
@@ -160,6 +160,26 @@ export function drawNpcMarks(part: "trail" | "ring", ctx: CanvasRenderingContext
     const hit = t - t0 - walk;
     if (part === "trail" || !move.effect || hit < 0) continue;
     const p = at(move.effect.x, move.effect.y);
+    // Rote Fahne über allem: Der Ort bleibt sichtbar, auch hinter der Burg oder auf leerem Feld.
+    if (npcThreat(move)) {
+      ctx.globalAlpha = Math.min(1, hit / 200) * fade;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x, p.y - 74 * s);
+      ctx.strokeStyle = "#1b0f0a";
+      ctx.lineWidth = 5 * s;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 74 * s);
+      ctx.lineTo(p.x + 38 * s, p.y - 62 * s);
+      ctx.lineTo(p.x, p.y - 46 * s);
+      ctx.closePath();
+      ctx.fillStyle = "#c8321f";
+      ctx.fill();
+      ctx.lineWidth = 2.5 * s;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     const tone = GOOD.has(move.effect.type) ? "251, 212, 112" : "232, 66, 44";
     for (const lag of [0, 220, 440]) {
       const u = (hit - lag) / 900;

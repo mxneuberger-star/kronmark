@@ -1,7 +1,7 @@
 // Weltkarte: Karteneffekte und Anmarsch.
 import { existsSync } from "node:fs";
 import { RUNE_SMITH } from "../../src/game/content";
-import { evaluateSupplyRouteStatus, getSupplyConvoyPos, newGame, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
+import { evaluateSupplyRouteStatus, getSupplyConvoyPos, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
 import { staticPatches } from "../../src/game/draw";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
@@ -103,13 +103,24 @@ export default function (check: Check) {
     endNpcShow();
     const lordStep = show.steps.find((x) => x.move.effect?.type === "attack")!;
     startNpcShow(old, seen, full, 1000);
-    const spot = npcSpotlight(1000 + lordStep.at + lordStep.walk + 100);
-    check("Züge der Figuren: Bei einer Bedrohung wird die Sicht auf ihren Urheber freigehalten, sonst auf den Helden", spot?.move.kind === "lord" && npcSpotlight(1000 + show.steps[0].at + 50) === undefined, JSON.stringify([spot?.move.kind]));
+    const going = npcSpotlight(1000 + lordStep.at + 1), there = npcSpotlight(1000 + lordStep.at + lordStep.walk + 100);
+    check("Züge der Figuren: Bei einer Bedrohung bleibt erst die Figur, dann der Ort der Wirkung frei sichtbar, sonst der Held",
+      !!going && Math.abs(going.x - lordStep.move.path[0].x) < 0.1 && there?.x === lordStep.move.effect!.x && there.y === lordStep.move.effect!.y && npcSpotlight(1000 + show.steps[0].at + 50) === undefined, JSON.stringify([going, there]));
     endNpcShow();
     const trade: NpcMove = { ...full[0], effect: { type: "trade", x: trader.x + 3, y: trader.y, textDe: "Der Händler handelt in Dornwacht: +80 Gold Marktgeld für Rotsiegel." } };
     const took: NpcMove = { ...trade, effect: { ...trade.effect!, type: "captureMine" } };
-    const calm = Math.max(...planNpcSteps([trade]).map((x) => x.end)), threat = Math.max(...planNpcSteps([took]).map((x) => x.end));
-    check("Züge der Figuren: Ein harmloser Handel hält das Zugende höchstens gut zwei Sekunden auf, eine Bedrohung länger", calm <= 2200 && threat > calm, `${calm} ${threat}`);
+    const lasts = (m: NpcMove[]) => Math.max(...planNpcSteps(m).map((x) => x.end));
+    const market = lasts(["a", "b", "c", "d"].map((id) => ({ ...trade, id }))), threat = lasts([took]);
+    check("Züge der Figuren: Vier Händler halten das Zugende höchstens anderthalb Sekunden auf, eine Bedrohung ist länger zu lesen", market <= 1500 && threat > 2000, `${market} ${threat}`);
+
+    // Verluste der letzten Nacht bleiben auf der Karte nachlesbar, aber nur für den Betroffenen und nur, was wirklich verloren ist.
+    const mine = { ...old.mines[0], owner: 0 as const, lordHold: true };
+    const loss = (type: "captureMine" | "raidRoute" | "attack", side: 0 | 1): NpcMove => ({ kind: "lord", id: "lord", name: "Calder", path: [mine], effect: { type, x: mine.x, y: mine.y, textDe: type }, side });
+    const night = { ...old, monsters: [], mines: [mine], dayMoves: [loss("captureMine", 0), loss("raidRoute", 0), loss("attack", 0), loss("raidRoute", 1)] } as Game;
+    const told = (g: Game, side: 0 | 1) => npcAlertsFor(g, side).map((a) => a.textDe).join();
+    const kept = { ...night, mines: [{ ...mine, lordHold: false }] } as Game;
+    check("Verluste der Nacht: Mine und Konvoi stehen danach auf der Karte, gesicherte Minen und fremde Verluste nicht",
+      told(night, 0) === "captureMine,raidRoute" && told(night, 1) === "raidRoute" && told(kept, 0) === "raidRoute", JSON.stringify([told(night, 0), told(night, 1), told(kept, 0)]));
     check("Züge der Figuren: ohne sichtbaren Zug keine Vorführung", startNpcShow(old, [], full, 0) === null && npcActorsAt(0).length === 0);
   }
   // Nachmalen nach dem Verschieben: Die Stücke decken genau die frei gewordenen Ränder ab, ohne Überlappung.

@@ -9290,6 +9290,10 @@ function isRouteEscorted(g: Game, route: SupplyRoute, pos: { x: number; y: numbe
   return false;
 }
 
+function convoyLossDe(g: Game, raider: string, r: SupplyRoute, pos: { x: number; y: number }): string {
+  return `${raider} plündert bei (${pos.x},${pos.y}) den Konvoi mit ${RES_LABEL[r.resource]} von ${g.players[r.owner].name}: ${r.plunderCooldown} Tage Ausfall.`;
+}
+
 function applySupplyPlunder(g: Game, route: SupplyRoute, pos: { x: number; y: number }, raider: 0 | 1 | "lord"): number {
   const escorted = isRouteEscorted(g, route, pos);
   const rawLoot = route.resource === "gold" ? 200 * route.tier : Math.max(1, route.baseYield * 2);
@@ -9352,7 +9356,7 @@ function stepSupplyRoutes(g: Game): void {
     const lordTruce = r.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
     if (g.lord && !lordTruce && isLordHostileTo(g.lord, r.owner) && g.lord.x === pos.x && g.lord.y === pos.y) {
       applySupplyPlunder(g, r, pos, "lord");
-      recordMove(g, { kind: "lord", id: "lord", name: g.lord.name, path: [pos], effect: { type: "raidRoute", x: pos.x, y: pos.y, textDe: `${g.lord.name} plündert einen Konvoi von ${g.players[r.owner].name}.` }, side: r.owner });
+      recordMove(g, { kind: "lord", id: "lord", name: g.lord.name, path: [pos], effect: { type: "raidRoute", x: pos.x, y: pos.y, textDe: convoyLossDe(g, g.lord.name, r, pos) }, side: r.owner });
       recordFactionMemory(g, "calder", "convoy_raided");
       pushCalderReaction(g, "convoy_raid", pos);
       continue;
@@ -10609,11 +10613,17 @@ function mineHeldByHero(g: Game, mine: Mine): boolean {
   return g.players.some((p, i) => (g.coop || i === mine.owner) && p.hero.x === mine.x && p.hero.y === mine.y && p.hero.army.some((s) => s.count > 0));
 }
 
+const LOSSES = new Set<NpcEffectType>(["captureTown", "captureMine", "raidRoute"]);
 /** Meldungen für die Karte dieser Seite: laufende Streifzüge gegen eigene Minen und Verluste der letzten Nacht. */
 export function npcAlertsFor(g: Game, side: 0 | 1): Array<{ x: number; y: number; textDe: string }> {
   const out: Array<{ x: number; y: number; textDe: string }> = [];
   for (const m of g.dayMoves ?? []) {
-    if (m.kind === "roamer" && m.effect?.type === "captureMine" && (g.coop || m.side === side)) out.push({ x: m.effect.x, y: m.effect.y, textDe: m.effect.textDe });
+    const e = m.effect;
+    if (!e || m.side == null || (!g.coop && m.side !== side) || !LOSSES.has(e.type)) continue;
+    // Calder kann eine Mine auch für den eigenen Spieler sichern: Was jetzt ihm gehört, ist kein Verlust.
+    const at = e.type === "raidRoute" ? null : e.type === "captureTown" ? g.towns.find((t) => t.x === e.x && t.y === e.y) : mineAt(g, e.x, e.y);
+    if (at?.owner === m.side && !at.lordHold) continue;
+    out.push({ x: e.x, y: e.y, textDe: e.textDe });
   }
   for (const m of g.monsters) {
     if (!m.raid || m.raid.back) continue;
@@ -10949,7 +10959,7 @@ function actLord(g: Game, clash: [boolean]): number {
           const cPos = getSupplyConvoyPos(sr);
           if (cPos && cPos.x === step.x && cPos.y === step.y) {
             applySupplyPlunder(g, sr, cPos, "lord");
-            act("raidRoute", cPos.x, cPos.y, `${lord.name} plündert einen Konvoi von ${g.players[sr.owner].name}.`, sr.owner);
+            act("raidRoute", cPos.x, cPos.y, convoyLossDe(g, lord.name, sr, cPos), sr.owner);
             recordFactionMemory(g, "calder", "convoy_raided");
             pushCalderReaction(g, "convoy_raid", cPos);
           }

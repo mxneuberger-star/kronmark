@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Überfälle zeigen Ort und Folge
+- **Karte:** Bei einer Bedrohung fährt die Kamera an den Ort der Wirkung statt zum Startpunkt; eine rote Fahne steht über allem, auch hinter der Burg. Ein geplünderter Konvoi nennt Ort, Ware und die Tage Ausfall.
+- **Nachlesen:** Von Calder oder Nebelwehrs Trupps genommene Städte und Minen sowie geplünderte Konvois stehen am nächsten Tag unter „Späher melden“, mit „Zeigen“.
+- **Tempo:** Handel hält das Zugende nicht mehr auf: vier Händler zusammen höchstens anderthalb Sekunden, vorher wartete jeder auf den vorigen.
+- **Texte:** Der Versorgungswagen nennt Besitzer und Ziel; der Rabatt steht im Laden nur noch einmal.
 ## 2026-12-30 — Knöpfe und Fenster aus Eisen, Messing und Stein
 - **Bedienung:** Karte, Menü, alle Fenster, Stadt und Kampf nutzen eine Bauart: gebürstetes Eisen mit Messingkante, roter Lack für das Wichtigste, blauer Lack für Zauber, Stein für Fenster. Die Kartenleiste trägt gegossene Messingzeichen. Alle Flächen rechnet `scripts/ui-metall.py`, fremde Bilder sind nicht dabei.
 ## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)
