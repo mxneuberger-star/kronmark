@@ -71,4 +71,18 @@ export default function (check: Check) {
   const stuck = (mp: number) => goalHint({ ...fallen, players: [{ ...solo.players[0], hero: { ...solo.players[0].hero, x: town.x, y: town.y, mp } }, solo.players[1]] } as Game);
   const inside = stuck(10), spent = stuck(0);
   check("P-05 Held steht in der besetzten Festung: Der Hinweis sagt, dass er hinaus und wieder hinein muss", inside.step.includes("Verlasse sie") && spent.step.includes("Beende den Zug und verlasse sie dafür morgen") && !lost.step.includes("Verlasse"), inside.step);
+
+  // Große, ganz aufgedeckte Karte: Der Rat läuft bei jedem Schritt mit und darf nicht die ganze Karte absuchen. Gezählt werden gelesene Felder, keine Zeit.
+  const big = startGame(newGame(3, "foe", 256, "kronmark", { gameMode: "solo" }));
+  let reads = 0;
+  const wide = {
+    ...big, seen: big.seen.map((s) => s.map(() => true)), campaign: { ...getCampaignState(big), pendingAct: null }, mines: big.mines.map((m, i) => (i === 0 ? { ...m, owner: 0 as const } : m)),
+    towns: big.towns.map((t) => (t.owner === 0 ? { ...t, buildings: ["hall", "watch", "barracks"], builtToday: true, pool: {} } : t)),
+    terrain: new Proxy(big.terrain, { get: (t, k) => { reads++; return Reflect.get(t, k); } }),
+  } as Game;
+  const rider = big.players[0].hero;
+  const counts = [wide, { ...wide, monsters: [...wide.monsters, { x: rider.x + 2, y: rider.y, name: "Nahes Lager", army: [{ unitId: "bandit", count: 1 }] }] } as Game]
+    .map((g) => { reads = 0; const step = goalHint(g).step; return { reads, step }; });
+  check("Ziel und nächster Schritt: auf 256×256 höchstens ein Zehntel der Felder gelesen, mit und ohne Lager in Sicht",
+    big.w * big.h === 65536 && counts.every((c) => c.reads < 6500), JSON.stringify(counts));
 }

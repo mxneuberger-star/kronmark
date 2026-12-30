@@ -523,6 +523,9 @@
 
 .km-red { border-image-source: url("/game/ui/rot.webp"); }
 .km-red:hover:not(:disabled) { border-image-source: url("/game/ui/rot-hell.webp"); }
+.km-medieval-btn:active:not(:disabled), .km-endturn-btn:active { transform: translateY(1px); filter: brightness(0.8); }
+/* Gesperrt: stumpfe Platte statt durchsichtiger, damit die Schrift lesbar bleibt. */
+.km-medieval-btn:disabled { border-image-source: url("/game/ui/eisen-matt.webp"); opacity: 1; color: #b3a68f; cursor: not-allowed; }
 
 .km-endturn-btn {
   border: 1.5px solid transparent;

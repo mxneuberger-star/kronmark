@@ -1208,7 +1208,7 @@ export interface PathNode {
 
 const PATH_INF = 0x3fffffff;
 
-function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: number) {
+function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: number, stopAt?: ReadonlySet<number>) {
   const w = g.w;
   const h = g.h;
   const n = w * h;
@@ -1301,7 +1301,8 @@ function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: 
 
     if (dist[cur] !== cost) continue;
     visited.push(cur);
-    if (goalCell >= 0 && cur === goalCell) return { dist, prev, visited, w };
+    if (goalCell >= 0 && cur === goalCell) return { dist, prev, visited, w, found: cur };
+    if (stopAt?.has(cur)) return { dist, prev, visited, w, found: cur };
     if (cur !== start && cellMask[cur] === 1) continue;
 
     const cx = cur % w;
@@ -1325,7 +1326,7 @@ function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: 
     if (cy + 1 < h) relax(cur + w);
     if (cy > 0) relax(cur - w);
   }
-  return { dist, prev, visited, w };
+  return { dist, prev, visited, w, found: -1 };
 }
 
 export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
@@ -1363,10 +1364,14 @@ export function marchStep(g: Game, x: number, y: number): { x: number; y: number
   return { x: cell % w, y: Math.floor(cell / w) };
 }
 
-/** Marschkosten von hier zu jedem Feld, auch über mehrere Tage. Unendlich heißt „kein Weg“. */
-export function marchCosts(g: Game): (x: number, y: number) => number {
-  const { dist, w } = spread(g, null, PATH_DIAGNOSE_MAX_MP);
-  return (x, y) => (dist[y * w + x] >= PATH_INF ? Infinity : dist[y * w + x]);
+/** Weiter als das (rund drei Tagesmärsche) sucht `nearestByMarch` nicht: Sichtbares liegt näher, und die Karte hat bis zu 65.536 Felder. */
+const NEAREST_MAX_MP = 60;
+
+/** Das von hier am schnellsten erreichbare Ziel aus der Liste. Die Suche endet am ersten Treffer und rechnet ohne Ziele gar nicht. */
+export function nearestByMarch<T extends { x: number; y: number }>(g: Game, targets: readonly T[]): T | null {
+  if (targets.length === 0) return null;
+  const { found, w } = spread(g, null, NEAREST_MAX_MP, new Set(targets.map((t) => t.y * g.w + t.x)));
+  return targets.find((t) => t.y * w + t.x === found) ?? null;
 }
 
 export function reachable(g: Game): Map<string, number> {

@@ -1,6 +1,6 @@
 import { BUILDINGS, RES_LABEL, type BuildingId, type ResKey } from "./content";
 import {
-  buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchCosts, marchStep, nearTown, recruitDiscountOf, threatWord, townCanRecruitUnit, type Game,
+  buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, nearestByMarch, nearTown, recruitDiscountOf, threatWord, townCanRecruitUnit, type Game,
 } from "./engine";
 
 export interface GoalHint {
@@ -67,11 +67,7 @@ export function goalHint(g: Game): GoalHint {
     if (BUILDINGS.some((b) => canBuild(b.id)?.allowed)) return { goal, step: `Baue in ${town.name}, heute ist noch ein Bau möglich`, at };
   }
   // Das nächste sichtbare Lager, das dieses Heer nach den Probekämpfen hinter `threatWord` sicher schlägt.
-  const cost = marchCosts(g);
-  const camp = g.monsters
-    .filter((m) => inSight(g, m.x, m.y) && ["leicht", "fordernd"].includes(threatWord(m.army, h.army)))
-    .sort((a, b) => cost(a.x, a.y) - cost(b.x, b.y))
-    .find((m) => cost(m.x, m.y) < Infinity);
+  const camp = nearestByMarch(g, g.monsters.filter((m) => inSight(g, m.x, m.y) && ["leicht", "fordernd"].includes(threatWord(m.army, h.army))));
   if (camp) return { goal, step: `Besiege „${camp.name}“ (${threatWord(camp.army, h.army)}), das bringt Erfahrung`, at: { x: camp.x, y: camp.y } };
   return { goal, step: g.coop ? "Erkundet die Karte, sucht schlagbare Gegner und stellt dann Calder" : `Erkunde die Karte und suche Gegner, die dein Heer schlagen kann. Danach zieh gegen ${targets}` };
 }
