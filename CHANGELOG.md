@@ -1,4 +1,10 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Ziel sichtbar, Rückfragen im Spielstil
+- **Ziel:** Oben links stehen dauerhaft Siegbedingung und nächster sinnvoller Schritt, mit Sprung auf die Karte; auch Prolog und Kampagne nennen das Ziel (P-05).
+- **Fenster:** Knöpfe in Kampagne, Reich, Forschung und Kronrat sind mindestens 32 px hoch (P-17).
+- **Rückfragen:** eigenes Fenster im Spielstil statt Browserfenster. Esc bricht nur die Rückfrage ab.
+- **Verzeichnis:** Ein aufgeklappter Ordner zeigt gleich seine erste Seite.
+- **Entfernt:** Taste M und Regler „Seitenleiste“; die Seitenleiste gibt es nicht mehr, beides wirkte nicht (P-18).
 ## 2026-12-30 — Menü als Verzeichnis
 - **Startmenü:** Titelbild mit vier bis fünf Einträgen statt der ganzen Heldenerstellung auf einmal.
 - **Neuer Feldzug:** links Ordner (Feldzug, Held, bei zwei Spielern je einer), rechts eine Seite. Die gewählten Werte stehen neben dem Eintrag, „Feldzug starten“ ist immer erreichbar.

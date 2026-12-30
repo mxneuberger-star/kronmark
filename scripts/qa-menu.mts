@@ -3,7 +3,7 @@
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
-import { chromium, type Dialog } from "playwright";
+import { chromium } from "playwright";
 import { deserializeSave, exportSaveFileJson, exportSaveJson, type Game } from "../src/game/engine";
 
 const DIST = join(process.cwd(), "dist-pages");
@@ -48,7 +48,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   const shot = async (name: string) => {
     await page.waitForTimeout(350);
     // Kein Text unter 12 px, nichts ragt seitlich aus dem Bild.
-    const bad = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-testid=kronmark-title-screen] *, [data-testid=kronmark-main-menu] *")]
+    const bad = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-testid=kronmark-title-screen] *, [data-testid=kronmark-main-menu] *, [data-testid=game-confirm] *")]
       .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()) && el.checkVisibility())
       .filter((el) => Number.parseFloat(getComputedStyle(el).fontSize) < 12 || el.getBoundingClientRect().right > innerWidth + 1)
       .map((el) => el.textContent?.slice(0, 40)));
@@ -98,6 +98,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   }
   await id("kronmark-start-btn").click();
   await id("hud-hero-sheet-btn").waitFor();
+  check("Prolog nennt das Ziel", (await id("prologue-goal").innerText()).includes("Erobere Nebelwehr"));
   await page.waitForTimeout(700);
   const menu = id("kronmark-main-menu");
   // Prolog und Kampagnenfenster liegen beim ersten Start noch davor.
@@ -106,6 +107,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   check("Hauptmenü: öffnet als reines Verzeichnis ohne Seite", (await menu.locator("nav").count()) === 1 && (await menu.getByTestId("menu-page").count()) === 0);
   await shot("hauptmenue");
   await pick("saves");
+  if (!narrow) check("Verzeichnis: Ein Ordner zeigt gleich seine erste Seite", (await menu.getByRole("heading", { name: /^Speichern/ }).count()) === 1);
   await pick("save");
   await menu.getByRole("button", { name: "Speichern", exact: true }).click();
   await menu.getByText("Spielstand gespeichert.").waitFor();
@@ -134,18 +136,34 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   await id("kronmark-continue-btn").click();
   await id("hud-hero-sheet-btn").waitFor();
   check("Zum Titelbildschirm und Fortsetzen führt zurück ins Spiel", (await id("kronmark-title-screen").count()) === 0);
+  // Ziel und nächster Schritt bleiben auf der Karte stehen; Knöpfe in den Fenstern sind groß genug.
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" }).catch(() => undefined);
+  if (await menu.count()) await page.keyboard.press("Escape");
+  await page.waitForTimeout(4000);
+  check("Karte: Ziel und nächster Schritt stehen dauerhaft", /Erobere Nebelwehr[\s\S]*Nächster Schritt/.test(await id("hud-goal").innerText()));
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `ziel-${tag}.png`) });
+  if (!narrow) for (const [name, close] of [["Kampagne", "Schließen"], ["Reich", "Schließen"], ["Forschung", "Schließen"], ["Kronrat", "Schließen"]]) {
+    await page.locator("[data-hud-anchor=bottom-right] button", { hasText: name }).click();
+    const win = page.getByRole("dialog").last();
+    await win.waitFor();
+    const low = await win.locator("button").evaluateAll((els) => els.filter((el) => el.checkVisibility() && (el as HTMLElement).offsetHeight < 30).map((el) => `${el.textContent?.slice(0, 20)} ${(el as HTMLElement).offsetHeight}`));
+    check(`${name}: Knöpfe mindestens 30 px hoch`, low.length === 0, low);
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `fenster-${name}-${tag}.png`) });
+    await win.getByRole("button", { name: close }).first().click();
+  }
   // Laden ersetzt den laufenden Stand: jeder Weg fragt nach, Nein lässt alles, wie es ist.
   const other = { ...g, day: 5 } as Game;
   const file = { name: "tag-5.json", mimeType: "application/json", buffer: Buffer.from(exportSaveFileJson(other)) };
   const refuses = async (name: string, act: () => Promise<void>) => {
     const stand = () => page.evaluate(() => localStorage.getItem("kronmark-v2"));
     const old = await stand();
-    let ask = "";
-    const onAsk = (d: Dialog) => { ask = d.message(); void d.dismiss(); };
-    page.on("dialog", onAsk);
     await act();
-    await page.waitForTimeout(400);
-    page.off("dialog", onAsk);
+    const ask = await id("game-confirm").innerText();
+    if (name === "Spielstand laden") await shot("rueckfrage");
+    // Esc schließt nur die Rückfrage, nicht das Menü dahinter.
+    await page.keyboard.press("Escape");
+    await id("game-confirm").waitFor({ state: "detached" });
     check(`${name} fragt nach und ändert bei Nein nichts`, ask.includes("überschrieben") && (await menu.count()) === 1 && (await stand()) === old, ask);
   };
   const openMenuAt = async (entry: string) => {
@@ -171,22 +189,21 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, 
   await page.getByRole("button", { name: "Einstellungen" }).click();
   await openMenuAt("file");
   await refuses("Titelbild: Spielstand-Datei laden", () => menu.locator("input[type=file]").setInputFiles(file));
-  page.once("dialog", (d) => void d.accept());
   await menu.locator("input[type=file]").setInputFiles(file);
+  await id("game-confirm-yes").click();
   await id("hud-hero-sheet-btn").waitFor();
   check("Titelbild: Bei Ja wird die Datei geladen", (await menu.count()) === 0);
   // Neuer Feldzug bei vorhandenem Spielstand: erst nach Rückfrage.
   const before = await page.evaluate(() => localStorage.getItem("kronmark-v2"));
   await page.reload();
   await id("kronmark-new-btn").click();
-  let asked = "";
-  page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); });
   await id("kronmark-start-btn").click();
-  await page.waitForTimeout(300);
+  const asked = await id("game-confirm").innerText();
+  await id("game-confirm-no").click();
   check("Feldzug starten fragt vor dem Überschreiben und bricht bei Nein ab", asked.includes("überschreiben") && (await id("kronmark-title-panel").count()) === 1
     && (await page.evaluate(() => localStorage.getItem("kronmark-v2"))) === before, asked);
-  page.once("dialog", (d) => void d.accept());
   await id("kronmark-start-btn").click();
+  await id("game-confirm-yes").click();
   await id("hud-hero-sheet-btn").waitFor();
   check("Keine Fehler in der Konsole", errors.length === 0, errors);
   await page.close();
