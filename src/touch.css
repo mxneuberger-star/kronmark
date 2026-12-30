@@ -63,6 +63,10 @@
 }
 
 @media (max-width: 639px) {
+  /* Ziel und erste Schritte enden über dem Helden in der Bildmitte */
+  [data-testid="hud-goal"][open] { width: calc(100vw - 16px); max-height: calc(50dvh - var(--km-top) - 78px); padding-block: 0 4px; }
+  [data-testid="hud-goal"][open] > p { margin-top: 2px; padding-top: 2px; }
+  [data-testid="hud-goal"][open] > button { margin-top: 0; }
   [data-testid="stronghold-3d-root"] > aside { inset: auto 0 0; width: auto; height: 50dvh; }
   [data-testid="stronghold-3d-root"] > div:nth-of-type(2) { top: 84px; right: -28%; }
   [data-testid="stronghold-3d-root"]:has(> aside) > div:nth-of-type(2) { bottom: 50dvh; }

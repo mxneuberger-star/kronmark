@@ -161,6 +161,8 @@ await Promise.all([{ tag: "hoch", width: 412, height: 839 }, { tag: "quer", widt
     const now = { x: g.players[0].hero.x, y: g.players[0].hero.y };
     await page.waitForTimeout(1500);
 
+    await page.getByTestId("hud-goal").locator("summary").tap();
+    check(`${tag} Karte: „Dein Ziel“ lässt sich zuklappen und gibt die Karte frei`, (await page.getByTestId("hud-goal").getAttribute("open")) === null);
     let a = await stats(page);
     await slide([mid], [{ x: mid.x - 90, y: mid.y - 40 }]);
     let b = await stats(page);
@@ -218,7 +220,7 @@ await Promise.all([{ tag: "hoch", width: 412, height: 839 }, { tag: "quer", widt
     await page.waitForTimeout(1500);
     const bad = await badButtons(page, "[data-testid=combat-command-bar]");
     check(`${tag} Kampf: jeder Befehl im Bild, frei und mindestens ${LITTLE} px`, bad.length === 0, bad.join("; "));
-    const foe = await page.getByTestId("combat-unit-badge").filter({ hasText: "Wegelagerer" }).boundingBox();
+    const foe = await page.getByTestId("combat-unit-badge").filter({ hasText: "Wegelagerer" }).first().boundingBox();
     const spot = { x: foe!.x + foe!.width / 2, y: foe!.y + foe!.height + 30 };
     const total = (g: Game) => g.combat!.units.filter((u) => u.side === 1).reduce((n, u) => n + u.count * 1000 + u.topHp, 0);
     const before = total(await read(page));

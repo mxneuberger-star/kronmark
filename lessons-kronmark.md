@@ -103,6 +103,7 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 - **[BALANCE]** Keine Balance-Änderung ohne Seed-Messung vorher/nachher (F-12).
 - **[BALANCE]** Ein Schwierigkeitsgrad muss alle Gegner erfassen, nicht nur Calder: Lager und Nebelwehr waren auf jedem Grad gleich stark. Neue Gegnerwerte gehören in `DIFFICULTY_RULES` · Status: durch Test abgesichert · 2026-12-30
 - **[UX]** Warnung vor einem nächtlichen Abzug fehlte Spieler 1 zu zweit → die Zugvorschau meldet nur beim Tageswechsel, den löst Spieler 2 aus → jede Vorschau in Solo, Koop und zu zweit je Spieler testen · Status: durch Test abgesichert · 2026-12-30
+- **[QA]** Konfliktmarken landeten beim Einmischen im Prüfskript → `git add -A` nach nur einem gelösten Konflikt, die Ausgabe war gekürzt → vor dem Commit `git diff --name-only --diff-filter=U` lesen und jede Datei einzeln lösen · Status: aktiv · 2026-12-30
 - **[QA]** Kernkritik nie als Kosmetik behandeln (F-14); nie den Memory-Loop überspringen.
 
 ---
@@ -117,3 +118,4 @@ Status: `aktiv` | `durch Test abgesichert` | `überholt`. Kennzeichnung: **L** =
 ## Spickzettel des Experten-Rats (5-Zeilen-Format)
 *(Prinzip · Anwendung auf Kronmark · typischer Fehler · Prüfkriterium — Studio-Methoden stehen jetzt in `game-dev-playbook.md`.)*
 - **F-20 · [RENDER] ·** Schwarzer diagonaler Nebelstreifen nach Heldenzug → Schleier-Ellipsen mit Alpha 0.42 in `drawSeamlessFogPass` ueberlappten sich, Deckkraft summierte sich, Boost machte erkundeten unsichtbaren Boden deckend schwarz; Offset `+ox/+oy` war korrekt → halbtransparente Ueberlagerungen nie mit Alpha < 1 in dieselbe Maske zeichnen, sondern separat deckend aufbauen und einmal mit Ziel-Alpha auflegen · Status: durch Test abgesichert (GB91 Fog-Overlay) · 2026-12-28
+- **F-21 · [UX] ·** Überfallwarnung für den Spieler unsichtbar → `g.note` wird auf der Karte nirgends angezeigt, die Chronik liegt im Menü → was der Spieler vor dem Zugende wissen muss, bekommt ein eigenes Element auf der Karte und eine Browser-Prüfung; zu zweit nie in die gemeinsame Chronik (`sharedLog`) · Status: durch Test abgesichert · 2026-12-30

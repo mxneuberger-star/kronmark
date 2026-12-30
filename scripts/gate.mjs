@@ -87,7 +87,7 @@ const phases = [
     ],
   ],
 ];
-const browserPhase = [[browser("overworld", "1920")], [browser("overworld", "1366")], [browser("input-context"), browser("font-size")], [browser("battle-menus")], [browser("menu"), browser("touch")]];
+const browserPhase = [[browser("overworld", "1920")], [browser("overworld", "1366")], [browser("input-context"), browser("font-size")], [browser("battle-menus")], [browser("menu")], [browser("geschichte"), browser("touch")]];
 
 const args = process.argv.slice(2);
 const only = args.find((a) => a.startsWith("--nur="))?.slice(6).split(",");
