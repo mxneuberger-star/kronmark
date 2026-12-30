@@ -381,7 +381,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               <div>
                 <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
                   <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">Ausrüstung · 6 Plätze</h3>
-                  <span className="text-[12px] text-muted">Klick = Ablegen</span>
+                  <span className="text-[12px] text-muted">Auswählen = Ablegen</span>
                 </div>
 
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
@@ -455,7 +455,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                 <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">
                   Beutel ({hero.bag.length}/6)
                 </h3>
-                <span className="text-[12px] text-muted">Klick zum Anlegen / Tauschen</span>
+                <span className="text-[12px] text-muted">Auswählen zum Anlegen / Tauschen</span>
               </div>
 
               {hero.bag.length === 0 ? (

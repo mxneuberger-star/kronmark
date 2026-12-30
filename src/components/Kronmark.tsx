@@ -680,6 +680,9 @@ const focusDialog = (el: HTMLElement | null) => {
   el?.querySelector<HTMLElement>("nav button")?.focus();
 };
 
+/** Bedienung mit dem Finger: Ein Fehltipp ist leicht, darum zeigt der erste Tipp nur und Unumkehrbares fragt nach. */
+const coarse = () => window.matchMedia("(pointer: coarse)").matches;
+
 export function Kronmark() {
   const [blurbsReady, setBlurbsReady] = useState(false);
   useEffect(() => {
@@ -830,6 +833,9 @@ export function Kronmark() {
   const [question, setQuestion] = useState<Question | null>(null);
   const ask = (text: string, yes: string) =>
     new Promise<boolean>((resolve) => setQuestion({ text, yes, answer: (ok) => { setQuestion(null); resolve(ok); } }));
+  /** Unumkehrbares fragt am Handy nach, die Maus trifft sicher. */
+  const sure = async (text: string, yes: string) => !coarse() || ask(text, yes);
+  const propTapRef = useRef<{ id: string; combat: unknown } | null>(null);
   /** Ein geladener Stand ersetzt den laufenden oder zuletzt gespeicherten: nur nach Rückfrage. */
   const replaceGame = async (game: Game) => {
     if ((state.mode !== "title" || canLoad) && !(await ask(`Spielstand von Tag ${game.day} laden? Dein aktueller Spielstand wird überschrieben.`, "Laden"))) return false;
@@ -2057,7 +2063,7 @@ export function Kronmark() {
               <div data-testid="npc-show" className="fixed inset-0 z-[90] cursor-pointer" onClick={skipNpcShow}>
                 <div role="status" className="frame pointer-events-none absolute top-16 left-1/2 max-w-[min(92vw,560px)] -translate-x-1/2 px-5 py-2.5 text-center">
                   <p className="text-[15px] font-semibold text-parchment">{npcNews.text || "Die Mark regt sich …"}</p>
-                  <p className="mt-0.5 text-xs text-parchment/70">Klick oder Taste überspringt</p>
+                  <p className="mt-0.5 text-xs text-parchment/70"><span className="km-key-only">Klick oder Taste überspringt</span><span className="km-touch-only">Tippen überspringt</span></p>
                 </div>
               </div>
             )}
@@ -2146,9 +2152,9 @@ export function Kronmark() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="act1-prologue-title"
-            className="fixed inset-0 z-[115] flex items-center justify-center bg-black/75 px-4"
+            className="fixed inset-0 z-[115] flex overflow-y-auto bg-black/75 px-4"
           >
-            <section className="km-medieval-panel w-full max-w-[680px] px-8 py-7 text-parchment">
+            <section className="km-medieval-panel m-auto w-full max-w-[680px] px-8 py-7 text-parchment">
               <p className="font-serif text-[13px] font-semibold tracking-[0.24em] text-gold/90 uppercase">{ACT1_PROLOGUE.kicker}</p>
               <h2 id="act1-prologue-title" className="mt-2 font-serif text-3xl font-bold tracking-wide text-amber-100">
                 {ACT1_PROLOGUE.title}
@@ -2161,7 +2167,7 @@ export function Kronmark() {
                 <p data-testid="prologue-goal" className="border-l-2 border-gold pl-3 font-semibold text-gold">Dein Ziel: {goalHint(state).goal}.</p>
               </div>
               <div className="mt-6 flex items-center justify-between gap-4">
-                <span className="text-[13px] text-parchment/65">{ACT1_PROLOGUE.hint}</span>
+                <span className="text-[13px] text-parchment/65"><span className="km-key-only">{ACT1_PROLOGUE.hint}</span></span>
                 <button
                   type="button"
                   data-testid="act1-prologue-skip"
@@ -3093,6 +3099,7 @@ export function Kronmark() {
                 {menuTab === "help" && (
                 <section className="grid gap-3">
                   <h3 className="font-display text-xl text-gold">Steuerung &amp; Tastenkürzel</h3>
+                  <p className="km-touch-only text-muted">Erster Tipp zeigt die Vorschau, der zweite führt aus. Ziehen verschiebt, zwei Finger zoomen.</p>
                   <ul className="grid gap-1.5 text-muted">
                     <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / eine Ebene zurück</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Ertragsanzeige ein- oder ausschalten</span></li>
@@ -3292,7 +3299,7 @@ export function Kronmark() {
                       <Swords size={12} /> {state.lord?.name ?? "Calder"}: {calderCount} Mann
                     </span>
                   )}
-                  <span className="ml-auto text-muted">Tasten 1–3 · Kein Zurück</span>
+                  <span className="ml-auto text-muted"><span className="km-key-only">Tasten 1–3 · </span>Kein Zurück</span>
                 </div>
                 <div className="relative mt-4 grid gap-2.5">
                   {ce.choices.map((ch, idx) => {
@@ -3551,6 +3558,7 @@ export function Kronmark() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
+                    data-testid="combat-details-btn"
                     className={`btn btn-tiny ${combatDrawerOpen ? "btn-primary" : ""}`}
                     onClick={() => setCombatDrawerOpen((v) => !v)}
                   >
@@ -4028,11 +4036,18 @@ export function Kronmark() {
                           title={def.name + ": " + def.desc}
                           aria-label={def.name}
                           onMouseEnter={() => setHoverPropId(p.id)}
-                          onMouseLeave={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
+                          onMouseLeave={() => { propTapRef.current = null; setHoverPropId((cur) => (cur === p.id ? null : cur)); }}
                           onFocus={() => setHoverPropId(p.id)}
-                          onBlur={() => setHoverPropId((cur) => (cur === p.id ? null : cur))}
+                          onBlur={() => { if (propTapRef.current?.id !== p.id) setHoverPropId((cur) => (cur === p.id ? null : cur)); }}
                           data-testid={`combat-prop-${p.kind}`}
                           onClick={() => {
+                            // Am Handy wie auf dem Feld: erster Tipp Vorschau, zweiter löst aus.
+                            if (coarse() && (propTapRef.current?.id !== p.id || propTapRef.current.combat !== combat)) {
+                              propTapRef.current = { id: p.id, combat };
+                              setHoverPropId(p.id);
+                              return;
+                            }
+                            propTapRef.current = null;
                             sfx(propSfxOf(p.kind));
                             setHoverPropId(null);
                             dispatch({ type: "prop", propId: p.id });
@@ -4072,10 +4087,10 @@ export function Kronmark() {
                         </button>
                       );
                     })}
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-amber-200" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
+                    <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-amber-200" onClick={async () => { if (!(await sure("Den Kampf ohne dich austragen? Das ist endgültig.", "Austragen"))) return; sfx("hit"); dispatch({ type: "auto" }); }}>
                       Schnellkampf
                     </button>
-                    <button type="button" className="km-plaque km-plaque-primary px-2.5 py-2 text-[12px] font-semibold text-parchment" onClick={() => dispatch({ type: "flee" })}>
+                    <button type="button" className="km-plaque km-plaque-primary px-2.5 py-2 text-[12px] font-semibold text-parchment" onClick={async () => { if (await sure(`Zurückziehen? Dir bleiben ${fleeCombat(state).players[state.turn].hero.army.reduce((n, u) => n + u.count, 0)} von ${combat.units.reduce((n, u) => n + (u.side === 0 ? u.count : 0), 0)} Mann.`, "Zurückziehen")) dispatch({ type: "flee" }); }}>
                       Rückzug
                     </button>
                   </div>
