@@ -71,10 +71,9 @@ export default function (check: Check) {
   check("Geschichte: eine offene Szene hält den Zug nicht auf", next.day === first.day + 1);
 
   const told = chooseStory(first, "mine_wages", "pay"), loaded = deserializeSave(serializeSave(told));
-  const { story: _none, ...old } = told;
   const broken = deserializeSave(serializeSave({ ...told, story: { picks: { a: 1, mine_wages: "pay" }, lastDay: "x" } } as unknown as Game));
   check("Geschichte: Entscheidungen überstehen Speichern und Laden, alte und beschädigte Stände laden",
-    JSON.stringify(loaded?.story) === JSON.stringify(told.story) && deserializeSave(serializeSave(old as Game))?.story === undefined &&
+    JSON.stringify(loaded?.story) === JSON.stringify(told.story) && deserializeSave(serializeSave({ ...told, story: undefined }))?.story === undefined &&
     JSON.stringify(broken?.story) === JSON.stringify({ picks: { mine_wages: "pay" }, lastDay: 0 }), JSON.stringify({ l: loaded?.story, b: broken?.story }));
 
   // Bunker: jeden Weg gehen, jeder Ausgang führt zurück in die Mark.
