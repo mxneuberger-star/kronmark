@@ -8,6 +8,8 @@ import { classDietPlugin } from "./scripts/class-diet-plugin.mjs";
 import { blurbExtractPlugin } from "./scripts/blurb-extract-plugin.mjs";
 // @ts-expect-error JS plugin alongside the TS vite config
 import { textExtractPlugin } from "./scripts/text-extract-plugin.mjs";
+// @ts-expect-error JS plugin alongside the TS vite config
+import { threeDietPlugin } from "./scripts/three-diet-plugin.mjs";
 
 const BASE = "/kronmark/";
 
@@ -32,7 +34,7 @@ export default defineConfig({
       "@": resolve(import.meta.dirname, "src"),
     },
   },
-  plugins: [rewriteGameAssetPaths(), tailwindcss(), viteReact(), textExtractPlugin(), classDietPlugin(), blurbExtractPlugin()],
+  plugins: [threeDietPlugin(), rewriteGameAssetPaths(), tailwindcss(), viteReact(), textExtractPlugin(), classDietPlugin(), blurbExtractPlugin()],
   build: {
     outDir: "dist-pages",
     emptyOutDir: true,
