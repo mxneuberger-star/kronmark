@@ -5,7 +5,7 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 
 ## Zeitplan
 - bis 2027-01-02: Claude-Team übernimmt alle Bereiche (Vorgabe von Max, 2026-12-30).
-- 2027-01-03 bis 2027-01-20: beide Teams parallel. Das Grok-Team bekommt abgeschlossene Aufträge, siehe unten.
+- 2027-01-03 bis 2027-01-20: beide Teams parallel. Das Grok-Team bekommt abgeschlossene Aufträge, Regeln und Übergabeliste in `team/grok-auftraege.md`.
 - ab 2027-01-21: Claude-Team übernimmt wieder alle Bereiche.
 
 ## Rollen
@@ -74,7 +74,10 @@ Nach jedem Veröffentlichen prüft GitHub die echte Seite („Live-Seite startet
 
 Bei CONCERNS oder REJECT geht der Punkt einmal zurück. Scheitert er wieder, wird er aus dem Lauf genommen und mit Grund in `team/befunde.md` vermerkt.
 
-**K5 verbessert die Arbeitsweise:** Jeder Lauf schreibt `befunde`, `behoben`, `zurueck` (von K2 oder K3 abgelehnt), `durchgerutscht` (Fehler, die erst Max oder ein späterer Lauf fand). Sonntags vergleicht der captain die letzten 7 Zeilen und ändert höchstens **eine** Sache am Ablauf. Eintrag in `decisions.md`: was, welche Zahl sich verbessern soll, Prüfdatum. Hat sie sich bis dahin nicht verbessert, wird die Änderung zurückgenommen.
+**K5 verbessert die Arbeitsweise**, als fester Schluss der Tagesrunde und ohne eigene Agenten. Alles steht in `team/verbesserungen.md`:
+- **Täglich, wenige Minuten:** Was hat gebremst? Was hat Max oder ein Tester bemängelt, das wir selbst hätten finden müssen? Dann die laufende Änderung am Prüfdatum bewerten: gewirkt heißt bleibt, sonst kommt sie wieder raus. Erst danach höchstens **eine** neue, mit Zahl und Prüfdatum. Die Zeile `RETRO` nennt `befunde`, `behoben`, `zurueck` (von K2 oder K3 abgelehnt) und `durchgerutscht` (erst von Max oder einem späteren Lauf gefunden).
+- **Sonntags:** `npm run -s tempo` und die letzten 7 `RETRO`-Zeilen vergleichen: Dauer, Rückgaben, Stillstand. Löst ein Werkzeug, Skill oder Konnektor die größte gemessene Bremse? Kostenloses mit klarer Lizenz direkt einbauen, Ausgaben nur mit Ja von Max. Was eine Woche niemand gebraucht hat, wird als Streichkandidat genannt.
+- **Regeln bleiben kurz:** Kommt eine Regel dazu, prüfen, welche sie ersetzt. Die Sicherheitsregeln von Max sind davon ausgenommen.
 
 ## Funk: Sprache unter Agenten
 Agenten schreiben einander eine JSON-Zeile je Nachricht, keinen Fließtext:
@@ -89,13 +92,6 @@ Agenten schreiben einander eine JSON-Zeile je Nachricht, keinen Fließtext:
 Erhalten bleiben nur UEBERGABE, HILFE mit Lösung und RETRO, je Lauf in einer eigenen Datei `team/funk/<Datum>-<thema>.jsonl`, damit parallele Zweige nicht kollidieren. Das Format ist lesbar gehalten: Ein Geheimcode müsste jedem Agenten erst erklärt werden und kostet damit mehr, als er spart.
 Menschen bekommen nie Funk, sondern normales Deutsch.
 
-## Aufträge an das Grok-Team (2027-01-03 bis 2027-01-20)
-Entscheidung von Max, 2026-12-30: Das Grok-Team bekommt abgeschlossene Aufträge statt fester Dateibereiche, zum Beispiel „neue Kampfanimation für den Bogenschützen, komplett“.
-- Jeder Auftrag hat einen eigenen Zweig `grok/<thema>`, ein Abnahmekriterium und eine Dateiliste in der Übergabeliste.
-- Eine Datei gehört je Auftrag nur einem Team. Überschneidet sich etwas, wartet der zweite Auftrag.
-- Zusammenführen, Veröffentlichen, `budgets.json` und `package.json` bleiben beim Claude-Team.
-- Übergabe als Funk-Zeile `UEBERGABE`. Geprüft wird vom Auditor des anderen Teams.
-
 ## Ablauf je Punkt
 1. Aktuellen Stand von `origin/main` holen, eigener Zweig `claude/<thema>` oder `grok/<thema>`.
 2. Kurzcheck aus `CLAUDE.md`, dann umsetzen. Ein Punkt, ein Commit.
@@ -107,13 +103,10 @@ Entscheidung von Max, 2026-12-30: Das Grok-Team bekommt abgeschlossene Aufträge
 | `CLAUDE.md` | Leitanweisung, liest jeder Agent automatisch |
 | `STATE.md` | aktueller Stand, wird ersetzt statt oben ergänzt |
 | `team/werkzeuge.md` | Bibliotheken, Quellen und Lizenzen mit Urteil |
+| `team/verbesserungen.md` | Änderungen an der Arbeitsweise mit Zahl, Prüfdatum und Ergebnis |
+| `team/grok-auftraege.md` | Aufträge an das Grok-Team und Übergabeliste |
 | `team/befunde.md` | Befunde der Tester mit Status |
 | `playtest-report.md` | letzter Lauf der Bot-Spieler, automatisch erzeugt |
 | `lessons-kronmark.md` / `game-dev-playbook.md` | Fehler und Regeln / Methoden |
 | `decisions.md` | Entscheidungen, einziges Log dieser Art |
 | `docs/archiv/` | veraltet, keine Arbeitsgrundlage |
-
-## Übergabeliste
-| Datum | Von | An | Auftrag und Kriterium | Dateien | Zweig | Status |
-|---|---|---|---|---|---|---|
-| – | – | – | – | – | – | – |
