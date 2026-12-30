@@ -937,6 +937,15 @@ export interface Game {
   sevenSeals?: SevenSealsState | null;
   campaign?: CampaignState | null;
   biome?: MapBiome;
+  /** Spieler 1 hat schon einmal Truppen angeworben (geführter Einstieg). */
+  hired?: boolean;
+  /** Erzählte Szenen: Szene -> getroffene Wahl, dazu der Tag der letzten Szene. */
+  story?: StoryState;
+}
+
+export interface StoryState {
+  picks: Record<string, string>;
+  lastDay: number;
 }
 
 export interface CampaignState {
@@ -8917,6 +8926,7 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
   } else {
     army.push({ unitId, count: n });
   }
+  if (g.turn === 0) g.hired = true;
   pushLog(g, `${n} ${def.name} stoßen zum Heer.`);
   return g;
 }
@@ -12378,6 +12388,10 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   g.chronicle ||= [...(g.log ?? [])];
   g.event ??= null;
   g.lord ??= null;
+  if (g.story !== undefined) {
+    const picks = Object.entries(g.story?.picks ?? {}).filter(([, v]) => typeof v === "string");
+    g.story = { picks: Object.fromEntries(picks), lastDay: Number.isFinite(g.story?.lastDay) ? g.story!.lastDay : 0 };
+  }
   for (const p of g.players) {
     const h = p.hero;
     h.xp ??= 0; h.mana ??= 0; h.maxMana ??= 0; h.level ??= 1; h.trail ??= false;
@@ -13560,6 +13574,53 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number): Game {
   g.activeCrisisEvent = null;
   g.resolvedCrisisEvents = [...(g.resolvedCrisisEvents ?? []), `${id}@${g.day}`].slice(-60);
   pushLog(g, `${def.title}: ${def.choices[choiceIndex].label}.`);
+  return g;
+}
+
+/** Was eine erzählte Wahl bewirkt. Die Anzeige im Dialog entsteht aus genau diesen Daten. */
+export interface StoryEffect {
+  res?: Partial<Record<ResKey, number>>;
+  xp?: number;
+  mp?: number;
+  attack?: number;
+  defense?: number;
+  /** Ordnung in allen eigenen Städten. */
+  order?: number;
+  units?: { id: UnitId; count: number };
+  /** Ansehen bei der Hanse beziehungsweise beim Orden der Siegelwächter. */
+  guild?: number;
+  keepers?: number;
+  /** Deckt die Gegend um Calders Lager auf. */
+  scout?: boolean;
+}
+
+export function canAffordStory(g: Game, fx: StoryEffect): boolean {
+  const purse = g.players[g.turn].resources;
+  return (Object.entries(fx.res ?? {}) as [ResKey, number][]).every(([k, v]) => purse[k] + v >= 0);
+}
+
+/** Hält die Wahl fest und wendet ihre Folgen an. Jede Szene zählt einmal. */
+export function applyStory(state: Game, scene: string, pick: string, fx: StoryEffect, line: string): Game {
+  if (state.mode !== "map" || state.winner != null || state.story?.picks[scene] != null) return state;
+  if (!canAffordStory(state, fx)) return noted(state, "Dafür reicht die Kasse nicht.");
+  const g = cloneGame(state);
+  const p = g.players[g.turn], h = p.hero;
+  g.story = { picks: { ...(g.story?.picks ?? {}), [scene]: pick }, lastDay: g.day };
+  for (const [k, v] of Object.entries(fx.res ?? {}) as [ResKey, number][]) p.resources[k] += v;
+  h.mp += fx.mp ?? 0;
+  h.attack += fx.attack ?? 0;
+  h.defense += fx.defense ?? 0;
+  if (fx.units) {
+    const own = h.army.find((s) => s.unitId === fx.units!.id);
+    if (own) own.count += fx.units.count;
+    else h.army.push({ unitId: fx.units.id, count: fx.units.count });
+  }
+  if (fx.order) shiftPlayerOrder(g, g.turn, fx.order);
+  if (fx.guild) recordFactionMemory(g, "guild", fx.guild > 0 ? "trade_pact" : "high_tariff", fx.guild);
+  if (fx.keepers) recordFactionMemory(g, "order", fx.keepers > 0 ? "shared_defense" : "treaty_broken", fx.keepers);
+  if (fx.scout && g.lord) paintSightFor(g, g.turn, g.lord.campX, g.lord.campY, 7);
+  pushLog(g, line);
+  if (fx.xp) { h.xp += fx.xp; tryLevel(g); }
   return g;
 }
 

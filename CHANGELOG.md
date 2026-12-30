@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Geführter Einstieg und erzählte Szenen (nicht veröffentlicht)
+- **Erste Schritte:** Sieben Handgriffe vom Wachturm bis zu den ersten Truppen, in Solo und Koop bis Tag 10 im Zielkasten. Jeder nennt, wo man klickt und was es bringt; der passende Knopf leuchtet. Gezeigt wird nur, was heute geht. Ausblendbar.
+- **Szenen:** Bergleute, ein Späher, die Hanse, die Siegelwächter und Calder melden sich alle zwei bis vier Tage. Der Knopf nennt die Folgen, spätere Szenen greifen frühere Entscheidungen und die Kampagnenwahl auf (`src/game/story.ts`).
+- **Funkruf aus Münster:** Ab Tag 12 spielt man Kommandant Max im Dom-Bunker. Würfelproben zeigen ihre Aussicht vorher und den Wurf danach; jeder der vier Ausgänge wirkt in der Mark. Die Szene lag seit Dezember fertig und unerreichbar in `src/game/rpg/`.
+- **Nachwort:** Das Schlussbild erzählt die eigenen Entscheidungen, auch nach einer Niederlage.
 ## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte (nicht veröffentlicht)
 - **Lager der Wildnis:** Größe zu Spielbeginn ×1 / ×1,3 / ×1,6 (Entspannt / Normal / Eisern), dazu 4 / 8 / 12 % Zuwachs je Woche bis Tag 57. Vorher waren sie auf jedem Grad gleich und wuchsen nie.
 - **Nebelwehr (nur Solo):** Der Verteidiger wirbt jede Woche an (Faktor 0,5 / 1 / 1,25), in den ersten vier Wochen steigend. Vorher blieb er das ganze Spiel bei 44 Mann.
