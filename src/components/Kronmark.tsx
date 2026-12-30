@@ -89,6 +89,9 @@ import {
   bagLimitOf,
   CRISIS_EVENTS,
   crisisEventPreview,
+  crisisGamble,
+  CRISIS_GAMBLE_PCT,
+  type CrisisEventPreviewResult,
   MAP_EVENTS,
   chooseUnitBranch,
   resolveCrisisEvent,
@@ -275,6 +278,7 @@ import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
 import { CampaignModal } from "@/components/CampaignModal";
+import { firstSteps } from "@/game/firstSteps";
 import { CAMPAIGN_DAY1_HINT, shouldAutoOpenCampaign } from "@/components/campaignAutoOpen";
 import { currentInputContext, gameOwnsKey, guardWindowFocus, isEditable } from "@/game/inputContext";
 import { CombatSummaryModal } from "@/components/CombatSummaryModal";
@@ -509,6 +513,21 @@ function outlookAt(state: Game, x: number, y: number) {
   const key = y * state.w + x;
   if (!known.has(key)) known.set(key, battleOutlookPreview(state, x, y));
   return known.get(key) ?? null;
+}
+
+interface CrisisChip { label: string; tone: "good" | "bad" | "gold" }
+function crisisChips(pv: CrisisEventPreviewResult): CrisisChip[] {
+  if (!pv.allowed) return [];
+  const rows: [number, (n: string) => string, boolean?][] = [
+    [pv.goldDelta, (n) => `${n} Gold`], [pv.armyCountDelta, (n) => `${n} Truppen`], [pv.calderArmyDelta, (n) => `Calder ${n}`, true], [pv.attackDelta, (n) => `${n} Angriff`],
+    [pv.defenseDelta, (n) => `${n} Verteidigung`], [pv.mpDelta, (n) => `${n} Marsch`], [pv.manaDelta, (n) => `${n} Mana`], [pv.xpDelta, (n) => `${n} EP`],
+  ];
+  return rows.filter(([n]) => n !== 0).map(([n, label, foe], i) => ({ label: label(n > 0 ? `+${n}` : `−${-n}`), tone: (n > 0) === Boolean(foe) ? "bad" : i === 0 && pv.goldDelta > 0 ? "gold" : "good" }));
+}
+
+/** An Tag 1 führt nur eine Stimme: Laufen die ersten Schritte, schweigt der Hinweis auf die Kampagne. */
+function guidedByFirstSteps(state: Game): boolean {
+  try { return localStorage.getItem("kronmark-steps-off") !== "1" && firstSteps(state) != null; } catch { return firstSteps(state) != null; }
 }
 
 const discountDe = (pct: number) => (pct > 0 ? `${pct} % Rabatt` : "voller Preis");
@@ -1176,6 +1195,22 @@ export function Kronmark() {
   const reach = useMemo(() => reachable(state), [state]);
   const reachSet = useMemo(() => new Set(reach.keys()), [reach]);
   // Krisen-Vorschau einmal pro State statt 3x pro Render (jede Vorschau simuliert resolveCrisisEvent auf einer Kopie)
+  const answerCrisis = (choice: number) => {
+    sfx(choice === 0 ? "warhorn" : "altar");
+    const gamble = crisisGamble(state, choice);
+    if (gamble) {
+      // Nach dem Wagnis sagen, wie es ausging: Das Fenster schließt sich sonst ohne Antwort.
+      const real = crisisEventPreview(state, choice)!;
+      const won = real.summaryDe === gamble.win.summaryDe;
+      setReachToast(`${won ? "Das Wagnis gelingt" : "Das Wagnis misslingt"}: ${real.summaryDe}`);
+      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
+      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 7000);
+    }
+    dispatch({ type: "resolveCrisisEvent", choice });
+  };
+  const answerCrisisRef = useRef(answerCrisis);
+  answerCrisisRef.current = answerCrisis;
+  const toast = reachToast === CAMPAIGN_DAY1_HINT && guidedByFirstSteps(state) ? null : reachToast;
   const crisisPreviews = useMemo(
     () => (state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] ? [0, 1, 2].map((ci) => crisisEventPreview(state, ci)) : null),
     [state],
@@ -1506,8 +1541,7 @@ export function Kronmark() {
           e.preventDefault();
           const pvK = crisisEventPreview(stK, pick);
           if (pvK && pvK.allowed) {
-            sfx(pick === 0 ? "warhorn" : "altar");
-            dispatch({ type: "resolveCrisisEvent", choice: pick });
+            answerCrisisRef.current(pick);
           }
           return;
         }
@@ -2161,7 +2195,7 @@ export function Kronmark() {
             </div>
           );
         })()}
-        {hover && !reachToast && state.mode === "map" && explored(state, hover.x, hover.y) && (
+        {hover && !toast && state.mode === "map" && explored(state, hover.x, hover.y) && (
           <div data-testid="kronmark-hover-info" className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-gold-dim/70 bg-[#120c0e]/95 px-4 py-1.5 text-sm font-semibold text-parchment shadow-xl">
             {describeTile(state, hover, path, state.turn)}
             {outlook && (
@@ -2171,9 +2205,9 @@ export function Kronmark() {
             )}
           </div>
         )}
-        {reachToast && state.mode === "map" && (
+        {toast && state.mode === "map" && (
           <div className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded border border-amber-400/80 bg-[#160b0f]/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
-            {reachToast}
+            {toast}
           </div>
         )}
         {!activeCombat && state.mode === "map" && state.lastCombatSummary && (() => {
@@ -2234,6 +2268,7 @@ export function Kronmark() {
           <RealmModal
             state={state}
             onClose={() => setShowEco(false)}
+            onOpenWorld={() => togglePanel(setShowWorldIntel)}
             onReplaceGame={(game) => dispatch({ type: "replace", game })}
             sfx={sfx}
           />
@@ -3021,7 +3056,6 @@ export function Kronmark() {
           const ce = CRISIS_EVENTS[state.activeCrisisEvent];
           const purse = state.players[state.turn].resources.gold;
           const calderCount = state.lord?.alive ? state.lord.army.reduce((acc, st) => acc + st.count, 0) : 0;
-          const sign = (n: number) => (n > 0 ? "+" + n : String(n));
           return (
             <div
               className="km-crisis-backdrop absolute inset-0 z-40 flex items-center justify-center p-4"
@@ -3062,17 +3096,11 @@ export function Kronmark() {
                     const pv = crisisPreviews?.[idx] ?? null;
                     const blocked = pv != null && !pv.allowed;
                     const shortfall = pv != null && pv.goldCost > purse ? pv.goldCost - purse : 0;
-                    const chips: { label: string; tone: "good" | "bad" | "gold" }[] = [];
-                    if (pv && pv.allowed) {
-                      if (pv.goldDelta !== 0) chips.push({ label: sign(pv.goldDelta) + " Gold", tone: pv.goldDelta > 0 ? "gold" : "bad" });
-                      if (pv.armyCountDelta !== 0) chips.push({ label: sign(pv.armyCountDelta) + " Truppen", tone: pv.armyCountDelta > 0 ? "good" : "bad" });
-                      if (pv.calderArmyDelta !== 0) chips.push({ label: "Calder " + sign(pv.calderArmyDelta), tone: pv.calderArmyDelta < 0 ? "good" : "bad" });
-                      if (pv.attackDelta !== 0) chips.push({ label: sign(pv.attackDelta) + " Angriff", tone: pv.attackDelta > 0 ? "good" : "bad" });
-                      if (pv.defenseDelta !== 0) chips.push({ label: sign(pv.defenseDelta) + " Verteidigung", tone: pv.defenseDelta > 0 ? "good" : "bad" });
-                      if (pv.mpDelta !== 0) chips.push({ label: sign(pv.mpDelta) + " Marsch", tone: pv.mpDelta > 0 ? "good" : "bad" });
-                      if (pv.manaDelta !== 0) chips.push({ label: sign(pv.manaDelta) + " Mana", tone: pv.manaDelta > 0 ? "good" : "bad" });
-                      if (pv.xpDelta !== 0) chips.push({ label: sign(pv.xpDelta) + " EP", tone: pv.xpDelta > 0 ? "good" : "bad" });
-                    }
+                    // Beim Wagnis steht der Ausgang nicht fest: Chance und beide Folgen nennen, das Ergebnis nicht verraten.
+                    const gamble = crisisGamble(state, idx);
+                    const rows = gamble
+                      ? [{ lead: `Gelingt, Chance ${CRISIS_GAMBLE_PCT} %:`, chips: crisisChips(gamble.win) }, { lead: `Misslingt, Chance ${100 - CRISIS_GAMBLE_PCT} %:`, chips: crisisChips(gamble.lose) }]
+                      : [{ lead: "", chips: pv ? crisisChips(pv) : [] }];
                     return (
                       <button
                         key={idx}
@@ -3081,8 +3109,7 @@ export function Kronmark() {
                         className={"km-crisis-choice group flex items-stretch gap-3 text-left" + (blocked ? " km-crisis-choice-locked" : "")}
                         style={{ animationDelay: 80 + idx * 70 + "ms" }}
                         onClick={() => {
-                          sfx(idx === 0 ? "warhorn" : "altar");
-                          dispatch({ type: "resolveCrisisEvent", choice: idx });
+                          answerCrisis(idx);
                         }}
                       >
                         <span className="km-crisis-key" aria-hidden="true">{idx + 1}</span>
@@ -3096,14 +3123,15 @@ export function Kronmark() {
                             )}
                           </span>
                           <span className="text-xs text-amber-300/90">{ch.hint}</span>
-                          {chips.length > 0 && (
-                            <span className="mt-0.5 flex flex-wrap gap-1.5">
-                              {chips.map((c, ci) => (
-                                <span key={ci} className={"km-crisis-chip km-crisis-chip-" + c.tone}>{c.label}</span>
+                          {rows.map((row) => row.chips.length > 0 && (
+                            <span key={row.lead} data-testid={row.lead ? "crisis-gamble" : undefined} className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              {row.lead && <span className="text-xs font-semibold text-parchment">{row.lead}</span>}
+                              {row.chips.map((c) => (
+                                <span key={c.label} className={"km-crisis-chip km-crisis-chip-" + c.tone}>{c.label}</span>
                               ))}
                             </span>
-                          )}
-                          {pv && pv.allowed && pv.goldDelta !== 0 && (
+                          ))}
+                          {pv && pv.allowed && !gamble && pv.goldDelta !== 0 && (
                             <span className="text-[12px] uppercase tracking-[0.16em] text-muted">
                               Kasse danach: {purse + pv.goldDelta} Gold
                             </span>

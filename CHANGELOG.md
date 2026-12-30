@@ -1,4 +1,11 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Folgen und Chancen vorher sehen (nicht veröffentlicht)
+- **Dom-Bunker (P-33):** Jeder Knopf nennt, wohin er führt: Das Gespräch geht weiter, oder es endet mit genau diesen Folgen, getrennt nach gelungenem und misslungenem Wurf. Vorher kamen −4 Ordnung überraschend.
+- **Krise „Verfluchtes Archonten-Siegel“ (P-33):** Das Wagnis nennt 50 % und beide Ausgänge. Vorher standen dort die Werte des feststehenden Ausgangs, ohne Chance und ohne Hinweis, dass es der wirkliche war. Danach sagt eine Meldung, wie es ausging.
+- **Münster (P-34):** Ab Tag 4 zieht ein Kurier mit einer brummenden Kiste nach Westen, Calder schreibt vom rauschenden Altar. Erst danach kommt der Funkruf.
+- **Ruf:** Das Fenster dazu öffnete nur die nirgends genannte Taste D. Jetzt führt „Reich“, „Weltlage und Ruf“ hin, und Szenen nennen diesen Ort. Überall heißt es „Ruf“.
+- **Tag 1:** Solange die ersten Schritte laufen, wirbt kein zweiter Hinweis für die Kampagne.
+- **Zugende:** Die ersten Schritte raten erst dann dazu, wenn heute kein späterer Schritt mehr geht.
 ## 2026-12-30 — Eigene Musik (nicht veröffentlicht)
 - **Musik:** Acht eigene Stücke für Startbild, Karte, Stadt, Kampf, die Schlacht gegen Calder, Blutmond, Gespräche und den Dom-Bunker. Sie teilen ein Motiv, blenden beim Ortswechsel über und setzen später fort, statt neu zu beginnen.
 - **Vorher:** ein leises Brummen aus zwei Tönen, ab Werk aus. In jedem Kampf lief derselbe Takt.

@@ -98,6 +98,7 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await page.getByTestId("act1-prologue-skip").click();
   const goal = page.getByTestId("hud-goal");
   check("Erste Schritte beginnen mit dem Wachturm", /0 von 7[\s\S]*Wachturm/.test(await goal.innerText()), await goal.innerText());
+  check("An Tag 1 wirbt kein zweiter Hinweis für die Kampagne", !(await page.locator("body").innerText()).includes("Akt I wartet"));
   const guides = async () => ((await page.locator("body").innerText()).match(/Nächster Schritt/g) ?? []).length;
   check("Es führt nur eine Stimme, mit Hilfe", await guides() === 1, await guides());
   await shot(page, "einstieg");
@@ -159,6 +160,9 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   check("Der Bunker hat eigene Musik", await plays(page, "bunker"));
   check("Bunker verdeckt die Karte ganz", await page.locator(".km-story-bunker, [data-testid=story-dialog] > div[aria-hidden]").first().evaluate((e) => { const r = e.getBoundingClientRect(); return r.left <= 0 && r.top <= 0 && r.right >= innerWidth && r.bottom >= innerHeight; }));
   check("Bunker nennt die Erfolgsaussicht vor dem Wurf", /Würfelprobe .+ \d+ %/.test(await page.getByTestId("story-dialog").innerText()));
+  check("Alle vier Wege im Bunker passen ohne Rollen ins Bild", await page.locator("[data-testid=story-dialog] section").evaluate((e) => e.scrollHeight <= e.clientHeight + 1));
+  const splice = await page.getByTestId("story-choice-splice_blackbox_direct").innerText();
+  check("Bunker nennt die Folgen vor dem Wurf, auch die verlorene Ordnung", /Gelingt[\s\S]*Kristall[\s\S]*Ordnung[\s\S]*Misslingt/.test(splice), splice);
   await page.getByTestId("story-choice-seize_bunker_grid").click();
   await page.getByTestId("story-roll").waitFor();
   await shot(page, "wurf");
@@ -172,6 +176,30 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   await shot(page, "bunker-folge");
   await page.getByTestId("story-choice-on").click();
   await page.getByTestId("story-dialog").waitFor({ state: "detached" });
+  await page.context().close();
+
+  // Krise: Das Wagnis nennt Chance und beide Ausgänge und sagt danach, wie es ausging.
+  page = await open(saveAt(16, "", { activeCrisisEvent: "cursed_archon_gamble" } as Partial<Game>));
+  await resume(page);
+  await page.getByTestId("crisis-gamble").first().waitFor();
+  const odds = await page.getByTestId("crisis-gamble").allInnerTexts();
+  check("Krise nennt beim Wagnis Chance und beide Ausgänge", odds.length === 2 && /Gelingt, Chance 50 %[\s\S]*Verteidigung/i.test(odds[0]) && /Misslingt, Chance 50 %[\s\S]*Truppen/i.test(odds[1]), odds);
+  await shot(page, "wagnis");
+  await page.keyboard.press("1");
+  check("Danach steht da, wie das Wagnis ausging", await page.getByText(/Das Wagnis (gelingt|misslingt): /).waitFor({ timeout: 4000 }).then(() => true, () => false));
+  await page.context().close();
+
+  // Ruf: Die Antwort nennt den Ort, und dort steht er.
+  page = await open(saveAt(4, "courier"));
+  await resume(page);
+  await page.getByTestId("story-choice-horse").click();
+  check("Nach einer Rufänderung steht da, wo man ihn sieht", (await page.getByTestId("story-note").innerText()).includes("Weltlage und Ruf"));
+  await shot(page, "kurier");
+  await page.getByTestId("story-choice-on").click();
+  await page.getByRole("button", { name: /^Reich/ }).first().click();
+  await page.getByTestId("realm-world").click();
+  check("Der Weg über „Reich“ führt zum Ruf", await page.getByText(/Dein Ruf bei den Mächten/).waitFor({ timeout: 4000 }).then(() => true, () => false) && await page.getByTestId("realm-world").count() === 0);
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `ruf-${tag}.png`) });
   await page.context().close();
 
   // 4. Nachwort im Siegbild.
