@@ -87,7 +87,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                         if (disc.oathActive) parts.push("Eiserner Zehnt");
                         if (disc.campaignActive) parts.push("Akt II Sezierung");
                         return (
-                          <span className="ml-2 rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                          <span className="ml-2 rounded border border-amber-400/50 bg-amber-950/60 px-2 py-0.5 text-[12px] font-semibold text-amber-200">
                             −{disc.discountPct}% Rabatt ({parts.join(" + ")})
                           </span>
                         );
@@ -116,7 +116,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                   {s.count}× {evoDef ? evoDef.name : uDef.name}{" "}
                                   <span className="text-gold">T{prog.rank} ({prog.title})</span>
                                 </strong>
-                                <span className="text-[11px] text-muted">
+                                <span className="text-[12px] text-muted">
                                   {prog.nextXp ? `${prog.xp}/${prog.nextXp} XP` : `${prog.xp} XP (MAX)`}
                                 </span>
                               </div>
@@ -124,12 +124,12 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                 <div style={{ width: `${pct}%`, height: "100%", background: prog.canEvolve ? "#c084fc" : "#d4a24c" }} />
                               </div>
                               {evoDef ? (
-                                <div className="text-[11px] text-sky-300">
+                                <div className="text-[12px] text-sky-300">
                                   Pfad {evoDef.path}: {evoDef.blurb} {prog.evolutionActive ? `· ${evoDef.effectBlurb}` : "(T3-Signatur ab Rang 3 aktiv)"}
                                 </div>
                               ) : prog.canEvolve && prog.availableEvolutions.length > 0 ? (
                                 <div className="mt-1.5 flex flex-col gap-1">
-                                  <div className="text-[11px] font-semibold text-purple-300">Verzweigung wählen (dauerhaft):</div>
+                                  <div className="text-[12px] font-semibold text-purple-300">Verzweigung wählen (dauerhaft):</div>
                                   {prog.availableEvolutions.map((eid) => {
                                     const ed = UNIT_EVOLUTIONS[eid as EvolutionId];
                                     return (
@@ -143,13 +143,13 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                         }}
                                       >
                                         <span className="font-semibold">Pfad {ed.path}: {ed.name}</span>
-                                        <span className="text-[10px] opacity-90">{ed.blurb} · {ed.effectBlurb}</span>
+                                        <span className="text-[12px] opacity-90">{ed.blurb} · {ed.effectBlurb}</span>
                                       </button>
                                     );
                                   })}
                                 </div>
                               ) : (
-                                <div className="text-[11px] text-muted">
+                                <div className="text-[12px] text-muted">
                                   {prog.rank < 2
                                     ? `Ab Rang T2 (${VETERAN_RANKS[2].xpThreshold} XP) verzweigbare Evolution verfügbar.`
                                     : "Spezial- oder Höchststufen-Trupp."}
@@ -176,11 +176,11 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                   {unlocked ? "Rekrutierbar" : `Gesperrt: ${su.req}`}
                                 </span>
                               </div>
-                              <div className="mt-1 text-[11px] text-muted">
+                              <div className="mt-1 text-[12px] text-muted">
                                 ANG {uDef.attack} · VER {uDef.defense} · LP {uDef.health} · {uDef.ranged ? "Fernkampf" : "Nahkampf"} · {uDef.cost.gold ?? 0}G
                               </div>
                               {unlockInfo && (
-                                <div className="mt-1 text-[10px] opacity-75">
+                                <div className="mt-1 text-[12px] opacity-75">
                                   Kette: {unlockInfo.chain} (ab T{unlockInfo.minTier})
                                 </div>
                               )}
@@ -195,7 +195,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                     <div className="km-eco-panel">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <strong className="text-gold">Artefakte — Gnosis-Sockelung &amp; Okkulte Überladung</strong>
-                        <span className="text-[11px] text-muted">{OVERCHARGE_SPEC.blurb}</span>
+                        <span className="text-[12px] text-muted">{OVERCHARGE_SPEC.blurb}</span>
                       </div>
                       {allOwnedArts.length === 0 ? (
                         <div className="text-xs text-muted">Noch keine Artefakte im Besitz.</div>
@@ -212,7 +212,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                 <div className="flex items-center justify-between gap-2 text-xs">
                                   <strong>
                                     {art.name} <span className="text-gold">T{tier}</span>{" "}
-                                    <span className="text-[10px] text-muted">({isEq ? "Angelegt" : "Rucksack"})</span>
+                                    <span className="text-[12px] text-muted">({isEq ? "Angelegt" : "Rucksack"})</span>
                                   </strong>
                                   <button
                                     className={`btn btn-tiny ${overcharged ? "btn-primary" : ""}`}
@@ -225,7 +225,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                     {overcharged ? "Überladen AN" : "Überladung"}
                                   </button>
                                 </div>
-                                <div className="my-1 text-[11px] text-sky-300">
+                                <div className="my-1 text-[12px] text-sky-300">
                                   Gnosis-Kern: {coreId ? GNOSIS_CORES[coreId].name : "Keiner gesockelt (max. 1)"}
                                 </div>
                                 <div className="grid grid-cols-2 gap-1">

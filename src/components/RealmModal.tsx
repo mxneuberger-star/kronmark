@@ -140,7 +140,7 @@ export const RealmModal = memo(function RealmModal({
                     <div className="km-eco-panel flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div>
                         <strong className="text-gold">Kriegskasse &amp; Spätspiel-Offensive</strong>
-                        <p className="text-[11px] text-muted">
+                        <p className="text-[12px] text-muted">
                           Skalierende Großinvestitionen für volle Schatzkammern — 100 % exakte Vorschau.
                         </p>
                       </div>
@@ -157,10 +157,10 @@ export const RealmModal = memo(function RealmModal({
                             <div>
                               <div className="flex items-center justify-between gap-1">
                                 <strong className="font-display text-sm text-parchment">{def.title}</strong>
-                                <span className="text-[11px] text-muted">{pv.uses}/{pv.maxUses}</span>
+                                <span className="text-[12px] text-muted">{pv.uses}/{pv.maxUses}</span>
                               </div>
                               <p className="mt-1 text-xs text-muted">{def.desc}</p>
-                              <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
+                              <div className="mt-2 flex flex-wrap gap-1 text-[12px]">
                                 <span className="rounded bg-black/50 px-1.5 py-0.5 font-semibold text-gold">
                                   Kosten: {pv.goldCost} Gold
                                 </span>
@@ -237,7 +237,7 @@ export const RealmModal = memo(function RealmModal({
                               }}
                             >
                               <span className="font-semibold">Steuer: {td.name}</span>
-                              <span className="text-[10px] opacity-80">{td.blurb}</span>
+                              <span className="text-[12px] opacity-80">{td.blurb}</span>
                             </button>
                           );
                         })}
@@ -269,7 +269,7 @@ export const RealmModal = memo(function RealmModal({
                               }}
                             >
                               <span className="font-semibold">{ed.name}</span>
-                              <span className="text-[10px] opacity-80">{ed.blurb}</span>
+                              <span className="text-[12px] opacity-80">{ed.blurb}</span>
                             </button>
                           );
                         })}
@@ -298,7 +298,7 @@ export const RealmModal = memo(function RealmModal({
                               </div>
                               {!slot ? (
                                 <>
-                                  <div className="my-1.5 text-[11px] text-muted">{meta.hint}</div>
+                                  <div className="my-1.5 text-[12px] text-muted">{meta.hint}</div>
                                   {!isPicking ? (
                                     <button
                                       className="btn btn-tiny btn-primary w-full"
@@ -328,8 +328,8 @@ export const RealmModal = memo(function RealmModal({
                                             }}
                                           >
                                             <span className="font-semibold text-gold">{cDef.name} → {t1.name}</span>
-                                            <span className="text-[10px] opacity-85">{costStr} · {t1.buildDays}T · −{t1.upkeepGold}G/T</span>
-                                            <span className="text-[10px] opacity-70">{t1.blurb}</span>
+                                            <span className="text-[12px] opacity-85">{costStr} · {t1.buildDays}T · −{t1.upkeepGold}G/T</span>
+                                            <span className="text-[12px] opacity-70">{t1.blurb}</span>
                                           </button>
                                         );
                                       })}
@@ -342,9 +342,9 @@ export const RealmModal = memo(function RealmModal({
                                   <div className="mt-1 text-xs font-semibold text-gold">
                                     {curTierDef ? curTierDef.name : `${chainDef?.name} (im Bau)`}
                                   </div>
-                                  {curTierDef && <div className="my-1 text-[11px] text-muted">{curTierDef.blurb}</div>}
+                                  {curTierDef && <div className="my-1 text-[12px] text-muted">{curTierDef.blurb}</div>}
                                   {slot.building ? (
-                                    <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+                                    <div className="mt-2 flex items-center justify-between gap-2 text-[12px]">
                                       <span className="font-semibold text-sky-300">
                                         Ausbau auf T{slot.building.targetTier}: noch {slot.building.daysLeft} Tag(e)
                                       </span>
@@ -463,7 +463,7 @@ export const RealmModal = memo(function RealmModal({
                                     {fromT?.name ?? `#${r.fromTownId}`} ⇄ {toT?.name ?? `#${r.toTownId}`}{" "}
                                     <span className="text-gold">+{r.baseGoldPerDay}G/Tag</span>
                                   </div>
-                                  <div className="text-[11px]" style={{ color: riskColor }}>
+                                  <div className="text-[12px]" style={{ color: riskColor }}>
                                     {r.raidedDaysLeft > 0
                                       ? `Überfallen (noch ${r.raidedDaysLeft} Tag(e) gestört)`
                                       : `Bedrohung: ${Math.round(r.threatScore)} % · Eskorte Stufe ${r.escortLevel} (−${MARKET_ESCORT_COSTS[r.escortLevel]}G/T)`}
@@ -496,7 +496,7 @@ export const RealmModal = memo(function RealmModal({
                     <div className="km-eco-panel">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <strong className="text-xs text-gold">Dynamischer Regionalmarkt</strong>
-                        <span className="text-[11px] text-muted">Tageslimit: 10 Einheiten pro Gut · Depot senkt den Spread</span>
+                        <span className="text-[12px] text-muted">Tageslimit: 10 Einheiten pro Gut · Depot senkt den Spread</span>
                       </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                         {MARKET_GOODS.map((good) => {
@@ -512,10 +512,10 @@ export const RealmModal = memo(function RealmModal({
                                   {trendIcon} {Math.round(q.priceIndex * 100)}%
                                 </span>
                               </div>
-                              <div className="my-1 text-[11px] text-muted">
+                              <div className="my-1 text-[12px] text-muted">
                                 Bestand: <strong className="text-parchment">{stock}</strong> · Limit: <strong>{q.dailyRemaining}/{q.dailyCap}</strong>
                               </div>
-                              <div className="mb-2 text-[11px]">
+                              <div className="mb-2 text-[12px]">
                                 Kauf: <strong className="text-gold">{q.buyPrice}G</strong> · Verkauf: <strong className="text-emerald-300">{q.sellPrice}G</strong> ({q.spreadPct}%)
                               </div>
                               <div className="grid grid-cols-2 gap-1">

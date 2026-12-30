@@ -36,7 +36,7 @@ export const WorldMapHudOverlay = memo(function WorldMapHudOverlay({
       {/* Pass 19: Collapsible Turn-Start Priority Strip (max 4 clickable items) */}
       {alerts.length > 0 && (
         <div
-          className="fixed left-1/2 top-14 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] shadow-lg"
+          className="fixed left-1/2 top-14 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] shadow-lg"
           style={{
             background: "rgba(9, 13, 22, 0.95)",
             borderColor: "rgba(196, 154, 69, 0.35)",
@@ -45,7 +45,7 @@ export const WorldMapHudOverlay = memo(function WorldMapHudOverlay({
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 hover:text-amber-300"
+            className="rounded px-1.5 py-0.5 text-[12px] font-semibold uppercase tracking-wider text-slate-400 hover:text-amber-300"
             title="Prioritäten ein-/ausklappen"
           >
             {collapsed ? `▸ Prioritäten (${alerts.length})` : "▾"}
@@ -87,7 +87,7 @@ export const WorldMapHudOverlay = memo(function WorldMapHudOverlay({
 
       {/* Pass 19: 4 Strategic World Map Lenses (F1-F4) */}
       <div
-        className="fixed bottom-12 left-3 z-30 flex items-center gap-1 rounded-md border p-1 text-[11px] shadow-lg"
+        className="fixed bottom-12 left-3 z-30 flex items-center gap-1 rounded-md border p-1 text-[12px] shadow-lg"
         style={{
           background: "rgba(9, 13, 22, 0.95)",
           borderColor: "rgba(148, 163, 184, 0.28)",
@@ -110,13 +110,13 @@ export const WorldMapHudOverlay = memo(function WorldMapHudOverlay({
             >
               <span>{l.icon}</span>
               <span>{l.name}</span>
-              <span className="text-[9px] opacity-60">{l.keyLabel}</span>
+              <span className="text-[12px] opacity-60">{l.keyLabel}</span>
             </button>
           );
         })}
         {perfAutoAdjusted && (
           <span
-            className="ml-1 rounded border border-amber-500/40 bg-amber-950/50 px-1.5 py-0.5 text-[10px] text-amber-200"
+            className="ml-1 rounded border border-amber-500/40 bg-amber-950/50 px-1.5 py-0.5 text-[12px] text-amber-200"
             title="Automatischer 60-FPS-Budget-Wächter"
           >
             ⚡ {perfAutoAdjusted}

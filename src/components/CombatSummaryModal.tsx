@@ -56,7 +56,7 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
       >
         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gold/30 pb-3">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-gold">
+            <p className="text-[12px] uppercase tracking-[0.2em] text-gold">
               Gefechtsbericht · {summary.turnCount} {summary.turnCount === 1 ? "Runde" : "Runden"}
               {summary.quickCombat ? " · Schnellkampf" : ""}
             </p>
@@ -65,12 +65,12 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
           </div>
           <div className="flex flex-wrap gap-1.5">
             {summary.gateBreached && (
-              <span className="rounded border border-amber-400/70 bg-amber-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+              <span className="rounded border border-amber-400/70 bg-amber-950/60 px-2 py-0.5 text-[12px] font-semibold text-amber-200">
                 Torhaus durchbrochen
               </span>
             )}
             {summary.flankingBonus && (
-              <span className="rounded border border-sky-400/70 bg-sky-950/60 px-2 py-0.5 text-[11px] font-semibold text-sky-200">
+              <span className="rounded border border-sky-400/70 bg-sky-950/60 px-2 py-0.5 text-[12px] font-semibold text-sky-200">
                 Koop-Flanke (+1 Moral)
               </span>
             )}
@@ -79,7 +79,7 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div className="rounded border border-white/15 bg-black/40 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-crimson">
+            <p className="text-[12px] font-semibold uppercase tracking-wider text-crimson">
               Eigene Verluste
             </p>
             {summary.playerLosses.length === 0 ? (
@@ -97,7 +97,7 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
           </div>
 
           <div className="rounded border border-white/15 bg-black/40 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-gold">
+            <p className="text-[12px] font-semibold uppercase tracking-wider text-gold">
               Feindverluste
             </p>
             {summary.enemyLosses.length === 0 ? (

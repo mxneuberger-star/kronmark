@@ -3,8 +3,9 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2026-12-30 · Basis `origin/m
 
 ## Aktueller Stand
 - **Fertig und live laut `gh-pages`-Commit `bb0d6c6`:** alles bis `9e9abe3` (Paket A, Speichern/Laden, Solo-Niederlage).
-- **Lokal auf `claude/paket-b`, nicht veröffentlicht:** Paket B1/B2 (Eingabe-Kontext, Tab bleibt im Fenster), Messlauf C0.
-- **Prüfungen:** tsc 0 Fehler · verify 561/561 · Budgets 5/5 (Gzip 485.482 / 495.000 B = 98,1 %, Assets 98,2 %) · Browser-Test 22/22 bei 1920×1080 und 1366×768.
+- **Lokal auf `claude/paket-b`, nicht veröffentlicht:** Paket B1 bis B5 (Eingabe, Kamera, Schrift, Rekrutieren), Messlauf C0, repariertes `npm ci`.
+- **Prüfungen:** tsc 0 Fehler · verify 562/562 · Budgets 5/5 (Gzip 486.841 / 495.000 B = 98,4 %, Assets 98,2 %) · Browser: Bedienung 36/36, Schrift 22/22 Ansichten bei 1920×1080 und 1366×768.
+- **Unabhängig geprüft:** B1/B2 (Urteil CONCERNS, alle 4 Befunde behoben). B3 bis B5 und die Nachbesserungen noch nicht.
 - **Nicht geprüft:** Live-Seite mit diesem Stand, Bildrate auf dem Lenovo V15.
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
@@ -18,7 +19,7 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2026-12-30 · Basis `origin/m
 Gold, Kontakt und Rundenzahl hängen von der Spielweise des Mess-Bots ab.
 
 ## Offen
-1. Paket B3 (Kamera und Marsch trennen), B4 (Schrift: 238 Stellen unter 12 px), B5 (Rekrutieren mit 1–2 Klicks)
+1. Unabhängige Prüfung von B3 bis B5. Menütexte sind mindestens 12 px, das Ziel 14 px ist noch nicht erreicht.
 2. Paket C (Schlachtdauer gegen Calder zuerst)
 
 ---

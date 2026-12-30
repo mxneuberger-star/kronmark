@@ -100,7 +100,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
 
         {/* Active Expedition Oaths */}
         {state.oaths && state.oaths.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[12px]">
             <span className="text-muted">Aktive Schwüre:</span>
             {state.oaths.map((oid) => {
               const od = EXPEDITION_OATHS[oid];
@@ -124,7 +124,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
             <strong className="text-xs text-purple-200">
               Die Sieben Siegel des Demiurgen — {sealPhase.name} ({seals.sealedCount}/7 versiegelt)
             </strong>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
               <span className="rounded bg-purple-950/70 px-2 py-0.5 text-purple-200">{sealPhase.badge}</span>
               {seals.marketPressurePct > 0 && (
                 <span className="rounded bg-amber-950/70 px-2 py-0.5 text-amber-200">
@@ -138,7 +138,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
               )}
             </div>
           </div>
-          <p className="mt-1 text-[11px] text-parchment/80">{sealPhase.blurb}</p>
+          <p className="mt-1 text-[12px] text-parchment/80">{sealPhase.blurb}</p>
           {seals.activeRifts.length > 0 && (
             <div className="mt-2 flex flex-col gap-1.5">
               {seals.activeRifts.map((r) => {
@@ -147,7 +147,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                 return (
                   <div
                     key={r.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-purple-500/30 bg-black/35 px-2.5 py-1.5 text-[11px]"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-purple-500/30 bg-black/35 px-2.5 py-1.5 text-[12px]"
                   >
                     <div>
                       <span className="font-semibold text-purple-200">
@@ -209,14 +209,14 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                     {AI_INTENT_LABELS_DE[lordIntent.intent].badge} {AI_INTENT_LABELS_DE[lordIntent.intent].name}
                   </span>
                 </div>
-                <div className="text-[11px] text-parchment/85">{AI_INTENT_LABELS_DE[lordIntent.intent].blurb}</div>
+                <div className="text-[12px] text-parchment/85">{AI_INTENT_LABELS_DE[lordIntent.intent].blurb}</div>
                 {lordIntent.counterBranch && (
-                  <div className="rounded border border-red-500/35 bg-red-950/25 px-2 py-1 text-[11px] text-red-200">
+                  <div className="rounded border border-red-500/35 bg-red-950/25 px-2 py-1 text-[12px] text-red-200">
                     <strong>{CALDER_TECH_COUNTER_DE[lordIntent.counterBranch].label}:</strong>{" "}
                     {CALDER_TECH_COUNTER_DE[lordIntent.counterBranch].strategy}
                   </div>
                 )}
-                <div className="text-[11px] text-muted">
+                <div className="text-[12px] text-muted">
                   Position: ({lord.x}, {lord.y}) · Haltung: {lord.stance}
                 </div>
               </div>
@@ -226,12 +226,12 @@ export const WorldIntelModal = memo(function WorldIntelModal({
             <div className="mt-3 border-t border-gold-dim/25 pt-2.5">
               <strong className="mb-1 block text-xs text-gold">Welt-Boss &amp; Karawanen-Sicherheit</strong>
               {bosses.length === 0 ? (
-                <div className="text-[11px] text-muted">Derzeit kein aktiver Welt-Boss auf der Karte.</div>
+                <div className="text-[12px] text-muted">Derzeit kein aktiver Welt-Boss auf der Karte.</div>
               ) : (
                 bosses.map((b) => {
                   const seen = inSight(state, b.x, b.y);
                   return (
-                    <div key={b.id} className="mb-1.5 rounded bg-purple-950/35 px-2 py-1 text-[11px] text-purple-200">
+                    <div key={b.id} className="mb-1.5 rounded bg-purple-950/35 px-2 py-1 text-[12px] text-purple-200">
                       <span className="font-semibold">{b.name}</span>{" "}
                       {b.alive ? (seen ? `· Gesichtet bei (${b.x}, ${b.y})` : "· Verhüllt im Nebel des Krieges") : "· Bezwungen"}
                     </div>
@@ -239,7 +239,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                 })
               )}
               {routes.length === 0 ? (
-                <div className="text-[11px] text-muted">Keine aktiven Handelsrouten (siehe Reich [W]).</div>
+                <div className="text-[12px] text-muted">Keine aktiven Handelsrouten (siehe Reich [W]).</div>
               ) : (
                 <div className="flex flex-col gap-1">
                   {routes.map((r) => {
@@ -247,7 +247,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                     if (!rep) return null;
                     const col = rep.dangerWarning ? "#ef4444" : rep.threatScore >= 30 ? "#f97316" : "#22c55e";
                     return (
-                      <div key={r.id} className="flex items-center justify-between text-[11px]">
+                      <div key={r.id} className="flex items-center justify-between text-[12px]">
                         <span>Route #{r.fromTownId}⇄#{r.toTownId}</span>
                         <span style={{ color: col }}>
                           {rep.dangerWarning ? "HOHE GEFAHR" : "Stabil"} ({Math.round(rep.threatScore)}% · Empf. Eskorte {rep.recommendedEscort})
@@ -270,7 +270,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                 <div key={fm.factionId} className="rounded border border-gold-dim/25 bg-black/30 p-2">
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <span className="font-semibold text-parchment">{fm.name}</span>
-                    <span className="text-[11px] text-gold">
+                    <span className="text-[12px] text-gold">
                       {DIPLOMACY_STANCE_LABELS_DE[fm.stance].name} ({fm.attitude >= 0 ? `+${fm.attitude}` : fm.attitude}) · Handel {bonus >= 0 ? `+${bonus}%` : `${bonus}%`}
                     </span>
                   </div>
@@ -284,9 +284,9 @@ export const WorldIntelModal = memo(function WorldIntelModal({
                     />
                   </div>
                   {fm.entries.length === 0 ? (
-                    <div className="text-[11px] text-muted">Noch keine prägenden Ereignisse verzeichnet.</div>
+                    <div className="text-[12px] text-muted">Noch keine prägenden Ereignisse verzeichnet.</div>
                   ) : (
-                    <div className="flex flex-col gap-0.5 text-[11px]">
+                    <div className="flex flex-col gap-0.5 text-[12px]">
                       {fm.entries.slice(0, 6).map((en, idx) => (
                         <div key={`${en.reason}-${en.day}-${idx}`} className="flex items-center justify-between gap-2">
                           <span className="truncate opacity-85">
@@ -314,7 +314,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
             ) : (
               <div className="flex max-h-44 flex-col gap-1 overflow-y-auto text-xs">
                 {ticker.map((e) => (
-                  <div key={e.id} className="rounded bg-white/5 px-2 py-1 text-[11px]">
+                  <div key={e.id} className="rounded bg-white/5 px-2 py-1 text-[12px]">
                     <span className="font-semibold text-gold">Tag {e.day}</span>
                     {e.speaker ? <span className="text-sky-300"> · {e.speaker}</span> : null}: {e.text}
                   </div>
@@ -327,7 +327,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
             {chronicle.length === 0 ? (
               <div className="text-xs text-muted">Noch keine abgeschlossenen Feldzüge gespeichert.</div>
             ) : (
-              <div className="flex max-h-44 flex-col gap-1 overflow-y-auto text-[11px]">
+              <div className="flex max-h-44 flex-col gap-1 overflow-y-auto text-[12px]">
                 {chronicle.map((c) => (
                   <div key={c.id} className="flex items-center justify-between rounded bg-white/5 px-2 py-1">
                     <span className="truncate">

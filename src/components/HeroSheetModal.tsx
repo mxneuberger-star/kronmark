@@ -106,7 +106,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
       onClick={onClose}
     >
       <div
-        className="km-stone-panel flex h-[min(668px,calc(100vh-24px))] w-full max-w-[1180px] flex-col overflow-hidden p-4 text-parchment"
+        className="km-stone-panel flex h-[min(720px,calc(100vh-24px))] w-full max-w-[1180px] flex-col overflow-hidden p-4 text-parchment"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/25 pb-2.5">
@@ -117,7 +117,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               {hero.name}
               {hero.epithet ? <span className="ml-1.5 text-sm font-normal text-gold/85">{hero.epithet}</span> : null}
             </h2>
-            <p className="text-[11px] text-muted">
+            <p className="text-[12px] text-muted">
               Stufe {hero.level} · {facName}
               {clsDef ? " · " + clsDef.name : ""} · Meisterfähigkeiten {ownedKeystones.length}/{MAX_HERO_KEYSTONES}
             </p>
@@ -140,7 +140,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>Talentbaum</span>
                 {unspentAttr + unspentTalent > 0 && (
-                  <span className="rounded-xs bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold text-black">
+                  <span className="rounded-xs bg-amber-400 px-1.5 py-0.5 text-[12px] font-extrabold text-black">
                     +{unspentAttr + unspentTalent}
                   </span>
                 )}
@@ -174,7 +174,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
         </header>
 
         {tab === "tree" && (
-          <div data-testid="hero-panel-tree" className="mt-2.5 flex min-h-0 flex-1 flex-col gap-2.5">
+          <div data-testid="hero-panel-tree" className="mt-2.5 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-gold/25 bg-[#090c14] px-3 py-2">
               <div className="grid flex-1 grid-cols-5 gap-1.5">
                 {HERO_ATTR_IDS.map((id) => {
@@ -193,10 +193,10 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                       }
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-[10px] font-semibold text-muted">{def.name}</div>
+                        <div className="truncate text-[12px] font-semibold text-muted">{def.name}</div>
                         <div className="flex items-center gap-1">
                           <span className="text-xs font-bold tabular-nums text-parchment">{val}</span>
-                          {bp && <span className="text-[9px] font-bold text-amber-300" title="Meisterschaft ab 4 Punkten">Meisterschaft</span>}
+                          {bp && <span className="text-[12px] font-bold text-amber-300" title="Meisterschaft ab 4 Punkten">Meisterschaft</span>}
                         </div>
                       </div>
                       <button
@@ -218,7 +218,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                 })}
               </div>
 
-              <div className="flex items-center gap-2 text-[11px]">
+              <div className="flex items-center gap-2 text-[12px]">
                 <span className="rounded-xs border border-gold/40 bg-black/50 px-2 py-1 tabular-nums">
                   Attributpunkte: <strong className={unspentAttr > 0 ? "text-amber-300" : "text-parchment"}>{unspentAttr}</strong>
                 </span>
@@ -260,12 +260,12 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className="truncate text-xs font-bold text-parchment">{def.name}</span>
-                        <span className="shrink-0 rounded-xs bg-black/60 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-gold">
+                        <span className="shrink-0 rounded-xs bg-black/60 px-1.5 py-0.5 text-[12px] font-bold tabular-nums text-gold">
                           {cur}/{def.max}
                         </span>
                       </div>
-                      <p className="mt-1 line-clamp-2 text-[10px] leading-tight text-parchment/75">{def.blurb}</p>
-                      <div className="mt-1 flex items-center justify-between text-[9px]">
+                      <p className="mt-1 text-[12px] leading-tight text-parchment/75">{def.blurb}</p>
+                      <div className="mt-1 flex items-center justify-between text-[12px]">
                         <span className="text-sky-300/90">{def.synergy ? "Passt zu: " + def.synergy : ""}</span>
                         <span className={maxed ? "font-bold text-amber-300" : locked ? "text-muted" : "text-gold"}>
                           {maxed ? "VOLL AUSGEBAUT" : check.ok ? "FREISCHALTBAR" : cur > 0 ? "AKTIV" : "GESPERRT"}
@@ -283,13 +283,13 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                   >
                     <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
                       <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">{branch.label}</h3>
-                      <span className="rounded-xs border border-gold/35 bg-black/50 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-parchment">
+                      <span className="rounded-xs border border-gold/35 bg-black/50 px-1.5 py-0.5 text-[12px] font-bold tabular-nums text-parchment">
                         {branchPts} Pkt.
                       </span>
                     </div>
 
                     <div className="mt-1.5">
-                      <div className="mb-1 text-[9px] font-semibold uppercase tracking-widest text-muted">Stufe 1 · Basis</div>
+                      <div className="mb-1 text-[12px] font-semibold uppercase tracking-widest text-muted">Stufe 1 · Basis</div>
                       <div className="grid grid-cols-2 gap-1.5">{branch.tier1.map(renderNode)}</div>
                     </div>
 
@@ -300,7 +300,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                     </div>
 
                     <div>
-                      <div className="mb-1 flex items-center justify-between text-[9px] font-semibold uppercase tracking-widest">
+                      <div className="mb-1 flex items-center justify-between text-[12px] font-semibold uppercase tracking-widest">
                         <span className="text-muted">Stufe 2 · Spezialisierung</span>
                         <span className={branchPts >= TALENT_TIER2_REQ_POINTS ? "text-emerald-300" : "text-amber-300/80"}>
                           {Math.min(branchPts, TALENT_TIER2_REQ_POINTS)}/{TALENT_TIER2_REQ_POINTS} Pkt.
@@ -316,7 +316,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                     </div>
 
                     <div>
-                      <div className="mb-1 flex items-center justify-between text-[9px] font-semibold uppercase tracking-widest">
+                      <div className="mb-1 flex items-center justify-between text-[12px] font-semibold uppercase tracking-widest">
                         <span className="text-amber-300">Stufe 3 · Meisterfähigkeit (1 aus 2)</span>
                         <span className={branchPts >= TALENT_KEYSTONE_REQ_POINTS ? "text-emerald-300" : "text-amber-300/80"}>
                           {Math.min(branchPts, TALENT_KEYSTONE_REQ_POINTS)}/{TALENT_KEYSTONE_REQ_POINTS} Pkt.
@@ -339,7 +339,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                           return (
                             <Fragment key={kid}>
                               {idx === 1 && (
-                                <div className="flex items-center justify-center px-0.5 text-[9px] font-bold text-gold/70">
+                                <div className="flex items-center justify-center px-0.5 text-[12px] font-bold text-gold/70">
                                   ODER
                                 </div>
                               )}
@@ -352,11 +352,11 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                                 className={"flex flex-col justify-between rounded-sm border p-2 text-left transition " + cardCls}
                               >
                                 <div className="flex items-center justify-between gap-1">
-                                  <span className="truncate text-[11px] font-bold text-parchment">{kdef.name}</span>
+                                  <span className="truncate text-[12px] font-bold text-parchment">{kdef.name}</span>
                                   {owned && <Award className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
                                 </div>
-                                <p className="mt-0.5 line-clamp-2 text-[9px] leading-tight text-parchment/75">{kdef.blurb}</p>
-                                <div className="mt-1 flex items-center justify-between text-[9px]">
+                                <p className="mt-0.5 text-[12px] leading-tight text-parchment/75">{kdef.blurb}</p>
+                                <div className="mt-1 flex items-center justify-between text-[12px]">
                                   <span className="text-sky-300/85">{kdef.synergy}</span>
                                   <span className={owned ? "font-bold text-amber-300" : lockedBySibling ? "text-rose-400" : "text-muted"}>
                                     {owned ? "AKTIV" : lockedBySibling ? "GESPERRT" : check.ok ? "WÄHLEN" : "4+ PKT"}
@@ -381,7 +381,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               <div>
                 <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
                   <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">Ausrüstung · 6 Plätze</h3>
-                  <span className="text-[10px] text-muted">Klick = Ablegen</span>
+                  <span className="text-[12px] text-muted">Klick = Ablegen</span>
                 </div>
 
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
@@ -410,9 +410,9 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                             : "border-white/10 bg-black/40 opacity-60")
                         }
                       >
-                        <span className="text-[9px] font-bold uppercase tracking-widest text-gold/80">{SLOT_LABEL[slot]}</span>
+                        <span className="text-[12px] font-bold uppercase tracking-widest text-gold/80">{SLOT_LABEL[slot]}</span>
                         <span className="mt-1 truncate text-xs font-bold text-parchment">{art ? art.name : "Leer"}</span>
-                        <span className="mt-0.5 truncate text-[10px] text-muted">
+                        <span className="mt-0.5 truncate text-[12px] text-muted">
                           {art?.setId ? GEAR_SETS[art.setId].name : art?.sourceTag ?? "Kein Gegenstand"}
                         </span>
                       </button>
@@ -422,7 +422,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               </div>
 
               <div className="mt-3 border-t border-white/10 pt-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gold/80">2-Teile-Sets</p>
+                <p className="text-[12px] font-semibold uppercase tracking-wider text-gold/80">2-Teile-Sets</p>
                 <div className="mt-1.5 space-y-1.5">
                   {GEAR_SET_IDS.map((sid) => {
                     const def = GEAR_SETS[sid];
@@ -436,13 +436,13 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                           (prog.active ? "border-amber-300 bg-amber-400/15" : "border-white/10 bg-black/45")
                         }
                       >
-                        <div className="flex items-center justify-between text-[11px]">
+                        <div className="flex items-center justify-between text-[12px]">
                           <span className="font-bold text-parchment">{def.name}</span>
                           <span className={prog.active ? "font-extrabold text-amber-300" : "text-muted"}>
                             {prog.equipped}/2 {prog.active ? "AKTIV" : ""}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[10px] text-parchment/75">{def.blurb}</p>
+                        <p className="mt-0.5 text-[12px] text-parchment/75">{def.blurb}</p>
                       </div>
                     );
                   })}
@@ -455,7 +455,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                 <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-gold">
                   Beutel ({hero.bag.length}/6)
                 </h3>
-                <span className="text-[10px] text-muted">1-Klick zum Anlegen / Tauschen</span>
+                <span className="text-[12px] text-muted">1-Klick zum Anlegen / Tauschen</span>
               </div>
 
               {hero.bag.length === 0 ? (
@@ -489,16 +489,16 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="truncate text-xs font-bold text-parchment">{art.name}</span>
-                            <span className="rounded-xs border border-white/15 bg-black/60 px-1.5 py-0.5 text-[9px] uppercase text-gold/90">
+                            <span className="rounded-xs border border-white/15 bg-black/60 px-1.5 py-0.5 text-[12px] uppercase text-gold/90">
                               {SLOT_LABEL[art.slot]}
                             </span>
                             {art.sourceTag && (
-                              <span className="rounded-xs bg-white/6 px-1.5 py-0.5 text-[9px] text-muted">{art.sourceTag}</span>
+                              <span className="rounded-xs bg-white/6 px-1.5 py-0.5 text-[12px] text-muted">{art.sourceTag}</span>
                             )}
                           </div>
-                          <p className="mt-0.5 truncate text-[10px] text-parchment/75">{art.blurb}</p>
+                          <p className="mt-0.5 truncate text-[12px] text-parchment/75">{art.blurb}</p>
                         </div>
-                        <span className="shrink-0 rounded-xs border border-gold/50 bg-gold/12 px-2 py-1 text-[10px] font-bold uppercase text-gold">
+                        <span className="shrink-0 rounded-xs border border-gold/50 bg-gold/12 px-2 py-1 text-[12px] font-bold uppercase text-gold">
                           {hero.worn[art.slot] ? "Tauschen" : "Anlegen"}
                         </span>
                       </button>
@@ -515,20 +515,20 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               {preview ? (
                 <div className="space-y-2.5">
                   <div className="border-b border-gold/20 pb-2">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-gold">
+                    <div className="text-[12px] font-bold uppercase tracking-wider text-gold">
                       {preview.bagIndex >= 0 ? "Anlegen-Vorschau" : "Ablegen-Vorschau"} · {SLOT_LABEL[preview.slot]}
                     </div>
                     <h4 className="mt-0.5 font-serif text-sm font-bold text-parchment">{ARTS[preview.artId].name}</h4>
                     {preview.bagIndex >= 0 && preview.replacedArtId && (
-                      <p className="text-[10px] text-muted">Ersetzt: {ARTS[preview.replacedArtId].name}</p>
+                      <p className="text-[12px] text-muted">Ersetzt: {ARTS[preview.replacedArtId].name}</p>
                     )}
-                    <p className="mt-1 text-[11px] leading-snug text-parchment/85">{ARTS[preview.artId].blurb}</p>
+                    <p className="mt-1 text-[12px] leading-snug text-parchment/85">{ARTS[preview.artId].blurb}</p>
                   </div>
 
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Werte-Änderung</p>
+                    <p className="text-[12px] font-semibold uppercase tracking-wider text-muted">Werte-Änderung</p>
                     {deltaRows.length === 0 ? (
-                      <p className="mt-1 text-[11px] text-muted">Nur Regel- oder Sondereffekt (keine Basiswert-Änderung).</p>
+                      <p className="mt-1 text-[12px] text-muted">Nur Regel- oder Sondereffekt (keine Basiswert-Änderung).</p>
                     ) : (
                       <div className="mt-1 space-y-1">
                         {deltaRows.map((r) => (
@@ -550,12 +550,12 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                   {(preview.setsActivated.length > 0 || preview.setsDeactivated.length > 0) && (
                     <div className="space-y-1 border-t border-white/10 pt-2">
                       {preview.setsActivated.map((sid) => (
-                        <div key={sid} className="rounded-xs border border-amber-300/70 bg-amber-400/15 px-2 py-1 text-[11px] text-amber-200">
+                        <div key={sid} className="rounded-xs border border-amber-300/70 bg-amber-400/15 px-2 py-1 text-[12px] text-amber-200">
                           Set aktiviert: <strong>{GEAR_SETS[sid].name}</strong> (1/2 → 2/2 AKTIV)
                         </div>
                       ))}
                       {preview.setsDeactivated.map((sid) => (
-                        <div key={sid} className="rounded-xs border border-rose-500/60 bg-rose-950/35 px-2 py-1 text-[11px] text-rose-300">
+                        <div key={sid} className="rounded-xs border border-rose-500/60 bg-rose-950/35 px-2 py-1 text-[12px] text-rose-300">
                           Set deaktiviert: <strong>{GEAR_SETS[sid].name}</strong> (2/2 → 1/2)
                         </div>
                       ))}
@@ -565,11 +565,11 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               ) : (
                 <div className="space-y-2.5">
                   <div className="border-b border-gold/20 pb-2">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gold">
+                    <div className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wider text-gold">
                       <Swords className="h-3.5 w-3.5" />
                       <span>Aktuelle Heldenwerte</span>
                     </div>
-                    <p className="mt-0.5 text-[10px] text-muted">
+                    <p className="mt-0.5 text-[12px] text-muted">
                       Fahre über einen Gegenstand im Beutel oder auf einem Ausrüstungsplatz für die exakte Vorher→Nachher-Vorschau.
                     </p>
                   </div>
@@ -588,7 +588,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                       ] as const
                     ).map(([lbl, val]) => (
                       <div key={lbl} className="flex items-center justify-between rounded-xs border border-white/10 bg-black/45 px-2 py-1">
-                        <span className="text-[10px] text-muted">{lbl}</span>
+                        <span className="text-[12px] text-muted">{lbl}</span>
                         <span className="font-bold tabular-nums text-parchment">{val}</span>
                       </div>
                     ))}
@@ -596,7 +596,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                 </div>
               )}
 
-              <div className="border-t border-white/10 pt-2 text-[10px] text-muted">
+              <div className="border-t border-white/10 pt-2 text-[12px] text-muted">
                 Die Vorschau zeigt genau die Werte, die nach dem Anlegen oder Ablegen gelten.
               </div>
             </aside>

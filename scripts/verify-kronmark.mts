@@ -16257,6 +16257,18 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
   check("B2 Fenster: alle Dialoge als aria-modal markiert, Tastatur-Handler verdrahtet, F1 ohne Entwicklermodus", missing.length === 0 && wired, JSON.stringify({ missing, wired }));
 }
 
+// Paket B3–B5: Kamera/Marsch getrennt, Schrift-Untergrenze, Rekrutierung über die Engine-Vorschau. Verhalten: scripts/qa-input-context.mts, qa-font-size.mts.
+{
+  const ui = (f: string) => readFileSync(join(process.cwd(), "src/components", f), "utf8");
+  const b3 = ui("Overworld3D.tsx").includes('(e.shiftKey && k.startsWith("arrow"))') && ui("Kronmark.tsx").includes("if (!dir || e.shiftKey ||");
+  // Der Charaktereditor hebt seine Größen selbst per .km-creator in styles.css an.
+  const small = ["Kronmark.tsx", "CampaignModal.tsx", "CombatScene3D.tsx", "CombatSummaryModal.tsx", "HeroSheetModal.tsx", "OverworldHud.tsx", "RealmModal.tsx", "ReliquaryModal.tsx", "Stronghold3D.tsx", "TownPanorama.tsx", "WorldIntelModal.tsx", "WorldMapHudOverlay.tsx"]
+    .flatMap((f) => [...ui(f).matchAll(/text-\[(?:[0-9]|1[01])(?:\.\d+)?px\]/g)].map((m) => f + " " + m[0]));
+  const sh = ui("Stronghold3D.tsx");
+  const b5 = sh.includes("recruitPreview(state, id, qty)") && sh.includes('data-testid={"hire-all-" + id}') && sh.includes("Der Held muss neben der Stadt stehen.");
+  check("B3–B5 Menüführung: Umschalt+Pfeil nur Kamera, keine Schrift unter 12 px, Rekrutieren mit Vorschau und Sperrgrund", b3 && small.length === 0 && b5, JSON.stringify({ b3, small: small.slice(0, 5), b5 }));
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 
 process.exit(failed > 0 ? 1 : 0);

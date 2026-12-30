@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2026-12-30 — Paket B3–B5 und Befunde des Prüfers (lokal, nicht veröffentlicht)
+- **B3:** Pfeiltasten bewegen nur den Helden. Umschalt+Pfeil schwenkt nur die Kamera.
+- **B4:** Kein sichtbarer Text unter 12 px in 11 geprüften Ansichten (vorher bis zu 108 je Fenster). Heldenfeld und Heldenbogen angepasst, damit nichts abgeschnitten ist.
+- **B5:** „Alle“ bzw. „Bezahlbar“ rekrutiert mit einem Klick. Voller Preis und Sperrgrund kommen aus `recruitPreview`.
+- **Prüfer:** Tasten 1–3 entscheiden keine verdeckte Krise mehr; Krisenfenster erscheint erst nach der Koop-Übergabe; gehaltenes Tab wandert nicht mehr auf „Zug beenden“; F1–F4 öffnen auf der Karte keine Browserfunktion.
 ## 2026-12-30 — Paket B1/B2: Eingabe-Kontext (lokal, nicht veröffentlicht)
 - Jede Taste gehört genau einem Bereich: Textfeld, Fenster oder Karte (`src/game/inputContext.ts`).
 - Offenes Fenster: Pfeiltasten bewegen den Helden nicht mehr und öffnen keine Stadt im Hintergrund. Tab bleibt im Fenster.

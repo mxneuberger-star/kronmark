@@ -59,7 +59,7 @@ export const CampaignModal = memo(function CampaignModal({
       >
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gold/30 pb-3">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.22em] text-gold">
+            <p className="text-[12px] uppercase tracking-[0.22em] text-gold">
               3-Akt-Kampagne · Kronmark-Chronik
             </p>
             <h2 className="font-display text-2xl text-parchment">
@@ -130,13 +130,13 @@ export const CampaignModal = memo(function CampaignModal({
               >
                 <div className="flex items-center justify-between gap-1 font-semibold">
                   <span>Akt {ACT_ROMAN[ch.act]}</span>
-                  <span className="text-[10px] uppercase tracking-wider">
+                  <span className="text-[12px] uppercase tracking-wider">
                     {isPending ? "Entscheidung offen" : picked ? "Besiegelt" : `Ab Tag ${ch.minDay}`}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-[11px] opacity-90">{ch.title.replace(/^Akt [IVX]+:\s*/, "")}</p>
+                <p className="mt-0.5 truncate text-[12px] opacity-90">{ch.title.replace(/^Akt [IVX]+:\s*/, "")}</p>
                 {picked && (
-                  <p className="mt-1 truncate text-[10px] text-emerald-300">→ {picked.title}</p>
+                  <p className="mt-1 truncate text-[12px] text-emerald-300">→ {picked.title}</p>
                 )}
               </div>
             );
@@ -148,7 +148,7 @@ export const CampaignModal = memo(function CampaignModal({
           <div className="mt-4 rounded border border-amber-400/70 bg-gradient-to-b from-amber-950/35 to-[#120c14]/95 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-xl text-amber-200">{pendingChapter.title}</h3>
-              <span className="rounded border border-amber-400/50 bg-amber-950/70 px-2 py-0.5 text-[11px] text-amber-200">
+              <span className="rounded border border-amber-400/50 bg-amber-950/70 px-2 py-0.5 text-[12px] text-amber-200">
                 {pendingChapter.subtitle}
               </span>
             </div>
@@ -163,14 +163,14 @@ export const CampaignModal = memo(function CampaignModal({
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] uppercase tracking-[0.2em] text-gold">
+                      <span className="text-[12px] uppercase tracking-[0.2em] text-gold">
                         Pfad {idx === 0 ? "A" : "B"}
                       </span>
                     </div>
                     <h4 className="mt-1 font-display text-lg text-parchment">{choice.title}</h4>
                     <p className="text-xs italic text-amber-200/85">{choice.subtitle}</p>
                     <p className="mt-2 text-xs leading-relaxed text-parchment/85">{choice.summary}</p>
-                    <p className="mt-2.5 rounded border border-gold/30 bg-ink/80 px-2.5 py-1.5 text-[11px] font-medium text-gold">
+                    <p className="mt-2.5 rounded border border-gold/30 bg-ink/80 px-2.5 py-1.5 text-[12px] font-medium text-gold">
                       {choice.consequenceLabel}
                     </p>
                   </div>
@@ -198,7 +198,7 @@ export const CampaignModal = memo(function CampaignModal({
         {/* Chronik der getroffenen Entscheidungen */}
         {campaign.chronicleNotes.length > 0 && (
           <div className="mt-4 rounded border border-white/15 bg-black/35 p-3.5">
-            <p className="text-[11px] uppercase tracking-[0.2em] text-gold">
+            <p className="text-[12px] uppercase tracking-[0.2em] text-gold">
               Besiegelte Kampagnen-Chronik
             </p>
             <ul className="mt-2 space-y-1.5 text-xs text-parchment/90">

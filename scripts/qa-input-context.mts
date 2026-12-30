@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { deserializeSave, newGame, serializeSave, startGame, type CombatSummary, type Game } from "../src/game/engine";
+import { CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, type CombatSummary, type Game } from "../src/game/engine";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -65,7 +65,7 @@ const read = async (p: Page) => {
 for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
   const tag = `${viewport.width}x${viewport.height}`;
   const errors: string[] = [];
-  const open = async (g: Game) => {
+  const open = async (g: Game, waitHud = true) => {
     const page = await browser.newPage({ viewport });
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -79,7 +79,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     }, serializeSave(g));
     await page.goto(base);
     await page.getByTestId("kronmark-continue-btn").click();
-    await page.getByTestId("hud-hero-sheet-btn").waitFor();
+    if (waitHud) await page.getByTestId("hud-hero-sheet-btn").waitFor();
     await page.waitForTimeout(700);
     const skip = page.getByTestId("act1-prologue-skip");
     if (await skip.isVisible().catch(() => false)) await skip.click();
@@ -116,12 +116,6 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   await press("F1");
   check(`${tag} F1 schaltet keinen Entwicklermodus um`, (await read(page)).debug === dbg);
 
-  const day0 = (await read(page)).day;
-  await page.evaluate(() => {
-    for (let i = 0; i < 4; i++) window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true }));
-  });
-  check(`${tag} Gehaltene Enter-Taste beendet keine weiteren Tage`, (await read(page)).day === day0, String((await read(page)).day));
-
   const before = await read(page);
   let moved = false;
   for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await press(k); if ((await read(page)).pos !== before.pos) { moved = true; break; } }
@@ -136,6 +130,41 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   check(`${tag} Enter nach geschlossenem Fenster: genau ein Tag, Fenster bleibt zu`, d2 === d1 + 1 && (await sheet(page).count()) === 0, JSON.stringify([d1, d2, await sheet(page).count()]));
   await page.close();
 
+  // Eigene Seiten, damit ein Fehlschlag keine Folgefehler auslöst.
+  const pHeld = await open(baseGame());
+  const day0 = (await read(pHeld)).day;
+  await pHeld.evaluate(() => {
+    for (let i = 0; i < 4; i++) window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true }));
+  });
+  check(`${tag} Gehaltene Enter-Taste beendet keine weiteren Tage`, (await read(pHeld)).day === day0, String((await read(pHeld)).day));
+  await pHeld.close();
+
+  const pTab = await open(baseGame());
+  const stopped = await pTab.evaluate(() => ["Tab", "F1", "F3"].map((key) => {
+    const ev = new KeyboardEvent("keydown", { key, repeat: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }));
+  check(`${tag} Gehaltenes Tab und F1/F3 erreichen den Browser nicht`, stopped.every(Boolean), JSON.stringify(stopped));
+  await pTab.close();
+
+  const crisis = baseGame();
+  crisis.activeCrisisEvent = Object.keys(CRISIS_EVENTS)[0] as Game["activeCrisisEvent"];
+  const crisisOpen = async (p: Page) => {
+    await p.waitForTimeout(250);
+    const g = deserializeSave((await p.evaluate(() => localStorage.getItem("kronmark-v2"))) ?? "") as unknown as Game & { game?: Game };
+    return !!((g?.game ?? g) as Game).activeCrisisEvent;
+  };
+  const pCr = await open(crisis);
+  await pCr.keyboard.press("Escape");
+  await pCr.getByTestId("kronmark-main-menu").waitFor();
+  for (const k of ["1", "2", "3"]) await pCr.keyboard.press(k);
+  check(`${tag} Hauptmenü über der Krise: 1–3 entscheidet nichts verdeckt`, await crisisOpen(pCr));
+  await pCr.keyboard.press("Escape");
+  for (const k of ["1", "2", "3"]) await pCr.keyboard.press(k);
+  check(`${tag} Krise sichtbar: 1–3 entscheidet`, !(await crisisOpen(pCr)));
+  await pCr.close();
+
   const withSummary = baseGame();
   withSummary.lastCombatSummary = summary;
   const p2 = await open(withSummary);
@@ -149,6 +178,14 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   await p3.waitForTimeout(250);
   check(`${tag} Kampfauswertung: Esc öffnet nicht zusätzlich das Hauptmenü`, (await p3.getByTestId("kronmark-main-menu").count()) === 0);
   await p3.close();
+
+  const coop = startGame(newGame(3, "off", 36, "kronmark", { gameMode: "coop" }));
+  coop.mode = "handoff";
+  coop.activeCrisisEvent = crisis.activeCrisisEvent;
+  const pCo = await open(coop, false);
+  await pCo.keyboard.press("Enter");
+  check(`${tag} Koop-Übergabe mit anstehender Krise: Enter übernimmt den Zug`, (await read(pCo)).mode === "map");
+  await pCo.close();
 
   // B3: Umschalt+Pfeil bewegt den Helden nicht.
   const p4 = await open(baseGame());

@@ -209,7 +209,7 @@ export const TownPanorama = memo(function TownPanorama({
         <rect x="0" y="196" width="800" height="36" fill="url(#kmTownMist)" pointerEvents="none" />
       </svg>
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 to-transparent px-3 py-1.5 text-[11px]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 to-transparent px-3 py-1.5 text-[12px]">
         <span className="font-display tracking-wide text-gold drop-shadow">
           🏰 {hoverLabel}
         </span>
@@ -219,7 +219,7 @@ export const TownPanorama = memo(function TownPanorama({
       </div>
 
       {slots.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-gold-dim/35 bg-ink/85 px-2.5 py-1.5 text-[10px]">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-gold-dim/35 bg-ink/85 px-2.5 py-1.5 text-[12px]">
           <span className="font-semibold uppercase tracking-wider text-muted">Festungs-Bezirke</span>
           <div className="flex flex-wrap gap-1">
             {FORTRESS_SLOTS.map((meta) => {

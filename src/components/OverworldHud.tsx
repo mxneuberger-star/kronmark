@@ -271,7 +271,7 @@ export const OverworldHud = memo(function OverworldHud({
         data-hud-anchor="bottom-left"
         className="pointer-events-auto fixed bottom-3 left-3 flex items-end gap-2.5"
       >
-        <div className="km-medieval-panel w-[268px] rounded-md p-2.5 text-parchment">
+        <div className="km-medieval-panel w-[300px] rounded-md p-2.5 text-parchment">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -285,7 +285,7 @@ export const OverworldHud = memo(function OverworldHud({
                 {unspentHeroPoints > 0 && (
                   <span
                     data-testid="hud-hero-unspent-badge"
-                    className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-amber-200 bg-amber-500 px-1 text-[9px] font-bold tabular-nums text-black shadow-[0_0_8px_rgba(245,158,11,0.75)]"
+                    className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-amber-200 bg-amber-500 px-1 text-[12px] font-bold tabular-nums text-black shadow-[0_0_8px_rgba(245,158,11,0.75)]"
                   >
                     +{unspentHeroPoints}
                   </span>
@@ -293,10 +293,10 @@ export const OverworldHud = memo(function OverworldHud({
               </span>
               <div className="min-w-0">
                 <p className="truncate font-serif text-sm font-semibold text-parchment group-hover:text-gold">{hero.name}</p>
-                <p className="whitespace-nowrap text-[12px] tracking-wider text-gold/90 uppercase">Stufe {hero.level} · Heldenbogen</p>
+                <p className="whitespace-nowrap text-[12px] text-gold/90">Stufe {hero.level} · Heldenbogen</p>
               </div>
             </button>
-            <div className="km-medieval-inset shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-200">
+            <div className="km-medieval-inset shrink-0 rounded px-2 py-0.5 text-[12px] font-semibold tabular-nums text-amber-200">
               {hero.mp}/{mpCap} MP
             </div>
           </div>
@@ -310,7 +310,7 @@ export const OverworldHud = memo(function OverworldHud({
           </div>
 
           {/* Compact Stance Toggle */}
-          <div className="mt-2.5 grid grid-cols-3 gap-1" role="group" aria-label="Marschhaltung">
+          <div className="mt-2.5 grid grid-cols-[1fr_1.2fr_1fr] gap-1" role="group" aria-label="Marschhaltung">
             {stances.map(({ id, label, Icon }) => {
               const active = curStance === id;
               return (
@@ -319,7 +319,7 @@ export const OverworldHud = memo(function OverworldHud({
                   type="button"
                   onClick={() => onChangeStance(id)}
                   className={
-                    "flex items-center justify-center gap-1 rounded border px-1.5 py-1 text-[10px] font-medium transition " +
+                    "flex items-center justify-center gap-1 rounded border px-1.5 py-1 text-[12px] font-medium transition " +
                     (active
                       ? "border-gold/75 bg-gold/20 text-gold"
                       : "border-amber-900/50 bg-[#15100c] text-parchment/75 hover:border-amber-500/55 hover:text-amber-100")
@@ -353,7 +353,7 @@ export const OverworldHud = memo(function OverworldHud({
               {pendingAct != null ? (
                 <span
                   data-campaign-badge="pending"
-                  className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#090d16] bg-amber-400 px-1 text-[9px] font-bold text-[#090d16] shadow-[0_0_8px_rgba(245,158,11,0.85)]"
+                  className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#090d16] bg-amber-400 px-1 text-[12px] font-bold text-[#090d16] shadow-[0_0_8px_rgba(245,158,11,0.85)]"
                   title={`Kampagnen-Entscheidung Akt ${pendingAct} offen`}
                 >
                   {pendingAct}

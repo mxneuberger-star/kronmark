@@ -294,7 +294,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                 </div>
               )}
               {isActive && (
-                <div data-testid="combat-active-marker" className="km-active-marker mb-0.5 whitespace-nowrap rounded-[2px] border border-amber-200 bg-amber-300 px-1.5 py-[1px] text-[9px] font-extrabold uppercase tracking-wider text-[#1a1206] shadow-[0_0_10px_rgba(252,211,77,0.7)]">
+                <div data-testid="combat-active-marker" className="km-active-marker mb-0.5 whitespace-nowrap rounded-[2px] border border-amber-200 bg-amber-300 px-1.5 py-[1px] text-[12px] font-extrabold uppercase tracking-wider text-[#1a1206] shadow-[0_0_10px_rgba(252,211,77,0.7)]">
                   Am Zug
                 </div>
               )}
@@ -320,7 +320,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                 <div className="h-[6px] w-[60px] overflow-hidden rounded-full bg-black/90 ring-1 ring-white/35">
                   <div className={isPlayer ? "h-full bg-sky-400" : "h-full bg-red-500"} style={{ width: `${hpPct}%` }} />
                 </div>
-                <span data-testid="combat-unit-hp" className="rounded-[2px] bg-black/80 px-1 font-mono text-[10px] font-bold leading-[13px] tabular-nums text-parchment shadow-[0_1px_4px_rgba(0,0,0,0.9)]" title="Lebenspunkte des obersten Wesens">
+                <span data-testid="combat-unit-hp" className="rounded-[2px] bg-black/80 px-1 font-mono text-[12px] font-bold leading-[13px] tabular-nums text-parchment shadow-[0_1px_4px_rgba(0,0,0,0.9)]" title="Lebenspunkte des obersten Wesens">
                   {hpNow}/{def.health}
                 </span>
               </div>
@@ -332,7 +332,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                 />
               )}
               {(u.guard || (u.bleeding ?? 0) > 0 || (u.burning ?? 0) > 0) && (
-                <div className="flex gap-1 text-[9px] font-bold uppercase tracking-widest">
+                <div className="flex gap-1 text-[12px] font-bold uppercase tracking-widest">
                   {u.guard && <span className="rounded-[1px] bg-sky-950/95 px-1 text-sky-300">SCHILD</span>}
                   {(u.bleeding ?? 0) > 0 && <span className="rounded-[1px] bg-red-950/95 px-1 text-red-300">BLUTUNG</span>}
                   {(u.burning ?? 0) > 0 && <span className="rounded-[1px] bg-amber-950/95 px-1 text-amber-300">BRAND</span>}

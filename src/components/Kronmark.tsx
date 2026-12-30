@@ -830,11 +830,14 @@ export function Kronmark() {
   }, [mapLens]);
   useEffect(() => {
     const onLensKey = (e: KeyboardEvent) => {
-      if (stateRef.current.mode !== "map" || !gameOwnsKey(e, currentInputContext())) return;
-      if (e.key === "F1") { e.preventDefault(); setMapLensState("normal"); }
-      else if (e.key === "F2") { e.preventDefault(); setMapLensState("trade"); }
-      else if (e.key === "F3") { e.preventDefault(); setMapLensState("order"); }
-      else if (e.key === "F4") { e.preventDefault(); setMapLensState("ai"); }
+      if (stateRef.current.mode !== "map" || !/^F[1-4]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Browserhilfe und -suche bleiben auf der Karte immer aus, auch bei offenem Fenster.
+      e.preventDefault();
+      if (!gameOwnsKey(e, currentInputContext())) return;
+      if (e.key === "F1") { setMapLensState("normal"); }
+      else if (e.key === "F2") { setMapLensState("trade"); }
+      else if (e.key === "F3") { setMapLensState("order"); }
+      else if (e.key === "F4") { setMapLensState("ai"); }
     };
     window.addEventListener("keydown", onLensKey);
     return () => window.removeEventListener("keydown", onLensKey);
@@ -1406,9 +1409,19 @@ export function Kronmark() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // 1–3 wählt die Krisen-Option
       const stK = stateRef.current;
-      if (stK.mode === "map" && stK.winner == null && stK.activeCrisisEvent && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Paket B1/B2: Eine Taste gehört dem Textfeld, dem offenen Fenster oder der Karte, nie mehreren zugleich.
+      const mEnter = modalStackRef.current;
+      const summaryOpen = stK.mode === "map" && !!stK.lastCombatSummary;
+      // Diese Fenster verlangen eine Entscheidung: kein Wechsel in ein anderes Fenster per Buchstabentaste.
+      const blocking =
+        showMainMenuRef.current || mEnter.introOpen || mEnter.prologueOpen || summaryOpen ||
+        (stK.mode !== "handoff" &&
+          (!!stK.activeCrisisEvent || !!stK.activeMapEvent || !!stK.event || stK.offer === stK.turn || !!stK.activeMerchantId));
+      const panelOpen =
+        mEnter.showSet || mEnter.showTechTree || mEnter.showCouncil || mEnter.showEco || mEnter.showReliquary || mEnter.showHeroSheet || mEnter.showWorldIntel || mEnter.showCampaign;
+      // 1–3 wählt die Krisen-Option, aber nur wenn das Krisenfenster nicht verdeckt ist.
+      if (stK.mode === "map" && stK.winner == null && stK.activeCrisisEvent && !showMainMenuRef.current && !summaryOpen && !panelOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const pick = e.key === "1" ? 0 : e.key === "2" ? 1 : e.key === "3" ? 2 : -1;
         if (pick >= 0 && !isEditable(document.activeElement as HTMLElement | null)) {
           e.preventDefault();
@@ -1420,20 +1433,11 @@ export function Kronmark() {
           return;
         }
       }
-      // Paket B1/B2: Eine Taste gehört dem Textfeld, dem offenen Fenster oder der Karte, nie mehreren zugleich.
-      const mEnter = modalStackRef.current;
-      const summaryOpen = stK.mode === "map" && !!stK.lastCombatSummary;
-      // Diese Fenster verlangen eine Entscheidung: kein Wechsel in ein anderes Fenster per Buchstabentaste.
-      const blocking =
-        showMainMenuRef.current || mEnter.introOpen || mEnter.prologueOpen || summaryOpen ||
-        (stK.mode !== "handoff" &&
-          (!!stK.activeCrisisEvent || !!stK.activeMapEvent || !!stK.event || stK.offer === stK.turn || !!stK.activeMerchantId));
-      const panelOpen =
-        mEnter.showSet || mEnter.showTechTree || mEnter.showCouncil || mEnter.showEco || mEnter.showReliquary || mEnter.showHeroSheet || mEnter.showWorldIntel || mEnter.showCampaign;
       const ctx = currentInputContext(blocking || panelOpen);
       if (ctx !== "welt") guardWindowFocus(e);
       // Ein nach Mausklick noch fokussierter Knopf darf auf der Karte nicht zusätzlich zum Tagesende auslösen.
-      else if (e.key === "Enter" && stK.mode === "map") e.preventDefault();
+      // Gehaltenes Tab darf den Fokus nicht unbemerkt auf „Zug beenden“ schieben.
+      else if ((e.key === "Enter" || (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey)) && stK.mode === "map") e.preventDefault();
       if (!gameOwnsKey(e, ctx)) return;
       if (blocking && e.key !== "Escape") return;
       // Enter/Esc der Kampfauswertung behandelt CombatSummaryModal selbst.
@@ -1906,7 +1910,7 @@ export function Kronmark() {
                 }}
               />
               <div className="relative z-10 flex items-center justify-between gap-3">
-                <span className="text-[11px] font-semibold tracking-[0.26em] text-gold/90 uppercase">
+                <span className="text-[12px] font-semibold tracking-[0.26em] text-gold/90 uppercase">
                   {sc.kicker}
                 </span>
                 <button
@@ -2020,7 +2024,7 @@ export function Kronmark() {
                 <h1 className="font-display text-2xl sm:text-3xl leading-none tracking-[0.16em] uppercase text-parchment drop-shadow-[0_4px_20px_rgba(0,0,0,0.95)]">
                   Kronmark
                 </h1>
-                <p className="km-title-kicker text-[10px] font-semibold uppercase tracking-[0.22em] text-gold/80">
+                <p className="km-title-kicker text-[12px] font-semibold uppercase tracking-[0.22em] text-gold/80">
                   Düstere Strategie · Karten-Code {state.seed}
                 </p>
               </div>
@@ -2028,7 +2032,7 @@ export function Kronmark() {
               <div className="flex flex-wrap items-center gap-2">
                 <div
                   data-testid="kronmark-gfx-switcher"
-                  className="flex items-center gap-1 rounded-sm border border-white/15 bg-[#070910]/90 px-2 py-1 text-[10px] uppercase tracking-[0.14em]"
+                  className="flex items-center gap-1 rounded-sm border border-white/15 bg-[#070910]/90 px-2 py-1 text-[12px] uppercase tracking-[0.14em]"
                 >
                   <span className="mr-1 text-muted">Grafik</span>
                   {(
@@ -2284,15 +2288,15 @@ export function Kronmark() {
                                   T{t.tier} · {t.name}
                                 </span>
                                 {done ? (
-                                  <span className="text-[10px] font-bold text-gold">Erforscht</span>
+                                  <span className="text-[12px] font-bold text-gold">Erforscht</span>
                                 ) : active ? (
-                                  <span className="text-[10px] font-bold text-sky-300">{rs.active!.daysLeft}T</span>
+                                  <span className="text-[12px] font-bold text-sky-300">{rs.active!.daysLeft}T</span>
                                 ) : (
-                                  <span className="text-[10px] text-muted">{t.days}T</span>
+                                  <span className="text-[12px] text-muted">{t.days}T</span>
                                 )}
                               </div>
-                              <p className="mt-1 text-[11px] leading-snug text-parchment/85">{t.summary}</p>
-                              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted">
+                              <p className="mt-1 text-[12px] leading-snug text-parchment/85">{t.summary}</p>
+                              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[12px] text-muted">
                                 <span>{costStr}</span>
                                 {partnerHas && <span className="text-sky-300">Koop</span>}
                               </div>
@@ -2361,10 +2365,10 @@ export function Kronmark() {
                             <span className="font-semibold text-parchment">
                               {tech.tier}. {tech.name}
                             </span>
-                            {owned && <span className="text-[10px] font-semibold text-gold">Aktiv</span>}
+                            {owned && <span className="text-[12px] font-semibold text-gold">Aktiv</span>}
                           </div>
-                          <p className="text-[11px] text-muted">{tech.blurb}</p>
-                          <p className="text-[10px] text-gold-dim">Kosten: {costText}</p>
+                          <p className="text-[12px] text-muted">{tech.blurb}</p>
+                          <p className="text-[12px] text-gold-dim">Kosten: {costText}</p>
                           {!owned && (
                             <button
                               className={`btn btn-tiny mt-1 ${ready ? "btn-primary" : ""}`}
@@ -2754,7 +2758,7 @@ export function Kronmark() {
                   <div className="flex items-center justify-between gap-3 rounded border border-gold/35 bg-black/20 px-2.5 py-2">
                     <span className="flex flex-col">
                       <span className="font-semibold text-parchment">Sprachausgabe (Stimmen)</span>
-                      <span className="text-[11px] text-parchment/70">Deutsche Erzählerstimme · Einstellung wird dauerhaft gespeichert</span>
+                      <span className="text-[12px] text-parchment/70">Deutsche Erzählerstimme · Einstellung wird dauerhaft gespeichert</span>
                     </span>
                     <button
                       type="button"
@@ -3003,7 +3007,7 @@ export function Kronmark() {
         {aetherWhisper && (
           <div className="pointer-events-auto fixed bottom-6 right-6 z-40 max-w-sm rounded border border-gold/80 bg-[#0d090e] p-3.5 shadow-[0_0_28px_rgba(212,162,76,0.35)]">
             <div className="flex items-start justify-between gap-2">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-gold">
                 Die Stimme aus dem Äther
               </p>
               <button className="btn btn-tiny" onClick={() => setAetherWhisper(null)}>✕</button>
@@ -3011,7 +3015,7 @@ export function Kronmark() {
             <p className="mt-1.5 text-xs leading-relaxed text-parchment">{aetherWhisper}</p>
           </div>
         )}
-        {state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] && (() => {
+        {state.mode !== "handoff" && state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] && (() => {
           const ce = CRISIS_EVENTS[state.activeCrisisEvent];
           const purse = state.players[state.turn].resources.gold;
           const calderCount = state.lord?.alive ? state.lord.army.reduce((acc, st) => acc + st.count, 0) : 0;
@@ -3040,7 +3044,7 @@ export function Kronmark() {
                   </div>
                 </div>
                 <p className="relative mt-3 text-sm leading-relaxed text-[#cbbda7]">{ce.text}</p>
-                <div className="relative mt-3 flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em]">
+                <div className="relative mt-3 flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.18em]">
                   <span className="km-crisis-stat">
                     <Coins size={12} /> Kriegskasse {purse} G
                   </span>
@@ -3098,12 +3102,12 @@ export function Kronmark() {
                             </span>
                           )}
                           {pv && pv.allowed && pv.goldDelta !== 0 && (
-                            <span className="text-[10px] uppercase tracking-[0.16em] text-muted">
+                            <span className="text-[12px] uppercase tracking-[0.16em] text-muted">
                               Kasse danach: {purse + pv.goldDelta} G
                             </span>
                           )}
                           {blocked && (
-                            <span className="km-crisis-lock text-[11px]">
+                            <span className="km-crisis-lock text-[12px]">
                               Gesperrt: {pv?.reasonDe ?? "Nicht möglich"}
                               {shortfall > 0 ? " · es fehlen " + shortfall + " G" : ""}
                             </span>
@@ -3267,7 +3271,7 @@ export function Kronmark() {
                     {enemyTitle} · Runde {combat.round}
                   </span>
                   {combat.kind === "siege" && combat.siegeState?.isSiege && (
-                    <span className="rounded border border-crimson/60 bg-crimson/20 px-1.5 py-0.5 text-[11px] text-red-200">
+                    <span className="rounded border border-crimson/60 bg-crimson/20 px-1.5 py-0.5 text-[12px] text-red-200">
                       {combat.siegeState.gateBreached
                         ? "Torhaus durchbrochen"
                         : `Torhaus ${combat.siegeState.gateHp}/${combat.siegeState.gateMaxHp}`}
@@ -3275,19 +3279,19 @@ export function Kronmark() {
                   )}
                   {combat.arenaMod && ARENA_MODIFIERS[combat.arenaMod] && (
                     <span
-                      className="hidden rounded border border-purple-500/45 bg-purple-950/45 px-1.5 py-0.5 text-[11px] text-purple-200 sm:inline-block"
+                      className="hidden rounded border border-purple-500/45 bg-purple-950/45 px-1.5 py-0.5 text-[12px] text-purple-200 sm:inline-block"
                       title={ARENA_MODIFIERS[combat.arenaMod].blurb}
                     >
                       {ARENA_MODIFIERS[combat.arenaMod].name}
                     </span>
                   )}
                   {!isPlayerTurn && (
-                    <span className="rounded border border-gold/50 bg-gold/15 px-2 py-0.5 text-[11px] font-semibold text-gold">
+                    <span className="rounded border border-gold/50 bg-gold/15 px-2 py-0.5 text-[12px] font-semibold text-gold">
                       Gegner zieht…
                     </span>
                   )}
                   {activeAnim?.knockback && (
-                    <span className="rounded border border-red-500/45 bg-red-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                    <span className="rounded border border-red-500/45 bg-red-950/60 px-2 py-0.5 text-[12px] font-semibold text-amber-200">
                       {activeAnim.knockback.immuneReason
                         ? "Standhaft"
                         : activeAnim.knockback.collision === "wall"
@@ -3320,9 +3324,9 @@ export function Kronmark() {
                   <ol
                     data-testid="combat-initiative-strip"
                     aria-label="Zugreihenfolge"
-                    className="km-init-strip pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto px-2 py-1 text-[11px]"
+                    className="km-init-strip pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto px-2 py-1 text-[12px]"
                   >
-                    <span className="mr-1 shrink-0 font-display text-[10px] uppercase tracking-wider text-gold/80">Zugfolge</span>
+                    <span className="mr-1 shrink-0 font-display text-[12px] uppercase tracking-wider text-gold/80">Zugfolge</span>
                     {turnQueue(combat).slice(0, 8).map((slot, idx) => {
                       const u = combat.units[slot.index];
                       const isNow = slot.state === "now";
@@ -3344,17 +3348,17 @@ export function Kronmark() {
                           className={`km-init-pill flex shrink-0 cursor-default items-center gap-1 rounded border px-1.5 py-0.5 text-[12px] leading-none ${tone} ${hoverUnitIdx === slot.index ? "ring-1 ring-amber-300" : ""}`}
                           title={`${idx + 1}. ${slot.name} · Initiative ${slot.init}${isWait ? " (wartet)" : ""} · ${slot.side === 0 ? "eigene Truppe" : "Gegner"}`}
                         >
-                          <span className={`km-init-order inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-[2px] px-0.5 font-mono text-[10px] font-extrabold tabular-nums ${isNow ? "bg-ink/85 text-gold" : "bg-black/55 text-parchment/90"}`}>
+                          <span className={`km-init-order inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-[2px] px-0.5 font-mono text-[12px] font-extrabold tabular-nums ${isNow ? "bg-ink/85 text-gold" : "bg-black/55 text-parchment/90"}`}>
                             {idx + 1}
                           </span>
                           <span className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-black/60 ${slot.side === 0 ? "bg-sky-300" : "bg-red-400"}`} />
                           <span className="max-w-[110px] truncate">{u ? unitLabel(u.unitId, u.upgraded) : slot.name}</span>
-                          {u && <span className="font-mono text-[11px] font-bold tabular-nums opacity-90">×{u.count}</span>}
-                          <span className={`font-mono text-[10px] tabular-nums ${isNow ? "text-ink/80" : "opacity-70"}`} title="Initiative">{slot.init}</span>
+                          {u && <span className="font-mono text-[12px] font-bold tabular-nums opacity-90">×{u.count}</span>}
+                          <span className={`font-mono text-[12px] tabular-nums ${isNow ? "text-ink/80" : "opacity-70"}`} title="Initiative">{slot.init}</span>
                           {isNow && (
-                            <span className="km-init-now rounded-[2px] bg-ink px-1 py-[1px] text-[9px] font-extrabold uppercase tracking-wider text-gold">Am Zug</span>
+                            <span className="km-init-now rounded-[2px] bg-ink px-1 py-[1px] text-[12px] font-extrabold uppercase tracking-wider text-gold">Am Zug</span>
                           )}
-                          {isWait && <span className="text-[9px] font-bold uppercase tracking-wider">Wartet</span>}
+                          {isWait && <span className="text-[12px] font-bold uppercase tracking-wider">Wartet</span>}
                         </li>
                       );
                     })}
@@ -3387,12 +3391,12 @@ export function Kronmark() {
                             <span className="text-red-300">Gegenschlag −{hovAbLook.back}</span>
                           )}
                           {hovAbLook.combo && (
-                            <span className="rounded border border-amber-400/70 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                            <span className="rounded border border-amber-400/70 bg-amber-950/70 px-1.5 py-0.5 text-[12px] font-bold text-amber-200">
                               {hovAbLook.combo.label}
                             </span>
                           )}
                           {hovAbLook.synergies?.labels.map((lbl, i) => (
-                            <span key={i} className="rounded border border-sky-400/70 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                            <span key={i} className="rounded border border-sky-400/70 bg-sky-950/70 px-1.5 py-0.5 text-[12px] font-bold text-sky-200">
                               {lbl}
                             </span>
                           ))}
@@ -3415,12 +3419,12 @@ export function Kronmark() {
                             </span>
                           )}
                           {hovLook.combo && (
-                            <span className="rounded border border-amber-400/70 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                            <span className="rounded border border-amber-400/70 bg-amber-950/70 px-1.5 py-0.5 text-[12px] font-bold text-amber-200">
                               {hovLook.combo.label}
                             </span>
                           )}
                           {hovLook.synergies?.labels.map((lbl, i) => (
-                            <span key={i} className="rounded border border-sky-400/70 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                            <span key={i} className="rounded border border-sky-400/70 bg-sky-950/70 px-1.5 py-0.5 text-[12px] font-bold text-sky-200">
                               {lbl}
                             </span>
                           ))}
@@ -3509,7 +3513,7 @@ export function Kronmark() {
               {combatDrawerOpen && (
                 <aside className="km-stone-panel flex max-h-[42vh] w-full shrink-0 flex-col gap-2 overflow-y-auto p-2.5 text-xs lg:max-h-none lg:w-80">
                   <div>
-                    <p className="mb-1 font-display text-[11px] uppercase tracking-wider text-gold">Zugfolge</p>
+                    <p className="mb-1 font-display text-[12px] uppercase tracking-wider text-gold">Zugfolge</p>
                     <ol className="flex flex-wrap gap-1">
                       {turnQueue(combat).map((slot, idx) => {
                         const tone =
@@ -3523,9 +3527,9 @@ export function Kronmark() {
                         return (
                           <li
                             key={`${slot.index}-${slot.state}-${idx}`}
-                            className={`rounded border px-1.5 py-0.5 text-[11px] ${tone} ${hoverUnitIdx === slot.index ? "ring-1 ring-gold" : ""}`}
+                            className={`rounded border px-1.5 py-0.5 text-[12px] ${tone} ${hoverUnitIdx === slot.index ? "ring-1 ring-gold" : ""}`}
                           >
-                            <span className="mr-1 font-mono text-[10px] opacity-75">{idx + 1}.</span>{slot.name} · Initiative {slot.init}{slot.state === "wait" ? " · wartet" : ""}
+                            <span className="mr-1 font-mono text-[12px] opacity-75">{idx + 1}.</span>{slot.name} · Initiative {slot.init}{slot.state === "wait" ? " · wartet" : ""}
                           </li>
                         );
                       })}
@@ -3533,7 +3537,7 @@ export function Kronmark() {
                   </div>
 
                   {(combatTerrainNote(combat.terrain) || combat.fortressContext?.summaryLabels.length) && (
-                    <div className="flex flex-wrap gap-1 border-t border-gold-dim/30 pt-1.5 text-[11px]">
+                    <div className="flex flex-wrap gap-1 border-t border-gold-dim/30 pt-1.5 text-[12px]">
                       {combatTerrainNote(combat.terrain) && (
                         <span className="rounded border border-gold-dim/50 bg-black/40 px-1.5 py-0.5 text-gold">
                           {combatTerrainNote(combat.terrain)}
@@ -3548,7 +3552,7 @@ export function Kronmark() {
                   <div className="grid gap-1.5 border-t border-gold-dim/30 pt-1.5">
                     {[0, 1].map((side) => (
                       <div key={side}>
-                        <p className="mb-1 text-[11px] font-semibold text-gold">
+                        <p className="mb-1 text-[12px] font-semibold text-gold">
                           {side === 0 ? player.hero.name : "Gegner"} · Moral {(() => {
                             const m = moraleOf(combat.units.filter((x) => x.side === side && x.count > 0).map((x) => ({ unitId: x.unitId, count: x.count })));
                             return m > 0 ? `+${m}` : m;
@@ -3567,7 +3571,7 @@ export function Kronmark() {
                                 <button
                                   onMouseEnter={() => setHoverUnitIdx(i)}
                                   onMouseLeave={() => setHoverUnitIdx((cur) => (cur === i ? null : cur))}
-                                  className={`btn flex w-full items-center gap-1.5 px-2 py-1 text-left text-[11px] ${active ? "btn-primary" : ""}`}
+                                  className={`btn flex w-full items-center gap-1.5 px-2 py-1 text-left text-[12px] ${active ? "btn-primary" : ""}`}
                                   disabled={
                                     u.count <= 0 ||
                                     !isPlayerTurn ||
@@ -3595,7 +3599,7 @@ export function Kronmark() {
                                     <span className="block truncate font-display text-xs">
                                       {u.count > 0 ? `${u.count} ${unitLabel(u.unitId, u.upgraded)}` : `${unitLabel(u.unitId, u.upgraded)} gefallen`}
                                     </span>
-                                    <span className="block truncate text-[10px] text-muted">
+                                    <span className="block truncate text-[12px] text-muted">
                                       Initiative {initiative(u)}{u.count > 0 ? ` · ${u.topHp}/${def.health} LP` : ""}
                                       {(u.psyAegis ?? 0) > 0 ? ` · ◈${u.psyAegis}` : ""}
                                       {(u.psyPrecog ?? 0) > 0 ? ` · Voraussicht ${u.psyPrecog}` : ""}
@@ -3615,8 +3619,8 @@ export function Kronmark() {
                   </div>
 
                   <div className="border-t border-gold-dim/30 pt-1.5">
-                    <p className="mb-1 font-display text-[11px] uppercase tracking-wider text-gold">Kampflog</p>
-                    <ul className="grid gap-1 text-[11px] text-muted">
+                    <p className="mb-1 font-display text-[12px] uppercase tracking-wider text-gold">Kampflog</p>
+                    <ul className="grid gap-1 text-[12px] text-muted">
                       {combat.log.slice(0, 6).map((line, li) => (
                         <li key={li} className={li === 0 ? "text-parchment" : ""}>{line}</li>
                       ))}
@@ -3632,12 +3636,12 @@ export function Kronmark() {
                   <div className="flex min-w-[240px] max-w-[340px] items-center gap-2.5">
                     <div className="km-plaque flex size-11 shrink-0 flex-col items-center justify-center border-gold/60 text-gold" title={player.hero.name}>
                       <Crown className="h-4 w-4 text-gold" />
-                      <span className="text-[9px] font-bold leading-none text-parchment/90">St.{player.hero.level}</span>
+                      <span className="text-[12px] font-bold leading-none text-parchment/90">St.{player.hero.level}</span>
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate font-display text-xs font-semibold text-gold">{player.hero.name}</span>
-                        <span data-testid="combat-hero-mana" className="shrink-0 font-mono text-[11px] font-bold text-sky-300">
+                        <span data-testid="combat-hero-mana" className="shrink-0 font-mono text-[12px] font-bold text-sky-300">
                           {player.hero.mana ?? 0}/{Math.max(player.hero.maxMana ?? 0, maxManaOf(player.hero))} MP
                         </span>
                       </div>
@@ -3649,7 +3653,7 @@ export function Kronmark() {
                           }}
                         />
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-parchment/80">
+                      <p className="mt-0.5 truncate text-[12px] text-parchment/80">
                         {hovSpLook ? (
                           <span className="font-semibold text-sky-300">
                             {hovSpLook.resonanceTriggered ? "RESONANZ · " : ""}{hovSpLook.dmg != null ? "Schaden " + hovSpLook.dmg + " · " : ""}{hovSpLook.note}
@@ -3702,7 +3706,7 @@ export function Kronmark() {
                             setArmedSpell((cur) => (cur === sid ? null : sid));
                           }}
                         >
-                          <span className="absolute right-1 top-0.5 rounded-[2px] bg-[#0b2347] px-1.5 py-[1px] text-[10px] font-extrabold leading-tight text-sky-200 border border-sky-400/80 shadow-sm">
+                          <span className="absolute right-1 top-0.5 rounded-[2px] bg-[#0b2347] px-1.5 py-[1px] text-[12px] font-extrabold leading-tight text-sky-200 border border-sky-400/80 shadow-sm">
                             {sp.cost}
                           </span>
                           {sid === "bolt" ? (
@@ -3714,7 +3718,7 @@ export function Kronmark() {
                           ) : (
                             <Sparkles className={"h-4 w-4 " + (psy ? "text-fuchsia-200" : "text-amber-200")} />
                           )}
-                          <span className="text-[11px] font-bold leading-none tracking-wide text-amber-50">{shortName}</span>
+                          <span className="text-[12px] font-bold leading-none tracking-wide text-amber-50">{shortName}</span>
                         </button>
                       );
                     })}
@@ -3724,7 +3728,7 @@ export function Kronmark() {
                       return (
                         <button
                           type="button"
-                          className={"km-plaque flex h-[44px] items-center gap-1 px-2.5 text-[11px] font-semibold text-parchment " + (armedAbility ? "km-spell-slot-armed" : "")}
+                          className={"km-plaque flex h-[44px] items-center gap-1 px-2.5 text-[12px] font-semibold text-parchment " + (armedAbility ? "km-spell-slot-armed" : "")}
                           disabled={cd > 0}
                           title={ab.blurb}
                           onClick={() => {
@@ -3750,7 +3754,7 @@ export function Kronmark() {
                         <button
                           key={"prop-bar-" + p.id}
                           type="button"
-                          className="km-plaque flex h-[44px] items-center gap-1 px-2 text-[11px] text-parchment/90"
+                          className="km-plaque flex h-[44px] items-center gap-1 px-2 text-[12px] text-parchment/90"
                           disabled={!isPlayerTurn}
                           title={def.desc}
                           onMouseEnter={() => setHoverPropId(p.id)}
@@ -3769,21 +3773,21 @@ export function Kronmark() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { if (combatAnimating()) return; dispatch({ type: "wait" }); }}>
+                    <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-parchment" disabled={!isPlayerTurn || Boolean(au?.waited)} onClick={() => { if (combatAnimating()) return; dispatch({ type: "wait" }); }}>
                       Warten
                     </button>
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-parchment" disabled={!isPlayerTurn || combat.guardUsed} onClick={() => { if (combatAnimating()) return; dispatch({ type: "brace" }); }}>
+                    <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-parchment" disabled={!isPlayerTurn || combat.guardUsed} onClick={() => { if (combatAnimating()) return; dispatch({ type: "brace" }); }}>
                       Verteidigen
                     </button>
                     {!combat.relicUsed && (
-                      <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-gold" disabled={!isPlayerTurn} onClick={() => { if (combatAnimating()) return; dispatch({ type: "relic" }); }}>
+                      <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-gold" disabled={!isPlayerTurn} onClick={() => { if (combatAnimating()) return; dispatch({ type: "relic" }); }}>
                         Reliquie
                       </button>
                     )}
-                    <button type="button" className="km-plaque px-2.5 py-2 text-[11px] font-semibold text-amber-200" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
+                    <button type="button" className="km-plaque px-2.5 py-2 text-[12px] font-semibold text-amber-200" onClick={() => { sfx("hit"); dispatch({ type: "auto" }); }}>
                       Schnellkampf
                     </button>
-                    <button type="button" className="km-plaque km-plaque-primary px-2.5 py-2 text-[11px] font-semibold text-parchment" onClick={() => dispatch({ type: "flee" })}>
+                    <button type="button" className="km-plaque km-plaque-primary px-2.5 py-2 text-[12px] font-semibold text-parchment" onClick={() => dispatch({ type: "flee" })}>
                       Rückzug
                     </button>
                   </div>
