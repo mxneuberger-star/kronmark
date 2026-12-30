@@ -49,7 +49,12 @@ export function MenuTree({
           data-testid={"menu-" + id}
           aria-expanded={folder ? open === id : undefined}
           aria-current={active === id ? "page" : undefined}
-          onClick={() => (folder ? setOpen(open === id ? "" : id) : onPick(id))}
+          onClick={() => {
+            if (!folder) return onPick(id);
+            setOpen(open === id ? "" : id);
+            // Neben dem Verzeichnis erscheint gleich die erste Seite; auf schmalen Bildschirmen würde sie es verdecken.
+            if (open !== id && !sub.some(([kid]) => kid === active) && matchMedia("(min-width: 768px)").matches) onPick(sub[0][0]);
+          }}
         >
           <span>{text}</span>
           {folder ? <ChevronRight aria-hidden /> : sub && <small>{sub}</small>}
