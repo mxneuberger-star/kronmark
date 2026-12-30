@@ -1,5 +1,5 @@
 # Design-Pillars — Projekt Kronmark
-Verantwortlich: Chef Grok Bot & Neuer (Systemdesign) · Stand: 2026-12-20 · Quellen: `STATE.md`, `ARCHITECTURE.md`, `lore-bibel.md`, `MASTERPLAN.md`, `src/game/engine.ts` (`origin/main`)
+Verantwortlich: Chef Grok Bot & Neuer (Systemdesign) · Stand: 2026-12-20 · Quellen: `STATE.md`, `ARCHITECTURE.md`, `lore-bibel.md`, `docs/archiv/MASTERPLAN.md`, `src/game/engine.ts` (`origin/main`)
 
 ---
 

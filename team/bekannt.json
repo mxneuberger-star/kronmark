@@ -1,0 +1,52 @@
+{
+  "hinweis": "Altlasten, die das Gate kennt. Diese Datei darf nur kürzer werden. Neue Einträge nur mit Entscheidung von Max in decisions.md.",
+  "rotVorlage": [
+    "SKILL.md and AGENTS.md name the marker path and bound this script uses",
+    "the sections that own the brand-task prohibition never affirm a wait",
+    "SKILL.md tells the pass to self-check with the flag this CLI accepts",
+    "the build side resolves the template's shipped app-env",
+    "platform chrome overwrites share-card metas and always sets og:title",
+    "published grok.me slug is still a title fallback",
+    "emits og:image for a public host and prefers a custom card",
+    "placeholder og:image appends site.color when it is 6-digit hex",
+    "document title entities are not double-escaped on og:title",
+    "injects into documents with no head element",
+    "streaming injector matches </HEAD> case-insensitively",
+    "uses the app name in the injected title tag",
+    "the template ships auth off",
+    "the wrapped command runs with the app env applied",
+    "the CLI still runs when invoked through a symlinked path",
+    "every hand-over the og skill prints is one this script accepts"
+  ],
+  "playtest": [
+    {
+      "muster": "Konvoi ohne Weg",
+      "befund": "P-01"
+    }
+  ],
+  "lint": {
+    "scripts/class-diet-plugin.mjs no-useless-escape": 4,
+    "scripts/verify-kronmark.mts @typescript-eslint/no-explicit-any": 41,
+    "scripts/verify-kronmark.mts @typescript-eslint/no-unused-vars": 30,
+    "scripts/verify-kronmark.mts no-empty": 2,
+    "scripts/verify-kronmark.mts no-regex-spaces": 1,
+    "scripts/verify-kronmark.mts prefer-const": 15,
+    "src/components/CharacterCreatorOverlay.tsx prefer-const": 1,
+    "src/components/Kronmark.tsx no-duplicate-case": 1,
+    "src/components/Kronmark.tsx no-empty": 6,
+    "src/components/Kronmark.tsx react-hooks/rules-of-hooks": 1,
+    "src/game/combat25d.ts prefer-const": 1,
+    "src/game/draw.ts prefer-const": 1,
+    "src/game/engine.ts no-extra-boolean-cast": 1,
+    "src/game/engine.ts prefer-const": 1,
+    "src/game/engine.ts react-hooks/rules-of-hooks": 1,
+    "src/game/sound.ts no-empty": 13,
+    "src/game/three/combatScene3d.ts no-empty": 3,
+    "src/game/three/pbrTextures.ts prefer-const": 1,
+    "src/lib/app-data/client.server.ts no-empty": 1
+  },
+  "mindestTests": {
+    "skripte": 204,
+    "app": 59
+  }
+}
