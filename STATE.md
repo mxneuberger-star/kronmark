@@ -18,11 +18,18 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2026-12-30 · Zusammenarbeit:
 
 Gold, Kontakt und Rundenzahl hängen von der Spielweise des Mess-Bots ab.
 
+## Runde 2 (Zweig claude/runde-2)
+- verify 566/566 · Browser: Bedienung 40, Karte 54, Kampf und Menüs 52, Schrift 22 Ansichten, alle grün.
+- Calder-Schlacht: Median A/B 5 Runden (vorher 2), auf 10 frischen Seeds 4 bis 4,5. Starre Spielweise C liegt mit 7 bis 8 über dem Ziel.
+
 ## Offen
-1. Gzip-Reserve schaffen (nur rund 4,7 KB frei), bevor neue Funktionen dazukommen.
-2. Paket C (Schlachtdauer gegen Calder zuerst).
-3. Menütexte sind mindestens 12 px, das Ziel 14 px ist noch nicht erreicht.
-4. Kampf: Zustandsschilder (Schild, Blutung, Brand) benachbarter Einheiten verdecken sich. Schmiede: Wirkung der Händlerware ist abgeschnitten.
+1. Gemalte Stadt (`claude/r2-stadt`): Entwurf fertig, wartet auf Freigabe von Max.
+2. Hofhaltung (`claude/paket-c`, `6a227d5`): dämpft Goldvorräte über 20.000, neue Regel, wartet auf Entscheidung von Max.
+3. Startkämpfe sind zu leicht (Sieg in Runde 1 ohne Verluste).
+4. Sektor Münster und Kepler-IX haben keine Karte. `src/game/rpg/` und `economySim.ts` sind nicht ins Spiel eingebunden.
+5. Neue Helden können ohne Schild oder Harnisch nicht verteidigen.
+6. Gzip-Reserve klein. Menütexte 12 px statt 14 px.
+7. Zeittests (M1, Pass 17) schlagen unter Rechnerlast fehl.
 
 ---
 # Archiv (Stand bis 2026-12-28)
