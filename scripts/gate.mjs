@@ -63,7 +63,8 @@ const unit = (name) => ({ out }) => {
   const red = [...out.matchAll(/^not ok \d+ - (.*)$/gm)].map((m) => m[1]);
   const fresh = red.filter((n) => !known.rotVorlage.includes(n));
   const least = known.mindestTests[name];
-  const cut = total < least ? `, NUR ${total} VON MINDESTENS ${least} TESTS GELAUFEN` : "";
+  const idle = ["skipped", "todo", "cancelled"].reduce((sum, k) => sum + Number(out.match(new RegExp(`^# ${k} (\\d+)`, "m"))?.[1] ?? 0), 0);
+  const cut = `${total < least ? `, NUR ${total} VON MINDESTENS ${least} TESTS GELAUFEN` : ""}${idle ? `, ${idle} ÜBERSPRUNGEN ODER ABGEBROCHEN` : ""}`;
   return { ok: !cut && fresh.length === 0, info: `${total - red.length}/${total} grün, ${red.length - fresh.length} bekannte Altlasten${fresh.length ? `, NEU ROT: ${fresh.join("; ")}` : ""}${cut}` };
 };
 
@@ -75,7 +76,7 @@ const step = (name, cmd, read = plain) => ({ name, cmd, read });
 const phases = [
   [[step("verify", "npx tsx scripts/verify-kronmark.mts"), step("verify-economy", "npx tsx scripts/verify-economy.mts")]],
   [
-    [step("tsc", "npx tsc --noEmit"), step("altlasten", "git rev-parse -q --verify origin/main >/dev/null || exit 1; git cat-file -e origin/main:team/bekannt.json 2>/dev/null || exit 3; git show origin/main:team/bekannt.json", debt)],
+    [step("tsc", "npx tsc --noEmit"), step("altlasten", "git rev-parse -q --verify origin/main >/dev/null || exit 1; git cat-file -e origin/main:team/bekannt.json 2>/dev/null || exit 3; git show origin/main:team/bekannt.json", debt), step("prozess", "node scripts/check-process.mjs")],
     [step("lint", "npx eslint . -f json 2>/dev/null", lint), step("unit-skripte", "npm run -s test:skripte", unit("skripte")), step("unit-app", "npm run -s test:app", unit("app"))],
     [step("verify-rpg", "npx tsx scripts/verify-rpg.mts"), step("playtest", "npx tsx scripts/playtest-profiles.mts")],
     [
@@ -86,8 +87,7 @@ const phases = [
     ],
   ],
 ];
-if (existsSync("scripts/check-process.mjs")) phases[1][0].push(step("prozess", "node scripts/check-process.mjs"));
-const browserPhase = [[browser("overworld", "1920")], [browser("overworld", "1366")], [browser("input-context"), browser("font-size")], [browser("battle-menus")]];
+const browserPhase = [[browser("overworld", "1920")], [browser("overworld", "1366")], [browser("input-context"), browser("font-size")], [browser("battle-menus")], [browser("menu")]];
 
 const args = process.argv.slice(2);
 const only = args.find((a) => a.startsWith("--nur="))?.slice(6).split(",");
