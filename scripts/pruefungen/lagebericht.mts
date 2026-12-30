@@ -1,5 +1,5 @@
 // Lagebericht vor dem Angriff: Was der Kartenhinweis verspricht, muss der Schnellkampf danach liefern.
-import { autoResolveCombat, battleOutlookPreview, getTownEconomy, newGame, tryMove, type Game } from "../../src/game/engine";
+import { autoResolveCombat, autoResolvePreview, battleOutlookPreview, getTownEconomy, inSight, newGame, tryMove, type Game } from "../../src/game/engine";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -39,10 +39,16 @@ export default function (check: Check) {
   const free = battleOutlookPreview(g, x - 1, y);
   const far = structuredClone(g);
   far.players[0].hero.mp = 0;
+  // Nebel: Das Lager steht erreichbar, aber hinter der Sichtweite. Ohne Sichtschutz käme hier ein Bericht heraus.
   const fog = structuredClone(g);
-  fog.seen[0].fill(false);
-  Object.assign(fog.players[0].hero, { x: 0, y: 0 });
+  for (const t of fog.towns) t.owner = null;
+  const h = fog.players[0].hero;
+  for (let i = 0; i <= 20; i++) fog.terrain[h.y * fog.w + h.x + i] = "grass";
+  h.mp = 99;
+  fog.monsters[0].x = h.x + 2;
+  while (inSight(fog, fog.monsters[0].x, y)) fog.monsters[0].x++;
+  const fx = fog.monsters[0].x;
   check("Lagebericht: schweigt bei freiem Feld, außer Reichweite und im Nebel",
-    free === null && battleOutlookPreview(far, x, y) === null && battleOutlookPreview(fog, x, y) === null);
+    free === null && battleOutlookPreview(far, x, y) === null && autoResolvePreview(tryMove(fog, fx, y)) !== null && battleOutlookPreview(fog, fx, y) === null);
   console.log(`Lagebericht: ${runs.map((r) => `${r.own}:${r.foe} ${r.ms} ms "${r.says}"`).join(" | ")}`);
 }

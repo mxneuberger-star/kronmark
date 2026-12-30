@@ -19,6 +19,11 @@ export function parseArgs(args) {
   return { voll: args.includes("--voll"), numbers: args.filter((a) => /^\d+$/.test(a)).map(Number), bad };
 }
 
+/** Die Probe führt Code aus. Pakete aus fremden Kopien (Forks) des öffentlichen Repositorys bleiben deshalb immer draußen. */
+export function ownPulls(pulls, repo) {
+  return pulls.filter((p) => p.head.repo?.full_name?.toLowerCase() === repo.toLowerCase());
+}
+
 /** Führt die Stände nacheinander zusammen. Ein Paket mit Konflikt wird ausgelassen und gemeldet, die übrigen laufen weiter. */
 export function mergeAll(cwd, heads) {
   const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -47,21 +52,24 @@ function main() {
   }
   const out = (cmd, ...args) => execFileSync(cmd, args, { cwd: root, encoding: "utf8" }).trim();
   const repo = out("git", "remote", "get-url", "origin").match(/([^/:]+\/[^/]+?)(?:\.git)?$/)[1];
-  const open = JSON.parse(out("gh", "api", `repos/${repo}/pulls?state=open&per_page=100&sort=created&direction=asc`));
+  const all = JSON.parse(out("gh", "api", `repos/${repo}/pulls?state=open&per_page=100&sort=created&direction=asc`));
+  const open = ownPulls(all, repo);
+  for (const p of all) if (!open.includes(p)) console.log(`fremd    #${p.number} (nicht aus ${repo}, wird nie ausgeführt)`);
   const missing = numbers.filter((n) => !open.some((p) => p.number === n));
   if (missing.length) {
-    console.error(`Nicht offen: ${missing.join(", ")}`);
+    console.error(`Nicht offen oder nicht aus dem eigenen Repository: ${missing.join(", ")}`);
     return 2;
   }
   const prs = numbers.length ? numbers.map((n) => open.find((p) => p.number === n)) : open;
   out("git", "fetch", "-q", "origin", "main", ...prs.map((p) => `pull/${p.number}/head`));
   const dir = join(mkdtempSync(join(tmpdir(), "km-probe-")), "stand");
   out("git", "worktree", "add", "-q", "--detach", dir, "origin/main");
-  let code = 0;
+  let code = 1;
   try {
+    let conflicted = false;
     for (const { name, conflicts } of mergeAll(dir, prs.map((p) => ({ name: `#${p.number} ${p.title}`, ref: p.head.sha })))) {
       console.log(conflicts.length ? `KONFLIKT ${name}: ${conflicts.join(", ")} (ausgelassen)` : `ok       ${name}`);
-      if (conflicts.length) code = 1;
+      if (conflicts.length) conflicted = true;
     }
     symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
     // Erst bauen: Die Texttabelle eines gemeinsamen Stands ist immer neu.
@@ -69,10 +77,11 @@ function main() {
     const build = spawnSync("npm", ["run", "-s", "build"], { cwd: dir, encoding: "utf8" });
     if (build.status !== 0) {
       console.log(`ROT build\n${(build.stdout + build.stderr).slice(-2000)}`);
-      return 1;
+      return code;
     }
     spawnSync("git", ["add", TEXTS], { cwd: dir });
-    if (run("node", "scripts/gate.mjs", ...(voll ? ["--voll"] : []))) code = 1;
+    const green = run("node", "scripts/gate.mjs", ...(voll ? ["--voll"] : [])) === 0;
+    if (green && !conflicted) code = 0;
     return code;
   } finally {
     if (code === 0) spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: root });

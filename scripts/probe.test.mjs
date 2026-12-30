@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { mergeAll, parseArgs } from "./probe.mjs";
+import { mergeAll, ownPulls, parseArgs } from "./probe.mjs";
 
 test("Probe: Protokolle und Texttabelle passen zusammen, echter Konflikt wird gemeldet und ausgelassen", () => {
   const dir = mkdtempSync(join(tmpdir(), "km-probe-test-"));
@@ -45,4 +45,10 @@ test("Probe: Protokolle und Texttabelle passen zusammen, echter Konflikt wird ge
 test("Probe: Aufruf", () => {
   assert.deepEqual(parseArgs(["5", "--voll", "2"]), { voll: true, numbers: [5, 2], bad: [] });
   assert.deepEqual(parseArgs(["--vol"]).bad, ["--vol"]);
+});
+
+test("Probe: Pakete aus fremden oder gelöschten Forks werden nie ausgeführt", () => {
+  const pull = (number, full_name) => ({ number, head: { repo: full_name ? { full_name } : null } });
+  const pulls = [pull(1, "wir/spiel"), pull(2, "fremd/spiel"), pull(3, null), pull(4, "Wir/Spiel")];
+  assert.deepEqual(ownPulls(pulls, "wir/spiel").map((p) => p.number), [1, 4]);
 });

@@ -490,6 +490,16 @@ const ICONS = {
   gems: Gem,
 } as const;
 
+// Große Heere kosten je Lagebericht bis zu 45 ms: jedes Ziel je Spielstand nur einmal rechnen.
+const outlooks = new WeakMap<Game, Map<number, ReturnType<typeof battleOutlookPreview>>>();
+function outlookAt(state: Game, x: number, y: number) {
+  const known = outlooks.get(state) ?? new Map<number, ReturnType<typeof battleOutlookPreview>>();
+  outlooks.set(state, known);
+  const key = y * state.w + x;
+  if (!known.has(key)) known.set(key, battleOutlookPreview(state, x, y));
+  return known.get(key) ?? null;
+}
+
 function describeTile(state: Game, hover: { x: number; y: number }, path: PathNode[], turn: 0 | 1) {
   const terrain = tileName(state.terrain[hover.y * state.w + hover.x]);
   const hero = state.players[turn].hero;
@@ -1143,7 +1153,7 @@ export function Kronmark() {
     () => (state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] ? [0, 1, 2].map((ci) => crisisEventPreview(state, ci)) : null),
     [state],
   );
-  const outlook = useMemo(() => (hover ? battleOutlookPreview(state, hover.x, hover.y) : null), [state, hover]);
+  const outlook = hover ? outlookAt(state, hover.x, hover.y) : null;
   const path: PathNode[] = useMemo(() => {
     if (!hover || state.mode !== "map") return NO_PATH;
     return findPath(state, hover.x, hover.y) ?? NO_PATH;
