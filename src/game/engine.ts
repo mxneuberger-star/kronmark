@@ -3330,7 +3330,7 @@ export function meleeOutOfReach(c: Combat, att: Combatant, def: Combatant): bool
 }
 
 /** Kosten bis zum Ziel über mehrere Runden. Andere Trupps zählen als Umweg, Mauern und Hindernisse sperren. */
-function marchField(c: Combat, att: Combatant, def: Combatant): Map<number, number> {
+function marchField(c: Combat, att: Combatant, def: Combatant, throughProps = false): Map<number, number> {
   const start = gridCellIdx(def.x!, def.y!);
   const cost = new Map<number, number>([[start, 0]]);
   const queue = [{ idx: start, cost: 0 }];
@@ -3339,7 +3339,7 @@ function marchField(c: Combat, att: Combatant, def: Combatant): Map<number, numb
     const cur = queue.shift()!;
     if (cur.cost > cost.get(cur.idx)!) continue;
     for (const nb of combatNeighbors(cur.idx % COMBAT_GRID_COLS, Math.floor(cur.idx / COMBAT_GRID_COLS))) {
-      if (isSiegeWallBlocked(c, nb.x, nb.y) || c.props?.some((p) => p.intact && p.x === nb.x && p.y === nb.y)) continue;
+      if (isSiegeWallBlocked(c, nb.x, nb.y) || (!throughProps && c.props?.some((p) => p.intact && p.x === nb.x && p.y === nb.y))) continue;
       const busy = c.units.some((u) => u !== att && u.count > 0 && u.x === nb.x && u.y === nb.y);
       const next = cur.cost + 1 + (busy ? MARCH_SPEC.passUnitCost : 0);
       if (next < (cost.get(nb.idx) ?? Infinity)) {
@@ -3351,13 +3351,25 @@ function marchField(c: Combat, att: Combatant, def: Combatant): Map<number, numb
   return cost;
 }
 
-type MarchPlan = { kind: "gate"; propId: string } | { kind: "move"; path: CombatReachCell[] } | { kind: "hold" };
+type MarchPlan = { kind: "gate" | "clear"; propId: string } | { kind: "move"; path: CombatReachCell[] } | { kind: "hold" };
 
 function planMarch(c: Combat, att: Combatant, def: Combatant): MarchPlan {
   const field = marchField(c, att, def);
   const here = field.get(gridCellIdx(att.x!, att.y!));
   const siege = c.siegeState;
   if (here === undefined && siege?.isSiege && !siege.gateBreached && att.side === 0) return { kind: "gate", propId: siege.gatePropId };
+  if (here === undefined) {
+    // Ein Hindernis versperrt den einzigen Weg, etwa ein Pylon hinter der Bresche: Das erste auf der Strecke wird ausgelöst.
+    const open = marchField(c, att, def, true);
+    let at = gridCellIdx(att.x!, att.y!);
+    while (open.has(at) && open.get(at)! > 0) {
+      const prop = c.props?.find((p) => p.intact && gridCellIdx(p.x ?? -99, p.y ?? 0) === at);
+      if (prop) return { kind: "clear", propId: prop.id };
+      const nearer = combatNeighbors(at % COMBAT_GRID_COLS, Math.floor(at / COMBAT_GRID_COLS)).filter((n) => (open.get(n.idx) ?? Infinity) < open.get(at)!);
+      if (!nearer.length) break;
+      at = nearer.reduce((a, b) => (open.get(b.idx)! < open.get(a.idx)! ? b : a)).idx;
+    }
+  }
   const attIdx = c.units.indexOf(att);
   let best: CombatReachCell | null = null;
   let bestLeft = here ?? Infinity;
@@ -3375,7 +3387,7 @@ function planMarch(c: Combat, att: Combatant, def: Combatant): MarchPlan {
 /** Beendet den Zug eines Nahkämpfers, der sein Ziel nicht erreicht. */
 function marchTowards(g: Game, c: Combat, att: Combatant, def: Combatant): void {
   const plan = planMarch(c, att, def);
-  if (plan.kind === "gate" && commitArenaPropAction(g, c, att, plan.propId)) return;
+  if ((plan.kind === "gate" || plan.kind === "clear") && commitArenaPropAction(g, c, att, plan.propId)) return;
   if (plan.kind === "move") walkCombatPath(g, att, plan.path);
   att.marching = true;
   att.acted = true;
@@ -3386,9 +3398,10 @@ function marchTowards(g: Game, c: Combat, att: Combatant, def: Combatant): void 
   finishOrAdvanceCombat(g, c);
 }
 
-function marchNote(g: Game, c: Combat, att: Combatant, def: Combatant): { march: "move" | "gate" | "hold"; note: string; cell: { x: number; y: number } | null } {
+function marchNote(g: Game, c: Combat, att: Combatant, def: Combatant): { march: "move" | "gate" | "clear" | "hold"; note: string; cell: { x: number; y: number } | null } {
   const plan = planMarch(c, att, def);
   const cover = `Fernkampf −${Math.round((1 - MARCH_SPEC.rangedDamageMul) * 100)} % bis Rundenende`;
+  if (plan.kind === "clear") return { march: "clear", note: `${COMBAT_PROPS[c.props!.find((p) => p.id === plan.propId)!.kind].name} versperrt den Weg und wird ausgelöst`, cell: null };
   if (plan.kind === "gate") {
     const dmg = resolveArenaProp(g, plan.propId)?.dmg ?? 0;
     return { march: "gate", note: `Tor versperrt den Weg, rammt das Tor −${dmg} LP`, cell: null };
@@ -3593,7 +3606,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
 export function preview(
   state: Game,
   target: number,
-): { hit: number; march?: "move" | "gate" | "hold"; kills?: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult; synergies?: TacticalSynergyResult } | null {
+): { hit: number; march?: "move" | "gate" | "clear" | "hold"; kills?: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult; synergies?: TacticalSynergyResult } | null {
   if (!state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;

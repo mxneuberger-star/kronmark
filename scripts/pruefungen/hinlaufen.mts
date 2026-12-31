@@ -73,6 +73,14 @@ export default function (check: Check) {
   check("Hinlaufen: Vor dem geschlossenen Tor rammt der Angreifer das Tor statt durch die Mauer zu schlagen",
     ram?.march === "gate" && ram.hit === 0 && rammed.siegeState!.gateHp < 50 && rammed.units[1].count === 30, `${ram?.march}, Tor ${rammed.siegeState!.gateHp}/50`);
 
+  // Pylon direkt hinter der Bresche: Auf Entspannt löst ihn kein Gegner aus, der Kampf muss trotzdem enden.
+  const plugged = field([unit(0, "rider", 1, 2, 14), unit(1, "pike", 7, 2)], {
+    props: [{ id: "stopfen", kind: "rune_pylon", side: 1, intact: true, x: 6, y: 2 }],
+    siegeState: { ...siege.combat!.siegeState!, wallCol: 5, gateHp: 0, gateBreached: true } });
+  plugged.difficulty = "relaxed";
+  check("Hinlaufen: Ein Hindernis im einzigen Weg wird geräumt, der Kampf bleibt nie stecken",
+    preview(plugged, 1)!.march === "clear" && attackTarget(plugged, 1).combat?.props?.[0].intact !== true && autoResolveCombat(plugged).mode !== "combat", `${preview(plugged, 1)!.march}`);
+
   // Jeder Kampf endet, gleicher Stand ergibt gleichen Verlauf, auch mit Fässern, Säulen und Gedränge.
   const kinds = Object.keys(UNITS) as Unit[], melee = kinds.filter((k) => !UNITS[k].ranged), ranged = kinds.filter((k) => UNITS[k].ranged);
   const stuck: string[] = [];

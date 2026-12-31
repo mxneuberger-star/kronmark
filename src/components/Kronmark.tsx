@@ -684,7 +684,7 @@ const focusDialog = (el: HTMLElement | null) => {
 const coarse = () => window.matchMedia("(pointer: coarse)").matches;
 
 /** Kurztext der Vorschau, wenn ein Nahkämpfer sein Ziel in diesem Zug nicht erreicht. */
-const MARCH_LABEL = { move: "rückt vor", gate: "rammt das Tor", hold: "hält Stellung" } as const;
+const MARCH_LABEL = { move: "rückt vor", gate: "rammt das Tor", clear: "räumt den Weg", hold: "hält Stellung" } as const;
 
 export function Kronmark() {
   const [blurbsReady, setBlurbsReady] = useState(false);

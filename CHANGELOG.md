@@ -2,6 +2,7 @@
 ## 2026-12-31 — Nahkämpfer müssen hinlaufen (P-25, nicht veröffentlicht)
 - **Kampf:** Nahkämpfer schlagen nur noch, wenn sie in diesem Zug neben ihrem Ziel ankommen. Sonst rücken sie so weit wie möglich vor. Vorher trafen sie über das ganze Feld. Das gilt für beide Seiten und für den Schnellkampf.
 - **Schilde hoch:** Wer vorrückt, ohne zu schlagen, nimmt bis zum Rundenende 30 % weniger Schaden durch Fernkampf.
+- **Freie Bahn:** Versperrt ein Fass, eine Säule oder ein Pylon den einzigen Weg, löst der Trupp es aus („räumt den Weg“).
 - **Belagerung:** Ist das Tor zu, rammen Nahkämpfer das Tor, statt durch die Mauer zu schlagen.
 - **Anzeige:** Beim Zeigen auf einen Gegner steht „rückt vor“, „rammt das Tor“ oder „hält Stellung“ statt einer Schadenszahl, bei Fähigkeiten „nicht erreichbar“. Eine unerreichbare Fähigkeit kostet keinen Zug.
 ## 2026-12-31 — Kampf auf Sechsecken
