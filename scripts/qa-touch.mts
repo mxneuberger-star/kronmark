@@ -193,6 +193,8 @@ await Promise.all([{ tag: "hoch", width: 412, height: 839 }, { tag: "quer", widt
       const box = page.locator("[role=dialog]:visible").last();
       await box.waitFor();
       await page.waitForTimeout(300);
+      // Erst messen, wenn das Fenster fertig aufgegangen ist: Unter Last sind Knöpfe sonst noch um Bruchteile kleiner.
+      await box.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
       const small = await badButtons(page, "[role=dialog]");
       const wide = await box.evaluate((el) => [el, ...el.querySelectorAll<HTMLElement>("*")].filter((e) => (e as HTMLElement).checkVisibility() && e.getBoundingClientRect().right > innerWidth + 1)
         .filter((e) => { for (let p = e.parentElement; p && p !== el.parentElement; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth) return false; return true; }).map((e) => (e.textContent ?? "").slice(0, 25)));
@@ -236,6 +238,80 @@ await Promise.all([{ tag: "hoch", width: 412, height: 839 }, { tag: "quer", widt
     await page.context().close();
   };
 
+  // Gemerkt ist immer nur, was der Spieler zuletzt gesehen hat: neuer Zauber, neue Vorschau. Unumkehrbares fragt nach.
+  const zauber = async () => {
+    const start = combatGame();
+    const { page } = await open(start);
+    await page.getByTestId("combat-command-bar").waitFor();
+    await page.waitForTimeout(1500);
+    const bar = await page.getByTestId("combat-spellbook-bar").evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [...el.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().right > box.right + 1).map((b) => b.getAttribute("aria-label") || b.textContent);
+    });
+    if (tag === "quer") check(`${tag} Kampf: Zauber, Fähigkeit, Säulen und Fässer ohne Wischen sichtbar`, bar.length === 0, bar.join("; "));
+    if (tag === "quer") {
+      const over = await page.evaluate(() => {
+        const s = document.querySelector("[data-testid=combat-initiative-strip]")!.getBoundingClientRect();
+        const stage = document.querySelector("[data-kronmark-3d-stage=combat]")!.getBoundingClientRect();
+        return [...document.querySelectorAll("[data-testid=combat-unit-badge]")].map((b) => b.getBoundingClientRect()).filter((b) => b.top < stage.top - 1 || (b.top < s.bottom && b.bottom > s.top && b.left < s.right && b.right > s.left)).length;
+      });
+      check(`${tag} Kampf: Zugfolge verdeckt kein Namensschild, keines ist oben abgeschnitten`, over === 0, `${over} betroffen`);
+    }
+
+    const props = page.locator("[data-testid^=combat-prop-]").first();
+    await props.scrollIntoViewIfNeeded();
+    await props.tap();
+    await page.waitForTimeout(300);
+    const intact = (g: Game) => (g.combat?.props ?? []).filter((q) => q.intact).length;
+    const seen = [await page.getByTestId("combat-prop-preview").isVisible(), intact(await read(page)), intact(start)];
+    check(`${tag} Kampf: erster Tipp auf Säule oder Fass zeigt nur die Vorschau`, seen[0] === true && seen[1] === seen[2], JSON.stringify(seen));
+    await shot(page, "kampf-saeule");
+
+    const foe = await page.getByTestId("combat-unit-badge").filter({ hasText: "Wegelagerer" }).first().boundingBox();
+    const spot = { x: foe!.x + foe!.width / 2, y: foe!.y + foe!.height + 30 };
+    await page.touchscreen.tap(spot.x, spot.y);
+    await page.waitForTimeout(300);
+    const bolt = page.getByTestId("spell-slot-bolt");
+    await bolt.scrollIntoViewIfNeeded();
+    await bolt.tap();
+    await page.waitForTimeout(300);
+    await page.touchscreen.tap(spot.x, spot.y);
+    await page.waitForTimeout(300);
+    let g = await read(page);
+    check(`${tag} Kampf: neu gewählter Zauber zeigt beim ersten Tipp nur die Vorschau`, !g.combat?.spellUsed && (await page.getByTestId("combat-hover-preview").isVisible().catch(() => false)));
+    await page.touchscreen.tap(spot.x, spot.y);
+    await page.waitForTimeout(1200);
+    g = await read(page);
+    check(`${tag} Kampf: zweiter Tipp wirkt den Zauber`, Boolean(g.combat?.spellUsed));
+
+    for (const name of ["Schnellkampf", "Rückzug"]) {
+      await page.getByRole("button", { name, exact: true }).tap();
+      const asked = await page.getByTestId("game-confirm").waitFor({ timeout: 1500 }).then(() => true, () => false);
+      if (asked) { await shot(page, `kampf-${name}`); await page.getByTestId("game-confirm-no").tap(); }
+      check(`${tag} Kampf: ${name} fragt nach, Abbrechen ändert nichts`, asked && (await read(page)).mode === "combat");
+      if (!asked) break;
+    }
+    await page.context().close();
+  };
+
+  const prolog = async () => {
+    const g = baseGame();
+    g.day = 1;
+    const { page } = await open(g);
+    const box = page.getByTestId("act1-prologue");
+    await box.waitFor();
+    await page.waitForTimeout(500);
+    const cut = await box.evaluate((el) => [el.querySelector("section")!, el.querySelector("h2")!, el.querySelector("button")!].map((e) => e.getBoundingClientRect()).filter((r) => r.top < 0 || r.bottom > innerHeight).length);
+    check(`${tag} Prolog: ganz im Bild, Knopf ohne Wischen erreichbar`, cut === 0, `${cut} Teile abgeschnitten`);
+    check(`${tag} Prolog: nennt am Handy keine Taste`, !/\bEsc\b/.test(await box.innerText()));
+    await shot(page, "prolog");
+    await box.getByRole("button").tap();
+    await mapReady(page);
+    const goal = await page.getByTestId("hud-goal").innerText();
+    check(`${tag} Erste Schritte: weder Klick noch falsche Ecke`, !/Klick|unten rechts/.test(goal), goal);
+    await page.context().close();
+  };
+
   // Nach „Zug beenden“ ziehen die anderen: Ein Tipp überspringt das und löst darunter nichts aus.
   const zugende = async () => {
     const start = baseGame();
@@ -262,7 +338,7 @@ await Promise.all([{ tag: "hoch", width: 412, height: 839 }, { tag: "quer", widt
     await page.context().close();
   };
 
-  await Promise.all(Object.entries({ karte, fenster, kampf, zugende }).map(([name, part]) => part().catch((e) => check(`${tag} ${name} läuft durch`, false, String(e).slice(0, 300)))));
+  await Promise.all(Object.entries({ karte, fenster, kampf: () => kampf().then(zauber), zugende: () => zugende().then(prolog) }).map(([name, part]) => part().catch((e) => check(`${tag} ${name} läuft durch`, false, String(e).slice(0, 300)))));
   check(`${tag} keine Fehler in der Konsole`, errors.length === 0, errors.slice(0, 3).join("; "));
 }));
 

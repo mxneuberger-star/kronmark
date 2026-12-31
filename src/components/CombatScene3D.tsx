@@ -110,17 +110,26 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
           const el = badgeEls.current.get(p.key);
           const w = el?.offsetWidth ?? 110;
           const h = (el?.offsetHeight ?? 40) + 2;
-          let y = p.y;
-          if (p.visible && el) {
+          const lift = (x: number) => {
+            let y = p.y;
             for (let hit = true; hit; ) {
               hit = false;
               for (const q of placed) {
-                if (Math.abs(p.x - q.x) < (w + q.w) / 2 && y > q.y - q.h && y - h < q.y) { y = q.y - q.h; hit = true; }
+                if (Math.abs(x - q.x) < (w + q.w) / 2 && y > q.y - q.h && y - h < q.y) { y = q.y - q.h; hit = true; }
               }
             }
-            placed.push({ x: p.x, y, w, h });
+            return y;
+          };
+          let { x, y } = p;
+          if (p.visible && el) {
+            y = lift(x);
+            // Kein Platz mehr nach oben (Handy quer): zur Bildmitte hin daneben statt abgeschnitten.
+            const side = x > host.clientWidth / 2 ? -1 : 1;
+            for (let n = 1; y < h && n <= 6; n++) { x = p.x + (side * n * w) / 2; y = lift(x); }
+            y = Math.max(y, h);
+            placed.push({ x, y, w, h });
           }
-          next.set(p.key, { x: p.x, y, visible: p.visible });
+          next.set(p.key, { x, y, visible: p.visible });
         }
         setBadgePos(next);
       },
@@ -243,7 +252,8 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
 
   // Am Handy zeigt der erste Tipp die Vorschau, der zweite auf dasselbe Feld führt aus.
   const byTouch = useRef(false);
-  const tapRef = useRef<{ key: string; combat: typeof props.combat } | null>(null);
+  // Gemerkt ist, was die Vorschau zeigte: Ein anderer Zauber oder eine andere Fähigkeit beginnt wieder mit der Vorschau.
+  const tapRef = useRef<{ key: string; combat: typeof props.combat; armed: string } | null>(null);
   const showCell = (cell: { x: number; y: number } | null) => {
     const p = propsRef.current;
     const key = cell ? `${cell.x},${cell.y}` : "";
@@ -274,9 +284,10 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
     }
     const key = `${cell.x},${cell.y}`;
     if (byTouch.current) {
-      const { combat } = propsRef.current;
-      if (tapRef.current?.key !== key || tapRef.current.combat !== combat) {
-        tapRef.current = { key, combat };
+      const { combat, armedSpell, armedAbility } = propsRef.current;
+      const armed = `${armedSpell ?? ""}|${armedAbility}`;
+      if (tapRef.current?.key !== key || tapRef.current.combat !== combat || tapRef.current.armed !== armed) {
+        tapRef.current = { key, combat, armed };
         showCell(cell);
         return;
       }
