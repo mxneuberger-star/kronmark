@@ -16191,7 +16191,7 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
         sampleInterpolatedLift: hw92e.sampleInterpolatedLift,
         sampleTileLiftBound: () => 10,
         heroGallopPose: hw92e.heroGallopPose,
-        heroGaitPhase: hw92e.heroGaitPhase, heroTurn: (_i: number, want: number) => want, gaitFrame: () => undefined,
+        heroGaitPhase: hw92e.heroGaitPhase, heroHeading: () => ({ flip: 1, narrow: 1, slope: 0 }), gaitFrame: () => undefined,
         prefersReducedMotion: () => false,
         heroLastFacing: { 0: 1, 1: -1 },
         sheet: (name: string) => ({ name }),

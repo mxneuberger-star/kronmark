@@ -45,6 +45,7 @@ import {
   evaluateRouteSafety,
   getLordIntent,
   inSight,
+  sightKey,
   type Game,
   type PathNode,
   terrainAt,
@@ -461,8 +462,9 @@ function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number;
 interface BlitOpts {
   breath?: number;
   lean?: number;
-  /** Vorzeichen ist die Blickrichtung; Werte dazwischen zeigen die Drehung. */
   flipX?: number;
+  /** Gedreht auf dem Boden stehend statt flach zum Betrachter. */
+  heading?: Heading;
   /** Bewegtes Bild an Stelle des gemalten, unten um GAIT_TALL laenger. */
   frame?: HTMLCanvasElement;
   noShadow?: boolean;
@@ -476,14 +478,29 @@ interface BlitOpts {
 
 // Track persistent hero facing on Overworld so the horse faces its travel direction smoothly
 const heroLastFacing: Record<number, 1 | -1> = { 0: 1, 1: -1 };
-const heroTurnAt: Record<number, number> = {};
-/** Wenden in rund 150 ms statt Umklappen von einem Bild zum naechsten. */
-function heroTurn(i: number, want: 1 | -1, dt: number, reduced: boolean): number {
-  const at = heroTurnAt[i] ?? want;
-  const now = reduced ? want : want > at ? Math.min(1, at + dt * 13) : Math.max(-1, at - dt * 13);
-  heroTurnAt[i] = now;
-  return (now < 0 ? -1 : 1) * Math.max(0.3, Math.abs(now));
+/** Lage des Reiters im Raum: Blickseite, Verkuerzung und Gefaelle vom Schweif zum Kopf. */
+export interface Heading { flip: 1 | -1; narrow: number; slope: number }
+const heroHeadings: Record<number, Heading> = {};
+/**
+ * Das Bild zeigt den Reiter von der Seite. Damit er nicht seitlich ueber die Karte rutscht, senkt sich beim Ritt nach vorn
+ * der Kopf und hebt sich beim Ritt nach hinten, wie bei einem auf dem Boden gedrehten Pferd. Die Blickseite springt um:
+ * Jede Zwischenstufe waere ein gequetschtes Bild. Fast senkrecht bleibt sie, sonst klappt er in jeder Kurve um.
+ */
+export function heroHeading(i: number, dirX: number, dirY: number, moving: boolean, dt: number, reduced: boolean): Heading {
+  const h = (heroHeadings[i] ??= { flip: heroLastFacing[i] ?? 1, narrow: 1, slope: 0 });
+  const sx = dirX - dirY;
+  const depth = dirX + dirY;
+  const len = Math.hypot(sx, depth) || 1;
+  if (moving && Math.abs(sx) / len > 0.3) h.flip = sx > 0 ? 1 : -1;
+  heroLastFacing[i] = h.flip;
+  const steep = moving && !reduced ? depth / len : 0;
+  const ease = 1 - Math.exp(-dt * 11);
+  h.slope += (steep * HEADING_SLOPE - h.slope) * ease;
+  h.narrow += (1 - HEADING_NARROW * steep * steep - h.narrow) * ease;
+  return h;
 }
+const HEADING_SLOPE = 0.36;
+const HEADING_NARROW = 0.2;
 
 function blit(
   ctx: CanvasRenderingContext2D,
@@ -507,11 +524,12 @@ function blit(
   const footAnchorY = opts?.footAnchorY ?? metrics.footAnchorY;
   const veil = opts?.veil && veilY + veilCam.y < footY - th() * 0.5 ? Math.max(0.5, treeVeil(footX, footY, height * 0.8, veilCam)) : 1;
   if (veil < 1) ctx.globalAlpha = veil;
-  if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0 || sway !== 0) {
+  if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0 || sway !== 0 || opts?.heading) {
     ctx.save();
     ctx.translate(footX, footY - stepLift);
     if (lean !== 0) ctx.rotate(lean);
     if (sway !== 0) ctx.transform(1, 0, -sway, 1, 0, 0);
+    if (opts?.heading) ctx.transform(opts.heading.narrow, opts.heading.slope * flipX, 0, 1, 0, 0);
     ctx.scale(flipX * (1 - breath * 0.5), 1 + breath);
     ctx.drawImage(opts?.frame ?? img, -w / 2, -height * footAnchorY, w, opts?.frame ? height * GAIT_TALL : height);
     ctx.restore();
@@ -1885,7 +1903,8 @@ function renderWorldLayers(
             const hcx = spIso.x + (onTown ? tw() * 0.24 : 0);
             const hfoot = spIso.y - hLift + th() / 2 + 2 + (onTown ? th() * 0.78 : 0);
             if (i === game.turn) {
-              const ring = 0.52 + 0.26 * Math.sin(time / 280);
+              // Im Ritt verblasst der Standring: Sonst schiebt sich eine Scheibe mit ueber die Karte.
+              const ring = (0.52 + 0.26 * Math.sin(time / 280)) * (isMoving ? 1 - tr.speedFrac : 1);
               ctx.strokeStyle = `rgba(242, 206, 118, ${ring.toFixed(2)})`;
               ctx.lineWidth = 2.2;
               ctx.beginPath();
@@ -1902,11 +1921,9 @@ function renderWorldLayers(
             }
             const isoDirX = tr.dirX - tr.dirY;
             const isoDirY = (tr.dirX + tr.dirY) * 0.5;
-            if (isMoving && Math.abs(isoDirX) > 0.05) {
-              heroLastFacing[i] = isoDirX >= 0 ? 1 : -1;
-            }
-            const desiredFacing: 1 | -1 = heroLastFacing[i] ?? (i === 0 ? 1 : -1);
             const reduced = prefersReducedMotion();
+            const heading = heroHeading(i, tr.dirX, tr.dirY, isMoving, dt, reduced);
+            const desiredFacing = heading.flip;
             const pose = heroGallopPose(tr, time / 1000, i, reduced);
 
             if (isMoving && !reduced) {
@@ -1946,7 +1963,8 @@ function renderWorldLayers(
               const knightFoot = hfoot + 1;
               if (look) drawHeroLookOverlay(ctx, look, hcx, knightFoot - clampedLift, th() * 1.72, desiredFacing, isMoving);
               blit(ctx, knightImg, hcx, knightFoot, th() * 2.25, {
-                flipX: heroTurn(i, desiredFacing, dt, reduced),
+                flipX: desiredFacing,
+                heading,
                 frame: reduced ? undefined : gaitFrame(knightImg, String(i), isMoving ? heroGaitPhase(tr) : time / 2600, isMoving ? tr.speedFrac : 0),
                 noShadow: true,
                 footAnchorY: 318 / 320,
@@ -2579,6 +2597,12 @@ function paintStaticBand(
 }
 
 
+/** Sicht, für die der Schleier über erkundetem Land gebaut ist. */
+let fogSight = "";
+/** Der Schleier folgt der Sicht auch dann, wenn der Boden darunter gleich bleibt. */
+function fogStale(game: Game): boolean {
+  return fogSight !== sightKey(game);
+}
 function applyFogToStaticCache(
   viewW: number,
   viewH: number,
@@ -2587,6 +2611,7 @@ function applyFogToStaticCache(
   dpr: number,
 ) {
   if (!staticCacheCtx) return;
+  fogSight = sightKey(game);
   const target = staticCacheCtx;
   target.setTransform(dpr, 0, 0, dpr, STATIC_PAD * dpr, STATIC_PAD * dpr);
   const prevLayer = worldLayer;
@@ -2745,6 +2770,7 @@ export function renderWorld(
   bakedFlora = currentGfxQuality === "perf";
   const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
   const viewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+  const sightMoved = staticGame !== game;
   if (staticCache && staticGame && staticGame !== game && staticKey === key && staticJob?.game !== game && !groundChange(staticGame, game)) {
     if (staticJob?.game === staticGame) staticJob.game = game;
     staticGame = game;
@@ -2768,6 +2794,8 @@ export function renderWorld(
       stepStaticJob(viewW, viewH, game, cam, dpr, key, options, !inside, true);
     } else {
       staticCacheStats.hits++;
+      // Ist der Zug gerade geschehen, baut erst das nächste Bild den Schleier: Der Klick soll nicht stocken.
+      if (!sightMoved && fogStale(npcGroundOf(game))) applyFogToStaticCache(viewW, viewH, npcGroundOf(game), { x: staticCamX, y: staticCamY }, dpr);
     }
   }
   if (!staticCache || !staticCacheCtx) {

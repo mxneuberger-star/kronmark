@@ -1,8 +1,8 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Der Held reitet rund und ohne Stottern
-- **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Lauf schneidet Treppenstufen, echte Ecken bleiben.
-- **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten, Wenden statt Umklappen.
-- **Stottern:** Jeder Schritt und jeder neue Tag malte den ganzen Kartengrund neu. Jetzt nur noch neu aufgedecktes Gebiet und geänderte Orte (`groundChange` in `draw.ts`).
+- **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Ritt geht in geraden Stücken, echte Ecken bleiben.
+- **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten. Nach vorn senkt sich der Kopf des Pferds, nach hinten hebt er sich (`heroHeading` in `draw.ts`), damit es nicht seitlich über die Karte rutscht.
+- **Stottern:** Jeder Schritt und jeder neue Tag malte den ganzen Kartengrund neu. Jetzt nur noch neu aufgedecktes Gebiet und geänderte Orte (`groundChange` in `draw.ts`). Der Schleier über gerade nicht sichtbarem Land folgt weiter jedem Schritt.
 ## 2026-12-31 — Kampf auf Sechsecken
 - **Kampffeld:** Einheiten ziehen auf Sechsecken statt auf Quadraten. Laufende Kämpfe aus alten Spielständen gehen auf Sechsecken weiter.
 - **Hindernisse:** Fässer stehen beisammen am Flügel ihrer Seite, Säulen am Feldrand, Pylone vor ihrer Linie. Arten und Anzahl bleiben.

@@ -7305,6 +7305,15 @@ function inSightOf(g: Game, x: number, y: number, viewer: 0 | 1) {
   return false;
 }
 
+/** Alles, wovon inSight abhängt: gleicher Schlüssel, gleiche Sicht. */
+export function sightKey(g: Game): string {
+  const sides: readonly (0 | 1)[] = g.coop ? [0, 1] : [g.turn];
+  return sides.map((side) => {
+    const h = g.players[side].hero;
+    return `${side}:${h.x},${h.y},${heroSight(g, side)}${g.towns.filter((t) => t.owner === side).map((t) => `|${t.x},${t.y},${townSight(t)}`).join("")}`;
+  }).join(";");
+}
+
 function labelRes(r: ResKey) {
   if (r === "gold") return "eine Goldgrube";
   if (r === "wood") return "ein Sägewerk";
