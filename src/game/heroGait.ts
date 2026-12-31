@@ -71,7 +71,7 @@ export function gaitStep(phase: number, speed: number): GaitStep {
 }
 
 /** Fertiges Bild fuer diese Phase (0..1) und dieses Tempo (0..1). `key` unterscheidet die Ritter. */
-export function gaitFrame(img: HTMLImageElement, key: string, phase: number, speed: number): HTMLCanvasElement {
+export function gaitFrame(img: HTMLImageElement | HTMLCanvasElement, key: string, phase: number, speed: number): HTMLCanvasElement {
   const { frame: f, level } = gaitStep(phase, speed);
   const id = `${key}|${level}|${f}`;
   const known = cache.get(id);

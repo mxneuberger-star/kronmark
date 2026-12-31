@@ -16,6 +16,7 @@ import {
   type WalkPoint,
   type WalkTrack,
 } from "./heroWalk";
+import { dressKnight } from "./heroDress";
 import { GAIT_TALL, gaitFrame, gaitStep, type GaitStep } from "./heroGait";
 import { getSpriteFootAnchorY, getSpriteMetrics } from "./spriteRig";
 import {
@@ -51,7 +52,6 @@ import {
   terrainAt,
   type Terrain,
   type MapBiome,
-  type HeroLook,
 } from "./engine";
 
 const BASE_W = 112;
@@ -995,33 +995,6 @@ function smoothPos(key: string, tx: number, ty: number, dt: number): LerpPos {
   if (Math.abs(tx - cur.x) < 0.008) cur.x = tx;
   if (Math.abs(ty - cur.y) < 0.008) cur.y = ty;
   return cur;
-}
-
-function drawHeroLookOverlay(ctx: CanvasRenderingContext2D, look: HeroLook, cx: number, foot: number, bh: number, face: number, moving: boolean) {
-  ctx.save();
-  ctx.globalAlpha = 0.9;
-  ctx.fillStyle = look.cloak;
-  ctx.beginPath();
-  ctx.moveTo(cx - face * bh * 0.05, foot - bh * 0.66);
-  ctx.lineTo(cx - face * bh * (moving ? 0.44 : 0.3), foot - bh * 0.04);
-  ctx.lineTo(cx - face * bh * 0.02, foot - bh * 0.06);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawHeroLookFront(ctx: CanvasRenderingContext2D, look: HeroLook, cx: number, foot: number, bh: number) {
-  ctx.save();
-  ctx.globalAlpha = 0.45;
-  ctx.fillStyle = look.armor;
-  ctx.fillRect(cx - bh * 0.14, foot - bh * 0.58, bh * 0.28, bh * 0.24);
-  ctx.globalAlpha = 0.96;
-  const helm = look.helm;
-  if (helm !== "ohne") {
-    ctx.fillStyle = helm === "krone" ? "#e2b84a" : helm === "kapuze" ? look.cloak : look.armor;
-    ctx.fillRect(cx - bh * 0.11, foot - bh * (helm === "krone" ? 0.9 : 0.86), bh * 0.22, bh * (helm === "krone" ? 0.07 : 0.12));
-  }
-  ctx.restore();
 }
 
 // Continuous winding cobblestone/dirt roads + castle courtyard aprons + arched stone bridges
@@ -1993,26 +1966,26 @@ function renderWorldLayers(
             if (knightImg) {
               // Beide Ritter-Sprites: unterste deckende Hufzeile bei 318/320; Schattenmitte liegt bei hfoot + 1.
               const knightH = th() * 2.25;
+              // Gewähltes Aussehen steckt im Bild selbst, so macht es Schritt und Neigung mit.
+              const outfit = look ? `${i}|${look.cloak}${look.armor}${look.helm}` : String(i);
+              const rider = look ? dressKnight(knightImg, outfit, look) : knightImg;
               const phase = isMoving ? heroGaitPhase(tr) : time / 2600;
               const step = gaitStep(phase, isMoving && !reduced ? tr.speedFrac : 0);
               const knightFoot = hfoot + 1 + (step.dip * knightH) / 320;
               // Hebt sich der Rumpf im Galopp, wird der Schatten unter dem Bauch heller; die Hufe bleiben am Boden.
               const clampedLift = Math.min(1.8, Math.max(0, pose.lift * zoom));
               drawHoofShadows(ctx, hcx, hfoot + 1, knightH, heading, step, 0.9 - clampedLift * 0.12);
-              if (look) drawHeroLookOverlay(ctx, look, hcx, knightFoot, th() * 1.72, desiredFacing, isMoving);
               blit(ctx, knightImg, hcx, knightFoot, th() * 2.25, {
                 flipX: desiredFacing,
                 heading,
-                frame: reduced ? undefined : gaitFrame(knightImg, String(i), phase, isMoving ? tr.speedFrac : 0),
+                frame: reduced ? (look ? gaitFrame(rider, outfit, 0, 0) : undefined) : gaitFrame(rider, outfit, phase, isMoving ? tr.speedFrac : 0),
                 noShadow: true,
                 footAnchorY: 318 / 320,
                 stepLift: 0,
                 breath: pose.breath,
               });
-              if (look) drawHeroLookFront(ctx, look, hcx, knightFoot, th() * 1.72);
             } else {
               preloadAllSpriteSheets();
-              if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot, th() * 1.48, desiredFacing, isMoving);
               drawAnimatedSheet(ctx, {
                 sheetId: i === 0 ? "hero-red" : "hero-blue",
                 x: hcx,
@@ -2023,7 +1996,6 @@ function renderWorldLayers(
                 timeSec: time / 1000,
                 phase: i * 1.7,
               });
-              if (look) drawHeroLookFront(ctx, look, hcx, hfoot, th() * 1.48);
             }
           }
         }

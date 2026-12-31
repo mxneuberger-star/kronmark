@@ -5,6 +5,7 @@ import { inSight, sightKey, evaluateSupplyRouteStatus, findPath, getSupplyConvoy
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
 import { groundChange, heroHeading, staticPatches } from "../../src/game/draw";
 import { gaitStep, legSwing } from "../../src/game/heroGait";
+import { dyePixel } from "../../src/game/heroDress";
 import { softRoute } from "../../src/game/heroWalk";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
 import { approachRoute } from "../../src/game/heroWalk";
@@ -171,6 +172,12 @@ export default function (check: Check) {
   check("Held: Reiter wird in keiner Richtung gequetscht, hält im Stand still und neigt sich in Laufrichtung",
     [...legs.flat(), ...rest].every((p) => p.narrow >= 0.75 && Math.abs(p.flip) === 1) && last.map((p) => Math.sign(Math.round(p.slope * 50))).join() === "1,1,-1,-1,1,-1,0,0" &&
       last.map((p) => p.flip).join() === "1,-1,-1,1,1,1,1,-1" && rest.slice(60).every((p) => p.narrow > 0.999 && Math.abs(p.slope) < 0.001), JSON.stringify(last));
+
+  // Aussehen: Umhang und Rüstung nehmen die gewählte Farbe an; Fahne, Fell und Goldsaum bleiben gemalt.
+  const dye = (x: number, y: number, c: number[]) => dyePixel(x, y, c, [30, 58, 138], [229, 231, 235]);
+  const cape = dye(60, 120, [170, 25, 25]), steel = dye(145, 125, [120, 112, 98]);
+  check("Held: Gewählte Farben färben Umhang und Rüstung, nicht Fahne, Fell und Goldsaum",
+    !!cape && cape[2] > cape[0] * 2 && !!steel && steel[0] > 150 && [dye(230, 60, [170, 25, 25]), dye(180, 260, [120, 60, 30]), dye(40, 115, [220, 150, 60])].every((c) => c === null), JSON.stringify({ cape, steel }));
 
   // Sicht: Ändert sich irgendwo inSight, ändert sich auch der Schlüssel, nach dem der Schleier neu gebaut wird.
   const base = startGame(newGame(3, "off", 84, "kronmark", { gameMode: "solo" }));
