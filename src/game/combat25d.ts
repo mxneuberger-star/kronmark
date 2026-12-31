@@ -1,3 +1,4 @@
+import { figurePose, footLift, STANCE, standPoint } from "./stance";
 import { getShowGrid, type GfxQuality } from "./draw";
 import { drawRiggedSprite, getSpriteMetrics } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
@@ -131,73 +132,65 @@ export function drawPaintedCombatUnit(ctx: CanvasRenderingContext2D, p: PaintedD
   if (!def) return false;
   const img = loadImg(def.src);
   if (!img || !img.complete || img.naturalWidth === 0) return false;
-  const metrics = getSpriteMetrics(img);
-  const bodyFrac = Math.max(0.5, metrics.footAnchorY - metrics.topAnchorY);
-  const drawH = p.targetBodyH / bodyFrac;
+  const metrics = getSpriteMetrics(img), feet = STANCE[p.sheetId];
+  const drawH = p.targetBodyH / Math.max(0.5, metrics.footAnchorY - metrics.topAnchorY);
   const drawW = drawH * (img.naturalWidth / Math.max(1, img.naturalHeight));
   const facing = p.flipX ?? 1;
   const dir = (facing * def.native) as 1 | -1;
-  const t = p.timeSec + (p.phase ?? 0);
-  const rm = Boolean(p.reducedMotion);
-  let bob = 0;
-  let lean = 0;
-  let sx = 1;
-  let sy = 1;
-  let alpha = 1;
-  if (p.state === "idle") {
-    if (!rm) {
-      sy = 1 + 0.02 * Math.sin(t * 2.6);
-    }
-  } else if (p.state === "walk") {
-    if (!rm) {
-      bob = -Math.abs(Math.sin(t * 10)) * 5;
-      lean = facing * 0.05 * (Math.sin(t * 10) >= 0 ? 1 : -1);
-    }
-  } else if (p.state === "attack") {
-    const u = Math.max(0, Math.min(1, p.actionProgress ?? 0));
-    // Ausholen (zuruecklehnen) bis 0.4, dann Ausfall nach vorn.
-    // GB-83 A4: Ausholen lehnt ca. -0.10 rad zurueck, Ausfall neigt nach vorn.
-    lean = u < 0.4 ? -facing * 0.10 * (u / 0.4) : facing * 0.12 * Math.sin(((u - 0.4) / 0.6) * Math.PI);
-  } else if (p.state === "hit") {
-    const u = Math.max(0, Math.min(1, p.actionProgress ?? 0));
-    lean = -facing * 0.12 * (1 - u);
-  } else if (p.state === "death") {
-    const u = Math.max(0, Math.min(1, p.actionProgress ?? 0));
-    lean = -facing * 1.35 * Math.min(1, u / 0.7);
-    alpha = u < 0.8 ? 1 : Math.max(0, 1 - (u - 0.8) / 0.2);
-  }
-  // Kontaktschatten am Boden
-  ctx.save();
-  ctx.fillStyle = `rgba(4, 3, 6, ${(0.42 * alpha).toFixed(3)})`;
-  ctx.beginPath();
-  ctx.ellipse(p.x, p.y, Math.max(12, p.targetBodyH * 0.36), Math.max(4, p.targetBodyH * 0.09), 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  const pose = figurePose(feet, p.state, p.timeSec + (p.phase ?? 0), p.actionProgress ?? 0, facing, dir, Boolean(p.reducedMotion));
+  const stand = standPoint(feet), pivot = feet[pose.foot];
+  // Bildpunkt auf dem Boden, ohne Neigung.
+  const at = (fx: number, fy: number) => ({ x: p.x + (fx - stand.x) * dir * drawW, y: p.y + (fy - stand.y) * drawH });
+  drawGroundShadow(ctx, feet.map((f) => ({ ...at(f[0], f[1]), r: f[2] * drawW })), footLift(feet, pose, dir, drawH), p.y, drawH, pose.alpha, p.state === "death" ? Math.min(1, (p.actionProgress ?? 0) / 0.7) : 0);
 
+  const paint = () => {
+    const o = at(pivot[0], pivot[1]);
+    ctx.translate(o.x, o.y);
+    ctx.rotate(pose.lean);
+    ctx.scale(dir, pose.stretch);
+    ctx.drawImage(img, -drawW * pivot[0], -drawH * pivot[1], drawW, drawH);
+  };
   ctx.save();
-  ctx.globalAlpha *= alpha;
+  ctx.globalAlpha *= pose.alpha;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  ctx.translate(p.x, p.y + bob);
-  if (lean !== 0) ctx.rotate(lean);
-  if (dir === -1) ctx.scale(-1, 1);
-  ctx.scale(sx, sy);
-  ctx.drawImage(img, -drawW / 2, -drawH * metrics.footAnchorY, drawW, drawH);
-  if (p.hitFlash) {
-    ctx.globalCompositeOperation = "source-atop";
-  }
+  paint();
   ctx.restore();
   if (p.hitFlash) {
     ctx.save();
-    ctx.globalAlpha = 0.45 * alpha;
+    ctx.globalAlpha = 0.45 * pose.alpha;
     ctx.globalCompositeOperation = "lighter";
-    ctx.translate(p.x, p.y + bob);
-    if (lean !== 0) ctx.rotate(lean);
-    if (dir === -1) ctx.scale(-1, 1);
-    ctx.drawImage(img, -drawW / 2, -drawH * metrics.footAnchorY, drawW, drawH);
+    paint();
     ctx.restore();
   }
   return true;
+}
+
+/** Dunkler Fleck unter jeder Sohle, dazu ein weicher Schatten, der etwas nach vorn fällt: In den Kampfbildern kommt das Licht von hinten. */
+function drawGroundShadow(
+  ctx: CanvasRenderingContext2D, feet: Array<{ x: number; y: number; r: number }>, lift: number[],
+  ground: number, size: number, alpha: number, lying: number,
+): void {
+  ctx.save();
+  const spot = (x: number, y: number, rx: number, ry: number, dark: number) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, `rgba(3, 2, 5, ${dark.toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(3, 2, 5, ${(dark * 0.72).toFixed(3)})`);
+    g.addColorStop(1, "rgba(3, 2, 5, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  const x0 = Math.min(...feet.map((f) => f.x - f.r)), x1 = Math.max(...feet.map((f) => f.x + f.r));
+  spot((x0 + x1) / 2, ground + size * 0.025, (x1 - x0) * 0.75, size * 0.11, 0.44 * alpha);
+  // Der angehobene Fuß wirft einen blasseren Fleck.
+  feet.forEach((f, i) => spot(f.x, f.y - f.r * 0.05, f.r * 1.4 + size * 0.022, f.r * 0.5 + size * 0.012, 0.96 * alpha * Math.max(0.25, 1 - Math.max(0, lift[i]) / (f.r * 1.4)) * (1 - lying)));
+  ctx.restore();
 }
 
 function drawCombatUnitSprite(ctx: CanvasRenderingContext2D, p: PaintedDrawParams): void {

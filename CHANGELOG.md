@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2026-12-31 — Einheiten stehen auf dem Boden (nicht veröffentlicht)
+- **Kampf:** Einheiten und Helden schweben nicht mehr. Jeder Fuß und Huf steht einzeln auf dem Boden und hat einen eigenen Schatten. Im Gehen bleibt immer ein Fuß unten, statt dass die ganze Figur hüpft.
 ## 2026-12-31 — Nahkämpfer müssen hinlaufen (P-25, nicht veröffentlicht)
 - **Kampf:** Nahkämpfer schlagen nur noch, wenn sie in diesem Zug neben ihrem Ziel ankommen. Sonst rücken sie so weit wie möglich vor. Vorher trafen sie über das ganze Feld. Das gilt für beide Seiten und für den Schnellkampf.
 - **Schilde hoch:** Wer vorrückt, ohne zu schlagen, nimmt bis zum Rundenende 30 % weniger Schaden durch Fernkampf.
