@@ -55,7 +55,7 @@ export function firstSteps(g: Game): FirstStep | null {
   const buildStep = (id: "watch" | "barracks", why: string): Open | null => {
     if (!can(id)) return null;
     const name = BUILDINGS.find((b) => b.id === id)?.name ?? id;
-    return { title: `Baue „${name}“`, how: `Klick unten rechts auf „Stadt“ und wähle unter „Bauen“ den Bau „${name}“. ${why}`, button: "town" };
+    return { title: `Baue „${name}“`, how: `Öffne „Stadt“ und wähle unter „Bauen“ den Bau „${name}“. ${why}`, button: "town" };
   };
 
   const steps: Array<[done: boolean, open: () => Open | null]> = [
@@ -64,8 +64,8 @@ export function firstSteps(g: Game): FirstStep | null {
       const o = target(g.mines.filter((x) => x.owner == null && !x.lordHold && explored(g, x.x, x.y))), m = o?.p;
       if (!m) return null;
       if (o.stuck) return tomorrow("Die nächste Mine");
-      if (!o.today) return { title: `Reite in Richtung der Mine (${RES_LABEL[m.resource]})`, how: `Sie ist weiter als ein Tagesmarsch entfernt. Klick auf „Hinreiten“ und besetze sie an einem der nächsten Tage.`, at: { x: m.x, y: m.y }, ride: o.ride };
-      return { title: `Besetze eine Mine (${RES_LABEL[m.resource]})`, how: `Klick auf die Mine, dann reitet ${h.name} hin. Sie bringt dir jeden Tag ${m.yield} ${RES_LABEL[m.resource]}.`, at: { x: m.x, y: m.y } };
+      if (!o.today) return { title: `Reite in Richtung der Mine (${RES_LABEL[m.resource]})`, how: `Sie ist weiter als ein Tagesmarsch entfernt. Wähle „Hinreiten“ und besetze sie an einem der nächsten Tage.`, at: { x: m.x, y: m.y }, ride: o.ride };
+      return { title: `Besetze eine Mine (${RES_LABEL[m.resource]})`, how: `Wähle die Mine auf der Karte, dann reitet ${h.name} hin. Sie bringt dir jeden Tag ${m.yield} ${RES_LABEL[m.resource]}.`, at: { x: m.x, y: m.y } };
     }],
     [(g.combatSeq ?? 0) > 0, () => {
       const mine = power(h.army);
@@ -73,16 +73,16 @@ export function firstSteps(g: Game): FirstStep | null {
       if (!camp) return null;
       if (o.stuck) return tomorrow(`Das Lager „${camp.name}“`);
       if (!o.today) return { title: `Reite in Richtung des Lagers: ${camp.name}`, how: `Macht ${power(camp.army)} gegen deine ${mine}. Es ist weiter als ein Tagesmarsch entfernt.`, at: { x: camp.x, y: camp.y }, ride: o.ride };
-      return { title: `Besiege ein schwaches Lager: ${camp.name}`, how: `Macht ${power(camp.army)} gegen deine ${mine}. Klick auf das Lager, um anzugreifen. Ein Sieg bringt Erfahrung.`, at: { x: camp.x, y: camp.y } };
+      return { title: `Besiege ein schwaches Lager: ${camp.name}`, how: `Macht ${power(camp.army)} gegen deine ${mine}. Wähle das Lager auf der Karte, um anzugreifen. Ein Sieg bringt Erfahrung.`, at: { x: camp.x, y: camp.y } };
     }],
     [g.day > 1, () => ({ title: "Beende den Zug", how: "Am nächsten Tag kommt neues Einkommen, dein Held kann wieder marschieren und die Stadt wieder bauen.", button: "end" })],
-    [getCampaignState(g).pendingAct == null, () => ({ title: "Entscheide über die Asche-Charta", how: "Klick unten rechts auf „Kampagne“. Beide Wege haben Vorteile, und die Mark erinnert sich an deine Wahl.", button: "quest" })],
+    [getCampaignState(g).pendingAct == null, () => ({ title: "Entscheide über die Asche-Charta", how: "Öffne „Kampagne“. Beide Wege haben Vorteile, und die Mark erinnert sich an deine Wahl.", button: "quest" })],
     [has("barracks") || has("range"), () => buildStep("barracks", "Danach kannst du in der Stadt Truppen anwerben.")],
     [g.hired === true, () => {
       const t = own.find((x) => BUILDINGS.some((b) => b.recruits && (x.pool[b.recruits] ?? 0) > 0 && townCanRecruitUnit(x, b.recruits) &&
         canPay(me.resources, effectiveRecruitCost(b.recruits, 1, recruitDiscountOf(x)))));
       if (!t) return null;
-      if (nearTown(g, t)) return { title: "Wirb Truppen an", how: "Klick auf „Stadt“ und dort auf „Truppen“. Neue Rekruten kommen jede Woche nach.", button: "town" };
+      if (nearTown(g, t)) return { title: "Wirb Truppen an", how: "Öffne „Stadt“ und dort „Truppen“. Neue Rekruten kommen jede Woche nach.", button: "town" };
       const w = way(t);
       if (!w) return null;
       return w.stuck ? tomorrow(t.name) : { title: `Reite nach ${t.name} zurück`, how: "Truppen anwerben geht nur, wenn dein Held an der Stadt steht.", at: { x: t.x, y: t.y }, ride: w.ride };

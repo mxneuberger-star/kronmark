@@ -404,7 +404,7 @@ export default function Stronghold3D({
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[12px] text-stone-400">
                   <span>Gebäude ({town.buildings.length}/{BUILDINGS.length})</span>
-                  <span>Klick wählt Gebäude</span>
+                  <span>Gebäude auswählen</span>
                 </div>
                 {BUILDINGS.map((b) => {
                   const owned = town.buildings.includes(b.id);
