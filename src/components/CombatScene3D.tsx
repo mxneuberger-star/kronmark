@@ -377,7 +377,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                     previewTag.tone === "spell" ? "border-sky-300 bg-[#06162b]/95 text-sky-100" : "border-amber-300 bg-[#2a1206]/95 text-amber-100"
                   }`}
                 >
-                  Vorschau {previewTag.text}
+                  {previewTag.text.startsWith("−") ? "Vorschau " : ""}{previewTag.text}
                 </div>
               )}
               {isActive && (

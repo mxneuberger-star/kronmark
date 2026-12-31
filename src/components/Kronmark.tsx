@@ -683,6 +683,9 @@ const focusDialog = (el: HTMLElement | null) => {
 /** Bedienung mit dem Finger: Ein Fehltipp ist leicht, darum zeigt der erste Tipp nur und Unumkehrbares fragt nach. */
 const coarse = () => window.matchMedia("(pointer: coarse)").matches;
 
+/** Kurztext der Vorschau, wenn ein Nahkämpfer sein Ziel in diesem Zug nicht erreicht. */
+const MARCH_LABEL = { move: "rückt vor", gate: "rammt das Tor", hold: "hält Stellung" } as const;
+
 export function Kronmark() {
   const [blurbsReady, setBlurbsReady] = useState(false);
   useEffect(() => {
@@ -3673,6 +3676,10 @@ export function Kronmark() {
                             </span>
                           ))}
                         </>
+                      ) : armedAbility && hovUnit.side === 1 ? (
+                        <span className="font-semibold text-red-300">Für die Fähigkeit nicht erreichbar</span>
+                      ) : hovLook?.march ? (
+                        <span className="font-semibold text-sky-200">{hovLook.note}</span>
                       ) : hovLook ? (
                         <>
                           <span className="font-semibold text-amber-200">
@@ -3741,6 +3748,10 @@ export function Kronmark() {
                           ? hovSpLook.dmg != null ? { idx: hoverUnitIdx, text: `−${hovSpLook.dmg} LP`, tone: "spell" as const } : { idx: hoverUnitIdx, text: hovSpLook.note ?? "Zauber", tone: "spell" as const }
                           : hovAbLook
                             ? { idx: hoverUnitIdx, text: `−${hovAbLook.hit} LP${(hovAbLook.kills ?? 0) > 0 ? ` · ${hovAbLook.kills} gefallen` : ""}`, tone: "hit" as const }
+                            : armedAbility && hovUnit.side === 1
+                              ? { idx: hoverUnitIdx, text: "nicht erreichbar", tone: "spell" as const }
+                            : hovLook?.march
+                              ? { idx: hoverUnitIdx, text: MARCH_LABEL[hovLook.march], tone: "spell" as const }
                             : hovLook
                               ? { idx: hoverUnitIdx, text: `−${hovLook.hit} LP${(hovLook.kills ?? 0) > 0 ? ` · ${hovLook.kills} gefallen` : ""}`, tone: "hit" as const }
                               : null
@@ -3760,12 +3771,13 @@ export function Kronmark() {
                         dispatch({ type: "spell", spell: armedSpell, target: i });
                         setArmedSpell(null);
                       } else if (armedAbility) {
+                        if (!abilityPreview(state, i)) return;
                         sfx("ability");
                         dispatch({ type: "ability", target: i });
                         setArmedAbility(false);
                       } else {
                         const att = au ? UNITS[au.unitId] : null;
-                        sfx(att?.ranged ? (au?.unitId === "alchemist" ? "fireball" : "arrow") : "hit");
+                        sfx(preview(state, i)?.march === "move" || preview(state, i)?.march === "hold" ? "step" : att?.ranged ? (au?.unitId === "alchemist" ? "fireball" : "arrow") : "hit");
                         dispatch({ type: "attack", index: i });
                       }
                     }}
@@ -3861,11 +3873,12 @@ export function Kronmark() {
                                       setArmedSpell(null);
                                       
                                     } else if (armedAbility) {
+                                      if (!abLook) return;
                                       sfx("spell");
                                       dispatch({ type: "ability", target: i });
                                       setArmedAbility(false);
                                     } else {
-                                      sfx("hit");
+                                      sfx(look?.march === "move" || look?.march === "hold" ? "step" : "hit");
                                       dispatch({ type: "attack", index: i });
                                     }
                                   }}
@@ -3881,8 +3894,8 @@ export function Kronmark() {
                                       {(u.psyAegis ?? 0) > 0 ? ` · ◈${u.psyAegis}` : ""}
                                       {(u.psyPrecog ?? 0) > 0 ? ` · Voraussicht ${u.psyPrecog}` : ""}
                                       {(u.psyWillBroken ?? 0) > 0 ? ` · Gebrochen ${u.psyWillBroken}` : ""}
-                                      {look && !spLook && !abLook ? ` · −${look.hit}` : ""}
-                                      {abLook ? ` · Fähigkeit −${abLook.hit}` : ""}
+                                      {look && !spLook && !armedAbility ? ` · ${look.march ? MARCH_LABEL[look.march] : `−${look.hit}`}` : ""}
+                                      {abLook ? ` · Fähigkeit −${abLook.hit}` : armedAbility && side === 1 && u.count > 0 ? " · nicht erreichbar" : ""}
                                       {spLook ? ` · Zauber ${spLook.dmg != null ? `−${spLook.dmg}` : spLook.note}` : ""}
                                     </span>
                                   </span>
@@ -3939,6 +3952,10 @@ export function Kronmark() {
                           <span className="font-semibold text-amber-300">
                             {hovAbLook.ability.name}: −{hovAbLook.hit}{hovAbLook.back != null ? " (Gegen −" + hovAbLook.back + ")" : ""}
                           </span>
+                        ) : armedAbility && hovUnit?.side === 1 ? (
+                          <span className="font-semibold text-red-300">Für die Fähigkeit nicht erreichbar</span>
+                        ) : hovLook?.march ? (
+                          <span className="font-semibold text-sky-200">{hovLook.note}</span>
                         ) : hovLook && hovUnit ? (
                           <span className="font-semibold text-amber-200">
                             Vorschau: −{hovLook.hit} LP · {(hovLook.kills ?? 0) >= hovUnit.count ? "VERNICHTET!" : (hovLook.kills ?? 0) > 0 ? `${hovLook.kills ?? 0} TOT (von ${hovUnit.count})` : "0 Verluste"}{hovLook.back != null ? " · Gegenschlag −" + hovLook.back : au && UNITS[au.unitId]?.ranged ? " · Fernkampf (kein Gegenschlag)" : " · Kein Gegenschlag"}{hovLook.note ? " · " + hovLook.note : ""}

@@ -735,6 +735,8 @@ export interface Combatant {
   psyWillBroken?: number;
   shattered?: boolean;
   psyPrecog?: number;
+  /** Rückt vor, ohne zu schlagen: Bis zum Rundenende trifft Fernkampf schwächer (MARCH_SPEC). */
+  marching?: boolean;
 }
 
 export type Side = 0 | 1;
@@ -2473,6 +2475,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     raw *= 1 - wallDerived.siegeDefBonusPct;
   }
   if (def.warded) raw *= 0.75;
+  if (def.marching && A.ranged) raw *= MARCH_SPEC.rangedDamageMul;
   if ((def.psyAegis ?? 0) > 0) raw *= 1 - PSY_SPEC.aegisDmgReduction;
   if ((def.psyPrecog ?? 0) > 0) raw *= 1 - PSY_SPEC.precognitionEvasionReduction;
   if (heroHasRune(wall, "bastion")) raw *= 0.9;
@@ -2776,6 +2779,7 @@ function advance(c: Combat, seed?: number, g?: Game) {
       u.retaliated = false;
       u.waited = false;
       u.guard = false;
+      delete u.marching;
       if ((u.abilityCd ?? 0) > 0) u.abilityCd = Math.max(0, (u.abilityCd ?? 0) - 1);
       if ((u.psyAegis ?? 0) > 0) u.psyAegis = Math.max(0, (u.psyAegis ?? 0) - 1);
       if ((u.psyWillBroken ?? 0) > 0) u.psyWillBroken = Math.max(0, (u.psyWillBroken ?? 0) - 1);
@@ -3315,6 +3319,86 @@ function knockbackTag(kb: KnockbackResult | undefined, movedLabel = "Rückstoß"
   return kb.moved ? movedLabel : "";
 }
 
+/**
+ * Nahkampf ohne Weg zum Ziel: Der Trupp rückt so weit wie möglich vor und schlägt nicht (P-25).
+ * Vor einem geschlossenen Tor rammen Angreifer das Tor, ohne Weg hält der Trupp die Stellung.
+ */
+export const MARCH_SPEC = { rangedDamageMul: 0.7, passUnitCost: 2 } as const;
+
+export function meleeOutOfReach(c: Combat, att: Combatant, def: Combatant): boolean {
+  return Boolean(c.grid) && !UNITS[att.unitId].ranged && att.x != null && att.y != null && def.x != null && def.y != null && cellDistance(att, def) > 1;
+}
+
+/** Kosten bis zum Ziel über mehrere Runden. Andere Trupps zählen als Umweg, Mauern und Hindernisse sperren. */
+function marchField(c: Combat, att: Combatant, def: Combatant): Map<number, number> {
+  const start = gridCellIdx(def.x!, def.y!);
+  const cost = new Map<number, number>([[start, 0]]);
+  const queue = [{ idx: start, cost: 0 }];
+  while (queue.length > 0) {
+    queue.sort((a, b) => a.cost - b.cost || a.idx - b.idx);
+    const cur = queue.shift()!;
+    if (cur.cost > cost.get(cur.idx)!) continue;
+    for (const nb of combatNeighbors(cur.idx % COMBAT_GRID_COLS, Math.floor(cur.idx / COMBAT_GRID_COLS))) {
+      if (isSiegeWallBlocked(c, nb.x, nb.y) || c.props?.some((p) => p.intact && p.x === nb.x && p.y === nb.y)) continue;
+      const busy = c.units.some((u) => u !== att && u.count > 0 && u.x === nb.x && u.y === nb.y);
+      const next = cur.cost + 1 + (busy ? MARCH_SPEC.passUnitCost : 0);
+      if (next < (cost.get(nb.idx) ?? Infinity)) {
+        cost.set(nb.idx, next);
+        queue.push({ idx: nb.idx, cost: next });
+      }
+    }
+  }
+  return cost;
+}
+
+type MarchPlan = { kind: "gate"; propId: string } | { kind: "move"; path: CombatReachCell[] } | { kind: "hold" };
+
+function planMarch(c: Combat, att: Combatant, def: Combatant): MarchPlan {
+  const field = marchField(c, att, def);
+  const here = field.get(gridCellIdx(att.x!, att.y!));
+  const siege = c.siegeState;
+  if (here === undefined && siege?.isSiege && !siege.gateBreached && att.side === 0) return { kind: "gate", propId: siege.gatePropId };
+  const attIdx = c.units.indexOf(att);
+  let best: CombatReachCell | null = null;
+  let bestLeft = here ?? Infinity;
+  for (const cell of computeReachableCells(c, attIdx)) {
+    const left = field.get(cell.idx) ?? Infinity;
+    if (cell.hazard || left > bestLeft || (left === bestLeft && (!best || cell.cost > best.cost || (cell.cost === best.cost && cell.idx > best.idx)))) continue;
+    best = cell;
+    bestLeft = left;
+  }
+  // Der billigste Weg kann durch Feuer führen. Das lohnt sich ohne Schlag nie: Dann bleibt der Trupp stehen.
+  const path = best ? computeCombatPath(c, attIdx, best.x, best.y) : null;
+  return path?.length && !path.some((step) => step.hazard) ? { kind: "move", path } : { kind: "hold" };
+}
+
+/** Beendet den Zug eines Nahkämpfers, der sein Ziel nicht erreicht. */
+function marchTowards(g: Game, c: Combat, att: Combatant, def: Combatant): void {
+  const plan = planMarch(c, att, def);
+  if (plan.kind === "gate" && commitArenaPropAction(g, c, att, plan.propId)) return;
+  if (plan.kind === "move") walkCombatPath(g, att, plan.path);
+  att.marching = true;
+  att.acted = true;
+  c.lastAction = { seq: nextActionSeq(c), kind: "wait", actorIdx: c.units.indexOf(att), targetIdx: null, dmg: 0, backDmg: 0, killed: 0 };
+  pushCombatLog(c, plan.kind === "move"
+    ? `${UNITS[att.unitId].name} rückt auf ${UNITS[def.unitId].name} vor, Schilde hoch.`
+    : `${UNITS[att.unitId].name} findet keinen Weg zu ${UNITS[def.unitId].name} und hält die Stellung, Schilde hoch.`);
+  finishOrAdvanceCombat(g, c);
+}
+
+function marchNote(g: Game, c: Combat, att: Combatant, def: Combatant): { march: "move" | "gate" | "hold"; note: string; cell: { x: number; y: number } | null } {
+  const plan = planMarch(c, att, def);
+  const cover = `Fernkampf −${Math.round((1 - MARCH_SPEC.rangedDamageMul) * 100)} % bis Rundenende`;
+  if (plan.kind === "gate") {
+    const dmg = resolveArenaProp(g, plan.propId)?.dmg ?? 0;
+    return { march: "gate", note: `Tor versperrt den Weg, rammt das Tor −${dmg} LP`, cell: null };
+  }
+  const end = plan.kind === "move" ? plan.path[plan.path.length - 1] : null;
+  return end
+    ? { march: "move", note: `Zu weit weg: rückt vor, kein Schlag (${cover})`, cell: { x: end.x, y: end.y } }
+    : { march: "hold", note: `Kein Weg zum Ziel: hält die Stellung (${cover})`, cell: null };
+}
+
 function runApproachStep(g: Game, c: Combat, att: Combatant, def: Combatant): { cell: { x: number; y: number } | null; steps: number; fireDmg: number } {
   const sx = att.x, sy = att.y;
   const ap = applyApproachMove(g, c, att, def);
@@ -3425,6 +3509,10 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       advance(c, g.seed, g);
       return;
     }
+    if (meleeOutOfReach(c, att, def)) {
+      marchTowards(g, c, att, def);
+      return;
+    }
     if (ap.fireDmg > 0) {
       pushCombatLog(c, `Feuerfeld: ${UNITS[att.unitId].name} nimmt ${ap.fireDmg} Anmarsch-Schaden.`);
     }
@@ -3505,7 +3593,7 @@ function strike(g: Game, att: Combatant, def: Combatant) {
 export function preview(
   state: Game,
   target: number,
-): { hit: number; kills?: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult; synergies?: TacticalSynergyResult } | null {
+): { hit: number; march?: "move" | "gate" | "hold"; kills?: number; back: number | null; note: string | null; approachCell?: { x: number; y: number } | null; hazardDmg?: number; overchargeBurn?: number; knockback?: KnockbackResult; combo?: CombatComboResult; synergies?: TacticalSynergyResult } | null {
   if (!state.combat) return null;
   const g = cloneCombatState(state);
   const c = g.combat!;
@@ -3517,6 +3605,10 @@ export function preview(
   const approachCell = ap.cell, approachSteps = ap.steps, hazardDmg = ap.fireDmg;
   if (att.count <= 0) {
     return { hit: 0, back: null, note: `Feuerfeld-Anmarsch (−${hazardDmg} LP)`, approachCell, hazardDmg };
+  }
+  if (meleeOutOfReach(c, att, def)) {
+    const { march, note, cell } = marchNote(g, c, att, def);
+    return { hit: 0, kills: 0, back: null, march, note, approachCell: cell, hazardDmg };
   }
   const volley = c.volley && att.side === 0 && ranged;
   const charge = c.bannerStrike && att.side === 0 && att.unitId === "pike";
@@ -3921,13 +4013,14 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
 
   const flanking = isFlanking(c, att, def, heroForSide(sim, 0));
   const combo = evaluateCombatCombo(c, def);
-  const estimatedHit = blowBetween(sim, att, def);
+  const farOff = meleeOutOfReach(c, att, def);
+  const estimatedHit = farOff ? 0 : blowBetween(sim, att, def);
   applyDamage(def, estimatedHit);
 
   let knockbackBonus = 0;
   let extraTargetDmg = 0;
   const shouldKnockback =
-    canMeleeKnockback(c, att, def, ranged, approachSteps);
+    !farOff && canMeleeKnockback(c, att, def, ranged, approachSteps);
 
   if (shouldKnockback) {
     const hpAfterHit = stackTotalHp(def);
@@ -3949,7 +4042,7 @@ export function aiEvaluateTarget(g: Game, targetIdx: number): AiTargetScore | nu
 
   const kill = def.count <= 0;
   const estimatedRetaliation =
-    !ranged && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
+    !farOff && !ranged && !combo?.noRetaliation && def.count > 0 && att.count > 0 && !def.retaliated
       ? blowBetween(sim, def, att, { isRetaliation: true })
       : 0;
 
@@ -4889,7 +4982,9 @@ export function aiPlanAction(state: Game): AiCombatPlan | null {
     score: targetScore,
     summaryDe: reposition
       ? `${unitName} bezieht Stellung bei (${reposition.to.x},${reposition.to.y}) und greift ${targetName} an.`
-      : `${unitName} greift ${targetName} an.`,
+      : targetChoice && meleeOutOfReach(c, att, target)
+        ? `${unitName} rückt auf ${targetName} vor.`
+        : `${unitName} greift ${targetName} an.`,
     target: targetChoice,
     reposition,
     ranged: isRanged,
@@ -6184,6 +6279,12 @@ export function autoChoosePlayerAction(state: Game): AutoResolvePlayerAction | n
     const back = pv?.back ?? 0;
     const hazard = pv?.hazardDmg ?? 0;
     const overcharge = pv?.overchargeBurn ?? 0;
+    if (pv?.march) {
+      // Unerreichbar: nur wenn kein Ziel zu schlagen ist, dann das nächste.
+      const score = -100000 - cellDistance(att, f.u);
+      if (!bestStrike || score > bestStrike.score) bestStrike = { targetIdx: f.i, score, kill: false };
+      continue;
+    }
     const totalHp = stackTotalHp(f.u);
     const kill = hit >= totalHp;
     const threat =
@@ -14358,6 +14459,10 @@ export function abilityPreview(
   if (target == null) return null;
   const def = c.units[target];
   if (!def || def.side === att.side || def.count <= 0) return null;
+  if (meleeOutOfReach(c, att, def)) {
+    applyApproachMove(g, c, att, def);
+    if (att.count <= 0 || meleeOutOfReach(c, att, def)) return null;
+  }
   const defCountBefore = def.count;
   const combo = evaluateCombatCombo(c, def, ab.id);
   const synergies = evaluateTacticalSynergies(c, att, def, { hasStatusCombo: Boolean(combo) });
@@ -14435,6 +14540,14 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
   if (target == null) return g;
   const def = c.units[target];
   if (!def || def.side === att.side || def.count <= 0) return g;
+  if (meleeOutOfReach(c, att, def)) {
+    applyApproachMove(g, c, att, def);
+    if (att.count <= 0) {
+      att.acted = true;
+      return finishOrAdvanceCombat(g, c);
+    }
+    if (meleeOutOfReach(c, att, def)) return noted(g, `${UNITS[def.unitId].name} ist zu weit weg für ${ab.name}.`);
+  }
   const defBefore = def.count;
   const flanking = isFlanking(c, att, def, heroForSide(g, def.side));
   const attOwner = heroForSide(g, att.side);
@@ -15755,7 +15868,7 @@ function tickPlayerResearch(g: Game, side: 0 | 1) {
   }
 }
 
-// ── 14C: Taktisches 9×5-Kampf-Grid, 4er-BFS & Deterministische Kettenreaktionen ──
+// ── 14C: Taktisches 9×5-Kampf-Grid, 6er-BFS & Deterministische Kettenreaktionen ──
 export interface CombatReachCell {
   x: number;
   y: number;

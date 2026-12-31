@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2026-12-31 — Nahkämpfer müssen hinlaufen (P-25, nicht veröffentlicht)
+- **Kampf:** Nahkämpfer schlagen nur noch, wenn sie in diesem Zug neben ihrem Ziel ankommen. Sonst rücken sie so weit wie möglich vor. Vorher trafen sie über das ganze Feld. Das gilt für beide Seiten und für den Schnellkampf.
+- **Schilde hoch:** Wer vorrückt, ohne zu schlagen, nimmt bis zum Rundenende 30 % weniger Schaden durch Fernkampf.
+- **Belagerung:** Ist das Tor zu, rammen Nahkämpfer das Tor, statt durch die Mauer zu schlagen.
+- **Anzeige:** Beim Zeigen auf einen Gegner steht „rückt vor“, „rammt das Tor“ oder „hält Stellung“ statt einer Schadenszahl, bei Fähigkeiten „nicht erreichbar“. Eine unerreichbare Fähigkeit kostet keinen Zug.
 ## 2026-12-31 — Kampf auf Sechsecken
 - **Kampffeld:** Einheiten ziehen auf Sechsecken statt auf Quadraten. Laufende Kämpfe aus alten Spielständen gehen auf Sechsecken weiter.
 - **Hindernisse:** Fässer stehen beisammen am Flügel ihrer Seite, Säulen am Feldrand, Pylone vor ihrer Linie. Arten und Anzahl bleiben.
