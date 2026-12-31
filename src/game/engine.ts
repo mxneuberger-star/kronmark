@@ -443,6 +443,8 @@ export interface KnockbackResult {
   triggeredPropId?: string;
   fireStepDmg?: number;
   exposedApplied?: boolean;
+  /** Hinabgestoßen: Schaden durch den Sturz, dazu kein Gegenschlag in dieser Runde. */
+  fallDmg?: number;
   immuneReason?: "guard" | "automaton";
 }
 
@@ -2263,9 +2265,31 @@ export const TACTICAL_SYNERGY_SPEC = {
   crossfireBonusPct: 0.15,
   shieldAnchorMitigationPct: 0.15,
   arcaneBreakBonusPct: 0.15,
-  highGroundBonusPct: 0.1,
   maxOffBonusPct: 0.3,
 } as const;
+
+/** Anhöhen im Kampf. Werte je Stufe, gemessen mit scripts/measure-balance.mts. */
+export const HEIGHT_SPEC = {
+  climbCost: 1,
+  rangedDownPct: 0.2,
+  rangedUpPct: -0.15,
+  meleeDownPct: 0.1,
+  fallMinDmg: 4,
+  fallMaxDmg: 22,
+  fallPct: 0.12,
+} as const;
+
+function cellHeight(c: Combat, x: number, y: number): number {
+  return c.grid?.[y * COMBAT_GRID_COLS + x]?.height ?? 0;
+}
+
+/** Schaden durch den Höhenunterschied, 0 = gleiche Höhe. */
+export function heightDamagePct(c: Combat | null | undefined, att: Combatant, def: Combatant): number {
+  if (!c || att.x == null || att.y == null || def.x == null || def.y == null) return 0;
+  const up = cellHeight(c, att.x, att.y) - cellHeight(c, def.x, def.y);
+  if (UNITS[att.unitId].ranged) return up * (up > 0 ? HEIGHT_SPEC.rangedDownPct : -HEIGHT_SPEC.rangedUpPct);
+  return Math.max(0, up) * HEIGHT_SPEC.meleeDownPct;
+}
 
 function hasAdjacentAlly(
   c: Combat,
@@ -2319,19 +2343,10 @@ export function evaluateTacticalSynergies(
     offBonusPct += TACTICAL_SYNERGY_SPEC.arcaneBreakBonusPct;
   }
 
-  // M3B Höhenvorteil: die hinteren Reihen (row 0/1) liegen erhöht. Wer von dort auf ein Ziel
-  // in einer vorderen Reihe schlägt oder schießt, erhält +10 % Schaden (deterministisch, positionsbasiert).
-  if (
-    !opts?.isRetaliation &&
-    att.y != null &&
-    def.y != null &&
-    att.y <= 1 &&
-    def.y > att.y
-  ) {
-    ids.push("high_ground");
-    labels.push("Höhenvorteil (+10 %)");
-    offBonusPct += TACTICAL_SYNERGY_SPEC.highGroundBonusPct;
-  }
+  // Die Höhe wirkt in blow() auf jeden Schlag; hier steht sie nur für Vorschau und Kampflog.
+  const slope = heightDamagePct(c, att, def);
+  if (slope > 0) ids.push("high_ground");
+  if (slope !== 0) labels.push(slope > 0 ? `Von oben (+${Math.round(slope * 100)} %)` : `Schuss bergauf (−${Math.round(-slope * 100)} %)`);
 
   if (
     def.x != null &&
@@ -2494,6 +2509,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     raw *= 1 - anchorMit;
   }
   if ((defSurface === "fire" || defTile?.surface === "fire") && opts?.isFire) raw *= 1.1;
+  raw *= 1 + heightDamagePct(g.combat, att, def);
   raw *= calderDamageMul(g, att.side);
   return Math.max(1, Math.floor(raw));
 }
@@ -3316,6 +3332,7 @@ function knockbackTag(kb: KnockbackResult | undefined, movedLabel = "Rückstoß"
   if (kb.collision === "wall") return `Wand −${kb.impactDmgTarget}`;
   if (kb.collision === "unit") return `Kollision −${kb.impactDmgTarget}`;
   if (kb.collision === "prop") return "Fass-Aufprall";
+  if (kb.fallDmg) return `Sturz −${kb.fallDmg}, kein Gegenschlag`;
   return kb.moved ? movedLabel : "";
 }
 
@@ -3340,8 +3357,9 @@ function marchField(c: Combat, att: Combatant, def: Combatant, throughProps = fa
     if (cur.cost > cost.get(cur.idx)!) continue;
     for (const nb of combatNeighbors(cur.idx % COMBAT_GRID_COLS, Math.floor(cur.idx / COMBAT_GRID_COLS))) {
       if (isSiegeWallBlocked(c, nb.x, nb.y) || (!throughProps && c.props?.some((p) => p.intact && p.x === nb.x && p.y === nb.y))) continue;
+      const climb = Math.max(0, (c.grid![cur.idx].height ?? 0) - (c.grid![nb.idx].height ?? 0)) * HEIGHT_SPEC.climbCost;
       const busy = c.units.some((u) => u !== att && u.count > 0 && u.x === nb.x && u.y === nb.y);
-      const next = cur.cost + 1 + (busy ? MARCH_SPEC.passUnitCost : 0);
+      const next = cur.cost + 1 + climb + (busy ? MARCH_SPEC.passUnitCost : 0);
       if (next < (cost.get(nb.idx) ?? Infinity)) {
         cost.set(nb.idx, next);
         queue.push({ idx: nb.idx, cost: next });
@@ -3557,6 +3575,8 @@ function strike(g: Game, att: Combatant, def: Combatant) {
       pushCombatLog(c, `Kollision: ${UNITS[def.unitId].name} (−${knockback.impactDmgTarget}) prallt auf Verbündete (−${knockback.impactDmgOther}).`);
     } else if (knockback.collision === "prop" && knockback.triggeredPropId) {
       pushCombatLog(c, `Rückstoß sprengt Hindernis (${knockback.triggeredPropId})!`);
+    } else if (knockback.fallDmg) {
+      pushCombatLog(c, `Sturz: ${UNITS[def.unitId].name} fällt die Anhöhe hinab (−${knockback.fallDmg}) und kann in dieser Runde nicht zurückschlagen.`);
     } else if (knockback.moved) {
       pushCombatLog(c, `Rückstoß: ${UNITS[def.unitId].name} wird 1 Feld zurückgeworfen.`);
     }
@@ -4376,6 +4396,7 @@ export const AI_REPOSITION_SPEC = {
   siegeCoverBonus: 35,
   volatilePropPenalty: 45,
   adjacentMeleePenalty: 40,
+  heightBonus: 32,
   distancePerTileBonus: 10,
   maxDistanceBonusTiles: 4,
   firePathPenaltyPerHp: 3,
@@ -4425,6 +4446,7 @@ function scoreAiRangedCell(
   if (siegeCover) score += AI_REPOSITION_SPEC.siegeCoverBonus;
   if (nearProp) score -= AI_REPOSITION_SPEC.volatilePropPenalty;
   if (adjMelee) score -= AI_REPOSITION_SPEC.adjacentMeleePenalty;
+  score += cellHeight(c, x, y) * AI_REPOSITION_SPEC.heightBonus;
   score += Math.min(AI_REPOSITION_SPEC.maxDistanceBonusTiles, minDist) * AI_REPOSITION_SPEC.distancePerTileBonus;
   return { score, onFire, onOil, onSteam, siegeCover, nearProp, adjMelee, minDist };
 }
@@ -4479,6 +4501,7 @@ export function aiChooseReposition(g: Game): AiRepositionChoice | null {
     if (cur.nearProp && !cand.nearProp) reasons.push("Fass meiden");
     if (!cur.onSteam && cand.onSteam) reasons.push("Dampf-Deckung");
     if (!cur.siegeCover && cand.siegeCover) reasons.push("Wehrgang-Deckung");
+    if (cellHeight(c, rc.x, rc.y) > cellHeight(c, att.x, att.y)) reasons.push("Anhöhe nutzen");
     if ((cur.adjMelee && !cand.adjMelee) || cand.minDist > cur.minDist) reasons.push("Abstand gewinnen");
 
     const better =
@@ -5798,7 +5821,7 @@ function resolveGridPush(
   const fallbackDir = fallbackDx > 0 ? 0 : 3;
   const pushDir = sourcePos ? hexDirection(sourcePos, { x: sx, y: sy }, fallbackDir) : fallbackDir;
   const tMaxHp = unitMaxHp(target);
-  let cx = sx, cy = sy, moved = false, impactDmgTarget = 0, impactDmgOther = 0, fireStepDmg = 0, exposedApplied = false;
+  let cx = sx, cy = sy, moved = false, impactDmgTarget = 0, impactDmgOther = 0, fireStepDmg = 0, fallDmg = 0, exposedApplied = false;
   let collision: KnockbackResult["collision"] = "none";
   let otherUnitIdx: number | undefined;
   let triggeredPropId: string | undefined;
@@ -5812,7 +5835,9 @@ function resolveGridPush(
 
   for (let step = 0; step < maxSteps && target.count > 0; step++) {
     const { x: nx, y: ny } = hexStep({ x: cx, y: cy }, pushDir);
-    if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
+    const drop = cellHeight(c, cx, cy) - cellHeight(c, nx, ny);
+    // Der Hang einer Anhöhe hält auf wie eine Wand.
+    if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny) || drop < 0) {
       wallHit(); collision = "wall"; break;
     }
     const oi = c.units.findIndex((u, i) => i !== targetIdx && u.count > 0 && u.x === nx && u.y === ny);
@@ -5838,6 +5863,12 @@ function resolveGridPush(
       break;
     }
     target.x = cx = nx; target.y = cy = ny; moved = true;
+    if (drop > 0) {
+      const d = drop * Math.max(HEIGHT_SPEC.fallMinDmg, Math.min(HEIGHT_SPEC.fallMaxDmg, Math.round(tMaxHp * HEIGHT_SPEC.fallPct)));
+      applyDamage(target, d);
+      fallDmg += d; impactDmgTarget += d;
+      target.retaliated = true;
+    }
     if (tile?.surface === "fire" && target.count > 0) {
       const fd = fireStepDamage(g, target);
       applyDamage(target, fd);
@@ -5851,6 +5882,7 @@ function resolveGridPush(
     ...(triggeredPropId !== undefined ? { triggeredPropId } : {}),
     ...(exposedApplied ? { exposedApplied } : {}),
     ...(fireStepDmg > 0 ? { fireStepDmg } : {}),
+    ...(fallDmg > 0 ? { fallDmg } : {}),
   };
 }
 
@@ -6021,6 +6053,7 @@ function spellPreviewBase(state: Game, spellId: SpellId, targetIndex: number, ca
       kb.collision === "wall" ? `Wand-Aufprall −${kb.impactDmgTarget} LP (bloß)` : "",
       kb.collision === "unit" ? `Kollision −${kb.impactDmgTarget}/−${kb.impactDmgOther} LP` : "",
       kb.collision === "prop" ? `Hindernis-Aufprall −${kb.impactDmgTarget} LP` : "",
+      kb.fallDmg ? `Sturz −${kb.fallDmg} LP, kein Gegenschlag` : "",
       kb.fireStepDmg ? `Feuerfeld −${kb.fireStepDmg} LP` : "",
       resonanceTriggered ? `Psy-Resonanz (+${PSY_SPEC.resonanceTelekinesisBonusDmg} Aufprall)` : "",
       isOvercharged && overchargeBurn > 0 ? `Überladung (−${overchargeBurn} LP)` : "",
@@ -13122,6 +13155,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       g.lastCombatSummary = null;
     }
   }
+  refitCombatGrid(g);
   if (g.coop) {
     const merged = new Array<boolean>(cells);
     for (let i = 0; i < cells; i++) merged[i] = Boolean(g.seen[0][i] || g.seen[1][i]);
@@ -15355,7 +15389,7 @@ export {
 
 
 // ══════════════════════════════════════════════════════════════════════════════
-// Pass 14: Forschungssystem (Tech Tree), Taktisches 9×5-Kampf-Grid & Doktrinen
+// Pass 14: Forschungssystem (Tech Tree), Taktisches Kampf-Grid & Doktrinen
 // ══════════════════════════════════════════════════════════════════════════════
 
 // ── 14A: Charakter-Editor-Konfiguration mit Tag-1-Balance-Deckeln (P1 & P2) ──
@@ -15881,7 +15915,7 @@ function tickPlayerResearch(g: Game, side: 0 | 1) {
   }
 }
 
-// ── 14C: Taktisches 9×5-Kampf-Grid, 6er-BFS & Deterministische Kettenreaktionen ──
+// ── 14C: Taktisches Kampf-Grid, 6er-BFS & Deterministische Kettenreaktionen ──
 export interface CombatReachCell {
   x: number;
   y: number;
@@ -15943,8 +15977,11 @@ function isCombatCellBlocked(c: Combat, x: number, y: number, self?: Combatant):
   return false;
 }
 
-function tileStepCost(surface: GridTileSurface): number {
-  return surface === "fire" || surface === "rubble" ? 2 : 1;
+/** Kosten für den Schritt auf ein Nachbarfeld. Jede Stufe bergauf kostet extra, zwei auf einmal gehen nicht. */
+function tileStepCost(from: CombatGridTile, to: CombatGridTile): number {
+  const climb = (to.height ?? 0) - (from.height ?? 0);
+  if (climb > 1) return Infinity;
+  return (to.surface === "fire" || to.surface === "rubble" ? 2 : 1) + Math.max(0, climb) * HEIGHT_SPEC.climbCost;
 }
 
 export function isCombatGridConnected(grid: CombatGridTile[], props?: CombatProp[]): boolean {
@@ -15970,9 +16007,9 @@ export function isCombatGridConnected(grid: CombatGridTile[], props?: CombatProp
     const cur = queue[head++];
     const cx = cur % COMBAT_GRID_COLS;
     const cy = Math.floor(cur / COMBAT_GRID_COLS);
-    if (cx >= 7) return true;
+    if (cx >= COMBAT_GRID_COLS - 2) return true;
     for (const nb of combatNeighbors(cx, cy)) {
-      if (visited.has(nb.idx) || blocked.has(nb.idx)) continue;
+      if (visited.has(nb.idx) || blocked.has(nb.idx) || (grid[cur] && grid[nb.idx] && !Number.isFinite(tileStepCost(grid[cur], grid[nb.idx])))) continue;
       visited.add(nb.idx);
       queue.push(nb.idx);
     }
@@ -15993,6 +16030,26 @@ function ensureGridConnectivity(grid: CombatGridTile[], props: CombatProp[]) {
   }
 }
 
+/** Anhöhen aus dem Seed: Kuppe oder Kamm in der Mitte, oder je ein Hügel vor beiden Linien. Immer für beide Seiten gleich weit. */
+function raiseHills(grid: CombatGridTile[], rng: () => number) {
+  const raise = (x: number, y: number, height: number) => {
+    const tile = grid[gridCellIdx(x, y)];
+    tile.height = Math.max(tile.height ?? 0, height);
+  };
+  const kind = Math.floor(rng() * 3), row = 1 + Math.floor(rng() * 5), side = rng() < 0.5 ? 1 : -1;
+  if (kind === 0) {
+    for (const [x, y] of [[4, row], [3, row], [4, row + side]]) {
+      raise(x, y, 1);
+      raise(12 - x, 6 - y, 1);
+    }
+    return;
+  }
+  const peak = kind === 1 ? row : 3;
+  raise(6, peak, 2);
+  for (const nb of combatNeighbors(6, peak)) raise(nb.x, nb.y, 1);
+  if (kind === 2) for (const y of [1, 5]) raise(6, y, 1);
+}
+
 function initCombatGrid(g: Game, c: Combat, seed: number) {
   const grid: CombatGridTile[] = [];
   for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
@@ -16001,15 +16058,15 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
     }
   }
 
-  // Einheiten in Startzonen platzieren (Angreifer x ∈ {0,1}, Verteidiger x ∈ {7,8})
-  const rowOrder = [2, 1, 3, 0, 4];
+  // Einheiten in Startzonen platzieren (Angreifer x ∈ {0,1}, Verteidiger in den zwei letzten Spalten)
+  const rowOrder = [3, 2, 4, 1, 5, 0, 6];
   const p0Tech = getTechBonuses(g, g.turn);
   const p1Tech = c.kind === "hero" ? getTechBonuses(g, otherIndex(g.turn)) : null;
 
   for (const side of [0, 1] as const) {
     const sideUnits = c.units.filter((u) => u.side === side && u.count > 0);
-    const frontX = side === 0 ? 1 : 7;
-    const backX = side === 0 ? 0 : 8;
+    const frontX = side === 0 ? 1 : COMBAT_GRID_COLS - 2;
+    const backX = side === 0 ? 0 : COMBAT_GRID_COLS - 1;
     let frontIdx = 0;
     let backIdx = 0;
     for (const u of sideUnits) {
@@ -16035,12 +16092,13 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
     }
   }
 
-  // Deterministische Gras-/Geländefelder in Arena-Mitte (x ∈ 2..6)
+  // Deterministische Gras-/Geländefelder zwischen den Startzonen
   const rng = rng32((seed ^ 0x51f15e) >>> 0);
+  if (!c.siegeState?.isSiege) raiseHills(grid, rng);
   const grassProb = hasExpeditionOath(g, "burning_march") ? 0.44 : 0.22;
   if (c.terrain === "grass" || c.terrain === "forest" || !c.terrain) {
     for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
-      for (let x = 2; x <= 6; x++) {
+      for (let x = 2; x <= COMBAT_GRID_COLS - 3; x++) {
         if (rng() < grassProb) {
           grid[gridCellIdx(x, y)].surface = "grass";
         }
@@ -16048,7 +16106,7 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
     }
   }
 
-  // Arena-Props zwischen den Linien (x ∈ 2..6) platzieren
+  // Arena-Props zwischen den Linien platzieren
   const usedPropCells = new Set<number>();
   if (c.siegeState?.isSiege) {
     for (let wy = 0; wy < COMBAT_GRID_ROWS; wy++) {
@@ -16061,11 +16119,11 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
   // an der Flanke, Säulen sind Reste am Feldrand, Pylone wachen vor der Linie ihrer Seite.
   const flankTop = rng() < 0.5;
   const spotsFor = (prop: CombatProp): Array<[number, number]> => {
-    const [near, mid] = prop.side === 1 ? [6, 5] : [2, 3];
-    if (prop.kind === "crumbling_pillar") return flankTop ? [[4, 4], [3, 0], [5, 4], [4, 0]] : [[4, 0], [3, 4], [5, 0], [4, 4]];
-    if (prop.kind === "rune_pylon") return [[mid, 2], [mid, 1], [mid, 3], [near, 2]];
+    const [near, mid] = prop.side === 1 ? [10, 9] : [2, 3];
+    if (prop.kind === "crumbling_pillar") return flankTop ? [[6, 6], [5, 0], [7, 6], [6, 0], [4, 6], [8, 0]] : [[6, 0], [5, 6], [7, 0], [6, 6], [4, 0], [8, 6]];
+    if (prop.kind === "rune_pylon") return [[mid, 3], [mid, 2], [mid, 4], [near, 3]];
     const flank = (outer: number, inner: number): Array<[number, number]> => [[near, outer], [mid, outer], [near, inner], [mid, inner]];
-    return flankTop ? [...flank(0, 1), ...flank(4, 3)] : [...flank(4, 3), ...flank(0, 1)];
+    return flankTop ? [...flank(0, 1), ...flank(6, 5)] : [...flank(6, 5), ...flank(0, 1)];
   };
   for (let i = 0; i < (c.props?.length ?? 0); i++) {
     const prop = c.props![i];
@@ -16080,8 +16138,8 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
       usedPropCells.add(gk);
       continue;
     }
-    const anywhere = [4, 3, 5, 2, 6].flatMap((x) => [2, 0, 4, 1, 3].map((y): [number, number] => [x, y]));
-    const spot = [...spotsFor(prop), ...anywhere].find(([x, y]) => !usedPropCells.has(gridCellIdx(x, y)));
+    const anywhere = [6, 5, 7, 4, 8, 3, 9, 2, 10].flatMap((x) => [3, 1, 5, 2, 4, 0, 6].map((y): [number, number] => [x, y]));
+    const spot = [...spotsFor(prop), ...anywhere].find(([x, y]) => !usedPropCells.has(gridCellIdx(x, y)) && !grid[gridCellIdx(x, y)].height);
     if (!spot) continue;
     const k = gridCellIdx(...spot);
     usedPropCells.add(k);
@@ -16094,9 +16152,9 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
   if (c.fortressContext && c.fortressContext.burningRubbleTiles > 0) {
     const edgeCells: ReadonlyArray<{ x: number; y: number }> = [
       { x: 2, y: 0 },
-      { x: 6, y: 4 },
-      { x: 2, y: 4 },
-      { x: 6, y: 0 },
+      { x: 10, y: 6 },
+      { x: 2, y: 6 },
+      { x: 10, y: 0 },
     ];
     let placedRubble = 0;
     for (const ec of edgeCells) {
@@ -16110,6 +16168,19 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
   }
   if (c.props?.length) ensureGridConnectivity(grid, c.props);
   c.grid = grid;
+}
+
+/** Laufende Kämpfe aus Spielständen mit kleinerem Feld: neu aufstellen, Anzahl, LP, Zustände, Tor und Zugfolge bleiben. */
+function refitCombatGrid(g: Game) {
+  const c = g.combat;
+  if (!c?.grid || c.grid.length === COMBAT_GRID_COLS * COMBAT_GRID_ROWS) return;
+  if (c.siegeState) {
+    c.siegeState.wallCol = SIEGE_WALL_COL;
+    c.siegeState.gateRow = SIEGE_GATE_ROW;
+  }
+  const moves = c.units.map((u) => [u.mp, u.maxMp]);
+  initCombatGrid(g, c, g.seed >>> 0);
+  c.units.forEach((u, i) => { [u.mp, u.maxMp] = moves[i]; });
 }
 
 function computeReachableCells(c: Combat, unitIdx: number): CombatReachCell[] {
@@ -16132,8 +16203,7 @@ function computeReachableCells(c: Combat, unitIdx: number): CombatReachCell[] {
     const cy = Math.floor(cur.idx / COMBAT_GRID_COLS);
     for (const nb of combatNeighbors(cx, cy)) {
       if (isCombatCellBlocked(c, nb.x, nb.y, u)) continue;
-      const tile = c.grid[nb.idx];
-      const nextCost = cur.cost + tileStepCost(tile.surface);
+      const nextCost = cur.cost + tileStepCost(c.grid[cur.idx], c.grid[nb.idx]);
       if (nextCost > maxCost) continue;
       if (nextCost < (bestCost.get(nb.idx) ?? Infinity)) {
         bestCost.set(nb.idx, nextCost);
@@ -16177,7 +16247,7 @@ function computeCombatPath(c: Combat, unitIdx: number, tx: number, ty: number): 
     const cy = Math.floor(cur.idx / COMBAT_GRID_COLS);
     for (const nb of combatNeighbors(cx, cy)) {
       if (isCombatCellBlocked(c, nb.x, nb.y, u)) continue;
-      const nextCost = cur.cost + tileStepCost(c.grid[nb.idx].surface);
+      const nextCost = cur.cost + tileStepCost(c.grid[cur.idx], c.grid[nb.idx]);
       if (nextCost > maxCost) continue;
       const known = bestCost.get(nb.idx);
       if (known === undefined || nextCost < known || (nextCost === known && cur.idx < (prev.get(nb.idx) ?? Infinity))) {
@@ -16211,6 +16281,7 @@ export const APPROACH_SCORE_SPEC = {
   knockbackPropBonus: 34,
   knockbackFireBonus: 28,
   coverBonus: 14,
+  heightBonus: 20,
   oilPenalty: 18,
   stepCostWeight: 4,
 } as const;
@@ -16251,7 +16322,7 @@ export function scoreApproachCell(
       canMeleeKnockback(c, att, def, false, approachSteps)
     ) {
       const { x: nx, y: ny } = hexStep({ x: def.x, y: def.y }, hexDirection(cell, { x: def.x, y: def.y }));
-      if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
+      if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny) || cellHeight(c, nx, ny) > cellHeight(c, def.x, def.y)) {
         knockbackKind = "wall";
       } else if (c.units.some((u) => u !== def && u.count > 0 && u.x === nx && u.y === ny)) {
         knockbackKind = "unit";
@@ -16292,6 +16363,7 @@ export function scoreApproachCell(
   else if (knockbackKind === "fire") score += APPROACH_SCORE_SPEC.knockbackFireBonus;
   if (cover) score += APPROACH_SCORE_SPEC.coverBonus;
   if (oil) score -= APPROACH_SCORE_SPEC.oilPenalty;
+  score += cellHeight(c, cell.x, cell.y) * APPROACH_SCORE_SPEC.heightBonus;
 
   return { cell, score, flank, knockbackKind, cover, oil };
 }

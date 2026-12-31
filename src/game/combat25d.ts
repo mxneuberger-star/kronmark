@@ -2,10 +2,11 @@ import { getShowGrid, type GfxQuality } from "./draw";
 import { drawRiggedSprite, getSpriteMetrics } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
 import type { Combat, Terrain } from "./engine";
-import { hexAt, hexCenterU, hexCorners } from "./hex";
+import { hexAt, hexCenterU, hexCorners, hexStep } from "./hex";
+import { CAMERA_SPEC, clampView, followView, frameView, toScene, toView, type Point, type View } from "./arenaCamera";
+import { drawHills, HEX_EDGE, HILL_STEP } from "./arenaTerrain";
+import { COMBAT_GRID_COLS as ARENA_COLS, COMBAT_GRID_ROWS as ARENA_ROWS } from "./content";
 
-export const ARENA_COLS = 9;
-export const ARENA_ROWS = 5;
 /** Breite in Feldern: Jede zweite Reihe steht ein halbes Feld weiter rechts. */
 const ARENA_SPAN = ARENA_COLS + 0.5;
 
@@ -400,6 +401,20 @@ export class CombatArena25D {
 
   public isDragging = false;
 
+  private heights: readonly number[] = [];
+  private ground: { key: string; canvas: HTMLCanvasElement } | null = null;
+  private cam: View = { x: 0, y: 0, z: 0 };
+  /** Selbst verschoben: gilt, bis der nächste Trupp am Zug ist. */
+  private camHeld: Point | null = null;
+  private camZoom: number = CAMERA_SPEC.zoom;
+  private overview = false;
+  private lowInset = 0;
+  private dragged = false;
+  /** Schütze und Ziel bleiben im Bild, bis die Aktion vorbei ist. */
+  private camAction: Point[] | null = null;
+  private camCell: { x: number; y: number } | null = null;
+  private edgeMarks: Array<Point & { col: number; row: number }> = [];
+
   constructor(opts: CombatArena25DOptions) {
     this.canvas = opts.canvas;
     const ctx = opts.canvas.getContext("2d", { alpha: false });
@@ -422,15 +437,85 @@ export class CombatArena25D {
     this.loop(performance.now());
   }
 
+  /** true, wenn die letzte Bewegung die Kamera verschoben hat: Dann war es kein Klick. */
   public consumeDragged(): boolean {
-    return false;
+    const was = this.dragged;
+    this.dragged = false;
+    return was;
   }
 
-  public setCameraPreset(_preset: CombatCameraPreset): void {}
-  public zoomBy(_delta: number): void {}
+  /** "reset" kehrt zum Trupp am Zug zurück. */
+  public setCameraPreset(_preset: CombatCameraPreset): void {
+    this.overview = false;
+    this.camHeld = this.camCell = null;
+    this.camZoom = CAMERA_SPEC.zoom;
+  }
+
+  public panBy(dx: number, dy: number): void {
+    this.dragged = true;
+    if (this.cam.z <= 1) return;
+    this.overview = false;
+    const v = clampView({ x: this.cam.x - dx / this.cam.z, y: this.cam.y - dy / this.cam.z, z: this.cam.z }, this.width, this.height, this.lowInset);
+    this.camHeld = { x: v.x, y: v.y };
+    this.cam = v;
+  }
+
+  /** Zoomt um den Punkt (mx, my) des Bildes, ohne Angabe um die Mitte. */
+  public zoomBy(ratio: number, mx = this.width / 2, my = this.height / 2): void {
+    const W = this.width, H = this.height, at = toScene(this.cam, W, H, { x: mx, y: my });
+    const z = Math.max(1, Math.min(CAMERA_SPEC.maxZoom, this.cam.z * ratio));
+    this.overview = false;
+    this.camZoom = z;
+    this.cam = clampView({ x: at.x - (mx - W / 2) / z, y: at.y - (my - H / 2) / z, z }, W, H, this.lowInset);
+    this.camHeld = { x: this.cam.x, y: this.cam.y };
+  }
+
+  /** So viele Punkte verdeckt eine Leiste am unteren Bildrand: Trupp und Ziel bleiben darüber. */
+  public setBottomInset(px: number): void {
+    this.lowInset = Math.max(0, px);
+  }
+
+  public setOverview(on: boolean): void {
+    this.overview = on;
+    this.camHeld = null;
+  }
+
+  /** Am Handy: Das angetippte Feld kommt mit ins Bild. null gibt die Kamera wieder frei. */
+  public focusCell(cell: { x: number; y: number } | null): void {
+    this.camCell = cell;
+    if (cell) this.camHeld = null;
+  }
 
   public getCameraState() {
-    return { preset: "side" as const, mode: "2.5d-homm" };
+    return { preset: "side" as const, mode: "2.5d-homm", overview: this.overview, held: Boolean(this.camHeld), ...this.cam };
+  }
+
+  private cameraGoal(): View {
+    const W = this.width, H = this.height;
+    if (this.overview) return { x: W / 2, y: H / 2, z: 1 };
+    if (this.camHeld) return clampView({ ...this.camHeld, z: this.camZoom }, W, H, this.lowInset);
+    if (this.camAction) return frameView(this.camAction, W, H, this.camZoom, this.lowInset);
+    const active = this.units.find((u) => u.key === this.activeKey && u.alive);
+    if (!active) return this.cam.z ? this.cam : { x: W / 2, y: H / 2, z: 1 };
+    const move = this.unitAnims.get(active.key)?.move;
+    const from = move ? this.cellCenter(move.toCol, move.toRow) : this.cellCenter(active.col, active.row);
+    if (this.camCell) return frameView([from, this.cellCenter(this.camCell.x, this.camCell.y)], W, H, this.camZoom, this.lowInset);
+    return followView(from, this.units.filter((u) => u.alive && u.side !== active.side).map((u) => this.cellCenter(u.col, u.row)), W, H, this.camZoom, this.lowInset);
+  }
+
+  private updateCamera(dt: number): void {
+    const goal = this.cameraGoal();
+    const k = this.reducedMotion || !this.cam.z ? 1 : 1 - Math.exp(-dt * CAMERA_SPEC.follow);
+    this.cam = { x: this.cam.x + (goal.x - this.cam.x) * k, y: this.cam.y + (goal.y - this.cam.y) * k, z: this.cam.z + (goal.z - this.cam.z) * k };
+  }
+
+  /** Höhe je Feld, zeilenweise. Fehlt sie, ist das Feld eben. */
+  public syncHeights(heights: readonly number[]): void {
+    this.heights = heights;
+  }
+
+  private heightAt(col: number, row: number): number {
+    return col < 0 || row < 0 || col >= ARENA_COLS || row >= ARENA_ROWS ? 0 : this.heights?.[row * ARENA_COLS + col] ?? 0;
   }
 
   public getStats() {
@@ -450,6 +535,9 @@ export class CombatArena25D {
       this.canvas.height = ch;
     }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.cam = { x: 0, y: 0, z: 0 };
+    this.camHeld = null;
+    this.updateCamera(1);
     if (resized) {
       // Paint immediately so canvas backing-store reset never flashes a black frame
       this.render(performance.now());
@@ -516,6 +604,7 @@ export class CombatArena25D {
       this.prevUnits.set(u.key, { ...u });
     }
     this.units = units;
+    if (this.activeKey !== activeKey) this.camHeld = this.camCell = null;
     this.activeKey = activeKey;
   }
 
@@ -542,10 +631,10 @@ export class CombatArena25D {
   private gridParams() {
     const W = this.width;
     const H = this.height;
-    const yTop = H * 0.47;
-    const yBot = H * 0.89;
-    const wTop = W * 0.64;
-    const wBot = W * 0.84;
+    const yTop = H * 0.4;
+    const yBot = H * 0.93;
+    const wTop = W * 0.7;
+    const wBot = W * 0.9;
     const cx = W * 0.5;
     return { W, H, yTop, yBot, wTop, wBot, cx };
   }
@@ -562,8 +651,17 @@ export class CombatArena25D {
     return { x, y, scale };
   }
 
+  /** Standpunkt auf dem Feld samt Anhöhe. Zwischen zwei Feldern steigt der Boden gleichmäßig an. */
   private cellCenter(col: number, row: number) {
-    return this.gridToScreen(hexCenterU(col, row), row + 0.55);
+    const u = hexCenterU(col, row), p = this.gridToScreen(u, row + 0.55);
+    let sum = 0, weight = 0;
+    for (let y = Math.floor(row); y <= Math.ceil(row); y++) for (let x = Math.floor(col) - 1; x <= Math.ceil(col) + 1; x++) {
+      const w = Math.max(0, 1 - Math.hypot(hexCenterU(x, y) - u, (y - row) * 0.866)) ** 2;
+      sum += this.heightAt(x, y) * w;
+      weight += w;
+    }
+    if (weight > 0) p.y -= (sum / weight) * this.height * HILL_STEP * p.scale;
+    return p;
   }
 
   private spawnDust(x: number, y: number, count = 2): void {
@@ -583,25 +681,40 @@ export class CombatArena25D {
   }
 
   public pickCell(clientX: number, clientY: number, rect: DOMRect): { x: number; y: number } | null {
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
-    const { yTop, yBot, wTop, wBot, cx } = this.gridParams();
-    if (sy < yTop - 36 || sy > yBot + 16) return null;
+    const at = { x: clientX - rect.left, y: clientY - rect.top };
+    for (const m of this.edgeMarks ?? []) if (Math.hypot(m.x - at.x, m.y - at.y) <= 24) return { x: m.col, y: m.row };
+    const { x: sx, y: sy } = this.cam?.z ? toScene(this.cam, this.width, this.height, at) : at;
 
     const sorted = [...this.units].filter((u) => u.alive).sort((a, b) => b.row - a.row);
     for (const u of sorted) {
       const c = this.cellCenter(u.col, u.row);
-      const baseH = this.height * 0.245 * c.scale * (UNIT_SCALE[u.unitId] ?? 1);
+      const baseH = this.height * 0.187 * c.scale * (UNIT_SCALE[u.unitId] ?? 1);
       const halfW = baseH * 0.34;
-      if (sx >= c.x - halfW && sx <= c.x + halfW && sy >= c.y - baseH * 0.92 && sy <= c.y + 12) {
+      if (sx >= c.x - halfW && sx <= c.x + halfW && sy >= c.y - baseH * 0.92 && sy <= c.y + 9) {
         return { x: u.col, y: u.row };
       }
     }
 
-    const vp = (sy - yTop) / Math.max(1, yBot - yTop);
+    // Anhöhen verdecken, was dahinter liegt: erst die höchste Stufe, zuletzt der ebene Boden samt Hang.
+    for (const level of [2, 1]) {
+      let y = sy;
+      for (let i = 0; i < 4; i++) y = sy + level * this.height * HILL_STEP * this.rowOf(y).scale;
+      const cell = this.cellAt(sx, y);
+      if (cell && this.heightAt(cell.x, cell.y) === level) return cell;
+    }
+    return this.cellAt(sx, sy);
+  }
+
+  private rowOf(y: number): { vp: number; scale: number } {
+    const { yTop, yBot } = this.gridParams();
+    const vp = (y - yTop) / Math.max(1, yBot - yTop);
+    return { vp, scale: 0.82 + 0.3 * Math.max(0, Math.min(1, vp)) };
+  }
+
+  private cellAt(x: number, y: number): { x: number; y: number } | null {
+    const { wTop, wBot, cx } = this.gridParams(), { vp } = this.rowOf(y);
     const v = (vp < 0 ? vp : Math.pow(vp, 1 / 1.08)) * ARENA_ROWS;
-    const rowW = wTop + (wBot - wTop) * vp;
-    const u = (sx - cx) / Math.max(1, rowW) + 0.5;
+    const u = (x - cx) / Math.max(1, wTop + (wBot - wTop) * vp) + 0.5;
     return hexAt(u * ARENA_SPAN, v, ARENA_COLS, ARENA_ROWS);
   }
 
@@ -661,6 +774,12 @@ export class CombatArena25D {
           ? this.cellCenter(actor.col, actor.row)
           : null;
     const toPos = target ? this.cellCenter(target.col, target.row) : null;
+
+    if (toPos || (actor && act.kind !== "wait")) {
+      this.camAction = [act.kind === "spell" ? null : fromPos, toPos].filter((p) => p !== null);
+      if (this.camAction.length === 0) this.camAction = null;
+      this.camHeld = this.camCell = null;
+    }
 
     const attackDir: 1 | -1 = fromPos && toPos ? (toPos.x >= fromPos.x ? 1 : -1) : actor?.side === 0 ? 1 : -1;
 
@@ -737,22 +856,22 @@ export class CombatArena25D {
       this.projectiles.push({
         kind: pKind,
         sx: fromPos.x + attackDir * 16,
-        sy: fromPos.y - this.height * 0.11,
+        sy: fromPos.y - this.height * 0.084,
         tx: toPos.x,
-        ty: toPos.y - this.height * 0.10,
+        ty: toPos.y - this.height * 0.076,
         t: -launchDelay,
         dur,
       });
-      this.bursts.push({ kind: pKind, x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -impactDelay, dur: 0.38 });
+      this.bursts.push({ kind: pKind, x: toPos.x, y: toPos.y - this.height * 0.076, dir: attackDir, t: -impactDelay, dur: 0.38 });
     } else if (toPos) {
       impactDelay = meleeImpactDelay;
-      this.bursts.push({ kind: "melee", x: toPos.x, y: toPos.y - this.height * 0.10, dir: attackDir, t: -impactDelay, dur: 0.30 });
+      this.bursts.push({ kind: "melee", x: toPos.x, y: toPos.y - this.height * 0.076, dir: attackDir, t: -impactDelay, dur: 0.30 });
     }
 
     if (target && toPos && (act.dmg ?? 0) > 0) {
       const kill = act.killedAll || (act.killed ?? 0) > 0;
       const power = act.killedAll ? 3 : kill || act.crit ? 2 : 1;
-      this.goreFx.push({ x: toPos.x, y: toPos.y - this.height * 0.09, gy: toPos.y, dir: attackDir, power, t: -impactDelay, seed: Math.random() * 1000 });
+      this.goreFx.push({ x: toPos.x, y: toPos.y - this.height * 0.069, gy: toPos.y, dir: attackDir, power, t: -impactDelay, seed: Math.random() * 1000 });
     }
     if (target && toPos) {
       const dying = this.dyingUnits.find((d) => d.key === target.key);
@@ -782,7 +901,7 @@ export class CombatArena25D {
         this.bursts.push({
           kind: "synergy",
           x: toPos.x,
-          y: toPos.y - this.height * 0.11,
+          y: toPos.y - this.height * 0.084,
           dir: attackDir,
           t: -(impactDelay + 0.01),
           dur: 0.54,
@@ -795,7 +914,7 @@ export class CombatArena25D {
           text: meta.label,
           color: meta.color,
           x: toPos.x,
-          y: toPos.y - this.height * (0.285 + idx * 0.045),
+          y: toPos.y - this.height * (0.217 + idx * 0.036),
           t: -(impactDelay + 0.03),
           dur: 1.28,
           big: true,
@@ -817,7 +936,7 @@ export class CombatArena25D {
         text: `GEGENSCHLAG -${act.backDmg}`,
         color: "#fca5a5",
         x: retPos.x,
-        y: retPos.y - this.height * 0.23,
+        y: retPos.y - this.height * 0.175,
         t: -(impactDelay + 0.14),
         dur: 1.18,
         big: false,
@@ -884,6 +1003,8 @@ export class CombatArena25D {
   };
 
   private update(dt: number): void {
+    if (this.camAction && !this.isPresentationBusy()) this.camAction = null;
+    this.updateCamera(dt);
     if (this.impact && (this.impact.left -= dt) <= 0) this.land();
     if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
     if (this.hitstopDelay > 0) {
@@ -1013,28 +1134,10 @@ export class CombatArena25D {
       ctx.translate(Math.sin(now * 0.08) * s, Math.cos(now * 0.11) * s * 0.5);
     }
 
-    const bg = loadImg(backdropForTerrain(this.terrain, this.isSiege));
-    if (bg) {
-      const scale = Math.max(W / bg.naturalWidth, H / bg.naturalHeight);
-      const dw = bg.naturalWidth * scale;
-      const dh = bg.naturalHeight * scale;
-      ctx.drawImage(bg, (W - dw) / 2, (H - dh) * 0.42, dw, dh);
-    } else {
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, "#141822");
-      g.addColorStop(0.5, "#1f271e");
-      g.addColorStop(1, "#12100d");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-    }
-
-    const vig = ctx.createRadialGradient(W * 0.5, H * 0.52, H * 0.22, W * 0.5, H * 0.52, Math.max(W, H) * 0.72);
-    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-    vig.addColorStop(0.7, "rgba(8, 6, 8, 0.16)");
-    vig.addColorStop(1, "rgba(5, 3, 6, 0.66)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, W, H);
-
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(this.cam.z, this.cam.z);
+    ctx.translate(-this.cam.x, -this.cam.y);
+    this.renderGround(ctx);
     this.renderGrid(ctx, now);
     this.renderDust(ctx);
     this.renderGoreDecals(ctx);
@@ -1086,7 +1189,81 @@ export class CombatArena25D {
     this.renderFloaters(ctx);
 
     ctx.restore();
-    this.onFrameProject?.(projected);
+    const seen = projected.map((p) => ({ ...p, ...toView(this.cam, W, H, p) }));
+    for (const p of seen) p.visible = p.x > 0 && p.x < W && p.y > -H * 0.06 && p.y < H - this.lowInset;
+    this.renderEdgeMarks(ctx, seen, now);
+    this.onFrameProject?.(seen);
+  }
+
+  /** Pfeil am Bildrand zu jedem Trupp außerhalb des Bildes. Antippen oder Zeigen wählt ihn wie sein Feld. */
+  private renderEdgeMarks(ctx: CanvasRenderingContext2D, seen: UnitScreenPos[], now: number): void {
+    const W = this.width, H = this.height;
+    this.edgeMarks = [];
+    for (const p of seen) {
+      const u = p.visible ? null : this.units.find((q) => q.key === p.key);
+      if (!u) continue;
+      const m = { x: Math.max(22, Math.min(W - 22, p.x)), y: Math.max(64, Math.min(H - 30 - this.lowInset, p.y)), col: u.col, row: u.row };
+      while (this.edgeMarks.some((q) => Math.hypot(q.x - m.x, q.y - m.y) < 40)) m.y += m.y > H * 0.7 ? -40 : 40;
+      this.edgeMarks.push(m);
+      const hover = this.hoverCell?.x === u.col && this.hoverCell.y === u.row;
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.fillStyle = "rgba(10, 8, 10, 0.82)";
+      ctx.strokeStyle = u.side === 0 ? "#38bdf8" : "#f87171";
+      ctx.lineWidth = hover ? 3 : 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.rotate(Math.atan2(p.y - m.y, p.x - m.x));
+      ctx.fillStyle = ctx.strokeStyle;
+      const push = this.reducedMotion ? 0 : Math.sin(now / 260) * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(10 + push, 0);
+      ctx.lineTo(-5 + push, -7);
+      ctx.lineTo(-5 + push, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /** Landschaft und Anhöhen ändern sich im Kampf nicht: einmal gemalt, danach nur noch kopiert. */
+  private renderGround(ctx: CanvasRenderingContext2D): void {
+    const W = this.width, H = this.height;
+    const bg = loadImg(backdropForTerrain(this.terrain, this.isSiege));
+    const sharp = Math.min(2, (this.canvas.width / W) * (this.quality === "perf" ? 1 : CAMERA_SPEC.zoom));
+    const key = `${W}x${H}x${sharp}|${Boolean(bg)}|${this.heights.join("")}`;
+    if (this.ground?.key !== key) {
+      const canvas = this.ground?.canvas ?? document.createElement("canvas");
+      canvas.width = Math.round(W * sharp);
+      canvas.height = Math.round(H * sharp);
+      const g = canvas.getContext("2d")!;
+      g.setTransform(sharp, 0, 0, sharp, 0, 0);
+      const paint = (up: number, level: number) => {
+        if (!bg) {
+          const sky = g.createLinearGradient(0, 0, 0, H);
+          sky.addColorStop(0, "#141822");
+          sky.addColorStop(0.5, "#1f271e");
+          sky.addColorStop(1, "#12100d");
+          g.fillStyle = sky;
+          g.fillRect(0, 0, W, H);
+          return;
+        }
+        const scale = Math.max(W / bg.naturalWidth, H / bg.naturalHeight), dw = bg.naturalWidth * scale, dh = bg.naturalHeight * scale;
+        g.drawImage(bg, (W - dw) / 2 + 40 * level, (H - dh) * 0.42 - up - H * 0.05 * level, dw, dh);
+      };
+      paint(0, 0);
+      const vig = g.createRadialGradient(W * 0.5, H * 0.52, H * 0.22, W * 0.5, H * 0.52, Math.max(W, H) * 0.72);
+      vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vig.addColorStop(0.7, "rgba(8, 6, 8, 0.16)");
+      vig.addColorStop(1, "rgba(5, 3, 6, 0.66)");
+      g.fillStyle = vig;
+      g.fillRect(0, 0, W, H);
+      drawHills(g, H, ARENA_COLS, ARENA_ROWS, (x, y) => this.heightAt(x, y), (u, v) => this.gridToScreen(u, v), paint);
+      this.ground = { key, canvas };
+    }
+    ctx.drawImage(this.ground.canvas, 0, 0, W, H);
   }
 
   private renderGrid(ctx: CanvasRenderingContext2D, now: number): void {
@@ -1094,8 +1271,8 @@ export class CombatArena25D {
     const gridOn = getShowGrid();
     for (let row = 0; row < ARENA_ROWS; row++) {
       for (let col = 0; col < ARENA_COLS; col++) {
-        const pts = hexCorners(col, row).map(([u, v]) => this.gridToScreen(u, v));
-
+        const up = this.heightAt(col, row) * this.height * HILL_STEP;
+        const pts = hexCorners(col, row).map(([u, v]) => { const p = this.gridToScreen(u, v); return { x: p.x, y: p.y - up * p.scale }; });
         const key = `${col},${row}`;
         const isReach = this.reachable.has(key);
         const isHover = this.hoverCell?.x === col && this.hoverCell?.y === row;
@@ -1112,25 +1289,23 @@ export class CombatArena25D {
           ctx.fill();
           ctx.stroke();
         } else if (isReach) {
-          ctx.fillStyle = `rgba(232, 192, 98, ${(0.16 + 0.06 * pulse).toFixed(3)})`;
+          // Nur der äußere Rand der Reichweite, keine Kästchen.
+          ctx.fillStyle = `rgba(232, 192, 98, ${(0.07 + 0.03 * pulse).toFixed(3)})`;
           ctx.fill();
-          ctx.strokeStyle = "rgba(238, 204, 124, 0.45)";
-          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = "rgba(246, 214, 136, 0.6)";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          HEX_EDGE.forEach(([i, j], d) => {
+            const n = hexStep({ x: col, y: row }, d);
+            if (this.reachable.has(`${n.x},${n.y}`)) return;
+            ctx.moveTo(pts[i].x, pts[i].y);
+            ctx.lineTo(pts[j].x, pts[j].y);
+          });
           ctx.stroke();
         } else if (gridOn) {
-          // Höhenstaffelung: hintere Reihen (Anhöhe) liegen heller im Licht, vordere im Bodenschatten
-          const depth = row / (ARENA_ROWS - 1);
-          ctx.fillStyle = row <= 1
-            ? `rgba(255, 226, 170, ${(0.07 - depth * 0.02).toFixed(3)})`
-            : (col + row) % 2 === 0 ? "rgba(8, 8, 10, 0.05)" : `rgba(8, 8, 10, ${(0.08 + depth * 0.08).toFixed(3)})`;
-          ctx.fill();
-          ctx.strokeStyle = row <= 1 ? "rgba(236, 210, 150, 0.16)" : "rgba(210, 188, 140, 0.10)";
+          ctx.strokeStyle = "rgba(210, 188, 140, 0.16)";
           ctx.lineWidth = 0.9;
           ctx.stroke();
-        } else if (row <= 1) {
-          // Ohne Raster: nur ein sehr dezenter Lichtschleier auf der Anhöhe (hintere Reihen)
-          ctx.fillStyle = "rgba(255, 226, 170, 0.035)";
-          ctx.fill();
         }
       }
     }
@@ -1196,7 +1371,7 @@ export class CombatArena25D {
     const sheetId = side === 0 ? "hero-red" : "hero-blue";
     const castT = side === 0 ? this.heroCastT : this.enemyHeroCastT;
     const pos = this.gridToScreen(side === 0 ? -0.78 : ARENA_SPAN + 0.78, 2.35);
-    const targetBodyH = this.height * 0.21;
+    const targetBodyH = this.height * 0.17;
     const castProgress = castT > 0 ? 1 - castT / 0.62 : 0;
     const castPhase = castT > 0 ? Math.sin(castProgress * Math.PI) : 0;
     const groundX = pos.x;
@@ -1259,7 +1434,7 @@ export class CombatArena25D {
 
   private renderProp(ctx: CanvasRenderingContext2D, p: CombatPropSync): void {
     const c = this.cellCenter(p.col, p.row);
-    const size = this.height * 0.135 * c.scale * (p.kind.startsWith("siege_") ? 1.6 : 1);
+    const size = this.height * 0.105 * c.scale * (p.kind.startsWith("siege_") ? 1.6 : 1);
 
     if (p.kind === "oil_barrel") {
       const glow = ctx.createRadialGradient(c.x, c.y - size * 0.28, size * 0.06, c.x, c.y - size * 0.28, size * 0.56);
@@ -1292,7 +1467,7 @@ export class CombatArena25D {
     const c = this.cellCenter(d.col, d.row);
     const unitScale = UNIT_SCALE[d.unitId] ?? 1.0;
     const wolfScaleAdjust = d.unitId === "wolf" ? 0.68 : 1.0;
-    const targetBodyH = this.height * 0.168 * c.scale * unitScale * wolfScaleAdjust;
+    const targetBodyH = this.height * 0.128 * c.scale * unitScale * wolfScaleAdjust;
     const desiredFacing: 1 | -1 = d.side === 0 ? 1 : -1;
 
     // Before the lethal blow/projectile arrives (d.t < 0), keep the unit visibly standing in idle pose
@@ -1441,7 +1616,7 @@ export class CombatArena25D {
     const unitScale = UNIT_SCALE[u.unitId] ?? 1.0;
     // Consistent human/creature proportions across all 10 CC0 spritesheets
     const wolfScaleAdjust = u.unitId === "wolf" ? 0.68 : 1.0;
-    const targetBodyH = this.height * 0.168 * basePos.scale * unitScale * wolfScaleAdjust;
+    const targetBodyH = this.height * 0.128 * basePos.scale * unitScale * wolfScaleAdjust;
     const ringRx = Math.max(22, targetBodyH * 0.42);
     const ringRy = Math.max(6, targetBodyH * 0.105);
 
@@ -1458,15 +1633,6 @@ export class CombatArena25D {
       ctx.fill();
       ctx.restore();
     }
-
-    // Subtle faction ring seated beneath the AO contact shadow
-    ctx.save();
-    ctx.strokeStyle = u.side === 0 ? "rgba(56, 189, 248, 0.46)" : "rgba(248, 113, 113, 0.48)";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.ellipse(x, y, ringRx * 0.94, ringRy * 0.92, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
 
     const desiredFacing: 1 | -1 = moveFacing ?? (u.side === 0 ? 1 : -1);
     preloadSpriteSheet(u.unitId);
@@ -1515,7 +1681,7 @@ export class CombatArena25D {
         const seed = Math.floor(p.t * 32) * 23 + Math.round(p.tx);
         const strikeIn = Math.min(1, u / 0.14); // instant sky-to-ground snap-in
         const fade = u < 0.62 ? 1 : Math.max(0, 1 - (u - 0.62) / 0.38);
-        const groundY = p.ty + this.height * 0.085;
+        const groundY = p.ty + this.height * 0.065;
         const skyX = p.tx + (p.sx < p.tx ? -26 : 26);
         const skyY = -28;
         const impactY = skyY + (groundY - skyY) * strikeIn;
@@ -1880,7 +2046,7 @@ export class CombatArena25D {
       const y = f.y - u * 44;
       ctx.save();
       ctx.globalAlpha = Math.max(0, alpha);
-      ctx.font = f.big ? "800 20px system-ui, sans-serif" : "700 16px system-ui, sans-serif";
+      ctx.font = f.big ? "800 15px system-ui, sans-serif" : "700 12px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.lineJoin = "round";
       ctx.lineWidth = 4.6;

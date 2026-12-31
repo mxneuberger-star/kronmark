@@ -1,10 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { UNITS, type SpellId } from "@/game/content";
+import { COMBAT_GRID_COLS, COMBAT_GRID_ROWS, UNITS, type SpellId } from "@/game/content";
 import type { GfxQuality } from "@/game/draw";
 import type { Combat, CombatAction } from "@/game/engine";
 import { hasExtraTurn, moraleNews } from "@/game/combatBeat";
 import { arenaProps, CombatArena25D, type UnitScreenPos } from "@/game/combat25d";
-import { tapPulse } from "@/game/touchGesture";
+import { TAP_SLOP_PX, tapPulse, TouchGesture } from "@/game/touchGesture";
 
 export interface CombatScene3DProps {
   combat: Combat;
@@ -35,6 +35,8 @@ export interface CombatScene3DProps {
   onUnitHover: (unitIdx: number | null) => void;
   onPropClick: (propId: string) => void;
   onPropHover: (propId: string | null) => void;
+  /** Höhe einer Leiste, die über dem unteren Rand des Kampffelds liegt. */
+  bottomInset?: number;
 }
 
 const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
@@ -120,12 +122,14 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
             }
             return y;
           };
-          let { x, y } = p;
+          // Am Bildrand rückt das Schild nach innen, statt abgeschnitten zu werden.
+          let x = Math.max(w / 2 + 2, Math.min(host.clientWidth - w / 2 - 2, p.x)), y = p.y;
+          const x0 = x;
           if (p.visible && el) {
             y = lift(x);
             // Kein Platz mehr nach oben (Handy quer): zur Bildmitte hin daneben statt abgeschnitten.
             const side = x > host.clientWidth / 2 ? -1 : 1;
-            for (let n = 1; y < h && n <= 6; n++) { x = p.x + (side * n * w) / 2; y = lift(x); }
+            for (let n = 1; y < h && n <= 6; n++) { x = x0 + (side * n * w) / 2; y = lift(x); }
             y = Math.max(y, h);
             placed.push({ x, y, w, h });
           }
@@ -174,8 +178,8 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
         key: `u-${idx}`,
         unitId: u.unitId,
         side: u.side,
-        col: u.x ?? (u.side === 0 ? 1 : 7),
-        row: u.y ?? (idx % 5),
+        col: u.x ?? (u.side === 0 ? 1 : COMBAT_GRID_COLS - 2),
+        row: u.y ?? (idx % COMBAT_GRID_ROWS),
         alive: u.count > 0,
       })),
       props.activeUnitIdx >= 0 ? `u-${props.activeUnitIdx}` : null
@@ -185,6 +189,14 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   useEffect(() => {
     arenaRef.current?.syncProps(arenaProps(props.combat));
   }, [props.combat.props, props.combat.siegeState]);
+
+  useEffect(() => {
+    arenaRef.current?.syncHeights(props.combat.grid?.map((t) => t.height ?? 0) ?? []);
+  }, [props.combat.grid, props.combat.terrain, props.combat.kind]);
+
+  useEffect(() => {
+    arenaRef.current?.setBottomInset(props.bottomInset ?? 0);
+  }, [props.bottomInset, props.combat.terrain, props.combat.kind]);
 
   useEffect(() => {
     arenaRef.current?.setReachableCells(props.reachableCells);
@@ -252,6 +264,49 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
 
   // Am Handy zeigt der erste Tipp die Vorschau, der zweite auf dasselbe Feld führt aus.
   const byTouch = useRef(false);
+  // Kamera: ein Finger oder die gedrückte Maustaste verschiebt, zwei Finger oder das Mausrad zoomen.
+  const gesture = useRef(new TouchGesture());
+  const mouse = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const [overview, setOverviewState] = useState(false);
+  const setOverview = (on: boolean) => {
+    setOverviewState(on);
+    arenaRef.current?.setOverview(on);
+  };
+  const zoom = (ratio: number, mx?: number, my?: number) => {
+    setOverviewState(false);
+    arenaRef.current?.zoomBy(ratio, mx, my);
+  };
+  useEffect(() => {
+    const host = hostRef.current;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"]') || (e.target as HTMLElement | null)?.closest?.("input, textarea, select")) return;
+      if (e.key === "u" || e.key === "U") setOverviewState((on) => { arenaRef.current?.setOverview(!on); return !on; });
+      else if (e.key === "+") zoom(1.15);
+      else if (e.key === "-") zoom(1 / 1.15);
+      else if (e.key === "0" || e.key === "Home") { setOverviewState(false); arenaRef.current?.setCameraPreset("reset"); }
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = host!.getBoundingClientRect();
+      zoom(Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0016), e.clientX - r.left, e.clientY - r.top);
+    };
+    window.addEventListener("keydown", onKey);
+    host?.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      host?.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    byTouch.current = e.pointerType === "touch";
+    arenaRef.current?.consumeDragged();
+    if (byTouch.current) gesture.current.down(e.pointerId, e.clientX, e.clientY);
+    else if (e.button === 0 || e.button === 1) mouse.current = { x: e.clientX, y: e.clientY, moved: false };
+  };
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") gesture.current.up(e.pointerId, e.type === "pointercancel");
+    else mouse.current = null;
+  };
   // Gemerkt ist, was die Vorschau zeigte: Ein anderer Zauber oder eine andere Fähigkeit beginnt wieder mit der Vorschau.
   const tapRef = useRef<{ key: string; combat: typeof props.combat; armed: string } | null>(null);
   const showCell = (cell: { x: number; y: number } | null) => {
@@ -265,10 +320,27 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   };
 
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "touch") return;
     const arena = arenaRef.current;
     const host = hostRef.current;
     if (!arena || !host) return;
+    const pan = (dx: number, dy: number) => { setOverviewState(false); arena.panBy(dx, dy); };
+    if (e.pointerType === "touch") {
+      const m = gesture.current.move(e.pointerId, e.clientX, e.clientY);
+      if (!m) return;
+      const r = host.getBoundingClientRect();
+      pan(m.dx, m.dy);
+      if (m.ratio !== 1) zoom(m.ratio, m.mx - r.left, m.my - r.top);
+      return;
+    }
+    const grip = mouse.current;
+    if (grip) {
+      if (!e.buttons) mouse.current = null;
+      else if (grip.moved || Math.hypot(e.clientX - grip.x, e.clientY - grip.y) > TAP_SLOP_PX / 2) {
+        pan(e.clientX - grip.x, e.clientY - grip.y);
+        mouse.current = { x: e.clientX, y: e.clientY, moved: true };
+        return;
+      }
+    }
     const cell = arena.pickCell(e.clientX, e.clientY, host.getBoundingClientRect());
     showCell(cell);
   };
@@ -276,10 +348,10 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const arena = arenaRef.current;
     const host = hostRef.current;
-    if (!arena || !host) return;
+    if (!arena || !host || arena.consumeDragged()) return;
     const cell = arena.pickCell(e.clientX, e.clientY, host.getBoundingClientRect());
     if (!cell) {
-      if (byTouch.current) { tapRef.current = null; showCell(null); }
+      if (byTouch.current) { tapRef.current = null; showCell(null); arena.focusCell(null); }
       return;
     }
     const key = `${cell.x},${cell.y}`;
@@ -289,9 +361,11 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       if (tapRef.current?.key !== key || tapRef.current.combat !== combat || tapRef.current.armed !== armed) {
         tapRef.current = { key, combat, armed };
         showCell(cell);
+        arena.focusCell(cell);
         return;
       }
       tapRef.current = null;
+      arena.focusCell(null);
       showCell(null);
       tapPulse();
     }
@@ -307,10 +381,12 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       ref={hostRef}
       data-kronmark-3d-stage="combat"
       onPointerMove={onMove}
-      onPointerDown={(e) => { byTouch.current = e.pointerType === "touch"; }}
-      onPointerLeave={(e) => { if (e.pointerType !== "touch") showCell(null); }}
+      onPointerDown={onDown}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onPointerLeave={(e) => { if (e.pointerType !== "touch") { mouse.current = null; showCell(null); } }}
       onClick={onClick}
-      className="relative h-full w-full cursor-crosshair select-none overflow-hidden bg-[#080a10]"
+      className="relative h-full w-full cursor-crosshair touch-none select-none overflow-hidden bg-[#080a10]"
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
 
@@ -401,7 +477,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                 }`}
               >
                 <span className="rounded-[1px] bg-black/55 px-1 text-[12px] tabular-nums font-extrabold text-amber-300">{u.count}</span>
-                <span className="font-semibold">{u.upgraded ? def.upgradedName : def.name}</span>
+                <span className={`font-semibold ${isActive || isHovered ? "" : "km-badge-name"}`}>{u.upgraded ? def.upgradedName : def.name}</span>
               </div>
               <div className="flex items-center gap-1">
                 <div className="h-[6px] w-[60px] overflow-hidden rounded-full bg-black/90 ring-1 ring-white/35">
@@ -457,6 +533,17 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
             );
           })}
       </div>
+      <button
+        type="button"
+        data-testid="combat-overview"
+        aria-pressed={overview}
+        title="Ganzes Kampffeld zeigen (U)"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); setOverview(!overview); }}
+        className={`btn btn-tiny absolute bottom-2 right-2 z-20 ${overview ? "btn-primary" : ""}`}
+      >
+        Übersicht
+      </button>
     </div>
   );
 });
