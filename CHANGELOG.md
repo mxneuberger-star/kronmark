@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2026-12-31 — Einheiten stehen auf dem Boden (nicht veröffentlicht)
+- **Kampf:** Einheiten und Helden schweben nicht mehr. Jeder Fuß und Huf steht einzeln auf dem Boden und hat einen eigenen Schatten. Im Gehen bleibt immer ein Fuß unten, statt dass die ganze Figur hüpft.
 ## 2026-12-31 — Kampf auf Sechsecken
 - **Kampffeld:** Einheiten ziehen auf Sechsecken statt auf Quadraten. Laufende Kämpfe aus alten Spielständen gehen auf Sechsecken weiter.
 - **Hindernisse:** Fässer stehen beisammen am Flügel ihrer Seite, Säulen am Feldrand, Pylone vor ihrer Linie. Arten und Anzahl bleiben.
