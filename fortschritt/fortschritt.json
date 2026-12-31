@@ -1,5 +1,5 @@
 {
-  "stand": "2026-12-30 22:50",
+  "stand": "2026-12-31 03:00",
   "bereiche": [
     {
       "name": "Karte und Animationen",
@@ -123,8 +123,14 @@
           "beleg": "Pull Request 28, 576 Verläufe nachgerechnet, veröffentlicht"
         },
         {
-          "t": "Deine Kritik: längere, fordernde Kämpfe, Hindernisse mit erkennbarem Zweck",
-          "s": "offen"
+          "t": "Kampf auf Sechsecken, Hindernisse geordnet aufgestellt",
+          "s": "fertig",
+          "beleg": "Pull Request 33, 600 Zufallskämpfe geprüft, veröffentlicht"
+        },
+        {
+          "t": "Deine Kritik: längere, fordernde Kämpfe, in denen Stellung und Laufen zählen",
+          "s": "arbeit",
+          "beleg": "Nahkämpfer müssen künftig hinlaufen, Entwurf liegt vor"
         }
       ]
     },
@@ -219,8 +225,8 @@
   "messwerte": [
     {
       "n": "Regelprüfungen bestanden",
-      "ist": 676,
-      "von": 676,
+      "ist": 684,
+      "von": 684,
       "ziel": "alle",
       "gut": true
     },
@@ -240,7 +246,7 @@
     },
     {
       "n": "Genutzte Größe des Spiels in Kilobyte",
-      "ist": 489,
+      "ist": 490,
       "von": 495,
       "ziel": "höchstens 495",
       "gut": true
