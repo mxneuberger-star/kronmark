@@ -1,5 +1,6 @@
 // Hexfelder: Mathematik gegen eine unabhängige Breitensuche, Kampfregeln auf sechs Nachbarn, Bild und Finger treffen dasselbe Feld.
 import { arenaProps, CombatArena25D } from "../../src/game/combat25d";
+import { FIELD } from "../../src/game/battlefield";
 import { hexAt, hexCenterU, hexCorners, hexDirection, hexDistance, hexNeighbors, hexStep } from "../../src/game/hex";
 import { attackTarget, combatMovePreview, deserializeSave, getReachableCells, isFlanking, moveCombatUnit, newGame, preview, resolveKnockback, serializeSave, startGame, tryMove, type Combatant, type Game } from "../../src/game/engine";
 
@@ -42,9 +43,9 @@ export default function (check: Check) {
   }
   // Echter Weg vom Finger zum Feld, auch auf Handygröße: Mitte und Ecken jedes gezeichneten Felds.
   type Arena = { gridToScreen(u: number, v: number): { x: number; y: number }; pickCell: CombatArena25D["pickCell"] };
-  for (const [width, height] of [[1366, 768], [1920, 1080], [844, 390], [390, 700]]) {
-    const arena = Object.assign(Object.create(CombatArena25D.prototype), { width, height, units: [] }) as Arena;
-    for (const c of cells) {
+  for (const [cols, rows] of [[W, H], [FIELD.cols, FIELD.rows]]) for (const [width, height] of [[1366, 768], [1920, 1080], [844, 390], [390, 700]]) {
+    const arena = Object.assign(Object.create(CombatArena25D.prototype), { width, height, cols, rows, units: [] }) as Arena;
+    for (const c of Array.from({ length: cols * rows }, (_, i) => ({ x: i % cols, y: Math.floor(i / cols) }))) {
       const u = hexCenterU(c.x, c.y), v = c.y + 0.5;
       for (const [cu, cv] of [[u, v], ...hexCorners(c.x, c.y)]) {
         const p = arena.gridToScreen(u + (cu - u) * 0.9, v + (cv - v) * 0.9);
@@ -108,9 +109,9 @@ export default function (check: Check) {
   for (let day = 1; day <= 40; day++) {
     const c = tryMove({ ...start, day } as Game, camp.x, camp.y).combat!;
     const props = (c.props ?? []).filter((p) => p.intact);
-    const own = (p: { side: number; x?: number }) => (p.side === 1 ? p.x! >= 5 : p.x! <= 3);
+    const own = (p: { side: number; x?: number }) => (p.side === 1 ? p.x! >= FIELD.cols - 5 : p.x! <= 4);
     for (const p of props) {
-      if (p.kind === "crumbling_pillar" ? p.y !== 0 && p.y !== 4 : !own(p)) odd.push(`Tag ${day}: ${p.kind} auf ${p.x},${p.y}`);
+      if (p.kind === "crumbling_pillar" ? p.y !== 0 && p.y !== FIELD.rows - 1 : !own(p)) odd.push(`Tag ${day}: ${p.kind} auf ${p.x},${p.y}`);
       if (c.units.some((u) => u.x === p.x && u.y === p.y)) odd.push(`Tag ${day}: ${p.kind} steht auf einer Einheit`);
     }
     const stock = props.filter((p) => p.side === 1 && (p.kind === "oil_barrel" || p.kind === "water_cask"));

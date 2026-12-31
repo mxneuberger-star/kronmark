@@ -68,10 +68,10 @@ export function placeObstacles(grid: CombatGridTile[], terrain: string | undefin
   const kinds = BY_TERRAIN[terrain ?? "grass"] ?? BY_TERRAIN.road;
   const placed: Cell[] = [];
   const want = 5 + Math.floor(rng() * 3), first = Math.floor(rng() * kinds.length);
-  for (let n = 0, tries = 0; n < want && tries < 60; tries++) {
+  for (let n = 0, tries = 0; n < want && tries < 240; tries++) {
     const kind = kinds[(first + n) % kinds.length], { span } = OBSTACLES[kind];
     // Reihum von oben nach unten, damit nicht alles in einer Ecke liegt.
-    const y = Math.min(rows - 1, Math.floor(((n * 2) % want + rng()) * (rows / want)));
+    const y = Math.min(rows - 1, Math.floor(((n * 2) % want + (want % 2 === 0 && n * 2 >= want ? 1 : 0) + rng()) * (rows / want)));
     const x = 4 + Math.floor(rng() * (maxCol - 4 - span + 2));
     const cells = Array.from({ length: span }, (_, i) => ({ x: x + i, y }));
     if (cells.some((c) => c.x > maxCol || taken.has(y * cols + c.x) || placed.some((p) => hexDistance(p, c) <= 1))) continue;

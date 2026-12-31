@@ -805,7 +805,7 @@ export const CALDER_BOSS_SPEC = {
    * Nur im Solo-Spiel: nur dort wächst Calders Heer mit dem Tag (NAS 2b), nur dort ist es gemessen.
    * Zauber, Fässer und Rückstoß bleiben ungedämpft. Seite 0 = Spieler, Seite 1 = Calder.
    */
-  soloDamageMul: { 0: 0.45, 1: 0.35 },
+  soloDamageMul: { 0: 0.65, 1: 0.51 },
   phase1Spells: ["bolt", "shatter", "slow"] as readonly SpellId[],
   phase2ExtraSpells: ["psy_mind_rend", "psy_shatter_will"] as readonly SpellId[],
 } as const;
