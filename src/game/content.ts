@@ -1422,7 +1422,8 @@ export const TECH_TREE: Record<TechId, TechDef> = {
   },
 };
 
-// ── Pass 14: Taktisches 9×5-Kampf-Grid & Dynamische Kachel-Flächen ──
+// ── Pass 14: Taktisches Kampf-Grid & Dynamische Kachel-Flächen ──
+/** Größe der Kämpfe bis Ende 2026. Neue Kämpfe tragen ihre Größe im Feld selbst (battlefield.ts). */
 export const COMBAT_GRID_COLS = 9;
 export const COMBAT_GRID_ROWS = 5;
 
@@ -1437,6 +1438,8 @@ export type GridTileSurface =
   | "electrified"
   | "rubble";
 
+export type ObstacleKind = "boulder" | "crag" | "trunk" | "stump" | "wall" | "grave";
+
 export interface CombatGridTile {
   x: number;
   y: number;
@@ -1444,6 +1447,9 @@ export interface CombatGridTile {
   ttl: number;
   propId?: string | null;
   wasGrass?: boolean;
+  /** Hindernis des Geländes, sperrt nur den Weg. span steht am linken Feld eines breiten Hindernisses. */
+  block?: ObstacleKind;
+  span?: number;
 }
 
 export const GRID_SURFACE_INFO: Record<GridTileSurface, SurfaceInfoDef> = {
@@ -2666,8 +2672,8 @@ export const CALDER_TECH_COUNTER_DE: Record<TechBranch, { label: string; strateg
 
 // ── Pass 20: Phase 3 — Taktische Belagerungskämpfe (9×5) & 3-Akt-Kampagne ──
 
-export const SIEGE_WALL_COL = 5;
-export const SIEGE_GATE_ROW = 2;
+export const SIEGE_WALL_COL = 9;
+export const SIEGE_GATE_ROW = 5;
 export const SIEGE_GATE_PROP_ID = "siege-gate";
 export const SIEGE_GATE_HP_BY_TIER: readonly [number, number, number, number] = [120, 180, 250, 340] as const;
 export const SIEGE_WALL_COVER_PCT = 0.25;

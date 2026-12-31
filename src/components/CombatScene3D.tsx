@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { UNITS, type SpellId } from "@/game/content";
 import type { GfxQuality } from "@/game/draw";
 import type { Combat, CombatAction } from "@/game/engine";
+import { isWideField } from "@/game/battlefield";
 import { hasExtraTurn, moraleNews } from "@/game/combatBeat";
 import { arenaProps, CombatArena25D, type UnitScreenPos } from "@/game/combat25d";
 import { tapPulse } from "@/game/touchGesture";
@@ -167,6 +168,14 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
   }, [props.combat.terrain, props.combat.kind, props.combat.siegeWall]);
 
   useEffect(() => {
+    arenaRef.current?.setField(props.combat);
+  }, [props.combat.grid]);
+
+  useEffect(() => {
+    arenaRef.current?.syncProps(arenaProps(props.combat));
+  }, [props.combat.props, props.combat.siegeState]);
+
+  useEffect(() => {
     const arena = arenaRef.current;
     if (!arena) return;
     arena.syncUnits(
@@ -181,10 +190,6 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
       props.activeUnitIdx >= 0 ? `u-${props.activeUnitIdx}` : null
     );
   }, [props.combat.units, props.activeUnitIdx]);
-
-  useEffect(() => {
-    arenaRef.current?.syncProps(arenaProps(props.combat));
-  }, [props.combat.props, props.combat.siegeState]);
 
   useEffect(() => {
     arenaRef.current?.setReachableCells(props.reachableCells);
@@ -327,6 +332,8 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
           const isActive = idx === props.activeUnitIdx;
           const isHovered = idx === props.hoverUnitIdx;
           const isPlayer = u.side === 0;
+          // Auf dem großen Feld nennt nur der Trupp am Zug und der angepeilte seinen Namen, sonst verdecken die Schilder die Figuren.
+          const named = !isWideField(props.combat) || isActive || isHovered;
           const flash = props.hitFlash && props.hitFlash.idx === idx ? props.hitFlash.kind : null;
           const pops = (props.damagePopups ?? []).filter((p) => p.idx === idx);
           const previewTag = props.hoverPreview && props.hoverPreview.idx === idx && isHovered ? props.hoverPreview : null;
@@ -386,7 +393,7 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                 </div>
               )}
               <div
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2 py-0.5 text-[12px] font-semibold tracking-wide shadow-[0_2px_8px_rgba(0,0,0,0.85)] ${
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border ${named ? "px-2 py-0.5" : "px-0.5 py-0"} text-[12px] font-semibold tracking-wide shadow-[0_2px_8px_rgba(0,0,0,0.85)] ${
                   flash
                     ? flash === "spell"
                       ? "km-hit-flash border-sky-200 bg-[#0b2a4a]/95 text-sky-50"
@@ -401,13 +408,13 @@ const CombatScene3D = memo(function CombatScene3D(props: CombatScene3DProps) {
                 }`}
               >
                 <span className="rounded-[1px] bg-black/55 px-1 text-[12px] tabular-nums font-extrabold text-amber-300">{u.count}</span>
-                <span className="font-semibold">{u.upgraded ? def.upgradedName : def.name}</span>
+                <span className={named ? "font-semibold" : "sr-only"}>{u.upgraded ? def.upgradedName : def.name}</span>
               </div>
               <div className="flex items-center gap-1">
-                <div className="h-[6px] w-[60px] overflow-hidden rounded-full bg-black/90 ring-1 ring-white/35">
+                <div className={`h-[6px] ${named ? "w-[60px]" : "w-[34px]"} overflow-hidden rounded-full bg-black/90 ring-1 ring-white/35`}>
                   <div className={isPlayer ? "h-full bg-sky-400" : "h-full bg-red-500"} style={{ width: `${hpPct}%` }} />
                 </div>
-                <span data-testid="combat-unit-hp" className="rounded-[2px] bg-black/80 px-1 font-mono text-[12px] font-bold leading-[13px] tabular-nums text-parchment shadow-[0_1px_4px_rgba(0,0,0,0.9)]" title="Lebenspunkte des obersten Wesens">
+                <span data-testid="combat-unit-hp" className={named ? "rounded-[2px] bg-black/80 px-1 font-mono text-[12px] font-bold leading-[13px] tabular-nums text-parchment shadow-[0_1px_4px_rgba(0,0,0,0.9)]" : "sr-only"} title="Lebenspunkte des obersten Wesens">
                   {hpNow}/{def.health}
                 </span>
               </div>

@@ -1,3 +1,4 @@
+import { cellIdx, deployRows, FIELD, fieldCols, fieldMove, fieldRows, inField, isLongShot, placeObstacles, WIDE_FIELD } from "./battlefield";
 import { hexDirection, hexDistance, hexNeighbors, hexStep } from "./hex";
 import {
   ARTS,
@@ -2438,7 +2439,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   const target = g.combat?.units.indexOf(def) ?? -1;
   if (g.combat && target >= 0 && g.combat.exposed === target) heroPct += A.ranged ? 0.15 : 0.25;
   const defSurface = surfaceOf(g.combat, def.side);
-  const defTile = g.combat?.grid && def.x != null && def.y != null ? g.combat.grid[def.y * COMBAT_GRID_COLS + def.x] : null;
+  const defTile = g.combat?.grid && def.x != null && def.y != null ? g.combat.grid[cellIdx(g.combat, def.x, def.y)] : null;
   // Pass 16: strikt additive Evolutions-, Gnosis-Kern- & Überladungs-Boni (hart gedeckelt)
   let evoDmgBonus = 0;
   if (attProg.evolutionActive && attProg.evolution === "null_halberdier" && def.unitId === "automaton") {
@@ -2476,6 +2477,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
   }
   if (def.warded) raw *= 0.75;
   if (def.marching && A.ranged) raw *= MARCH_SPEC.rangedDamageMul;
+  if (A.ranged && g.combat && isLongShot(g.combat, att, def)) raw *= WIDE_FIELD.longShotMul;
   if ((def.psyAegis ?? 0) > 0) raw *= 1 - PSY_SPEC.aegisDmgReduction;
   if ((def.psyPrecog ?? 0) > 0) raw *= 1 - PSY_SPEC.precognitionEvasionReduction;
   if (heroHasRune(wall, "bastion")) raw *= 0.9;
@@ -2800,12 +2802,12 @@ function advance(c: Combat, seed?: number, g?: Game) {
       return;
     }
   }
-  if (c.grid && c.grid.length === COMBAT_GRID_COLS * COMBAT_GRID_ROWS) {
+  if (c.grid?.length) {
     tickCombatGridRound(c);
   }
   for (const u of c.units) {
     if (u.count > 0) {
-      const baseMp = Math.max(3, Math.min(6, UNITS[u.unitId].speed)) + getStackProgression(u).mpBonus;
+      const baseMp = fieldMove(c, Math.max(3, Math.min(6, UNITS[u.unitId].speed))) + getStackProgression(u).mpBonus;
       u.maxMp = baseMp;
       u.mp = baseMp;
     }
@@ -3331,15 +3333,15 @@ export function meleeOutOfReach(c: Combat, att: Combatant, def: Combatant): bool
 
 /** Kosten bis zum Ziel über mehrere Runden. Andere Trupps zählen als Umweg, Mauern und Hindernisse sperren. */
 function marchField(c: Combat, att: Combatant, def: Combatant, throughProps = false): Map<number, number> {
-  const start = gridCellIdx(def.x!, def.y!);
+  const start = cellIdx(c, def.x!, def.y!);
   const cost = new Map<number, number>([[start, 0]]);
   const queue = [{ idx: start, cost: 0 }];
   while (queue.length > 0) {
     queue.sort((a, b) => a.cost - b.cost || a.idx - b.idx);
     const cur = queue.shift()!;
     if (cur.cost > cost.get(cur.idx)!) continue;
-    for (const nb of combatNeighbors(cur.idx % COMBAT_GRID_COLS, Math.floor(cur.idx / COMBAT_GRID_COLS))) {
-      if (isSiegeWallBlocked(c, nb.x, nb.y) || (!throughProps && c.props?.some((p) => p.intact && p.x === nb.x && p.y === nb.y))) continue;
+    for (const nb of combatNeighbors(c, cur.idx % fieldCols(c), Math.floor(cur.idx / fieldCols(c)))) {
+      if (isGroundBlocked(c, nb.x, nb.y) || (!throughProps && c.props?.some((p) => p.intact && p.x === nb.x && p.y === nb.y))) continue;
       const busy = c.units.some((u) => u !== att && u.count > 0 && u.x === nb.x && u.y === nb.y);
       const next = cur.cost + 1 + (busy ? MARCH_SPEC.passUnitCost : 0);
       if (next < (cost.get(nb.idx) ?? Infinity)) {
@@ -3355,17 +3357,17 @@ type MarchPlan = { kind: "gate" | "clear"; propId: string } | { kind: "move"; pa
 
 function planMarch(c: Combat, att: Combatant, def: Combatant): MarchPlan {
   const field = marchField(c, att, def);
-  const here = field.get(gridCellIdx(att.x!, att.y!));
+  const here = field.get(cellIdx(c, att.x!, att.y!));
   const siege = c.siegeState;
   if (here === undefined && siege?.isSiege && !siege.gateBreached && att.side === 0) return { kind: "gate", propId: siege.gatePropId };
   if (here === undefined) {
     // Ein Hindernis versperrt den einzigen Weg, etwa ein Pylon hinter der Bresche: Das erste auf der Strecke wird ausgelöst.
     const open = marchField(c, att, def, true);
-    let at = gridCellIdx(att.x!, att.y!);
+    let at = cellIdx(c, att.x!, att.y!);
     while (open.has(at) && open.get(at)! > 0) {
-      const prop = c.props?.find((p) => p.intact && gridCellIdx(p.x ?? -99, p.y ?? 0) === at);
+      const prop = c.props?.find((p) => p.intact && cellIdx(c, p.x ?? -99, p.y ?? 0) === at);
       if (prop) return { kind: "clear", propId: prop.id };
-      const nearer = combatNeighbors(at % COMBAT_GRID_COLS, Math.floor(at / COMBAT_GRID_COLS)).filter((n) => (open.get(n.idx) ?? Infinity) < open.get(at)!);
+      const nearer = combatNeighbors(c, at % fieldCols(c), Math.floor(at / fieldCols(c))).filter((n) => (open.get(n.idx) ?? Infinity) < open.get(at)!);
       if (!nearer.length) break;
       at = nearer.reduce((a, b) => (open.get(b.idx)! < open.get(a.idx)! ? b : a)).idx;
     }
@@ -3434,7 +3436,7 @@ function applyPostHitCores(g: Game, c: Combat, att: Combatant, def: Combatant, a
   const defOwner = heroForSide(g, def.side);
   if (heroHasCore(defOwner, "steam_veil") && !def.steamVeilUsed && def.count > 0) {
     def.steamVeilUsed = true;
-    const dt = c.grid && def.x != null && def.y != null ? c.grid[def.y * COMBAT_GRID_COLS + def.x] : null;
+    const dt = c.grid && def.x != null && def.y != null ? c.grid[def.y * fieldCols(c) + def.x] : null;
     if (dt) { dt.surface = "steam"; dt.ttl = 1; }
     else { c.surfaces ??= { 0: "none", 1: "none" }; c.surfaces[def.side] = "steam"; }
   }
@@ -3465,7 +3467,7 @@ function applyStrikePostHitEffects(
   silent = false,
 ): number {
   const attProg = getStackProgression(att);
-  const defTile = c.grid && def.x != null && def.y != null ? c.grid[def.y * COMBAT_GRID_COLS + def.x] : null;
+  const defTile = c.grid && def.x != null && def.y != null ? c.grid[def.y * fieldCols(c) + def.x] : null;
   if (attProg.evolutionActive) {
     if (attProg.evolution === "ash_lancer" && defTile?.surface === "oil") {
       defTile.surface = "fire";
@@ -3634,6 +3636,7 @@ export function preview(
     ...synergies.labels,
     bias > 1 ? "Vorteil" : "",
     volley ? "Salve" : "",
+    ranged && isLongShot(c, att, def) ? `Weitschuss −${Math.round((1 - WIDE_FIELD.longShotMul) * 100)} %` : "",
     charge ? "Ansturm" : "",
     forced ? "Glück" : "",
     att.upgraded ? "Aufgewertet" : "",
@@ -4402,7 +4405,7 @@ function scoreAiRangedCell(
   foes: Combatant[],
   volatileProps: CombatProp[],
 ): { score: number; onFire: boolean; onOil: boolean; onSteam: boolean; siegeCover: boolean; nearProp: boolean; adjMelee: boolean; minDist: number } {
-  const tile = c.grid![gridCellIdx(x, y)];
+  const tile = c.grid![cellIdx(c, x, y)];
   const onFire = tile.surface === "fire";
   const onOil = tile.surface === "oil";
   const onSteam = tile.surface === "steam";
@@ -4410,7 +4413,7 @@ function scoreAiRangedCell(
     c.siegeState?.isSiege && !c.siegeState.gateBreached && att.side === 1 && x >= c.siegeState.wallCol,
   );
   const nearProp = volatileProps.some((p) => cellDistance({ x, y }, p) <= 1);
-  let minDist = COMBAT_GRID_COLS + COMBAT_GRID_ROWS;
+  let minDist = fieldCols(c) + fieldRows(c);
   let adjMelee = false;
   for (const f of foes) {
     const d = cellDistance({ x, y }, f);
@@ -4546,7 +4549,7 @@ function scoreAiAdvanceCell(
   volatileProps: CombatProp[],
 ): { score: number; dist: number; onFire: boolean; onOil: boolean; onSteam: boolean; siegeCover: boolean; nearProp: boolean } {
   const S = AI_ADVANCE_SPEC;
-  const tile = c.grid![gridCellIdx(x, y)];
+  const tile = c.grid![cellIdx(c, x, y)];
   const dist = cellDistance({ x, y }, target);
   const onFire = tile.surface === "fire";
   const onOil = tile.surface === "oil";
@@ -4579,7 +4582,7 @@ export function aiChooseAdvance(g: Game, targetIdx?: number): AiAdvanceChoice | 
   if (!target || target.side !== 0 || target.count <= 0 || target.x == null || target.y == null) return null;
   if (cellDistance(att, target) === 1) return null;
   if (pickApproachCell(c, att, target, heroForSide(g, target.side))) return null;
-  const anyFreeAdj = combatNeighbors(target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
+  const anyFreeAdj = combatNeighbors(c, target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
   if (anyFreeAdj) return null;
 
   const attIdx = c.units.indexOf(att);
@@ -4963,7 +4966,7 @@ export function aiPlanAction(state: Game): AiCombatPlan | null {
   if (!isRanged && c.grid && att.x != null && att.y != null && target.x != null && target.y != null) {
     const adjNow = cellDistance(att, target) === 1;
     const approach = adjNow ? null : pickApproachCell(c, att, target, heroForSide(state, target.side));
-    const anyFreeAdj = combatNeighbors(target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
+    const anyFreeAdj = combatNeighbors(c, target.x, target.y).some((nb) => !isCombatCellBlocked(c, nb.x, nb.y, att));
     if (!adjNow && !approach && !anyFreeAdj) {
       const adv = aiChooseAdvance(state, targetIdx);
       if (adv) {
@@ -5812,7 +5815,7 @@ function resolveGridPush(
 
   for (let step = 0; step < maxSteps && target.count > 0; step++) {
     const { x: nx, y: ny } = hexStep({ x: cx, y: cy }, pushDir);
-    if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
+    if (!inField(c, nx, ny) || isGroundBlocked(c, nx, ny)) {
       wallHit(); collision = "wall"; break;
     }
     const oi = c.units.findIndex((u, i) => i !== targetIdx && u.count > 0 && u.x === nx && u.y === ny);
@@ -5823,7 +5826,7 @@ function resolveGridPush(
       applyDamage(target, dT); applyDamage(other, dO);
       impactDmgTarget += dT; impactDmgOther += dO; otherUnitIdx = oi; collision = "unit"; break;
     }
-    const ti = ny * COMBAT_GRID_COLS + nx;
+    const ti = ny * fieldCols(c) + nx;
     const tile = c.grid[ti];
     const prop = c.props?.find((p) => p.intact && ((tile?.propId && p.id === tile.propId) || (p.x === nx && p.y === ny)));
     if (prop) {
@@ -14582,10 +14585,10 @@ function applyUnitAbility(g: Game, att: Combatant, target?: number): Game {
     def.warded = false;
   }
   if (ab.id === "alch_vial" && c.grid && def.x != null && def.y != null) {
-    const centerIdx = def.y * COMBAT_GRID_COLS + def.x;
+    const centerIdx = def.y * fieldCols(c) + def.x;
     const centerTile = c.grid[centerIdx];
     const applySurface: GridTileSurface = centerTile.surface === "fire" ? "water" : "oil";
-    const targets = [centerIdx, ...combatNeighbors(def.x, def.y).map((nb) => nb.idx).sort((a, b) => a - b).slice(0, 2)];
+    const targets = [centerIdx, ...combatNeighbors(c, def.x, def.y).map((nb) => nb.idx).sort((a, b) => a - b).slice(0, 2)];
     for (const ti of targets) {
       const t = c.grid[ti];
       if (applySurface === "water" && t.surface === "fire") {
@@ -15161,7 +15164,7 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
           c.siegeState.gateBreached = true;
           prop.intact = false;
           if (c.grid && prop.x != null && prop.y != null) {
-            const gt = c.grid[gridCellIdx(prop.x, prop.y)];
+            const gt = c.grid[cellIdx(c, prop.x, prop.y)];
             if (gt) gt.propId = null;
           }
           gateBreachedNow = true;
@@ -15900,17 +15903,13 @@ export interface SurfaceChainResult {
 const MAX_GRID_CHAIN_DEPTH = 3;
 const MAX_GRID_CHAIN_CELLS = 12;
 
-function gridCellIdx(x: number, y: number): number {
-  return y * COMBAT_GRID_COLS + x;
-}
-
 /** Schritte auf dem Kampffeld (Hexfelder). Für die Weltkarte gilt weiter manhattan(). */
 function cellDistance(a: { x?: number; y?: number }, b: { x?: number; y?: number }): number {
   return hexDistance({ x: a.x ?? 0, y: a.y ?? 0 }, { x: b.x ?? 0, y: b.y ?? 0 });
 }
 
-function combatNeighbors(x: number, y: number) {
-  return hexNeighbors(x, y, COMBAT_GRID_COLS, COMBAT_GRID_ROWS);
+function combatNeighbors(f: Combat | CombatGridTile[], x: number, y: number) {
+  return hexNeighbors(x, y, fieldCols(f), fieldRows(f));
 }
 
 export function isSiegeWallBlocked(c: Combat, x: number, y: number): boolean {
@@ -15921,6 +15920,11 @@ export function isSiegeWallBlocked(c: Combat, x: number, y: number): boolean {
   return true;
 }
 
+/** Festungsmauer oder Hindernis des Geländes: Hier kommt niemand durch. */
+export function isGroundBlocked(c: Combat, x: number, y: number): boolean {
+  return isSiegeWallBlocked(c, x, y) || Boolean(c.grid?.[cellIdx(c, x, y)]?.block);
+}
+
 export function getSiegeCoverReduction(c: Combat, target: Combatant, isRanged: boolean): number {
   const ss = c.siegeState;
   if (!ss || !ss.isSiege || ss.gateBreached || !isRanged || target.side !== 1) return 0;
@@ -15929,9 +15933,9 @@ export function getSiegeCoverReduction(c: Combat, target: Combatant, isRanged: b
 }
 
 function isCombatCellBlocked(c: Combat, x: number, y: number, self?: Combatant): boolean {
-  if (x < 0 || x >= COMBAT_GRID_COLS || y < 0 || y >= COMBAT_GRID_ROWS) return true;
-  if (isSiegeWallBlocked(c, x, y)) return true;
-  const tile = c.grid?.[gridCellIdx(x, y)];
+  if (!inField(c, x, y)) return true;
+  if (isGroundBlocked(c, x, y)) return true;
+  const tile = c.grid?.[cellIdx(c, x, y)];
   if (tile?.propId) {
     const prop = c.props?.find((p) => p.id === tile.propId && p.intact);
     if (prop) return true;
@@ -15951,14 +15955,15 @@ export function isCombatGridConnected(grid: CombatGridTile[], props?: CombatProp
   const blocked = new Set<number>();
   for (const p of props ?? []) {
     if (p.intact && p.x != null && p.y != null) {
-      blocked.add(gridCellIdx(p.x, p.y));
+      blocked.add(cellIdx(grid, p.x, p.y));
     }
   }
+  for (let k = 0; k < grid.length; k++) if (grid[k].block) blocked.add(k);
   const visited = new Set<number>();
   const queue: number[] = [];
-  for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
+  for (let y = 0; y < fieldRows(grid); y++) {
     for (const x of [0, 1]) {
-      const k = gridCellIdx(x, y);
+      const k = cellIdx(grid, x, y);
       if (!blocked.has(k)) {
         visited.add(k);
         queue.push(k);
@@ -15968,10 +15973,10 @@ export function isCombatGridConnected(grid: CombatGridTile[], props?: CombatProp
   let head = 0;
   while (head < queue.length) {
     const cur = queue[head++];
-    const cx = cur % COMBAT_GRID_COLS;
-    const cy = Math.floor(cur / COMBAT_GRID_COLS);
-    if (cx >= 7) return true;
-    for (const nb of combatNeighbors(cx, cy)) {
+    const cx = cur % fieldCols(grid);
+    const cy = Math.floor(cur / fieldCols(grid));
+    if (cx >= fieldCols(grid) - 2) return true;
+    for (const nb of combatNeighbors(grid, cx, cy)) {
       if (visited.has(nb.idx) || blocked.has(nb.idx)) continue;
       visited.add(nb.idx);
       queue.push(nb.idx);
@@ -15986,7 +15991,7 @@ function ensureGridConnectivity(grid: CombatGridTile[], props: CombatProp[]) {
   for (let i = props.length - 1; i >= 0; i--) {
     const p = props[i];
     if (!p.intact || p.x == null || p.y == null || p.kind === "siege_gate") continue;
-    const tile = grid[gridCellIdx(p.x, p.y)];
+    const tile = grid[cellIdx(grid, p.x, p.y)];
     if (tile) tile.propId = null;
     p.intact = false;
     if (isCombatGridConnected(grid, props)) return;
@@ -15994,36 +15999,30 @@ function ensureGridConnectivity(grid: CombatGridTile[], props: CombatProp[]) {
 }
 
 function initCombatGrid(g: Game, c: Combat, seed: number) {
+  const { cols, rows } = FIELD;
   const grid: CombatGridTile[] = [];
-  for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
-    for (let x = 0; x < COMBAT_GRID_COLS; x++) {
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
       grid.push({ x, y, surface: "none", ttl: 0, propId: null });
     }
   }
 
-  // Einheiten in Startzonen platzieren (Angreifer x ∈ {0,1}, Verteidiger x ∈ {7,8})
-  const rowOrder = [2, 1, 3, 0, 4];
+  // Beide Seiten über die ganze Höhe verteilen: Nahkampf in der vorderen Spalte, Schützen in der hinteren
   const p0Tech = getTechBonuses(g, g.turn);
   const p1Tech = c.kind === "hero" ? getTechBonuses(g, otherIndex(g.turn)) : null;
 
   for (const side of [0, 1] as const) {
     const sideUnits = c.units.filter((u) => u.side === side && u.count > 0);
-    const frontX = side === 0 ? 1 : 7;
-    const backX = side === 0 ? 0 : 8;
-    let frontIdx = 0;
-    let backIdx = 0;
-    for (const u of sideUnits) {
+    const [frontX, backX] = side === 0 ? [1, 0] : [cols - 2, cols - 1];
+    const spots = deployRows(sideUnits.length, rows);
+    for (const [i, u] of sideUnits.entries()) {
       const isRanged = UNITS[u.unitId].ranged;
-      const useBack = isRanged && backIdx < rowOrder.length;
-      const ux = useBack ? backX : frontIdx < rowOrder.length ? frontX : backX;
-      const uy = useBack
-        ? rowOrder[backIdx++ % rowOrder.length]
-        : frontIdx < rowOrder.length
-          ? rowOrder[frontIdx++ % rowOrder.length]
-          : rowOrder[backIdx++ % rowOrder.length];
-      u.x = ux;
-      u.y = uy;
-      const baseMp = Math.max(3, Math.min(6, UNITS[u.unitId].speed)) + getStackProgression(u).mpBonus;
+      // Ab vier Trupps steht jeder zweite Nahkämpfer ein Feld weiter vorn, sonst verdecken sie sich.
+      const step = sideUnits.length > 3 && i % 2 === 1 ? (side === 0 ? 1 : -1) : 0;
+      const [first, second] = isRanged ? [backX, frontX] : [frontX + step, backX];
+      u.y = spots[i];
+      u.x = sideUnits.some((o) => o !== u && o.x === first && o.y === u.y) ? second : first;
+      const baseMp = fieldMove(grid, Math.max(3, Math.min(6, UNITS[u.unitId].speed))) + getStackProgression(u).mpBonus;
       const drillBonus =
         !isRanged && c.round === 1
           ? side === 0
@@ -16035,37 +16034,38 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
     }
   }
 
-  // Deterministische Gras-/Geländefelder in Arena-Mitte (x ∈ 2..6)
+  // Deterministische Gras-/Geländefelder in Arena-Mitte
   const rng = rng32((seed ^ 0x51f15e) >>> 0);
   const grassProb = hasExpeditionOath(g, "burning_march") ? 0.44 : 0.22;
   if (c.terrain === "grass" || c.terrain === "forest" || !c.terrain) {
-    for (let y = 0; y < COMBAT_GRID_ROWS; y++) {
-      for (let x = 2; x <= 6; x++) {
+    for (let y = 0; y < rows; y++) {
+      for (let x = 2; x <= cols - 3; x++) {
         if (rng() < grassProb) {
-          grid[gridCellIdx(x, y)].surface = "grass";
+          grid[cellIdx(grid, x, y)].surface = "grass";
         }
       }
     }
   }
 
-  // Arena-Props zwischen den Linien (x ∈ 2..6) platzieren
+  // Arena-Props zwischen den Linien platzieren
   const usedPropCells = new Set<number>();
   if (c.siegeState?.isSiege) {
-    for (let wy = 0; wy < COMBAT_GRID_ROWS; wy++) {
-      const wk = gridCellIdx(c.siegeState.wallCol, wy);
+    for (let wy = 0; wy < rows; wy++) {
+      const wk = cellIdx(grid, c.siegeState.wallCol, wy);
       usedPropCells.add(wk);
       grid[wk].surface = "none";
     }
   }
   // Jedes Objekt hat einen Grund für seinen Platz: Fässer sind das Vorratslager ihrer Seite und stehen beisammen
   // an der Flanke, Säulen sind Reste am Feldrand, Pylone wachen vor der Linie ihrer Seite.
+  const low = rows - 1;
   const flankTop = rng() < 0.5;
   const spotsFor = (prop: CombatProp): Array<[number, number]> => {
-    const [near, mid] = prop.side === 1 ? [6, 5] : [2, 3];
-    if (prop.kind === "crumbling_pillar") return flankTop ? [[4, 4], [3, 0], [5, 4], [4, 0]] : [[4, 0], [3, 4], [5, 0], [4, 4]];
-    if (prop.kind === "rune_pylon") return [[mid, 2], [mid, 1], [mid, 3], [near, 2]];
+    const [near, mid] = prop.side === 1 ? [cols - 4, cols - 5] : [3, 4];
+    if (prop.kind === "crumbling_pillar") return flankTop ? [[7, low], [6, 0], [8, low], [7, 0]] : [[7, 0], [6, low], [8, 0], [7, low]];
+    if (prop.kind === "rune_pylon") return [[mid, 5], [mid, 3], [mid, 7], [near, 5]];
     const flank = (outer: number, inner: number): Array<[number, number]> => [[near, outer], [mid, outer], [near, inner], [mid, inner]];
-    return flankTop ? [...flank(0, 1), ...flank(4, 3)] : [...flank(4, 3), ...flank(0, 1)];
+    return flankTop ? [...flank(0, 1), ...flank(low, low - 1)] : [...flank(low, low - 1), ...flank(0, 1)];
   };
   for (let i = 0; i < (c.props?.length ?? 0); i++) {
     const prop = c.props![i];
@@ -16073,17 +16073,17 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
     if (prop.kind === "siege_gate" && c.siegeState?.isSiege) {
       const gx = c.siegeState.wallCol;
       const gy = c.siegeState.gateRow;
-      const gk = gridCellIdx(gx, gy);
+      const gk = cellIdx(grid, gx, gy);
       prop.x = gx;
       prop.y = gy;
       grid[gk].propId = prop.id;
       usedPropCells.add(gk);
       continue;
     }
-    const anywhere = [4, 3, 5, 2, 6].flatMap((x) => [2, 0, 4, 1, 3].map((y): [number, number] => [x, y]));
-    const spot = [...spotsFor(prop), ...anywhere].find(([x, y]) => !usedPropCells.has(gridCellIdx(x, y)));
+    const anywhere = [7, 6, 8, 4, 10].flatMap((x) => [5, 0, low, 2, 8].map((y): [number, number] => [x, y]));
+    const spot = [...spotsFor(prop), ...anywhere].find(([x, y]) => !usedPropCells.has(cellIdx(grid, x, y)));
     if (!spot) continue;
-    const k = gridCellIdx(...spot);
+    const k = cellIdx(grid, ...spot);
     usedPropCells.add(k);
     [prop.x, prop.y] = spot;
     grid[k].propId = prop.id;
@@ -16094,32 +16094,37 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
   if (c.fortressContext && c.fortressContext.burningRubbleTiles > 0) {
     const edgeCells: ReadonlyArray<{ x: number; y: number }> = [
       { x: 2, y: 0 },
-      { x: 6, y: 4 },
-      { x: 2, y: 4 },
-      { x: 6, y: 0 },
+      { x: cols - 3, y: low },
+      { x: 2, y: low },
+      { x: cols - 3, y: 0 },
     ];
     let placedRubble = 0;
     for (const ec of edgeCells) {
       if (placedRubble >= c.fortressContext.burningRubbleTiles) break;
-      const k = gridCellIdx(ec.x, ec.y);
+      const k = cellIdx(grid, ec.x, ec.y);
       if (grid[k].propId != null) continue;
       grid[k].surface = "fire";
       grid[k].ttl = 3;
       placedRubble += 1;
     }
   }
+  const siege = c.siegeState?.isSiege ? c.siegeState : null;
+  const taken = new Set(usedPropCells);
+  // Vor dem Tor bleibt der Weg frei.
+  if (siege) for (const x of [siege.wallCol - 1, siege.wallCol - 2]) for (const dy of [-1, 0, 1]) taken.add(cellIdx(grid, x, siege.gateRow + dy));
+  placeObstacles(grid, siege ? "road" : c.terrain, rng32((seed ^ 0x0b57ac1e) >>> 0), taken, siege ? siege.wallCol - 2 : cols - 5);
   if (c.props?.length) ensureGridConnectivity(grid, c.props);
   c.grid = grid;
 }
 
 function computeReachableCells(c: Combat, unitIdx: number): CombatReachCell[] {
-  if (!c.grid || c.grid.length !== COMBAT_GRID_COLS * COMBAT_GRID_ROWS) return [];
+  if (!c.grid?.length) return [];
   const u = c.units[unitIdx];
   if (!u || u.count <= 0 || u.x == null || u.y == null) return [];
   const maxCost = Math.max(0, u.mp ?? 0);
   if (maxCost <= 0) return [];
 
-  const startIdx = gridCellIdx(u.x, u.y);
+  const startIdx = cellIdx(c, u.x, u.y);
   const bestCost = new Map<number, number>([[startIdx, 0]]);
   const queue: Array<{ idx: number; cost: number }> = [{ idx: startIdx, cost: 0 }];
 
@@ -16128,9 +16133,9 @@ function computeReachableCells(c: Combat, unitIdx: number): CombatReachCell[] {
     queue.sort((a, b) => a.cost - b.cost || a.idx - b.idx);
     const cur = queue.shift()!;
     if (cur.cost > (bestCost.get(cur.idx) ?? Infinity)) continue;
-    const cx = cur.idx % COMBAT_GRID_COLS;
-    const cy = Math.floor(cur.idx / COMBAT_GRID_COLS);
-    for (const nb of combatNeighbors(cx, cy)) {
+    const cx = cur.idx % fieldCols(c);
+    const cy = Math.floor(cur.idx / fieldCols(c));
+    for (const nb of combatNeighbors(c, cx, cy)) {
       if (isCombatCellBlocked(c, nb.x, nb.y, u)) continue;
       const tile = c.grid[nb.idx];
       const nextCost = cur.cost + tileStepCost(tile.surface);
@@ -16145,8 +16150,8 @@ function computeReachableCells(c: Combat, unitIdx: number): CombatReachCell[] {
   const res: CombatReachCell[] = [];
   for (const [k, cost] of bestCost.entries()) {
     if (k === startIdx) continue;
-    const x = k % COMBAT_GRID_COLS;
-    const y = Math.floor(k / COMBAT_GRID_COLS);
+    const x = k % fieldCols(c);
+    const y = Math.floor(k / fieldCols(c));
     res.push({ x, y, idx: k, cost, hazard: c.grid[k].surface === "fire" });
   }
   res.sort((a, b) => a.idx - b.idx);
@@ -16154,16 +16159,16 @@ function computeReachableCells(c: Combat, unitIdx: number): CombatReachCell[] {
 }
 
 function computeCombatPath(c: Combat, unitIdx: number, tx: number, ty: number): CombatReachCell[] | null {
-  if (!c.grid || c.grid.length !== COMBAT_GRID_COLS * COMBAT_GRID_ROWS) return null;
-  if (tx < 0 || tx >= COMBAT_GRID_COLS || ty < 0 || ty >= COMBAT_GRID_ROWS) return null;
+  if (!c.grid?.length) return null;
+  if (!inField(c, tx, ty)) return null;
   const u = c.units[unitIdx];
   if (!u || u.count <= 0 || u.x == null || u.y == null) return null;
   if (u.x === tx && u.y === ty) return [];
   if (isCombatCellBlocked(c, tx, ty, u)) return null;
 
   const maxCost = Math.max(0, u.mp ?? 0);
-  const startIdx = gridCellIdx(u.x, u.y);
-  const goalIdx = gridCellIdx(tx, ty);
+  const startIdx = cellIdx(c, u.x, u.y);
+  const goalIdx = cellIdx(c, tx, ty);
   const bestCost = new Map<number, number>([[startIdx, 0]]);
   const prev = new Map<number, number>();
   const queue: Array<{ idx: number; cost: number }> = [{ idx: startIdx, cost: 0 }];
@@ -16173,9 +16178,9 @@ function computeCombatPath(c: Combat, unitIdx: number, tx: number, ty: number): 
     const cur = queue.shift()!;
     if (cur.cost > (bestCost.get(cur.idx) ?? Infinity)) continue;
     if (cur.idx === goalIdx) break;
-    const cx = cur.idx % COMBAT_GRID_COLS;
-    const cy = Math.floor(cur.idx / COMBAT_GRID_COLS);
-    for (const nb of combatNeighbors(cx, cy)) {
+    const cx = cur.idx % fieldCols(c);
+    const cy = Math.floor(cur.idx / fieldCols(c));
+    for (const nb of combatNeighbors(c, cx, cy)) {
       if (isCombatCellBlocked(c, nb.x, nb.y, u)) continue;
       const nextCost = cur.cost + tileStepCost(c.grid[nb.idx].surface);
       if (nextCost > maxCost) continue;
@@ -16192,8 +16197,8 @@ function computeCombatPath(c: Combat, unitIdx: number, tx: number, ty: number): 
   const rev: CombatReachCell[] = [];
   let cur = goalIdx;
   while (cur !== startIdx) {
-    const x = cur % COMBAT_GRID_COLS;
-    const y = Math.floor(cur / COMBAT_GRID_COLS);
+    const x = cur % fieldCols(c);
+    const y = Math.floor(cur / fieldCols(c));
     rev.push({ x, y, idx: cur, cost: bestCost.get(cur)!, hazard: c.grid[cur].surface === "fire" });
     const p = prev.get(cur);
     if (p === undefined) return null;
@@ -16251,12 +16256,12 @@ export function scoreApproachCell(
       canMeleeKnockback(c, att, def, false, approachSteps)
     ) {
       const { x: nx, y: ny } = hexStep({ x: def.x, y: def.y }, hexDirection(cell, { x: def.x, y: def.y }));
-      if (nx < 0 || nx >= COMBAT_GRID_COLS || ny < 0 || ny >= COMBAT_GRID_ROWS || isSiegeWallBlocked(c, nx, ny)) {
+      if (!inField(c, nx, ny) || isGroundBlocked(c, nx, ny)) {
         knockbackKind = "wall";
       } else if (c.units.some((u) => u !== def && u.count > 0 && u.x === nx && u.y === ny)) {
         knockbackKind = "unit";
       } else {
-        const ti = gridCellIdx(nx, ny);
+        const ti = cellIdx(c, nx, ny);
         const targetTile = c.grid[ti];
         const hasProp = Boolean(
           c.props?.some(
@@ -16275,7 +16280,7 @@ export function scoreApproachCell(
     att.y = startY;
   }
 
-  const tile = c.grid?.[gridCellIdx(cell.x, cell.y)];
+  const tile = c.grid?.[cellIdx(c, cell.x, cell.y)];
   const hazard = cell.hazard || tile?.surface === "fire";
   const oil = tile?.surface === "oil";
   const siegeCover = Boolean(
@@ -16310,7 +16315,7 @@ export function pickApproachCell(
   const reach = computeReachableCells(c, attIdx);
   const reachMap = new Map(reach.map((r) => [r.idx, r]));
   const scored: ApproachCellScore[] = [];
-  for (const nb of combatNeighbors(def.x, def.y)) {
+  for (const nb of combatNeighbors(c, def.x, def.y)) {
     const cell = reachMap.get(nb.idx);
     if (cell) scored.push(scoreApproachCell(c, att, def, cell, defHero));
   }
@@ -16365,8 +16370,8 @@ function applyApproachMove(
 
 export function getCombatTile(state: Game, x: number, y: number): CombatGridTile | null {
   if (!state.combat?.grid) return null;
-  if (x < 0 || x >= COMBAT_GRID_COLS || y < 0 || y >= COMBAT_GRID_ROWS) return null;
-  return state.combat.grid[gridCellIdx(x, y)] ?? null;
+  if (!inField(state.combat, x, y)) return null;
+  return state.combat.grid[cellIdx(state.combat, x, y)] ?? null;
 }
 
 export function getReachableCells(state: Game, unitIdx?: number): CombatReachCell[] {
@@ -16481,7 +16486,7 @@ export function combatMovePreview(state: Game, tx: number, ty: number, unitIdx?:
   const unitLosses = countBefore - survivingCount;
   const endsCombat = att.side === 0 ? settleCombatWalkLoss(g, c, att) : null;
 
-  const tile = c.grid?.[gridCellIdx(to.x, to.y)];
+  const tile = c.grid?.[cellIdx(c, to.x, to.y)];
   const coverProp = tile?.propId ? c.props?.find((p) => p.id === tile.propId && p.intact) : undefined;
   const destinationCover: CombatGridTile["propId"] = coverProp ? coverProp.id : null;
   const destinationSurface: CombatGridTile["surface"] = tile?.surface ?? "none";
@@ -16490,7 +16495,7 @@ export function combatMovePreview(state: Game, tx: number, ty: number, unitIdx?:
   const siegeCoverReduction = getSiegeCoverReduction(c, probe, isRanged);
   let adjacentEnemies = 0;
   if (!fatal) {
-    for (const n of combatNeighbors(to.x, to.y)) {
+    for (const n of combatNeighbors(c, to.x, to.y)) {
       if (c.units.some((o) => o.side !== att.side && o.count > 0 && o.x === n.x && o.y === n.y)) adjacentEnemies += 1;
     }
   }
@@ -16573,8 +16578,8 @@ export function resolveSurfaceChain(
   ];
 
   const damageUnitOnTile = (tileIdx: number, baseDmg: number, status?: "burn" | "exposed" | "clear_burn") => {
-    const tx = tileIdx % COMBAT_GRID_COLS;
-    const ty = Math.floor(tileIdx / COMBAT_GRID_COLS);
+    const tx = tileIdx % fieldCols(c);
+    const ty = Math.floor(tileIdx / fieldCols(c));
     for (let ui = 0; ui < c.units.length; ui++) {
       const u = c.units[ui];
       if (u.count <= 0 || u.x !== tx || u.y !== ty) continue;
@@ -16611,8 +16616,8 @@ export function resolveSurfaceChain(
     result.affectedIndices.push(cur.idx);
     result.chainDepth = Math.max(result.chainDepth, cur.depth + 1);
 
-    const cx = cur.idx % COMBAT_GRID_COLS;
-    const cy = Math.floor(cur.idx / COMBAT_GRID_COLS);
+    const cx = cur.idx % fieldCols(c);
+    const cy = Math.floor(cur.idx / fieldCols(c));
     const prop = tile.propId ? c.props?.find((p) => p.id === tile.propId && p.intact) : undefined;
 
     if (cur.kind === "fire") {
@@ -16638,7 +16643,7 @@ export function resolveSurfaceChain(
           }
           damageUnitOnTile(cur.idx, blastDmg, "burn");
           if (cur.depth + 1 < MAX_GRID_CHAIN_DEPTH) {
-            for (const nb of combatNeighbors(cx, cy)) {
+            for (const nb of combatNeighbors(c, cx, cy)) {
               if (visited.has(nb.idx)) continue;
               const nt = c.grid[nb.idx];
               const np = nt.propId ? c.props?.find((p) => p.id === nt.propId && p.intact) : undefined;
@@ -16662,7 +16667,7 @@ export function resolveSurfaceChain(
       tile.wasGrass = false;
       damageUnitOnTile(cur.idx, 0, "clear_burn");
       if (cur.depth === 0) {
-        for (const nb of combatNeighbors(cx, cy)) {
+        for (const nb of combatNeighbors(c, cx, cy)) {
           if (visited.has(nb.idx)) continue;
           const nt = c.grid[nb.idx];
           const np = nt.propId ? c.props?.find((p) => p.id === nt.propId && p.intact) : undefined;
@@ -16688,7 +16693,7 @@ export function resolveSurfaceChain(
         const dmg = Math.round(14 * shockMult * coilBonus);
         damageUnitOnTile(cur.idx, dmg);
         if (cur.depth + 1 < MAX_GRID_CHAIN_DEPTH) {
-          for (const nb of combatNeighbors(cx, cy)) {
+          for (const nb of combatNeighbors(c, cx, cy)) {
             if (visited.has(nb.idx)) continue;
             const nt = c.grid[nb.idx];
             if (nt.surface === "water") {
@@ -16704,7 +16709,7 @@ export function resolveSurfaceChain(
         result.ignitedProps.push(prop.id);
         tile.surface = "rubble";
         tile.ttl = 99;
-        for (const nb of combatNeighbors(cx, cy)) {
+        for (const nb of combatNeighbors(c, cx, cy)) {
           damageUnitOnTile(nb.idx, 10, "exposed");
         }
       }
@@ -16715,13 +16720,13 @@ export function resolveSurfaceChain(
 }
 
 function tickCombatGridRound(c: Combat) {
-  if (!c.grid || c.grid.length !== COMBAT_GRID_COLS * COMBAT_GRID_ROWS) return;
+  if (!c.grid?.length) return;
   // Schritt 1: Aktive Feuerfelder mit ttl >= 2 entzünden direkt angrenzendes trockenes Gras (ohne weitere Kette)
   const toIgnite: number[] = [];
   for (let i = 0; i < c.grid.length; i++) {
     const t = c.grid[i];
     if (t.surface === "fire" && t.ttl >= 2) {
-      for (const nb of combatNeighbors(t.x, t.y)) {
+      for (const nb of combatNeighbors(c, t.x, t.y)) {
         if (c.grid[nb.idx].surface === "grass") toIgnite.push(nb.idx);
       }
     }

@@ -3,12 +3,9 @@ import { getShowGrid, type GfxQuality } from "./draw";
 import { drawRiggedSprite, getSpriteMetrics } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
 import type { Combat, Terrain } from "./engine";
-import { hexAt, hexCenterU, hexCorners } from "./hex";
-
-export const ARENA_COLS = 9;
-export const ARENA_ROWS = 5;
-/** Breite in Feldern: Jede zweite Reihe steht ein halbes Feld weiter rechts. */
-const ARENA_SPAN = ARENA_COLS + 0.5;
+import { fieldCols, fieldRows, OBSTACLES } from "./battlefield";
+import type { ObstacleKind } from "./content";
+import { hexAt, hexCenterU, hexCorners, hexNeighbors, hexStep, type Cell } from "./hex";
 
 export type CombatCameraPreset = "side" | "rear" | "reset";
 
@@ -199,7 +196,7 @@ function drawCombatUnitSprite(ctx: CanvasRenderingContext2D, p: PaintedDrawParam
 }
 
 /** Alles, was auf dem Feld steht, samt Festungsmauer: Sie sperrt ihre Spalte und muss deshalb zu sehen sein. */
-export function arenaProps(combat: Pick<Combat, "props" | "siegeState">): CombatPropSync[] {
+export function arenaProps(combat: Pick<Combat, "props" | "siegeState" | "grid">): CombatPropSync[] {
   const out: CombatPropSync[] = (combat.props ?? []).map((p, idx) => ({
     id: p.id,
     kind: p.kind,
@@ -208,11 +205,19 @@ export function arenaProps(combat: Pick<Combat, "props" | "siegeState">): Combat
     intact: p.intact,
   }));
   const siege = combat.siegeState;
-  if (siege?.isSiege) for (let row = 0; row < ARENA_ROWS; row++) {
+  if (siege?.isSiege) for (let row = 0; row < fieldRows(combat); row++) {
     if (row !== siege.gateRow) out.push({ id: `siege-wall-${row}`, kind: "siege_wall", col: siege.wallCol, row, intact: true });
   }
   return out;
 }
+
+export interface ArenaObstacle { kind: ObstacleKind; col: number; row: number; span: number }
+
+export function arenaObstacles(combat: Pick<Combat, "grid">): ArenaObstacle[] {
+  return (combat.grid ?? []).flatMap((t) => (t.block && (t.span || OBSTACLES[t.block].span === 1) ? [{ kind: t.block, col: t.x, row: t.y, span: t.span ?? 1 }] : []));
+}
+/** Aufbau der Bilder in hindernisse/: so viele Felder Rand insgesamt, Standfläche auf dieser Höhe. */
+const OBSTACLE_ART = { pad: 0.3, ground: 0.78 } as const;
 
 function propSpriteRel(kind: string): string | null {
   if (kind === "oil_barrel") return "game/props/oil_barrel.webp";
@@ -305,6 +310,7 @@ interface FloatingText {
 }
 
 interface MoveAnim {
+  path: Cell[];
   fromCol: number;
   fromRow: number;
   toCol: number;
@@ -359,6 +365,12 @@ export class CombatArena25D {
   private onImpact?: (seq: number) => void;
   private impact: { seq: number; left: number; shakeT: number; shakeAmp: number } | null = null;
 
+  private cols = 9;
+  private rows = 5;
+  /** Breite in Feldern: Jede zweite Reihe steht ein halbes Feld weiter rechts. */
+  private get span(): number { return this.cols + 0.5; }
+  private get wide(): boolean { return this.cols > 9; }
+  private obstacles: ArenaObstacle[] = [];
   private width = 1280;
   private height = 720;
   private rafId = 0;
@@ -458,6 +470,51 @@ export class CombatArena25D {
     return a;
   }
 
+  public setField(combat: Pick<Combat, "grid">): void {
+    this.cols = fieldCols(combat);
+    this.rows = fieldRows(combat);
+    this.obstacles = arenaObstacles(combat);
+    for (const o of this.obstacles) loadImg(`game/hindernisse/${o.kind}.webp`);
+  }
+
+  /** Körpergröße einer Figur in Bildpunkten, vor Tiefe und Art. */
+  private get bodyBase(): number { return this.height * (this.wide ? 0.148 : 0.168); }
+
+  /** Weg der Figur über freie Felder: Sie läuft um Hindernisse herum statt durch sie hindurch. */
+  private walkPath(key: string, from: Cell, to: Cell): Cell[] {
+    const id = (c: Cell) => c.y * this.cols + c.x, start = { x: Math.round(from.x), y: Math.round(from.y) };
+    const shut = new Set<number>();
+    for (const o of this.obstacles) for (let i = 0; i < o.span; i++) shut.add(id({ x: o.col + i, y: o.row }));
+    for (const p of this.props) if (p.intact) shut.add(id({ x: p.col, y: p.row }));
+    for (const u of this.units) if (u.alive && u.key !== key) shut.add(id({ x: u.col, y: u.row }));
+    const back = new Map<number, Cell | null>([[id(start), null]]);
+    const queue: Cell[] = [start];
+    for (let at = queue.shift(); at && id(at) !== id(to); at = queue.shift()) {
+      for (const n of hexNeighbors(at.x, at.y, this.cols, this.rows)) {
+        if (back.has(n.idx) || (shut.has(n.idx) && n.idx !== id(to))) continue;
+        back.set(n.idx, at);
+        queue.push({ x: n.x, y: n.y });
+      }
+    }
+    if (!back.has(id(to))) return [from, to];
+    const path: Cell[] = [];
+    for (let at: Cell | null | undefined = to; at; at = back.get(id(at))) path.unshift(at);
+    path[0] = from;
+    return path.length > 1 ? path : [from, to];
+  }
+
+  /** Stelle auf dem Weg zum Anteil k (0 bis 1) samt Laufrichtung. */
+  private walkAt(m: MoveAnim, k: number): { col: number; row: number; facing: 1 | -1 | null; x: number; y: number; scale: number } {
+    const at = Math.min(0.99999, Math.max(0, k)) * (m.path.length - 1), i = Math.floor(at), f = at - i;
+    const a = this.cellCenter(m.path[i].x, m.path[i].y), b = this.cellCenter(m.path[i + 1].x, m.path[i + 1].y);
+    const mix = (p: number, q: number) => p + (q - p) * f;
+    const dx = this.cellCenter(m.toCol, m.toRow).x - this.cellCenter(m.fromCol, m.fromRow).x;
+    return {
+      col: mix(m.path[i].x, m.path[i + 1].x), row: mix(m.path[i].y, m.path[i + 1].y),
+      facing: Math.abs(dx) > 4 ? (dx > 0 ? 1 : -1) : null, x: mix(a.x, b.x), y: mix(a.y, b.y), scale: mix(a.scale, b.scale),
+    };
+  }
+
   public syncUnits(units: CombatUnitSync[], activeKey: string | null): void {
     const hadPrev = this.prevUnits.size > 0;
     for (const u of units) {
@@ -487,12 +544,12 @@ export class CombatArena25D {
         let startRow = prev.row;
         if (anim.move) {
           const mu = Math.min(1, anim.move.t / Math.max(0.01, anim.move.dur));
-          startCol = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * mu;
-          startRow = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * mu;
+          ({ col: startCol, row: startRow } = this.walkAt(anim.move, mu));
         }
-        const dist = Math.hypot(u.col - startCol, u.row - startRow);
-        const dur = this.reducedMotion ? 0.14 : Math.max(0.55, Math.min(1.0, 0.36 + dist * 0.16));
+        const path = this.walkPath(u.key, { x: startCol, y: startRow }, { x: u.col, y: u.row });
+        const dur = this.reducedMotion ? 0.14 : Math.max(0.55, Math.min(1.7, 0.36 + (path.length - 1) * 0.16));
         anim.move = {
+          path,
           fromCol: startCol,
           fromRow: startRow,
           toCol: u.col,
@@ -535,21 +592,21 @@ export class CombatArena25D {
   private gridParams() {
     const W = this.width;
     const H = this.height;
-    const yTop = H * 0.47;
-    const yBot = H * 0.89;
-    const wTop = W * 0.64;
-    const wBot = W * 0.84;
+    const yTop = H * (this.wide ? 0.4 : 0.47);
+    const yBot = H * (this.wide ? 0.955 : 0.89);
+    const wTop = W * (this.wide ? 0.68 : 0.64);
+    const wBot = W * (this.wide ? 0.88 : 0.84);
     const cx = W * 0.5;
     return { W, H, yTop, yBot, wTop, wBot, cx };
   }
 
   private gridToScreen(colF: number, rowF: number): { x: number; y: number; scale: number } {
     const { yTop, yBot, wTop, wBot, cx } = this.gridParams();
-    const v = rowF / ARENA_ROWS;
+    const v = rowF / this.rows;
     const vp = v < 0 ? v : Math.pow(Math.min(1.15, v), 1.08); // Hexspitzen ragen über den oberen Rand
     const y = yTop + (yBot - yTop) * vp;
     const rowW = wTop + (wBot - wTop) * vp;
-    const u = colF / ARENA_SPAN - 0.5;
+    const u = colF / this.span - 0.5;
     const x = cx + u * rowW;
     const scale = 0.82 + 0.30 * Math.max(0, Math.min(1, vp));
     return { x, y, scale };
@@ -584,7 +641,7 @@ export class CombatArena25D {
     const sorted = [...this.units].filter((u) => u.alive).sort((a, b) => b.row - a.row);
     for (const u of sorted) {
       const c = this.cellCenter(u.col, u.row);
-      const baseH = this.height * 0.245 * c.scale * (UNIT_SCALE[u.unitId] ?? 1);
+      const baseH = this.bodyBase * 1.46 * c.scale * (UNIT_SCALE[u.unitId] ?? 1);
       const halfW = baseH * 0.34;
       if (sx >= c.x - halfW && sx <= c.x + halfW && sy >= c.y - baseH * 0.92 && sy <= c.y + 12) {
         return { x: u.col, y: u.row };
@@ -592,10 +649,10 @@ export class CombatArena25D {
     }
 
     const vp = (sy - yTop) / Math.max(1, yBot - yTop);
-    const v = (vp < 0 ? vp : Math.pow(vp, 1 / 1.08)) * ARENA_ROWS;
+    const v = (vp < 0 ? vp : Math.pow(vp, 1 / 1.08)) * this.rows;
     const rowW = wTop + (wBot - wTop) * vp;
     const u = (sx - cx) / Math.max(1, rowW) + 0.5;
-    return hexAt(u * ARENA_SPAN, v, ARENA_COLS, ARENA_ROWS);
+    return hexAt(u * this.span, v, this.cols, this.rows);
   }
 
   private resolveProjectileKind(act: CombatActionTrigger): ProjKind {
@@ -649,7 +706,7 @@ export class CombatArena25D {
 
     const fromPos =
       act.kind === "spell"
-        ? this.gridToScreen(!actor || actor.side === 0 ? -0.55 : ARENA_SPAN + 0.55, 2.2)
+        ? this.gridToScreen(!actor || actor.side === 0 ? -0.55 : this.span + 0.55, this.rows * 0.44)
         : actor
           ? this.cellCenter(actor.col, actor.row)
           : null;
@@ -897,14 +954,13 @@ export class CombatArena25D {
       if (a.move) {
         a.move.t += dt;
         const u = Math.min(1, a.move.t / Math.max(0.01, a.move.dur));
-        const dist = Math.hypot(a.move.toCol - a.move.fromCol, a.move.toRow - a.move.fromRow);
+        const dist = a.move.path.length - 1;
         const steps = Math.max(2, Math.round(dist * 2));
         const stepIdx = Math.floor(u * steps);
         if (stepIdx > a.move.lastStepIdx && u < 0.96) {
           a.move.lastStepIdx = stepIdx;
           const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-          const colF = a.move.fromCol + (a.move.toCol - a.move.fromCol) * ease;
-          const rowF = a.move.fromRow + (a.move.toRow - a.move.fromRow) * ease;
+          const { col: colF, row: rowF } = this.walkAt(a.move, ease);
           const p = this.cellCenter(colF, rowF);
           this.spawnDust(p.x, p.y, 1);
         }
@@ -1046,6 +1102,7 @@ export class CombatArena25D {
       const c = this.cellCenter(p.col, p.row);
       drawList.push({ sortY: c.y, draw: () => this.renderProp(ctx, p) });
     }
+    for (const o of this.obstacles) drawList.push({ sortY: this.cellCenter(o.col, o.row).y, draw: () => this.renderObstacle(ctx, o) });
     for (const d of this.dyingUnits) {
       const c = this.cellCenter(d.col, d.row);
       drawList.push({ sortY: c.y - 1, draw: () => this.renderDyingUnit(ctx, d) });
@@ -1057,9 +1114,7 @@ export class CombatArena25D {
       if (anim?.move) {
         const mu = Math.min(1, anim.move.t / Math.max(0.01, anim.move.dur));
         const ease = mu < 0.5 ? 2 * mu * mu : 1 - Math.pow(-2 * mu + 2, 2) / 2;
-        const rowF = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * ease;
-        const colF = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * ease;
-        sortY = this.cellCenter(colF, rowF).y;
+        sortY = this.walkAt(anim.move, ease).y;
       }
       drawList.push({
         sortY,
@@ -1085,13 +1140,16 @@ export class CombatArena25D {
   private renderGrid(ctx: CanvasRenderingContext2D, now: number): void {
     const pulse = 0.65 + 0.35 * Math.sin(now / 260);
     const gridOn = getShowGrid();
-    for (let row = 0; row < ARENA_ROWS; row++) {
-      for (let col = 0; col < ARENA_COLS; col++) {
-        const pts = hexCorners(col, row).map(([u, v]) => this.gridToScreen(u, v));
-
+    const acting = this.units.find((u) => u.key === this.activeKey && u.alive);
+    const active = acting && !this.unitAnims.get(acting.key)?.move ? acting : null;
+    for (let row = 0; row < this.rows; row++) {
+      for (let col = 0; col < this.cols; col++) {
         const key = `${col},${row}`;
         const isReach = this.reachable.has(key);
         const isHover = this.hoverCell?.x === col && this.hoverCell?.y === row;
+        const isActive = active?.col === col && active.row === row;
+        if (!isReach && !isHover && !isActive && !gridOn && row > 1) continue;
+        const pts = hexCorners(col, row).map(([u, v]) => this.gridToScreen(u, v));
 
         ctx.beginPath();
         for (const p of pts) ctx.lineTo(p.x, p.y);
@@ -1104,15 +1162,29 @@ export class CombatArena25D {
           ctx.lineWidth = 2.2;
           ctx.fill();
           ctx.stroke();
-        } else if (isReach) {
-          ctx.fillStyle = `rgba(232, 192, 98, ${(0.16 + 0.06 * pulse).toFixed(3)})`;
+        } else if (isActive) {
+          ctx.fillStyle = `rgba(250, 204, 21, ${(0.2 * pulse).toFixed(3)})`;
           ctx.fill();
-          ctx.strokeStyle = "rgba(238, 204, 124, 0.45)";
-          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+        } else if (isReach) {
+          // Reichweite als eine Fläche: Linien nur am Rand
+          ctx.fillStyle = `rgba(232, 192, 98, ${(0.17 + 0.05 * pulse).toFixed(3)})`;
+          ctx.fill();
+          ctx.strokeStyle = "rgba(246, 214, 138, 0.7)";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const n = hexStep({ x: col, y: row }, (i + 5) % 6);
+            if (this.reachable.has(`${n.x},${n.y}`) || (active?.col === n.x && active.row === n.y)) continue;
+            ctx.moveTo(pts[i].x, pts[i].y);
+            ctx.lineTo(pts[(i + 1) % 6].x, pts[(i + 1) % 6].y);
+          }
           ctx.stroke();
         } else if (gridOn) {
           // Höhenstaffelung: hintere Reihen (Anhöhe) liegen heller im Licht, vordere im Bodenschatten
-          const depth = row / (ARENA_ROWS - 1);
+          const depth = row / (this.rows - 1);
           ctx.fillStyle = row <= 1
             ? `rgba(255, 226, 170, ${(0.07 - depth * 0.02).toFixed(3)})`
             : (col + row) % 2 === 0 ? "rgba(8, 8, 10, 0.05)" : `rgba(8, 8, 10, ${(0.08 + depth * 0.08).toFixed(3)})`;
@@ -1188,8 +1260,8 @@ export class CombatArena25D {
   private renderHeroFlank(ctx: CanvasRenderingContext2D, side: 0 | 1, now: number): void {
     const sheetId = side === 0 ? "hero-red" : "hero-blue";
     const castT = side === 0 ? this.heroCastT : this.enemyHeroCastT;
-    const pos = this.gridToScreen(side === 0 ? -0.78 : ARENA_SPAN + 0.78, 2.35);
-    const targetBodyH = this.height * 0.21;
+    const pos = this.gridToScreen(side === 0 ? (this.wide ? -1.05 : -0.78) : this.span + (this.wide ? 1.05 : 0.78), this.rows * 0.47);
+    const targetBodyH = this.height * (this.wide ? 0.185 : 0.21);
     const castProgress = castT > 0 ? 1 - castT / 0.62 : 0;
     const castPhase = castT > 0 ? Math.sin(castProgress * Math.PI) : 0;
     const groundX = pos.x;
@@ -1250,9 +1322,35 @@ export class CombatArena25D {
     ctx.restore();
   }
 
+  private renderObstacle(ctx: CanvasRenderingContext2D, o: ArenaObstacle): void {
+    const img = loadImg(`game/hindernisse/${o.kind}.webp`);
+    if (!img) return;
+    const a = this.cellCenter(o.col, o.row), b = this.cellCenter(o.col + o.span - 1, o.row);
+    const cell = this.cellCenter(o.col + 1, o.row).x - a.x;
+    const w = cell * (o.span + OBSTACLE_ART.pad), h = (w * img.height) / img.width, x = (a.x + b.x) / 2;
+    ctx.save();
+    ctx.translate(x + cell * 0.06, a.y + h * 0.02);
+    ctx.scale(1, 0.24 / o.span + 0.06);
+    const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, (cell * o.span) / 2 + cell * 0.12);
+    shade.addColorStop(0, "rgba(6, 6, 8, 0.72)");
+    shade.addColorStop(0.7, "rgba(6, 6, 8, 0.5)");
+    shade.addColorStop(1, "rgba(6, 6, 8, 0)");
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.arc(0, 0, (cell * o.span) / 2 + cell * 0.12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Jedes zweite Hindernis gespiegelt, damit sich gleiche Bilder nicht wiederholen
+    ctx.save();
+    ctx.translate(x, a.y - h * OBSTACLE_ART.ground);
+    if ((o.col + o.row * 3) % 2) ctx.scale(-1, 1);
+    ctx.drawImage(img, -w / 2, 0, w, h);
+    ctx.restore();
+  }
+
   private renderProp(ctx: CanvasRenderingContext2D, p: CombatPropSync): void {
     const c = this.cellCenter(p.col, p.row);
-    const size = this.height * 0.135 * c.scale * (p.kind.startsWith("siege_") ? 1.6 : 1);
+    const size = this.height * (this.wide ? 0.115 : 0.135) * c.scale * (p.kind.startsWith("siege_") ? 1.6 : 1);
 
     if (p.kind === "oil_barrel") {
       const glow = ctx.createRadialGradient(c.x, c.y - size * 0.28, size * 0.06, c.x, c.y - size * 0.28, size * 0.56);
@@ -1285,7 +1383,7 @@ export class CombatArena25D {
     const c = this.cellCenter(d.col, d.row);
     const unitScale = UNIT_SCALE[d.unitId] ?? 1.0;
     const wolfScaleAdjust = d.unitId === "wolf" ? 0.68 : 1.0;
-    const targetBodyH = this.height * 0.168 * c.scale * unitScale * wolfScaleAdjust;
+    const targetBodyH = this.bodyBase * c.scale * unitScale * wolfScaleAdjust;
     const desiredFacing: 1 | -1 = d.side === 0 ? 1 : -1;
 
     // Before the lethal blow/projectile arrives (d.t < 0), keep the unit visibly standing in idle pose
@@ -1331,7 +1429,6 @@ export class CombatArena25D {
   }
 
   private renderUnit(ctx: CanvasRenderingContext2D, u: CombatUnitSync, now: number): UnitScreenPos {
-    const isActive = u.key === this.activeKey;
     const anim = this.unitAnims.get(u.key);
     const phase = (u.col * 1.7 + u.row * 2.3) % 6.28;
 
@@ -1344,14 +1441,10 @@ export class CombatArena25D {
     if (anim?.move) {
       const mu = Math.min(1, anim.move.t / Math.max(0.01, anim.move.dur));
       const ease = mu < 0.5 ? 2 * mu * mu : 1 - Math.pow(-2 * mu + 2, 2) / 2;
-      const colF = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * ease;
-      const rowF = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * ease;
-      basePos = this.cellCenter(colF, rowF);
+      const at = this.walkAt(anim.move, ease);
+      basePos = at;
+      moveFacing = at.facing;
       animState = "walk";
-
-      if (Math.abs(anim.move.toCol - anim.move.fromCol) > 0.05) {
-        moveFacing = anim.move.toCol >= anim.move.fromCol ? 1 : -1;
-      }
     }
 
     // 2. Grounded attack lunge & grounded 3px hit micro-recoil (ZERO backward rotation!)
@@ -1434,33 +1527,7 @@ export class CombatArena25D {
     const unitScale = UNIT_SCALE[u.unitId] ?? 1.0;
     // Consistent human/creature proportions across all 10 CC0 spritesheets
     const wolfScaleAdjust = u.unitId === "wolf" ? 0.68 : 1.0;
-    const targetBodyH = this.height * 0.168 * basePos.scale * unitScale * wolfScaleAdjust;
-    const ringRx = Math.max(22, targetBodyH * 0.42);
-    const ringRy = Math.max(6, targetBodyH * 0.105);
-
-    // Active-turn gold ring locked directly at the feet on the floor plane
-    if (isActive) {
-      const pulse = 0.72 + 0.28 * Math.sin(now / 210);
-      ctx.save();
-      ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.ellipse(x, y, ringRx * 1.12, ringRy * 1.15, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = `rgba(250, 204, 21, ${(0.14 * pulse).toFixed(2)})`;
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Subtle faction ring seated beneath the AO contact shadow
-    ctx.save();
-    ctx.strokeStyle = u.side === 0 ? "rgba(56, 189, 248, 0.46)" : "rgba(248, 113, 113, 0.48)";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.ellipse(x, y, ringRx * 0.94, ringRy * 0.92, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
+    const targetBodyH = this.bodyBase * basePos.scale * unitScale * wolfScaleAdjust;
     const desiredFacing: 1 | -1 = moveFacing ?? (u.side === 0 ? 1 : -1);
     preloadSpriteSheet(u.unitId);
 
