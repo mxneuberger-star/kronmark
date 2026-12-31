@@ -19,6 +19,10 @@ Verantwortlich: Chef Grok Bot + richter · abgeleitet aus Code-Stand `caee0fd` (
 ## Datenfluss
 Engine (reine Funktionen `state → neuer state`, z. B. `endTurn`, `castSpell`) → UI (Kronmark.tsx hält State, ruft Engine) → Renderer (draw.ts liest Game, zeichnet Canvas) → Audio (sound.ts, von UI getriggert). Regel: UI mutiert Engine-Zustand nie direkt.
 
+## Hexfelder (`src/game/hex.ts`)
+- Kampffeld 9×5: Spitze oben, ungerade Reihen ein halbes Feld nach rechts. `{x, y}` bleibt Spalte und Reihe wie im Spielstand, alte Spielstände laden ohne Umrechnung.
+- Regeln rechnen im Kampf nur über `cellDistance()` und `combatNeighbors()`, Bild und Finger nur über `hexCenterU`, `hexCorners`, `hexAt`. `manhattan()` gilt weiter allein für die Weltkarte.
+
 ## Paritäts-Paare (engine.ts, getestet in verify-kronmark.mts)
 - `preview()` ↔ Nahkampf-/Fernkampf-Schlag (viele „Vorschau = Schlag“-Checks, z. B. Flanke, Runen, Schmiede, Aschesturm, Festungsmauer)
 - `spellPreview()` ↔ `castSpell()`
