@@ -1423,8 +1423,9 @@ export const TECH_TREE: Record<TechId, TechDef> = {
 };
 
 // ── Pass 14: Taktisches Kampf-Grid & Dynamische Kachel-Flächen ──
-export const COMBAT_GRID_COLS = 13;
-export const COMBAT_GRID_ROWS = 7;
+/** Größe der Kämpfe aus der Zeit vor den Schauplätzen. Neue Kämpfe tragen ihre Größe selbst (battlefield.ts). */
+export const COMBAT_GRID_COLS = 9;
+export const COMBAT_GRID_ROWS = 5;
 
 export type GridTileSurface =
   | "none"
@@ -1446,6 +1447,8 @@ export interface CombatGridTile {
   wasGrass?: boolean;
   /** Höhe über dem Boden, 1 oder 2. Fehlt sie, liegt das Feld eben. */
   height?: number;
+  /** Fester Bestandteil des Schauplatzes, sperrt den Weg. Mauer, Säule und Baum decken voll, Trümmer halb. */
+  block?: "wall" | "pillar" | "rubble" | "tree";
 }
 
 export const GRID_SURFACE_INFO: Record<GridTileSurface, SurfaceInfoDef> = {
@@ -2668,8 +2671,8 @@ export const CALDER_TECH_COUNTER_DE: Record<TechBranch, { label: string; strateg
 
 // ── Pass 20: Phase 3 — Taktische Belagerungskämpfe (9×5) & 3-Akt-Kampagne ──
 
-export const SIEGE_WALL_COL = 7;
-export const SIEGE_GATE_ROW = 3;
+export const SIEGE_WALL_COL = 15;
+export const SIEGE_GATE_ROW = 7;
 export const SIEGE_GATE_PROP_ID = "siege-gate";
 export const SIEGE_GATE_HP_BY_TIER: readonly [number, number, number, number] = [120, 180, 250, 340] as const;
 export const SIEGE_WALL_COVER_PCT = 0.25;
