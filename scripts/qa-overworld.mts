@@ -363,8 +363,14 @@ for (const viewport of viewports) {
       }
       let still = 0;
       let off = 0;
-      for (let n = 0; n < moving.length; n++) if (!moving[n]) { still++; if (Math.abs(px[2][n * 4] - px[3][n * 4]) + Math.abs(px[2][n * 4 + 1] - px[3][n * 4 + 1]) > 60) off++; }
-      return { abweichend: off / still, geprüft: still / moving.length };
+      let haze = 0;
+      for (let n = 0; n < moving.length; n++) if (!moving[n]) {
+        const d = Math.abs(px[2][n * 4] - px[3][n * 4]) + Math.abs(px[2][n * 4 + 1] - px[3][n * 4 + 1]);
+        still++;
+        if (d > 60) off++;
+        if (d > 30) haze++;
+      }
+      return { abweichend: off / still, schleier: haze / still, geprüft: still / moving.length };
     }, [...live, ...fresh]);
   };
 
@@ -400,6 +406,19 @@ for (const viewport of viewports) {
     const seam = await groundSeam(p);
     if (SHOTS) await p.screenshot({ path: join(SHOTS, `aufgedeckt-${tag}.png`) });
     check(`${tag} Neu aufgedecktes Gebiet ohne Lücken und Nähte`, now.seen[0].filter(Boolean).length > g.seen[0].filter(Boolean).length + 10 && seam.abweichend < 0.01 && seam.geprüft > 0.6, JSON.stringify(seam));
+    await p.close();
+  }
+
+  // 3j. Ritt durch bekanntes Land: Der Boden bleibt, aber der Schleier über nicht sichtbarem Land muss mitwandern.
+  {
+    const g = baseGame();
+    const p = await open(g);
+    for (let i = 0; i < 4; i++) { await p.keyboard.press("ArrowDown"); await p.waitForTimeout(700); }
+    await p.waitForTimeout(1500);
+    const now = await read(p);
+    const seam = await groundSeam(p);
+    if (SHOTS) await p.screenshot({ path: join(SHOTS, `schleier-${tag}.png`) });
+    check(`${tag} Schleier wandert beim Ritt durch bekanntes Land mit`, now.players[0].hero.y >= g.players[0].hero.y + 3 && seam.schleier < 0.02 && seam.geprüft > 0.6, JSON.stringify({ y: now.players[0].hero.y - g.players[0].hero.y, ...seam }));
     await p.close();
   }
 

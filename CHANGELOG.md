@@ -1,8 +1,15 @@
 # Changelog — Projekt Kronmark
 ## 2026-12-30 — Der Held reitet rund und ohne Stottern
-- **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Lauf schneidet Treppenstufen, echte Ecken bleiben.
-- **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten, Wenden statt Umklappen.
-- **Stottern:** Jeder Schritt und jeder neue Tag malte den ganzen Kartengrund neu. Jetzt nur noch neu aufgedecktes Gebiet und geänderte Orte (`groundChange` in `draw.ts`).
+- **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Ritt geht in geraden Stücken, echte Ecken bleiben.
+- **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten. Nach vorn senkt sich der Kopf des Pferds, nach hinten hebt er sich (`heroHeading` in `draw.ts`), damit es nicht seitlich über die Karte rutscht.
+- **Bodenkontakt:** Der Reiter schwebte über einer dunklen Scheibe. Jetzt steht in jedem Bild mindestens ein Huf auf dem Boden, mit eigenem Schatten je Huf (`gaitStep` in `heroGait.ts`). Schatten und Schein von Monstern, Händlern, Truhen und Minen liegen unter den Füßen statt davor.
+- **Stottern:** Jeder Schritt und jeder neue Tag malte den ganzen Kartengrund neu. Jetzt nur noch neu aufgedecktes Gebiet und geänderte Orte (`groundChange` in `draw.ts`). Der Schleier über gerade nicht sichtbarem Land folgt weiter jedem Schritt.
+## 2026-12-31 — Nahkämpfer müssen hinlaufen (P-25, nicht veröffentlicht)
+- **Kampf:** Nahkämpfer schlagen nur noch, wenn sie in diesem Zug neben ihrem Ziel ankommen. Sonst rücken sie so weit wie möglich vor. Vorher trafen sie über das ganze Feld. Das gilt für beide Seiten und für den Schnellkampf.
+- **Schilde hoch:** Wer vorrückt, ohne zu schlagen, nimmt bis zum Rundenende 30 % weniger Schaden durch Fernkampf.
+- **Freie Bahn:** Versperrt ein Fass, eine Säule oder ein Pylon den einzigen Weg, löst der Trupp es aus („räumt den Weg“).
+- **Belagerung:** Ist das Tor zu, rammen Nahkämpfer das Tor, statt durch die Mauer zu schlagen.
+- **Anzeige:** Beim Zeigen auf einen Gegner steht „rückt vor“, „rammt das Tor“ oder „hält Stellung“ statt einer Schadenszahl, bei Fähigkeiten „nicht erreichbar“. Eine unerreichbare Fähigkeit kostet keinen Zug.
 ## 2026-12-31 — Kampf auf Sechsecken
 - **Kampffeld:** Einheiten ziehen auf Sechsecken statt auf Quadraten. Laufende Kämpfe aus alten Spielständen gehen auf Sechsecken weiter.
 - **Hindernisse:** Fässer stehen beisammen am Flügel ihrer Seite, Säulen am Feldrand, Pylone vor ihrer Linie. Arten und Anzahl bleiben.

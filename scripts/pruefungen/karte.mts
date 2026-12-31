@@ -1,10 +1,10 @@
 // Weltkarte: Karteneffekte und Anmarsch.
 import { existsSync } from "node:fs";
 import { RUNE_SMITH } from "../../src/game/content";
-import { evaluateSupplyRouteStatus, findPath, getSupplyConvoyPos, marchStep, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
+import { inSight, sightKey, evaluateSupplyRouteStatus, findPath, getSupplyConvoyPos, marchStep, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
-import { cameraOn, groundChange, iso, pickTile, setViewZoom, spotLabel, staticPatches } from "../../src/game/draw";
-import { legSwing } from "../../src/game/heroGait";
+import { cameraOn, groundChange, heroHeading, iso, pickTile, setViewZoom, spotLabel, staticPatches } from "../../src/game/draw";
+import { gaitStep, legSwing } from "../../src/game/heroGait";
 import { softRoute } from "../../src/game/heroWalk";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
 import { approachRoute } from "../../src/game/heroWalk";
@@ -179,4 +179,29 @@ export default function (check: Check) {
   });
   check("Orte: Klick auf die Fahne wählt den Ort, das Schild nennt Name und Lager",
     picked.join() === "true,true,false" && names.join("|") === `Erzgrube · gehört dir|Erzgrube · gehört ${land.players[1].name}|Erzgrube · frei|Erzgrube · besetzt von Calder` && spotLabel(land, 41, 40) === null, JSON.stringify({ picked, names }));
+
+  // Bodenkontakt: In jedem Bild des Ritts und im Stand steht mindestens ein Huf auf dem Boden, keiner steckt darin.
+  const gaps = [0, 0.4, 1].flatMap((v) => Array.from({ length: 12 }, (_, i) => gaitStep((i + 0.5) / 12, v).hooves.map((q) => q.gap)));
+  check("Held: In jedem Bild berührt mindestens ein Huf den Boden, keiner sinkt ein", gaps.every((q) => Math.abs(Math.min(...q)) < 1e-9 && q.length === 4) && gaitStep(0, 0).dip === 0, JSON.stringify(gaps.map((q) => Math.min(...q))));
+
+  // Reiter: nie gequetscht, auch nicht beim Wenden; im Stand ruhig und in voller Breite; der Kopf zeigt, wohin es geht.
+  const ride = (dx: number, dy: number, moving: boolean, frames: number) => Array.from({ length: frames }, () => ({ ...heroHeading(9, dx, dy, moving, 1 / 60, false) }));
+  const legs = ([[1, 0], [0, 1], [-1, 0], [0, -1], [0.7, 0.7], [-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7]] as const).map(([dx, dy]) => ride(dx, dy, true, 40));
+  const rest = ride(1, 0, false, 90);
+  const last = legs.map((l) => l[39]);
+  check("Held: Reiter wird in keiner Richtung gequetscht, hält im Stand still und neigt sich in Laufrichtung",
+    [...legs.flat(), ...rest].every((p) => p.narrow >= 0.75 && Math.abs(p.flip) === 1) && last.map((p) => Math.sign(Math.round(p.slope * 50))).join() === "1,1,-1,-1,1,-1,0,0" &&
+      last.map((p) => p.flip).join() === "1,-1,-1,1,1,1,1,-1" && rest.slice(60).every((p) => p.narrow > 0.999 && Math.abs(p.slope) < 0.001), JSON.stringify(last));
+
+  // Sicht: Ändert sich irgendwo inSight, ändert sich auch der Schlüssel, nach dem der Schleier neu gebaut wird.
+  const base = startGame(newGame(3, "off", 84, "kronmark", { gameMode: "solo" }));
+  const variants: Game[] = [base, structuredClone(base), structuredClone(base), structuredClone(base), structuredClone(base), structuredClone(base)];
+  variants[1].players[0].hero.x += 3;
+  variants[2].towns.find((t) => t.owner === 1)!.owner = 0;
+  variants[3].turn = 1;
+  variants[4].coop = true;
+  variants[5].day += 1;
+  const view = variants.map((g) => g.terrain.map((_, i) => (inSight(g, i % g.w, Math.floor(i / g.w)) ? 1 : 0)).join(""));
+  const keys = variants.map(sightKey);
+  check("Schleier: Schlüssel und Sicht ändern sich gemeinsam", view.every((v, i) => (v === view[0]) === (keys[i] === keys[0])) && new Set(keys).size === 5, keys.join(" "));
 }

@@ -66,22 +66,24 @@ function walkSeconds(len: number): number {
 }
 
 /**
- * Laufweg ohne Treppenstufen: Kurze Querstuecke (bis 2 Felder) zwischen zwei Kurven werden durch ihre Mitte ersetzt.
- * Eine Treppe wird so zur Schraegen, ein echter Winkel bleibt. Abstand zum Feldweg hoechstens ein Dreiviertelfeld.
+ * Laufweg in moeglichst wenigen geraden Stuecken: Treppen und Seitenschritte um ein Feld verschwinden, echte Ecken bleiben.
+ * Kein Feld des Marschwegs liegt weiter als ein Feld neben der Linie.
  */
 export function softRoute(route: ReadonlyArray<WalkPoint>): WalkPoint[] {
-  const turns = route.filter((p, i) => {
-    const a = route[i - 1], b = route[i + 1];
-    return !a || !b || Math.abs((p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x)) > 1e-9 || (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y) < 0;
-  });
-  const n = turns.length;
-  const short = (i: number) => i > 0 && i < n - 2 && Math.hypot(turns[i + 1].x - turns[i].x, turns[i + 1].y - turns[i].y) <= 2;
-  const out: WalkPoint[] = [];
-  for (let i = 0; i < n; i++) {
-    if (!short(i) && !short(i - 1)) out.push({ x: turns[i].x, y: turns[i].y });
-    if (short(i)) out.push({ x: (turns[i].x + turns[i + 1].x) / 2, y: (turns[i].y + turns[i + 1].y) / 2 });
-  }
-  return out;
+  if (route.length < 2) return route.map((p) => ({ x: p.x, y: p.y }));
+  const keep = (from: number, to: number): WalkPoint[] => {
+    const a = route[from], b = route[to];
+    const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+    let far = 1 + 1e-9, at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const p = route[i];
+      const u = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+      const d = Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
+      if (d > far) { far = d; at = i; }
+    }
+    return at < 0 ? [{ x: b.x, y: b.y }] : [...keep(from, at), ...keep(at, to)];
+  };
+  return [{ x: route[0].x, y: route[0].y }, ...keep(0, route.length - 1)];
 }
 
 /**
