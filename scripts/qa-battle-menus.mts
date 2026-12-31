@@ -362,7 +362,8 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await p.waitForTimeout(900);
     const foe = p.getByTestId("combat-unit-badge").filter({ hasText: "/" }).last();
     const boxes = await p.getByTestId("combat-unit-badge").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom }; }));
-    const aim = boxes.sort((a, b) => b.x - a.x)[0];
+    // Vorderster Haufen: Auf Sechsecken stehen die Reihen versetzt, der äußerste rechte wird vom vorderen verdeckt.
+    const aim = boxes.sort((a, b) => b.y - a.y)[0];
     await foe.waitFor();
     await p.evaluate("window.__name = (f) => f"); // Hilfsname, den tsx in Funktionen einsetzt
     await p.evaluate(() => {
@@ -372,7 +373,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
       const text = (q: string) => [...document.querySelectorAll(q)].map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " "));
       const tick = () => {
         if (w.t0) {
-          const bs = [...document.querySelectorAll('[data-testid="combat-unit-badge"]')].sort((a, b) => b.getBoundingClientRect().left - a.getBoundingClientRect().left);
+          const bs = [...document.querySelectorAll('[data-testid="combat-unit-badge"]')].sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
           w.log.push({ t: performance.now() - w.t0, pops: text('[data-testid="combat-damage-popup"]').filter((x) => /LP/.test(x)), foe: /(\d+)\s*[A-Za-zÄÖÜäöüß-]+\s*\d+\/\d+/.exec((bs[0] as HTMLElement | undefined)?.innerText ?? "")?.[0].replace(/\s+/g, " ") ?? "", note: text('[data-testid="combat-morale-note"]').join(), mark: text('[data-testid="combat-active-marker"]').join() });
         }
         requestAnimationFrame(tick);

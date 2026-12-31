@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2026-12-31 — Kampf auf Sechsecken
+- **Kampffeld:** Einheiten ziehen auf Sechsecken statt auf Quadraten. Laufende Kämpfe aus alten Spielständen gehen auf Sechsecken weiter.
+- **Hindernisse:** Fässer stehen beisammen am Flügel ihrer Seite, Säulen am Feldrand, Pylone vor ihrer Linie. Arten und Anzahl bleiben.
+- **Belagerung:** Die Festungsmauer, die bisher unsichtbar sperrte, ist jetzt gezeichnet.
 ## 2026-12-30 — Vorlesestimme ab Werk aus (nicht veröffentlicht)
 - **Stimme:** Die Computerstimme liest nichts mehr vor, solange man sie nicht selbst einschaltet, auch bei bestehenden Einstellungen. Der Schalter bleibt oben rechts und unter „Stimmen“.
 ## 2026-12-30 — Kein Gold mehr aus dem Nichts am Markt (P-37, nicht veröffentlicht)

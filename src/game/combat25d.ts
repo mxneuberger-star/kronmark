@@ -1,10 +1,13 @@
 import { getShowGrid, type GfxQuality } from "./draw";
 import { drawRiggedSprite, getSpriteMetrics } from "./spriteRig";
 import { drawAnimatedSheet, preloadAllSpriteSheets, preloadSpriteSheet, type AnimState } from "./spriteSheet";
-import type { Terrain } from "./engine";
+import type { Combat, Terrain } from "./engine";
+import { hexAt, hexCenterU, hexCorners } from "./hex";
 
 export const ARENA_COLS = 9;
 export const ARENA_ROWS = 5;
+/** Breite in Feldern: Jede zweite Reihe steht ein halbes Feld weiter rechts. */
+const ARENA_SPAN = ARENA_COLS + 0.5;
 
 export type CombatCameraPreset = "side" | "rear" | "reset";
 
@@ -202,11 +205,27 @@ function drawCombatUnitSprite(ctx: CanvasRenderingContext2D, p: PaintedDrawParam
   drawAnimatedSheet(ctx, p);
 }
 
+/** Alles, was auf dem Feld steht, samt Festungsmauer: Sie sperrt ihre Spalte und muss deshalb zu sehen sein. */
+export function arenaProps(combat: Pick<Combat, "props" | "siegeState">): CombatPropSync[] {
+  const out: CombatPropSync[] = (combat.props ?? []).map((p, idx) => ({
+    id: p.id,
+    kind: p.kind,
+    col: p.x ?? (p.side === 0 ? 3 : 5),
+    row: p.y ?? ((idx * 2 + 1) % 5),
+    intact: p.intact,
+  }));
+  const siege = combat.siegeState;
+  if (siege?.isSiege) for (let row = 0; row < ARENA_ROWS; row++) {
+    if (row !== siege.gateRow) out.push({ id: `siege-wall-${row}`, kind: "siege_wall", col: siege.wallCol, row, intact: true });
+  }
+  return out;
+}
+
 function propSpriteRel(kind: string): string | null {
   if (kind === "oil_barrel") return "game/props/oil_barrel.webp";
   if (kind === "crumbling_pillar" || kind === "pillar") return "game/props/pillar.webp";
   if (kind === "water_cask" || kind === "water_barrel") return "game/props/water_cask.webp";
-  if (kind === "cover_barricade" || kind === "barricade") return "game/props/cover_barricade.webp";
+  if (kind === "siege_wall" || kind === "cover_barricade" || kind === "barricade") return "game/props/cover_barricade.webp";
   if (kind === "rune_pylon") return "game/props/rune_pylon.webp";
   return "game/props/pillar.webp";
 }
@@ -534,17 +553,17 @@ export class CombatArena25D {
   private gridToScreen(colF: number, rowF: number): { x: number; y: number; scale: number } {
     const { yTop, yBot, wTop, wBot, cx } = this.gridParams();
     const v = rowF / ARENA_ROWS;
-    const vp = Math.pow(Math.max(0, Math.min(1.15, v)), 1.08);
+    const vp = v < 0 ? v : Math.pow(Math.min(1.15, v), 1.08); // Hexspitzen ragen über den oberen Rand
     const y = yTop + (yBot - yTop) * vp;
     const rowW = wTop + (wBot - wTop) * vp;
-    const u = colF / ARENA_COLS - 0.5;
+    const u = colF / ARENA_SPAN - 0.5;
     const x = cx + u * rowW;
     const scale = 0.82 + 0.30 * Math.max(0, Math.min(1, vp));
     return { x, y, scale };
   }
 
   private cellCenter(col: number, row: number) {
-    return this.gridToScreen(col + 0.5, row + 0.55);
+    return this.gridToScreen(hexCenterU(col, row), row + 0.55);
   }
 
   private spawnDust(x: number, y: number, count = 2): void {
@@ -579,16 +598,11 @@ export class CombatArena25D {
       }
     }
 
-    if (sy < yTop || sy > yBot) return null;
     const vp = (sy - yTop) / Math.max(1, yBot - yTop);
-    const v = Math.pow(Math.max(0, Math.min(1, vp)), 1 / 1.08);
-    const row = Math.floor(v * ARENA_ROWS);
-    if (row < 0 || row >= ARENA_ROWS) return null;
+    const v = (vp < 0 ? vp : Math.pow(vp, 1 / 1.08)) * ARENA_ROWS;
     const rowW = wTop + (wBot - wTop) * vp;
     const u = (sx - cx) / Math.max(1, rowW) + 0.5;
-    const col = Math.floor(u * ARENA_COLS);
-    if (col < 0 || col >= ARENA_COLS) return null;
-    return { x: col, y: row };
+    return hexAt(u * ARENA_SPAN, v, ARENA_COLS, ARENA_ROWS);
   }
 
   private resolveProjectileKind(act: CombatActionTrigger): ProjKind {
@@ -642,7 +656,7 @@ export class CombatArena25D {
 
     const fromPos =
       act.kind === "spell"
-        ? this.gridToScreen(!actor || actor.side === 0 ? -0.55 : ARENA_COLS + 0.55, 2.2)
+        ? this.gridToScreen(!actor || actor.side === 0 ? -0.55 : ARENA_SPAN + 0.55, 2.2)
         : actor
           ? this.cellCenter(actor.col, actor.row)
           : null;
@@ -898,7 +912,7 @@ export class CombatArena25D {
           const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
           const colF = a.move.fromCol + (a.move.toCol - a.move.fromCol) * ease;
           const rowF = a.move.fromRow + (a.move.toRow - a.move.fromRow) * ease;
-          const p = this.gridToScreen(colF + 0.5, rowF + 0.55);
+          const p = this.cellCenter(colF, rowF);
           this.spawnDust(p.x, p.y, 1);
         }
         if (a.move.t >= a.move.dur) a.move = null;
@@ -1052,7 +1066,7 @@ export class CombatArena25D {
         const ease = mu < 0.5 ? 2 * mu * mu : 1 - Math.pow(-2 * mu + 2, 2) / 2;
         const rowF = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * ease;
         const colF = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * ease;
-        sortY = this.gridToScreen(colF + 0.5, rowF + 0.55).y;
+        sortY = this.cellCenter(colF, rowF).y;
       }
       drawList.push({
         sortY,
@@ -1080,52 +1094,29 @@ export class CombatArena25D {
     const gridOn = getShowGrid();
     for (let row = 0; row < ARENA_ROWS; row++) {
       for (let col = 0; col < ARENA_COLS; col++) {
-        const tl = this.gridToScreen(col, row);
-        const tr = this.gridToScreen(col + 1, row);
-        const br = this.gridToScreen(col + 1, row + 1);
-        const bl = this.gridToScreen(col, row + 1);
+        const pts = hexCorners(col, row).map(([u, v]) => this.gridToScreen(u, v));
 
         const key = `${col},${row}`;
         const isReach = this.reachable.has(key);
         const isHover = this.hoverCell?.x === col && this.hoverCell?.y === row;
 
         ctx.beginPath();
-        ctx.moveTo(tl.x, tl.y);
-        ctx.lineTo(tr.x, tr.y);
-        ctx.lineTo(br.x, br.y);
-        ctx.lineTo(bl.x, bl.y);
+        for (const p of pts) ctx.lineTo(p.x, p.y);
         ctx.closePath();
 
-        const mx = (tl.x + tr.x + br.x + bl.x) / 4;
-        const my = (tl.y + tr.y + br.y + bl.y) / 4;
-        const erx = (Math.abs(tr.x - tl.x) + Math.abs(br.x - bl.x)) * 0.2;
-        const ery = Math.max(4, (bl.y + br.y - tl.y - tr.y) * 0.2);
         if (isHover) {
           const m = this.hoverCell!.mode;
           ctx.fillStyle = m === "attack" ? "rgba(220, 48, 56, 0.34)" : m === "spell" ? "rgba(56, 189, 248, 0.34)" : "rgba(250, 204, 21, 0.28)";
           ctx.strokeStyle = m === "attack" ? "rgba(254, 140, 140, 0.95)" : m === "spell" ? "rgba(125, 211, 252, 0.95)" : "rgba(254, 240, 138, 0.95)";
           ctx.lineWidth = 2.2;
-          if (gridOn) {
-            ctx.fill();
-            ctx.stroke();
-          } else {
-            ctx.beginPath();
-            ctx.ellipse(mx, my, erx * 1.25, ery * 1.25, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-          }
+          ctx.fill();
+          ctx.stroke();
         } else if (isReach) {
           ctx.fillStyle = `rgba(232, 192, 98, ${(0.16 + 0.06 * pulse).toFixed(3)})`;
-          if (gridOn) {
-            ctx.fill();
-            ctx.strokeStyle = "rgba(238, 204, 124, 0.45)";
-            ctx.lineWidth = 1.25;
-            ctx.stroke();
-          } else {
-            ctx.beginPath();
-            ctx.ellipse(mx, my, erx, ery, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
+          ctx.fill();
+          ctx.strokeStyle = "rgba(238, 204, 124, 0.45)";
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
         } else if (gridOn) {
           // Höhenstaffelung: hintere Reihen (Anhöhe) liegen heller im Licht, vordere im Bodenschatten
           const depth = row / (ARENA_ROWS - 1);
@@ -1204,7 +1195,7 @@ export class CombatArena25D {
   private renderHeroFlank(ctx: CanvasRenderingContext2D, side: 0 | 1, now: number): void {
     const sheetId = side === 0 ? "hero-red" : "hero-blue";
     const castT = side === 0 ? this.heroCastT : this.enemyHeroCastT;
-    const pos = this.gridToScreen(side === 0 ? -0.78 : ARENA_COLS + 0.78, 2.35);
+    const pos = this.gridToScreen(side === 0 ? -0.78 : ARENA_SPAN + 0.78, 2.35);
     const targetBodyH = this.height * 0.21;
     const castProgress = castT > 0 ? 1 - castT / 0.62 : 0;
     const castPhase = castT > 0 ? Math.sin(castProgress * Math.PI) : 0;
@@ -1268,7 +1259,7 @@ export class CombatArena25D {
 
   private renderProp(ctx: CanvasRenderingContext2D, p: CombatPropSync): void {
     const c = this.cellCenter(p.col, p.row);
-    const size = this.height * 0.135 * c.scale;
+    const size = this.height * 0.135 * c.scale * (p.kind.startsWith("siege_") ? 1.6 : 1);
 
     if (p.kind === "oil_barrel") {
       const glow = ctx.createRadialGradient(c.x, c.y - size * 0.28, size * 0.06, c.x, c.y - size * 0.28, size * 0.56);
@@ -1362,7 +1353,7 @@ export class CombatArena25D {
       const ease = mu < 0.5 ? 2 * mu * mu : 1 - Math.pow(-2 * mu + 2, 2) / 2;
       const colF = anim.move.fromCol + (anim.move.toCol - anim.move.fromCol) * ease;
       const rowF = anim.move.fromRow + (anim.move.toRow - anim.move.fromRow) * ease;
-      basePos = this.gridToScreen(colF + 0.5, rowF + 0.55);
+      basePos = this.cellCenter(colF, rowF);
       animState = "walk";
 
       if (Math.abs(anim.move.toCol - anim.move.fromCol) > 0.05) {
