@@ -1,5 +1,5 @@
 {
-  "stand": "2026-12-30 22:05",
+  "stand": "2026-12-31 03:00",
   "bereiche": [
     {
       "name": "Karte und Animationen",
@@ -33,6 +33,20 @@
         {
           "t": "Eigene Kampfanimation für jede Einheit",
           "s": "offen"
+        },
+        {
+          "t": "Überfälle zeigen Ort und Verlust, Händler halten das Zugende nicht mehr auf",
+          "s": "fertig",
+          "beleg": "Pull Request 28, veröffentlicht"
+        },
+        {
+          "t": "Deine Kritik: Karte und Held bewegen sich ohne Ruckeln",
+          "s": "arbeit",
+          "beleg": "wichtigster Punkt deiner Rückmeldung"
+        },
+        {
+          "t": "Deine Kritik: Minen und Orte gut erkennbar, mit Flagge des Besitzers",
+          "s": "arbeit"
         }
       ]
     },
@@ -63,6 +77,10 @@
           "t": "Knöpfe und Fenster aus Eisen, Messing und Stein",
           "s": "fertig",
           "beleg": "Pull Request 15, veröffentlicht"
+        },
+        {
+          "t": "Deine Kritik: Menüs wirken lebendig und antworten spürbar auf Klicks",
+          "s": "offen"
         }
       ]
     },
@@ -98,6 +116,21 @@
         {
           "t": "Ein Neulingstester hat alle drei Grade gespielt",
           "s": "arbeit"
+        },
+        {
+          "t": "Kein Gold aus dem Nichts durch Kaufen und Verkaufen",
+          "s": "fertig",
+          "beleg": "Pull Request 28, 576 Verläufe nachgerechnet, veröffentlicht"
+        },
+        {
+          "t": "Kampf auf Sechsecken, Hindernisse geordnet aufgestellt",
+          "s": "fertig",
+          "beleg": "Pull Request 33, 600 Zufallskämpfe geprüft, veröffentlicht"
+        },
+        {
+          "t": "Deine Kritik: längere, fordernde Kämpfe, in denen Stellung und Laufen zählen",
+          "s": "arbeit",
+          "beleg": "Nahkämpfer müssen künftig hinlaufen, Entwurf liegt vor"
         }
       ]
     },
@@ -149,6 +182,11 @@
           "t": "Schwüre vor dem Feldzug, Wertung und Bestmarke am Ende",
           "s": "fertig",
           "beleg": "Pull Request 19, veröffentlicht"
+        },
+        {
+          "t": "Eigene Musik, Folgen von Entscheidungen vorher sehen, Vorlesestimme ab Werk aus",
+          "s": "fertig",
+          "beleg": "Pull Requests 18 und 28, veröffentlicht"
         }
       ]
     },
@@ -187,15 +225,15 @@
   "messwerte": [
     {
       "n": "Regelprüfungen bestanden",
-      "ist": 659,
-      "von": 659,
+      "ist": 684,
+      "von": 684,
       "ziel": "alle",
       "gut": true
     },
     {
       "n": "Allgemeine Tests bestanden",
-      "ist": 191,
-      "von": 207,
+      "ist": 202,
+      "von": 218,
       "ziel": "alle",
       "gut": false
     },
@@ -217,8 +255,13 @@
   "erkenntnisse": [
     {
       "d": "30.12.",
-      "t": "Der Platz wird knapp",
-      "x": "Das Spiel nutzt 490 von erlaubten 495 Kilobyte. Mehr als ein Drittel davon ist die 3D-Bühne des Titelbilds, dort sparen wir zuerst."
+      "t": "Du siehst, was Tester übersehen",
+      "x": "Vier Tester fanden nichts Schlimmes, dir fielen sofort Ruckeln, unklare Orte und zu kurze Kämpfe auf. Danach müssen Tester jetzt ausdrücklich schauen."
+    },
+    {
+      "d": "30.12.",
+      "t": "Platz geschaffen, ohne etwas zu streichen",
+      "x": "Das Spiel nutzt 489 von erlaubten 495 Kilobyte. Nie benutzte Teile der 3D-Technik fallen jetzt beim Bau weg."
     },
     {
       "d": "30.12.",
@@ -239,31 +282,16 @@
       "d": "30.12.",
       "t": "Fertig heißt im Spiel erreichbar",
       "x": "20 geprüfte Vorschau-Funktionen des Grok-Teams waren im Spiel nie eingebaut. Das wird jetzt automatisch geprüft."
-    },
-    {
-      "d": "30.12.",
-      "t": "Grüne Tests ersetzen keinen Spieler",
-      "x": "Der Neulingstest fand Kamera-, Klick- und Textfehler, die kein automatischer Test gezeigt hatte."
-    },
-    {
-      "d": "30.12.",
-      "t": "Wasser war auf der Karte unsichtbar",
-      "x": "Das fiel erst beim Vergleich der Vorher-Bilder auf und wird mit dem neuen Kartenstil behoben."
-    },
-    {
-      "d": "30.12.",
-      "t": "Viele Systeme, wenige Verbindungen",
-      "x": "Ein gewonnener Kampf änderte bisher weder die Ordnung in der Festung noch das Verhältnis zu den Fraktionen."
     }
   ],
   "hilfe": [
     {
-      "t": "Zehn Minuten selbst spielen",
-      "x": "Schreib danach einfach auf, was dich gestört hat. Ob es Spaß macht, können Tester-Agenten nicht verlässlich beurteilen."
+      "t": "Nach jedem Update kurz spielen",
+      "x": "Deine Kritik vom 30.12. bestimmt jetzt die Reihenfolge. Schreib einfach wieder auf, was dich stört."
     },
     {
-      "t": "Einmal auf deinem Laptop testen",
-      "x": "Ruckelt die Karte beim Verschieben? Auf dem Lenovo V15 wurde die Bildrate noch nie gemessen."
+      "t": "Wo ruckelt es am meisten?",
+      "x": "Schreib uns, ob du am Handy oder am Laptop gespielt hast und wobei es hakt: Karte schieben, Held laufen oder Zug beenden."
     },
     {
       "t": "Bilder, die dir gefallen",
