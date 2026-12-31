@@ -39,10 +39,40 @@ function turn(g: CanvasRenderingContext2D, at: readonly number[], angle: number)
   g.translate(-at[0], -at[1]);
 }
 
+/** Hufe in der Reihenfolge von LEGS: gemalte Lage und Boden darunter. */
+const HOOVES = [[134, 303, 303], [217, 295, 312], [69, 307, 307], [206, 318, 318]] as const;
+export interface HoofPrint { x: number; ground: number; gap: number }
+export interface GaitStep { frame: number; level: number; dip: number; hooves: HoofPrint[] }
+const steps = new Map<number, GaitStep>();
+
+/**
+ * Schritt zu Phase und Tempo. Angewinkelte Beine sind kuerzer: `dip` senkt den Reiter so weit, dass immer
+ * mindestens ein Huf den Boden beruehrt, `gap` ist der Rest bis zum Boden. Masse in Bildpunkten des 276×320-Bilds.
+ */
+export function gaitStep(phase: number, speed: number): GaitStep {
+  const frame = Math.floor((((phase % 1) + 1) % 1) * GAIT_FRAMES);
+  const level = speed <= 0 ? 0 : speed < 0.6 ? 1 : 2;
+  const known = steps.get(level * GAIT_FRAMES + frame);
+  if (known) return known;
+  const at = HOOVES.map(([px, py, ground], i) => {
+    const { hip, knee } = legSwing(LEGS[i].beat, frame / GAIT_FRAMES, LEVELS[level]);
+    let x: number = px, y: number = py;
+    for (const [joint, angle] of [[LEGS[i].knee, knee], [LEGS[i].hip, hip]] as const) {
+      const dx = x - joint[0], dy = y - joint[1];
+      x = joint[0] + dx * Math.cos(angle) - dy * Math.sin(angle);
+      y = joint[1] + dx * Math.sin(angle) + dy * Math.cos(angle);
+    }
+    return { x, ground, gap: ground - y };
+  });
+  const dip = Math.min(...at.map((h) => h.gap));
+  const step = { frame, level, dip, hooves: at.map((h) => ({ ...h, gap: h.gap - dip })) };
+  steps.set(level * GAIT_FRAMES + frame, step);
+  return step;
+}
+
 /** Fertiges Bild fuer diese Phase (0..1) und dieses Tempo (0..1). `key` unterscheidet die Ritter. */
 export function gaitFrame(img: HTMLImageElement, key: string, phase: number, speed: number): HTMLCanvasElement {
-  const f = Math.floor((((phase % 1) + 1) % 1) * GAIT_FRAMES);
-  const level = speed <= 0 ? 0 : speed < 0.6 ? 1 : 2;
+  const { frame: f, level } = gaitStep(phase, speed);
   const id = `${key}|${level}|${f}`;
   const known = cache.get(id);
   if (known) return known;

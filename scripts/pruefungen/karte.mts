@@ -4,7 +4,7 @@ import { RUNE_SMITH } from "../../src/game/content";
 import { inSight, sightKey, evaluateSupplyRouteStatus, findPath, getSupplyConvoyPos, marchStep, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
 import { groundChange, heroHeading, staticPatches } from "../../src/game/draw";
-import { legSwing } from "../../src/game/heroGait";
+import { gaitStep, legSwing } from "../../src/game/heroGait";
 import { softRoute } from "../../src/game/heroWalk";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
 import { approachRoute } from "../../src/game/heroWalk";
@@ -158,6 +158,10 @@ export default function (check: Check) {
   lit.seen[0][10 * flat.w + 20] = false;
   check("Kartengrund: Nur aufgedecktes Gebiet wird nachgemalt, ein Marsch oder ein neuer Tag allein nicht",
     groundChange(flat, calm) === null && JSON.stringify(groundChange(lit, flat)) === JSON.stringify({ sx0: 10, sx1: 10, sy0: 30, sy1: 30 }), JSON.stringify([groundChange(flat, calm), groundChange(lit, flat)]));
+
+  // Bodenkontakt: In jedem Bild des Ritts und im Stand steht mindestens ein Huf auf dem Boden, keiner steckt darin.
+  const gaps = [0, 0.4, 1].flatMap((v) => Array.from({ length: 12 }, (_, i) => gaitStep((i + 0.5) / 12, v).hooves.map((q) => q.gap)));
+  check("Held: In jedem Bild berührt mindestens ein Huf den Boden, keiner sinkt ein", gaps.every((q) => Math.abs(Math.min(...q)) < 1e-9 && q.length === 4) && gaitStep(0, 0).dip === 0, JSON.stringify(gaps.map((q) => Math.min(...q))));
 
   // Reiter: nie gequetscht, auch nicht beim Wenden; im Stand ruhig und in voller Breite; der Kopf zeigt, wohin es geht.
   const ride = (dx: number, dy: number, moving: boolean, frames: number) => Array.from({ length: frames }, () => ({ ...heroHeading(9, dx, dy, moving, 1 / 60, false) }));

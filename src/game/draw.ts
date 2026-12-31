@@ -16,7 +16,7 @@ import {
   type WalkPoint,
   type WalkTrack,
 } from "./heroWalk";
-import { GAIT_TALL, gaitFrame } from "./heroGait";
+import { GAIT_TALL, gaitFrame, gaitStep, type GaitStep } from "./heroGait";
 import { getSpriteFootAnchorY, getSpriteMetrics } from "./spriteRig";
 import {
   BIOME_LOOK,
@@ -499,8 +499,40 @@ export function heroHeading(i: number, dirX: number, dirY: number, moving: boole
   h.narrow += (1 - HEADING_NARROW * steep * steep - h.narrow) * ease;
   return h;
 }
+/** Weicher Schatten unter dem Bauch und ein dunkler Abdruck je Huf, beides in derselben Lage wie das Bild. */
+function drawHoofShadows(ctx: CanvasRenderingContext2D, x: number, foot: number, height: number, at: Heading, step: GaitStep, belly: number) {
+  const k = height / 320;
+  ctx.save();
+  ctx.translate(x, foot);
+  ctx.transform(at.narrow, at.slope * at.flip, 0, 1, 0, 0);
+  ctx.scale(at.flip * k, k);
+  ctx.translate(-138, -318);
+  const blot = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
+    ctx.globalAlpha = alpha;
+    softShadow(ctx, cx, cy, rx, ry);
+  };
+  blot(142, 306, 112, 24, belly);
+  for (const h of step.hooves) blot(h.x, h.ground - 2, 22, 8, Math.max(0.1, 1 - h.gap / 26));
+  ctx.restore();
+}
 const HEADING_SLOPE = 0.36;
 const HEADING_NARROW = 0.2;
+
+/** Farbiger Schein am Boden, weich auslaufend und unter den Füßen statt als Scheibe davor. */
+function groundGlow(ctx: CanvasRenderingContext2D, x: number, foot: number, rx: number, ry: number, rgb: string, alpha: number) {
+  ctx.save();
+  ctx.translate(x, foot - ry * 0.55);
+  ctx.scale(rx * 1.35, ry * 1.35);
+  const g = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+  g.addColorStop(0, `rgba(${rgb}, ${Math.min(1, alpha * 1.5).toFixed(2)})`);
+  g.addColorStop(0.6, `rgba(${rgb}, ${(alpha * 0.8).toFixed(2)})`);
+  g.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
 
 function blit(
   ctx: CanvasRenderingContext2D,
@@ -514,7 +546,9 @@ function blit(
   const w = img.naturalWidth * scale;
   const metrics = getSpriteMetrics(img);
   if (!opts?.noShadow) {
-    softShadow(ctx, footX, footY, Math.max(10, w * Math.max(0.3, metrics.footSpanFrac * 0.72)), Math.max(4, height * 0.11));
+    // Mitte des Schattens zwischen vorderen und hinteren Füßen, nicht unter der untersten Bildzeile: Sonst schwebt die Figur.
+    const ry = Math.max(4, height * 0.11);
+    softShadow(ctx, footX, footY - ry * 0.5, Math.max(10, w * Math.max(0.3, metrics.footSpanFrac * 0.72)), ry);
   }
   const breath = opts?.breath ?? 0;
   const lean = opts?.lean ?? 0;
@@ -695,7 +729,8 @@ function drawNpcActor(ctx: CanvasRenderingContext2D, game: Game, a: NpcActor, ca
   const gait = a.walking ? time / 95 : 0;
   blit(ctx, img, p.x, foot, h, {
     flipX: a.dir < 0 ? -1 : 1,
-    stepLift: a.walking ? Math.abs(Math.sin(gait)) * 4 * zoom : 0,
+    // Nur ein Wippen: Bei höheren Sprüngen löst sich die Figur sichtbar von ihrem Schatten. Wagen rollen.
+    stepLift: a.walking && src !== "/game/merchant-caravan.png" ? Math.abs(Math.sin(gait)) * 1.3 * zoom : 0,
     sway: a.walking ? Math.sin(gait) * 0.05 : 0,
   });
 }
@@ -1624,7 +1659,10 @@ function renderWorldLayers(
           const side = mineShiftSide(game, x, y);
           const mcx = cx + side * tw() * 0.95;
           const mfoot = foot - (side ? th() * 0.35 : 0);
-          if (icon) blit(ctx, icon, mcx, mfoot, mineHeight(game, x, y));
+          const mh = mineHeight(game, x, y);
+          // Gebäude stehen mit der ganzen Grundfläche auf, nicht nur mit der vordersten Ecke.
+          softShadow(ctx, mcx, mfoot - mh * 0.15, mh * 0.74, mh * 0.27);
+          if (icon) blit(ctx, icon, mcx, mfoot, mh);
           const px = mcx + tw() * 0.24;
           const py = mfoot - th() * 0.22;
           if (mine.owner != null || mine.lordHold) {
@@ -1654,15 +1692,13 @@ function renderWorldLayers(
           }
         } else if (mine) {
           const icon = sheet(`/game/mine-${mine.resource}.png`);
+          softShadow(ctx, cx, foot - th() * 0.18, th() * 0.89, th() * 0.32);
           if (icon) blit(ctx, icon, cx, foot, th() * 1.2);
         }
         const monster = monsterMap.get(tileKey);
         if (monster && live) {
           const mGlow = 0.24 + 0.14 * Math.sin(time / 300 + x + y);
-          ctx.fillStyle = `rgba(159, 24, 28, ${mGlow.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.ellipse(cx, foot + 1, tw() * 0.2, th() * 0.15, 0, 0, Math.PI * 2);
-          ctx.fill();
+          groundGlow(ctx, cx, foot, tw() * 0.24, th() * 0.17, "159, 24, 28", mGlow);
           const mSheetId = beastSheetId(monster.army);
           // M5: malerische 2.5D-Kreaturen statt pixeliger Animations-Sheets (Stilbruch hinter der Burg).
           const beastImg = sheet(`/game/${mSheetId}.png`);
@@ -1691,10 +1727,7 @@ function renderWorldLayers(
         const found = live ? chestMap.get(tileKey) : undefined;
         if (found) {
           const glow = 0.22 + 0.16 * Math.sin(time / 300 + x + y);
-          ctx.fillStyle = `rgba(248, 212, 112, ${glow.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.ellipse(cx, foot - 2, tw() * 0.18, th() * 0.16, 0, 0, Math.PI * 2);
-          ctx.fill();
+          groundGlow(ctx, cx, foot, tw() * 0.24, th() * 0.18, "248, 212, 112", glow);
           const chest = sheet("/game/chest.png");
           if (chest) blit(ctx, chest, cx, foot, th() * 0.85);
           if (found?.art) {
@@ -1846,18 +1879,24 @@ function renderWorldLayers(
           const mcx = mIso.x;
           const mfoot = mIso.y - liftOf(terrainAt(game, Math.round(mp.x), Math.round(mp.y))) + th() / 2 + 2;
           const glow = 0.32 + 0.16 * Math.sin(time / 290 + x + y);
-          ctx.fillStyle = `rgba(251, 191, 36, ${glow.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.ellipse(mcx, mfoot, tw() * 0.26, th() * 0.16, 0, 0, Math.PI * 2);
-          ctx.fill();
           const smithImg = merch.name === RUNE_SMITH.name ? sheet(RUNE_SMITH.figure) : null;
+          ctx.save();
+          if (!smithImg) {
+            // Der Wagen steht schräg im Bild: Schein und Schatten folgen der Linie seiner Räder.
+            ctx.translate(mcx, mfoot - tw() * 0.08);
+            ctx.transform(1, -0.5, 0, 1, 0, 0);
+            ctx.translate(-mcx, -mfoot);
+          }
+          groundGlow(ctx, mcx, mfoot, tw() * 0.32, th() * (smithImg ? 0.22 : 0.16), "251, 191, 36", glow);
+          if (!smithImg) softShadow(ctx, mcx, mfoot, tw() * 0.36, th() * 0.17);
+          ctx.restore();
           const caravanImg = sheet("/game/merchant-caravan.png");
           if (smithImg) {
             blit(ctx, smithImg, mcx, mfoot, th() * 1.9, { breath: still ? 0 : Math.sin(time / 620) * 0.012 });
           } else if (caravanImg) {
             const cw = tw() * 0.72;
             const ch = cw * (caravanImg.naturalHeight / Math.max(1, caravanImg.naturalWidth));
-            blit(ctx, caravanImg, mcx, mfoot, ch);
+            blit(ctx, caravanImg, mcx, mfoot, ch, { noShadow: true });
           } else {
             ctx.fillStyle = "#5c2d16";
             ctx.strokeStyle = "#fbbf24";
@@ -1908,7 +1947,7 @@ function renderWorldLayers(
               ctx.strokeStyle = `rgba(242, 206, 118, ${ring.toFixed(2)})`;
               ctx.lineWidth = 2.2;
               ctx.beginPath();
-              ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
+              ctx.ellipse(hcx, hfoot - th() * 0.06, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
             if (game.coop && i !== game.turn) {
@@ -1916,7 +1955,7 @@ function renderWorldLayers(
               ctx.strokeStyle = `rgba(56, 189, 248, ${allyRing.toFixed(2)})`;
               ctx.lineWidth = 2.2;
               ctx.beginPath();
-              ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
+              ctx.ellipse(hcx, hfoot - th() * 0.06, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
             const isoDirX = tr.dirX - tr.dirY;
@@ -1949,30 +1988,28 @@ function renderWorldLayers(
               }
             }
 
-            // Grounded warhorse contact shadow (pulses softly with gallop flight phase)
-            ctx.fillStyle = "rgba(12, 9, 6, 0.44)";
-            ctx.beginPath();
-            ctx.ellipse(hcx + 2, hfoot + 1, tw() * 0.3 * pose.shadowScale, th() * 0.16 * pose.shadowScale, 0, 0, Math.PI * 2);
-            ctx.fill();
-
             const knightImg = sheet(i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp");
             const look = pl.hero.look;
-            const clampedLift = Math.min(1.8, Math.max(0, pose.lift * zoom));
             if (knightImg) {
               // Beide Ritter-Sprites: unterste deckende Hufzeile bei 318/320; Schattenmitte liegt bei hfoot + 1.
-              const knightFoot = hfoot + 1;
-              if (look) drawHeroLookOverlay(ctx, look, hcx, knightFoot - clampedLift, th() * 1.72, desiredFacing, isMoving);
+              const knightH = th() * 2.25;
+              const phase = isMoving ? heroGaitPhase(tr) : time / 2600;
+              const step = gaitStep(phase, isMoving && !reduced ? tr.speedFrac : 0);
+              const knightFoot = hfoot + 1 + (step.dip * knightH) / 320;
+              // Hebt sich der Rumpf im Galopp, wird der Schatten unter dem Bauch heller; die Hufe bleiben am Boden.
+              const clampedLift = Math.min(1.8, Math.max(0, pose.lift * zoom));
+              drawHoofShadows(ctx, hcx, hfoot + 1, knightH, heading, step, 0.9 - clampedLift * 0.12);
+              if (look) drawHeroLookOverlay(ctx, look, hcx, knightFoot, th() * 1.72, desiredFacing, isMoving);
               blit(ctx, knightImg, hcx, knightFoot, th() * 2.25, {
                 flipX: desiredFacing,
                 heading,
-                frame: reduced ? undefined : gaitFrame(knightImg, String(i), isMoving ? heroGaitPhase(tr) : time / 2600, isMoving ? tr.speedFrac : 0),
+                frame: reduced ? undefined : gaitFrame(knightImg, String(i), phase, isMoving ? tr.speedFrac : 0),
                 noShadow: true,
                 footAnchorY: 318 / 320,
-                stepLift: clampedLift,
-                lean: desiredFacing * pose.lean,
+                stepLift: 0,
                 breath: pose.breath,
               });
-              if (look) drawHeroLookFront(ctx, look, hcx, knightFoot - clampedLift, th() * 1.72);
+              if (look) drawHeroLookFront(ctx, look, hcx, knightFoot, th() * 1.72);
             } else {
               preloadAllSpriteSheets();
               if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot, th() * 1.48, desiredFacing, isMoving);
