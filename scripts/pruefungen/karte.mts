@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { RUNE_SMITH } from "../../src/game/content";
 import { evaluateSupplyRouteStatus, findPath, getSupplyConvoyPos, marchStep, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
-import { groundChange, staticPatches } from "../../src/game/draw";
+import { cameraOn, groundChange, iso, pickTile, setViewZoom, spotLabel, staticPatches } from "../../src/game/draw";
 import { legSwing } from "../../src/game/heroGait";
 import { softRoute } from "../../src/game/heroWalk";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
@@ -158,4 +158,25 @@ export default function (check: Check) {
   lit.seen[0][10 * flat.w + 20] = false;
   check("Kartengrund: Nur aufgedecktes Gebiet wird nachgemalt, ein Marsch oder ein neuer Tag allein nicht",
     groundChange(flat, calm) === null && JSON.stringify(groundChange(lit, flat)) === JSON.stringify({ sx0: 10, sx1: 10, sy0: 30, sy1: 30 }), JSON.stringify([groundChange(flat, calm), groundChange(lit, flat)]));
+
+  // Orte: Die Fahne zählt zum Ort, auch neben seinem Feld; das Schild nennt Name und Besitzer.
+  const spot = { x: 44, y: 38, resource: "ore" as const, yield: 2, owner: 0 as 0 | 1 | null, lordHold: false };
+  const land = { ...flat, mines: [spot] } as Game;
+  Object.assign(land.players[0].hero, { x: 40, y: 40 });
+  setViewZoom(1);
+  const cam = cameraOn(40, 40, 1366, 768);
+  const p = iso(spot.x, spot.y, cam);
+  const flag = { x: p.x + 46, y: p.y - 40 };
+  const hits = (owner: 0 | 1 | null) => {
+    spot.owner = owner;
+    const t = pickTile(flag.x, flag.y, cam, land);
+    return t?.x === spot.x && t?.y === spot.y;
+  };
+  const picked = [hits(0), hits(1), hits(null)];
+  const names = ([[0, false], [1, false], [null, false], [0, true]] as const).map(([owner, lordHold]) => {
+    Object.assign(spot, { owner, lordHold });
+    return spotLabel(land, spot.x, spot.y)?.text;
+  });
+  check("Orte: Klick auf die Fahne wählt den Ort, das Schild nennt Name und Lager",
+    picked.join() === "true,true,false" && names.join("|") === `Erzgrube · gehört dir|Erzgrube · gehört ${land.players[1].name}|Erzgrube · frei|Erzgrube · besetzt von Calder` && spotLabel(land, 41, 40) === null, JSON.stringify({ picked, names }));
 }

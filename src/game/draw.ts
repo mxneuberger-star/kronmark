@@ -47,6 +47,7 @@ import {
   inSight,
   type Game,
   type PathNode,
+  labelRes,
   terrainAt,
   type Terrain,
   type MapBiome,
@@ -182,14 +183,15 @@ function bodyMask(img: HTMLImageElement): Uint8Array | null {
   return mask;
 }
 /** Trifft der Bildpunkt das wie in blit() gezeichnete Bild? */
-function onBody(sx: number, sy: number, footX: number, footY: number, h: number, src: string, flipX = 1, anchor?: number): boolean {
+function onBody(sx: number, sy: number, footX: number, footY: number, h: number, src: string, flipX = 1, anchor?: number, pad = 0): boolean {
   if (sy > footY + h * 0.3 || sy < footY - h || Math.abs(sx - footX) > h) return false;
   const img = sheet(src);
   const mask = img && bodyMask(img);
   if (!img || !mask) return false;
   const u = Math.floor((((sx - footX) * flipX) / (h * (img.naturalWidth / img.naturalHeight)) + 0.5) * 32);
   const v = Math.floor(((sy - footY) / h + (anchor ?? getSpriteMetrics(img).footAnchorY)) * 32);
-  return u >= 0 && v >= 0 && u < 32 && v < 32 && mask[v * 32 + u] === 1;
+  for (let b = Math.max(0, v - pad); b <= Math.min(31, v + pad); b++) for (let a = Math.max(0, u - pad); a <= Math.min(31, u + pad); a++) if (mask[b * 32 + a]) return true;
+  return false;
 }
 /**
  * Vorderste gezeichnete Figur unter dem Bildpunkt (gleiche Lage, Größe und Sichtregeln wie renderWorldLayers).
@@ -204,10 +206,10 @@ function pickFigure(sx: number, sy: number, cam: { x: number; y: number }, game:
     const p = iso(wx, wy, cam);
     return order > best && Math.abs(sx - p.x) < h * 1.5 && Math.abs(sy - p.y) < h * 1.5 && explored(game, x, y);
   };
-  const test = (x: number, y: number, h: number, src: string, flip = 1, up = 0, wx = x, wy = y) => {
+  const test = (x: number, y: number, h: number, src: string, flip = 1, up = 0, wx = x, wy = y, pad = 0) => {
     const p = iso(wx, wy, cam);
     const foot = p.y - liftOf(terrainAt(game, Math.round(wx), Math.round(wy))) + T / 2 + 2;
-    if (!onBody(sx, sy, p.x, foot - up, h, src, flip)) return;
+    if (!onBody(sx, sy, p.x, foot - up, h, src, flip, undefined, pad)) return;
     best = (x + y) * 1000 + x;
     hit = { x, y };
   };
@@ -215,7 +217,16 @@ function pickFigure(sx: number, sy: number, cam: { x: number; y: number }, game:
     if (!near(m.x, m.y, T * 1.4)) continue;
     const live = inSight(game, m.x, m.y);
     // Versetzte Minenbilder behandelt pickTile selbst.
-    if (!live || !mineShiftSide(game, m.x, m.y)) test(m.x, m.y, live ? mineHeight(game, m.x, m.y) : T * 1.2, `/game/mine-${m.resource}.png`);
+    if (!live || !mineShiftSide(game, m.x, m.y)) test(m.x, m.y, live ? mineHeight(game, m.x, m.y) : T * 1.2, `/game/mine-${m.resource}.png`, 1, 0, m.x, m.y, 2);
+    if (sideOf(m) < 0) continue;
+    // Die Fahne gehört zum Ort: Wer auf sie zeigt, meint die Mine.
+    const p = iso(m.x, m.y, cam);
+    const s = live ? mineShiftSide(game, m.x, m.y) : 0;
+    const fx = sx - (p.x + s * tw() * 0.95 + tw() * 0.24);
+    const fy = p.y - liftOf(terrainAt(game, m.x, m.y)) + T * 0.28 + 2 - (s ? T * 0.35 : 0) - sy;
+    if (fx < -5 * zoom || fx > 28 * zoom || fy < 0 || fy > 54 * zoom || (fx > 5 * zoom && fy < 28 * zoom)) continue;
+    best = (m.x + m.y) * 1000 + m.x;
+    hit = { x: m.x, y: m.y };
   }
   for (const m of game.monsters) {
     if (!near(m.x, m.y, T * 1.35) || !inSight(game, m.x, m.y)) continue;
@@ -485,6 +496,141 @@ function heroTurn(i: number, want: 1 | -1, dt: number, reduced: boolean): number
   return (now < 0 ? -1 : 1) * Math.max(0.3, Math.abs(now));
 }
 
+/** Bilder auf dem Feld unter dem Zeiger, so wie blit() sie gerade gezeichnet hat. */
+type Spot = { img: HTMLImageElement; x: number; top: number; w: number; h: number; flip: number };
+const spots: Spot[] = [];
+let spotOn = false;
+const contours = new WeakMap<HTMLImageElement, Map<string, HTMLCanvasElement>>();
+/** Nur der Umriss des Bilds in einer Farbe, innen frei. Einmal je Bild, Farbe und Groessenstufe gerechnet. */
+function contour(img: HTMLImageElement, color: string, h: number): HTMLCanvasElement {
+  const step = Math.max(24, Math.round(h / 24) * 24);
+  const key = color + step;
+  let known = contours.get(img);
+  const old = known?.get(key);
+  if (old) return old;
+  if (!known || known.size > 5) contours.set(img, (known = new Map()));
+  const c = document.createElement("canvas");
+  const w = (step * img.naturalWidth) / Math.max(1, img.naturalHeight);
+  c.width = Math.ceil(w) + 16;
+  c.height = step + 16;
+  const g = c.getContext("2d")!;
+  for (const [rad, alpha] of [[7, 0.06], [2.2, 1]]) {
+    g.globalAlpha = alpha;
+    for (let a = 0; a < 16; a++) g.drawImage(img, 8 + Math.cos((a * Math.PI) / 8) * rad, 8 + Math.sin((a * Math.PI) / 8) * rad, w, step);
+  }
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = "source-in";
+  g.fillStyle = color;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "destination-out";
+  g.drawImage(img, 8, 8, w, step);
+  known.set(key, c);
+  return c;
+}
+/** Farben der Lager auf der Karte: beide Spieler, dann der Eiserne Fürst. */
+const SIDE_COLORS = ["#c62f28", "#3b7fd0", "#d97706"];
+const sideOf = (o: { owner: number | null; lordHold?: boolean }) => (o.lordHold ? 2 : (o.owner ?? -1));
+/** Name und Besitzer des Orts auf diesem Feld; nur für gezeichnete Orte aufrufen. */
+export function spotLabel(game: Game, x: number, y: number): { text: string; side: number } | null {
+  const here = (o: { x: number; y: number }) => o.x === x && o.y === y;
+  const held = game.mines.find(here) ?? game.towns.find(here);
+  if (held) {
+    const side = sideOf(held);
+    const who = side < 0 ? "frei" : side === 2 ? `besetzt von ${game.lord?.name ?? "Calder"}` : side === game.turn ? "gehört dir" : `gehört ${game.players[side].name}`;
+    return { text: `${"resource" in held ? labelRes(held.resource).split(" ")[1] : held.name} · ${who}`, side };
+  }
+  const text = game.monsters.find(here)?.name ?? (game.lord?.alive && here(game.lord) ? game.lord.name : null) ?? game.merchants?.find(here)?.name
+    ?? game.sites.find((o) => !o.used && here(o))?.title ?? (game.chests.some(here) ? "Truhe" : null);
+  return text ? { text, side: -1 } : null;
+}
+/** Leuchtender Umriss und Namensschild für den Ort unter dem Zeiger. Ohne gezeichneten Ort false. */
+export function drawSpotMark(ctx: CanvasRenderingContext2D, game: Game, x: number, y: number, color: string, viewW: number): boolean {
+  if (!spots.length) return false;
+  let top = 1e9;
+  for (const s of spots) {
+    const c = contour(s.img, color, s.h);
+    const k = s.h / (c.height - 16);
+    ctx.save();
+    ctx.translate(s.x, s.top);
+    ctx.scale(s.flip, 1);
+    ctx.drawImage(c, -s.w / 2 - 8 * k, -8 * k, c.width * k, c.height * k);
+    ctx.restore();
+    top = Math.min(top, s.top);
+  }
+  const label = spotLabel(game, x, y);
+  if (!label) return true;
+  ctx.save();
+  ctx.font = '600 14px "Source Sans 3", sans-serif';
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const w = ctx.measureText(label.text).width + (label.side < 0 ? 20 : 30);
+  const lx = Math.max(6, Math.min(viewW - w - 6, spots[0].x - w / 2));
+  const ly = Math.max(56, top - 34);
+  ctx.fillStyle = "rgba(18, 12, 14, 0.94)";
+  ctx.strokeStyle = "#8a6a34";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(lx, ly, w, 25, 4);
+  ctx.fill();
+  ctx.stroke();
+  if (label.side >= 0) {
+    ctx.fillStyle = SIDE_COLORS[label.side];
+    ctx.fillRect(lx + 7, ly + 5, 6, 15);
+  }
+  ctx.fillStyle = "#efe2c4";
+  ctx.fillText(label.text, lx + (label.side < 0 ? 10 : 20), ly + 13.5);
+  ctx.restore();
+  return true;
+}
+/** Fahne des Besitzers. Neben der Farbe unterscheidet die Form: Krone, Raute mit Kerbe, zerrissen mit Balken. */
+function drawBanner(ctx: CanvasRenderingContext2D, px: number, py: number, side: number, time: number) {
+  const z = zoom;
+  const top = py - 50 * z;
+  const len = 27 * z;
+  const hgt = 19 * z;
+  const wave = (u: number) => Math.sin(time / 260 - u * 4 + px * 0.01) * 2.4 * z * u;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const [col, wid] of [["#140d08", 4.2], ["#a07a45", 2]] as const) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = wid * z;
+    ctx.beginPath();
+    ctx.moveTo(px, py + 4 * z);
+    ctx.lineTo(px, top - 3 * z);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#e8c46a";
+  ctx.beginPath();
+  ctx.ellipse(px, top - 4 * z, 2.6 * z, 2.6 * z, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const at = (u: number, v: number) => [px + u * len, top + v * hgt + wave(u)] as const;
+  const line = (pts: readonly (readonly [number, number])[]) => {
+    ctx.beginPath();
+    pts.forEach(([u, v], i) => (i ? ctx.lineTo(...at(u, v)) : ctx.moveTo(...at(u, v))));
+  };
+  const end: [number, number][] = side === 0 ? [[1, 0], [1, 1]] : side === 1 ? [[1, 0], [0.72, 0.5], [1, 1]] : [[1, 0.05], [0.8, 0.3], [0.96, 0.5], [0.74, 0.72], [0.88, 1]];
+  line([[0, 0], [0.25, 0], [0.5, 0], [0.75, 0], ...end, [0.7, 1], [0.5, 1], [0.25, 1], [0, 1]]);
+  ctx.closePath();
+  ctx.fillStyle = SIDE_COLORS[side];
+  ctx.fill();
+  ctx.strokeStyle = "#140d08";
+  ctx.lineWidth = 1.5 * z;
+  ctx.stroke();
+  ctx.strokeStyle = ctx.fillStyle = side === 2 ? "#1c120c" : side === 1 ? "#e6eef7" : "#f0c860";
+  ctx.lineWidth = 2.6 * z;
+  if (side < 2) {
+    line(side ? [[0.38, 0.2], [0.58, 0.5], [0.38, 0.8], [0.18, 0.5]] : [[0.27, 0.8], [0.2, 0.3], [0.37, 0.52], [0.5, 0.18], [0.63, 0.52], [0.8, 0.3], [0.73, 0.8]]);
+    ctx.fill();
+  } else {
+    line([[0.12, 0.78], [0.42, 0.22]]);
+    ctx.stroke();
+    line([[0.42, 0.82], [0.72, 0.26]]);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function blit(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -519,6 +665,7 @@ function blit(
     ctx.drawImage(img, footX - w / 2, footY - height * footAnchorY, w, height);
   }
   if (veil < 1) ctx.globalAlpha = 1;
+  if (spotOn) spots.push({ img, x: footX, top: footY - height * footAnchorY, w, h: height, flip: flipX });
 }
 
 
@@ -1399,6 +1546,7 @@ function renderWorldLayers(
   time: number,
   options?: { showCanvasMinimap?: boolean },
 ) {
+  spots.length = 0;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = currentGfxQuality === "perf" ? "medium" : "high";
   const bgPad = worldLayer === "static" ? STATIC_PAD : 0;
@@ -1510,6 +1658,7 @@ function renderWorldLayers(
         const foot = p.y + th() / 2 + 2;
         const look = BIOME_LOOK[game.biome ?? "kronmark"];
         drawFlora(ctx, game, entities, x, y, t, cx, foot, cam, look, bakedFlora ? 0 : time, still || bakedFlora, bakedFlora);
+        spotOn = hover !== null && hover.x === x && hover.y === y;
         const tileKey = y * W + x;
         const scar = scarMap.get(tileKey);
         if (scar) {
@@ -1609,22 +1758,8 @@ function renderWorldLayers(
           if (icon) blit(ctx, icon, mcx, mfoot, mineHeight(game, x, y));
           const px = mcx + tw() * 0.24;
           const py = mfoot - th() * 0.22;
-          if (mine.owner != null || mine.lordHold) {
-            const wave = Math.sin(time / 220 + x * 0.7 + y) * 2.2;
-            const flagColor = mine.lordHold ? "#d97706" : mine.owner === 0 ? "#d9483b" : "#4a89d6";
-            ctx.strokeStyle = "#1a120c";
-            ctx.lineWidth = 1.6;
-            ctx.beginPath();
-            ctx.moveTo(px, py + 4);
-            ctx.lineTo(px, py - 14);
-            ctx.stroke();
-            ctx.fillStyle = flagColor;
-            ctx.beginPath();
-            ctx.moveTo(px, py - 14);
-            ctx.lineTo(px + 11, py - 11 + wave);
-            ctx.lineTo(px, py - 7);
-            ctx.closePath();
-            ctx.fill();
+          if (sideOf(mine) >= 0) {
+            drawBanner(ctx, px, py, sideOf(mine), time);
           } else {
             ctx.beginPath();
             ctx.arc(px, py, 4.5, 0, Math.PI * 2);
@@ -1637,6 +1772,8 @@ function renderWorldLayers(
         } else if (mine) {
           const icon = sheet(`/game/mine-${mine.resource}.png`);
           if (icon) blit(ctx, icon, cx, foot, th() * 1.2);
+          // Wem der Ort gehört, nennt die Feldinfo auch ohne Sicht. Die Karte zeigt es genauso.
+          if (sideOf(mine) >= 0) drawBanner(ctx, cx + tw() * 0.24, foot - th() * 0.22, sideOf(mine), time);
         }
         const monster = monsterMap.get(tileKey);
         if (monster && live) {
@@ -1862,6 +1999,7 @@ function renderWorldLayers(
             blit(ctx, mark, cx, foot, th() * 1.7, { breath });
           }
         }
+        spotOn = false;
         // M5: Schleier fuer erkundete, aber nicht sichtbare Felder liegt jetzt im nahtlosen Nebel-Pass (keine Rauten-Kanten).
       }
       // GB-92e: Helden nach allen Tiles der Diagonale zeichnen, unabhaengig von uebersprungenen Tiles.

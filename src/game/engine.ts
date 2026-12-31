@@ -7305,7 +7305,7 @@ function inSightOf(g: Game, x: number, y: number, viewer: 0 | 1) {
   return false;
 }
 
-function labelRes(r: ResKey) {
+export function labelRes(r: ResKey) {
   if (r === "gold") return "eine Goldgrube";
   if (r === "wood") return "ein Sägewerk";
   if (r === "ore") return "eine Erzgrube";

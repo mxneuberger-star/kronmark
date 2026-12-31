@@ -6,6 +6,7 @@ import {
   getViewZoom,
   iso,
   mineShift,
+  drawSpotMark,
   pickTile,
   renderWorld,
   setGfxQuality,
@@ -61,6 +62,7 @@ function drawMouseFeedback(
   hover: { x: number; y: number } | null,
   ripple: { x: number; y: number; intent: TileIntent; startedAt: number } | null,
   now: number,
+  viewW: number,
 ) {
   ctx.save();
   if (hover && hover.x >= 0 && hover.y >= 0 && hover.x < g.w && hover.y < g.h) {
@@ -68,6 +70,8 @@ function drawMouseFeedback(
     const col = TILE_INTENT_RING[intent];
     const c = tileCenter(hover.x, hover.y, cam, g);
     const zoom = getViewZoom();
+    // Steht dort etwas, leuchtet das Bild selbst; der Bodenring läge sonst quer darüber.
+    if (!drawSpotMark(ctx, g, hover.x, hover.y, col.stroke, viewW)) {
     // Dunkler Unterring für Kontrast auf hellem Gelände
     ctx.lineWidth = 3.4 * zoom;
     ctx.strokeStyle = `rgba(${8},${6},${8},${0.6})`;
@@ -103,6 +107,7 @@ function drawMouseFeedback(
         ctx.lineTo(c.x + dx * c.rx * 1.02, c.y + dy * c.ry * 1.02);
         ctx.stroke();
       }
+    }
     }
   }
   if (ripple) {
@@ -629,6 +634,7 @@ const Overworld3D = memo(function Overworld3D({
           feedbackTileRef.current,
           rippleRef.current,
           now,
+          w,
         );
       }
     };
