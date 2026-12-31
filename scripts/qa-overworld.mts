@@ -374,10 +374,10 @@ for (const viewport of viewports) {
   {
     const g = baseGame();
     const h = g.players[0].hero;
-    // Verdeckt ist nur ein Stück neben dem Helden: Die Bilder der Gegend sind dann schon geladen, sonst malt jedes neue Bild alles neu.
-    g.seen[0] = g.seen[0].map((_, i) => { const dx = (i % g.w) - h.x, dy = Math.floor(i / g.w) - h.y; return !(dx >= 2 && dx <= 9 && dy >= -9 && dy <= 5); });
+    // Verdeckt ist nur der Wald unter dem Helden (Wiese sähe auch falsch gemalt gleich aus): Die Bilder der Gegend sind dann schon geladen, sonst malt jedes neue Bild alles neu.
+    g.seen[0] = g.seen[0].map((_, i) => { const dx = (i % g.w) - h.x, dy = Math.floor(i / g.w) - h.y; return !(dx >= -3 && dx <= 7 && dy >= 2 && dy <= 9); });
     const p = await open(g);
-    for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowUp", "ArrowUp"]) { await p.keyboard.press(key); await p.waitForTimeout(700); }
+    for (const key of ["ArrowDown", "ArrowRight"]) { await p.keyboard.press(key); await p.waitForTimeout(900); }
     await p.waitForTimeout(1500);
     const now = await read(p);
     const seam = await groundSeam(p);
