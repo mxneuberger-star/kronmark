@@ -66,6 +66,8 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-59 | 2026-12-30 | Max | S3 | Eindruck | Die Computerstimme, die Texte vorliest, kann weg. Lieber wenige gut betonte Sprüche für Figuren, gerade nicht viel Aufwand. | Szenen mit Ton | bard | neu |
 | P-60 | 2026-12-30 | tester-aufbau | S2 | Eindruck | In der Stadt kostet ein Holz 250 Gold, im Regionalmarkt 65; zwei Märkte mit so verschiedenen Preisen verwirren. Graue Knöpfe im Stadtmarkt nennen nicht überall den Grund. | Stadt mit Marktplatz, beide Märkte vergleichen | mechanicus | neu |
 | P-61 | 2026-12-30 | auditor | S3 | Eindruck | Am Handy quer überdecken sich bei zwölf Trupps drei Paare von Namensschildern leicht. | 740×360, sechs gegen sechs Trupps | herald | neu |
+| P-62 | 2026-12-31 | tester-taktiker | S2 | Bedienung | Am Handy zündet der erste Tipp auf einen Hindernis-Knopf sofort, ohne Vorschau. Ölfass samt Pylon tötete so 7 Wölfe. | PR 31, ccac29d, Handygröße, Feldzug Normal, Karten-Code 3, Wölfe | herald | neu |
+| P-63 | 2026-12-31 | tester-taktiker | S2 | Bedienung | Decken sich zwei Gegner, wählt ein Tipp auf den sichtbaren hinteren Körper den vorderen. War vor den Sechsecken schon so. | PR 31, ccac29d, 1366×768, zwei Wegelagerer; src/game/combat25d.ts, Figurenkästen | pixel-smith | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).
