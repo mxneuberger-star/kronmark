@@ -5,7 +5,7 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 
 ## Zeitplan
 - bis 2027-01-02: Claude-Team übernimmt alle Bereiche (Vorgabe von Max, 2026-12-30).
-- 2027-01-03 bis 2027-01-20: beide Teams parallel. Das Grok-Team bekommt abgeschlossene Aufträge, Regeln und Übergabeliste in `team/grok-auftraege.md`.
+- 2027-01-03 bis 2027-01-20: beide Teams parallel. Das Grok-Team bekommt abgeschlossene Aufträge, vorerst nur Recherche und keinen Code; Regeln und Übergabeliste in `team/grok-auftraege.md`.
 - ab 2027-01-21: Claude-Team übernimmt wieder alle Bereiche.
 
 ## Rollen
@@ -28,7 +28,7 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 | Bibliotheken, Quellen, Lizenzen, Werkzeuge | kundschafter |
 | Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
-Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Höchstens zwei Agenten arbeiten gleichzeitig, Entwickler nie an derselben Datei.
+Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Höchstens zwei Agenten arbeiten gleichzeitig. Jede Datei hat zu jeder Zeit nur einen Zuständigen, auch über die Teams hinweg.
 `tester-handy` spielt statt eines der drei anderen, wenn sich Bedienung oder Bildschirmaufbau geändert haben, sonst sonntags.
 
 ## Sparsam arbeiten
@@ -48,8 +48,8 @@ Gemessen am 2026-12-30: Jeder Helfer begann mit rund 75.000 Tokens Vorlauf, bevo
 ## Kreislauf: spielen, auswerten, verbessern
 1. **Spielen.** Drei Tester mit getrennten Blickwinkeln im Browser, ohne Projektwissen. Dazu 25 Partien der Bot-Spieler (`npm run playtest`).
 2. **Auswerten.** Der captain legt Doppeltes zusammen, trennt Fehler von Eindruck und trägt Befunde in `team/befunde.md` ein. Der Verantwortliche belegt die Ursache oder widerspricht mit Beleg.
-3. **Wählen.** Höchstens 3 Punkte: zuerst Max’ offene Kritik, dann S1, dann S2. Zu jedem Punkt ein Satz: „Der Spieler sieht danach …“. Gibt es keinen solchen Satz, wird der Punkt nicht gebaut.
-4. **Verändern.** Umsetzung mit einem Test, der vorher fehlschlägt.
+3. **Wählen.** Höchstens 3 Punkte: zuerst Max’ offene Kritik, dann S1, dann S2. Zu jedem Punkt ein Satz: „Der Spieler sieht danach …“. Gibt es keinen solchen Satz, wird der Punkt nicht gebaut. Aus Videos und Recherche werden kurze, prüfbare Aufträge, keine langen Berichte.
+4. **Verändern.** Umsetzung mit einem Test, der vorher fehlschlägt. Jede Verbesserung wird vorher und nachher gleich gemessen und bleibt nur, wenn sie besser ist. Lässt sich etwas nicht messen, etwa Aussehen, entscheidet der Vergleich vorher und nachher im Bild.
 5. **Nachspielen.** Derselbe Tester wiederholt dieselben Schritte. Nur sein „zu“ schließt den Befund, sonst geht er zurück.
 6. **Lernen.** Ablauf vor und nach dem Bau und die aktuellen Erkenntnisse stehen im Team-Briefing (Projektgedächtnis, `/team-briefing.md`). Helfer können es nicht lesen: Wer sie beauftragt, gibt ihnen die passenden Zeilen mit. Aus jedem Fehler wird möglichst eine automatische Prüfung, sonst eine kurze Lehre in `lessons-kronmark.md`.
 
@@ -104,8 +104,8 @@ Menschen bekommen nie Funk, sondern normales Deutsch.
 ## Zwischen Claude-Team und Grok-Team
 - **Dateien vorab:** Jeder Auftrag nennt erlaubte und gesperrte Dateien. Was nicht erlaubt ist, gilt als gesperrt.
 - **Stopp:** Braucht ein Auftrag eine gesperrte Datei, ändert das Team sie nicht. Es schreibt in den Pull Request, welche Datei und warum, und macht mit dem Rest weiter. Das Claude-Team gibt sie frei oder übernimmt die Stelle selbst.
-- **Übergabe:** Jeder Auftrag endet mit einer Zeile `UEBERGABE` (siehe Funk) samt Feld `dateien`. Derselbe Inhalt steht in zwei, drei deutschen Sätzen im Pull Request: was anders ist, welche Dateien, was offen oder riskant ist.
-- **Freigabe:** Ein Auftrag mit Status `frei` braucht keine weitere Freigabe zum Bauen. Zusammenführen und Veröffentlichen bleiben beim Claude-Team.
+- **Übergabe:** Jeder Auftrag endet mit zwei, drei Sätzen im Pull Request: was anders ist, welche Dateien, was offen oder riskant ist. Bei Code und Bildern kommt dieselbe Übergabe als Zeile `UEBERGABE` mit Feld `dateien` dazu (siehe Funk).
+- **Freigabe:** Ein Auftrag mit Status `frei` braucht keine weitere Freigabe, außer er nennt selbst eine. `Vorrat` heißt: noch nicht freigegeben, nicht anfangen. Zusammenführen und Veröffentlichen bleiben beim Claude-Team.
 
 ## Dokumente
 | Datei | Inhalt |
@@ -115,7 +115,7 @@ Menschen bekommen nie Funk, sondern normales Deutsch.
 | `team/werkzeuge.md` | Bibliotheken, Quellen und Lizenzen mit Urteil |
 | `team/verbesserungen.md` | Änderungen an der Arbeitsweise mit Zahl, Prüfdatum und Ergebnis |
 | `team/grok-auftraege.md` | Aufträge an das Grok-Team und Übergabeliste |
-| `AI_COORDINATION.md` | kurze Fragen und Hinweise zwischen den Teams, keine Regeln, kein Stand |
+| `AI_COORDINATION.md` | kurze Fragen, Hinweise und Recherche-Vorschläge zwischen den Teams, keine Regeln, kein Stand |
 | `team/befunde.md` | Befunde der Tester mit Status |
 | `playtest-report.md` | letzter Lauf der Bot-Spieler, automatisch erzeugt |
 | `lessons-kronmark.md` / `game-dev-playbook.md` | Fehler und Regeln / Methoden |
