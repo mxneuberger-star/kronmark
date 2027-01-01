@@ -1366,6 +1366,19 @@ function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: 
   return { dist, prev, visited, w, found: -1 };
 }
 
+/** Vorgänger auf dem Weg zurück. Unter gleich teuren gewinnt der nächste an der Geraden, sonst liefe der Held im rechten Winkel statt schräg. */
+function stepBack(dist: Int32Array, prev: Int32Array, w: number, cell: number, from: number, to: number): number {
+  const p = prev[cell];
+  if (p < 0) return p;
+  const fx = from % w, fy = Math.floor(from / w), dx = (to % w) - fx, dy = Math.floor(to / w) - fy;
+  const off = (c: number) => Math.abs(((c % w) - fx) * dy - (Math.floor(c / w) - fy) * dx);
+  let best = p;
+  for (const q of [cell - 1, cell + 1, cell - w, cell + w]) {
+    if (dist[q] === dist[p] && Math.abs((q % w) - (cell % w)) <= 1 && off(q) < off(best)) best = q;
+  }
+  return best;
+}
+
 export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
   if (!inMap(tx, ty, g.w, g.h)) return null;
   const hero = current(g).hero;
@@ -1382,9 +1395,8 @@ export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
     const x = k % w;
     const y = (k - x) / w;
     nodes.push({ x, y, cost: dist[k] });
-    const p = prev[k];
-    if (p < 0) return null;
-    k = p;
+    k = stepBack(dist, prev, w, k, startCell, endCell);
+    if (k < 0) return null;
   }
   nodes.reverse();
   return nodes;
@@ -1395,9 +1407,10 @@ export function marchStep(g: Game, x: number, y: number): { x: number; y: number
   const hero = current(g).hero;
   if (!inMap(x, y, g.w, g.h) || blocked(g, x, y, { x, y }, g.turn)) return null;
   const { dist, prev, w } = spread(g, { x, y }, PATH_DIAGNOSE_MAX_MP);
-  let cell = y * w + x;
+  const goal = y * w + x;
+  let cell = goal;
   if (dist[cell] >= PATH_INF) return null;
-  while (dist[cell] > Math.max(0, Math.floor(hero.mp))) cell = prev[cell];
+  while (dist[cell] > Math.max(0, Math.floor(hero.mp))) cell = stepBack(dist, prev, w, cell, hero.y * w + hero.x, goal);
   return { x: cell % w, y: Math.floor(cell / w) };
 }
 
@@ -7404,6 +7417,15 @@ function inSightOf(g: Game, x: number, y: number, viewer: 0 | 1) {
     }
   }
   return false;
+}
+
+/** Alles, wovon inSight abhängt: gleicher Schlüssel, gleiche Sicht. */
+export function sightKey(g: Game): string {
+  const sides: readonly (0 | 1)[] = g.coop ? [0, 1] : [g.turn];
+  return sides.map((side) => {
+    const h = g.players[side].hero;
+    return `${side}:${h.x},${h.y},${heroSight(g, side)}${g.towns.filter((t) => t.owner === side).map((t) => `|${t.x},${t.y},${townSight(t)}`).join("")}`;
+  }).join(";");
 }
 
 function labelRes(r: ResKey) {

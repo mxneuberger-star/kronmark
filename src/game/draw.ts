@@ -6,14 +6,18 @@ import {
   createWalkTrack,
   getHeroDisplayPos,
   heroApproachFor,
+  heroGaitPhase,
   heroGallopPose,
   heroWalkFor,
+  softRoute,
   sampleInterpolatedLift,
   setHeroDisplayPos,
   walkTrackMoving,
   type WalkPoint,
   type WalkTrack,
 } from "./heroWalk";
+import { dressKnight } from "./heroDress";
+import { GAIT_TALL, gaitFrame, gaitStep, type GaitStep } from "./heroGait";
 import { getSpriteFootAnchorY, getSpriteMetrics } from "./spriteRig";
 import {
   BIOME_LOOK,
@@ -42,12 +46,12 @@ import {
   evaluateRouteSafety,
   getLordIntent,
   inSight,
+  sightKey,
   type Game,
   type PathNode,
   terrainAt,
   type Terrain,
   type MapBiome,
-  type HeroLook,
 } from "./engine";
 
 const BASE_W = 112;
@@ -458,7 +462,11 @@ function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number;
 interface BlitOpts {
   breath?: number;
   lean?: number;
-  flipX?: 1 | -1;
+  flipX?: number;
+  /** Gedreht auf dem Boden stehend statt flach zum Betrachter. */
+  heading?: Heading;
+  /** Bewegtes Bild an Stelle des gemalten, unten um GAIT_TALL laenger. */
+  frame?: HTMLCanvasElement;
   noShadow?: boolean;
   /** Scherung um den Fusspunkt: Wind und Gewichtsverlagerung. */
   sway?: number;
@@ -470,6 +478,61 @@ interface BlitOpts {
 
 // Track persistent hero facing on Overworld so the horse faces its travel direction smoothly
 const heroLastFacing: Record<number, 1 | -1> = { 0: 1, 1: -1 };
+/** Lage des Reiters im Raum: Blickseite, Verkuerzung und Gefaelle vom Schweif zum Kopf. */
+export interface Heading { flip: 1 | -1; narrow: number; slope: number }
+const heroHeadings: Record<number, Heading> = {};
+/**
+ * Das Bild zeigt den Reiter von der Seite. Damit er nicht seitlich ueber die Karte rutscht, senkt sich beim Ritt nach vorn
+ * der Kopf und hebt sich beim Ritt nach hinten, wie bei einem auf dem Boden gedrehten Pferd. Die Blickseite springt um:
+ * Jede Zwischenstufe waere ein gequetschtes Bild. Fast senkrecht bleibt sie, sonst klappt er in jeder Kurve um.
+ */
+export function heroHeading(i: number, dirX: number, dirY: number, moving: boolean, dt: number, reduced: boolean): Heading {
+  const h = (heroHeadings[i] ??= { flip: heroLastFacing[i] ?? 1, narrow: 1, slope: 0 });
+  const sx = dirX - dirY;
+  const depth = dirX + dirY;
+  const len = Math.hypot(sx, depth) || 1;
+  if (moving && Math.abs(sx) / len > 0.3) h.flip = sx > 0 ? 1 : -1;
+  heroLastFacing[i] = h.flip;
+  const steep = moving && !reduced ? depth / len : 0;
+  const ease = 1 - Math.exp(-dt * 11);
+  h.slope += (steep * HEADING_SLOPE - h.slope) * ease;
+  h.narrow += (1 - HEADING_NARROW * steep * steep - h.narrow) * ease;
+  return h;
+}
+/** Weicher Schatten unter dem Bauch und ein dunkler Abdruck je Huf, beides in derselben Lage wie das Bild. */
+function drawHoofShadows(ctx: CanvasRenderingContext2D, x: number, foot: number, height: number, at: Heading, step: GaitStep, belly: number) {
+  const k = height / 320;
+  ctx.save();
+  ctx.translate(x, foot);
+  ctx.transform(at.narrow, at.slope * at.flip, 0, 1, 0, 0);
+  ctx.scale(at.flip * k, k);
+  ctx.translate(-138, -318);
+  const blot = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
+    ctx.globalAlpha = alpha;
+    softShadow(ctx, cx, cy, rx, ry);
+  };
+  blot(142, 306, 112, 24, belly);
+  for (const h of step.hooves) blot(h.x, h.ground - 2, 22, 8, Math.max(0.1, 1 - h.gap / 26));
+  ctx.restore();
+}
+const HEADING_SLOPE = 0.36;
+const HEADING_NARROW = 0.2;
+
+/** Farbiger Schein am Boden, weich auslaufend und unter den Füßen statt als Scheibe davor. */
+function groundGlow(ctx: CanvasRenderingContext2D, x: number, foot: number, rx: number, ry: number, rgb: string, alpha: number) {
+  ctx.save();
+  ctx.translate(x, foot - ry * 0.55);
+  ctx.scale(rx * 1.35, ry * 1.35);
+  const g = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+  g.addColorStop(0, `rgba(${rgb}, ${Math.min(1, alpha * 1.5).toFixed(2)})`);
+  g.addColorStop(0.6, `rgba(${rgb}, ${(alpha * 0.8).toFixed(2)})`);
+  g.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
 
 function blit(
   ctx: CanvasRenderingContext2D,
@@ -483,7 +546,9 @@ function blit(
   const w = img.naturalWidth * scale;
   const metrics = getSpriteMetrics(img);
   if (!opts?.noShadow) {
-    softShadow(ctx, footX, footY, Math.max(10, w * Math.max(0.3, metrics.footSpanFrac * 0.72)), Math.max(4, height * 0.11));
+    // Mitte des Schattens zwischen vorderen und hinteren Füßen, nicht unter der untersten Bildzeile: Sonst schwebt die Figur.
+    const ry = Math.max(4, height * 0.11);
+    softShadow(ctx, footX, footY - ry * 0.5, Math.max(10, w * Math.max(0.3, metrics.footSpanFrac * 0.72)), ry);
   }
   const breath = opts?.breath ?? 0;
   const lean = opts?.lean ?? 0;
@@ -493,13 +558,14 @@ function blit(
   const footAnchorY = opts?.footAnchorY ?? metrics.footAnchorY;
   const veil = opts?.veil && veilY + veilCam.y < footY - th() * 0.5 ? Math.max(0.5, treeVeil(footX, footY, height * 0.8, veilCam)) : 1;
   if (veil < 1) ctx.globalAlpha = veil;
-  if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0 || sway !== 0) {
+  if (breath !== 0 || lean !== 0 || flipX !== 1 || stepLift !== 0 || sway !== 0 || opts?.heading) {
     ctx.save();
     ctx.translate(footX, footY - stepLift);
     if (lean !== 0) ctx.rotate(lean);
     if (sway !== 0) ctx.transform(1, 0, -sway, 1, 0, 0);
+    if (opts?.heading) ctx.transform(opts.heading.narrow, opts.heading.slope * flipX, 0, 1, 0, 0);
     ctx.scale(flipX * (1 - breath * 0.5), 1 + breath);
-    ctx.drawImage(img, -w / 2, -height * footAnchorY, w, height);
+    ctx.drawImage(opts?.frame ?? img, -w / 2, -height * footAnchorY, w, opts?.frame ? height * GAIT_TALL : height);
     ctx.restore();
   } else {
     ctx.drawImage(img, footX - w / 2, footY - height * footAnchorY, w, height);
@@ -663,7 +729,8 @@ function drawNpcActor(ctx: CanvasRenderingContext2D, game: Game, a: NpcActor, ca
   const gait = a.walking ? time / 95 : 0;
   blit(ctx, img, p.x, foot, h, {
     flipX: a.dir < 0 ? -1 : 1,
-    stepLift: a.walking ? Math.abs(Math.sin(gait)) * 4 * zoom : 0,
+    // Nur ein Wippen: Bei höheren Sprüngen löst sich die Figur sichtbar von ihrem Schatten. Wagen rollen.
+    stepLift: a.walking && src !== "/game/merchant-caravan.png" ? Math.abs(Math.sin(gait)) * 1.3 * zoom : 0,
     sway: a.walking ? Math.sin(gait) * 0.05 : 0,
   });
 }
@@ -928,33 +995,6 @@ function smoothPos(key: string, tx: number, ty: number, dt: number): LerpPos {
   if (Math.abs(tx - cur.x) < 0.008) cur.x = tx;
   if (Math.abs(ty - cur.y) < 0.008) cur.y = ty;
   return cur;
-}
-
-function drawHeroLookOverlay(ctx: CanvasRenderingContext2D, look: HeroLook, cx: number, foot: number, bh: number, face: number, moving: boolean) {
-  ctx.save();
-  ctx.globalAlpha = 0.9;
-  ctx.fillStyle = look.cloak;
-  ctx.beginPath();
-  ctx.moveTo(cx - face * bh * 0.05, foot - bh * 0.66);
-  ctx.lineTo(cx - face * bh * (moving ? 0.44 : 0.3), foot - bh * 0.04);
-  ctx.lineTo(cx - face * bh * 0.02, foot - bh * 0.06);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawHeroLookFront(ctx: CanvasRenderingContext2D, look: HeroLook, cx: number, foot: number, bh: number) {
-  ctx.save();
-  ctx.globalAlpha = 0.45;
-  ctx.fillStyle = look.armor;
-  ctx.fillRect(cx - bh * 0.14, foot - bh * 0.58, bh * 0.28, bh * 0.24);
-  ctx.globalAlpha = 0.96;
-  const helm = look.helm;
-  if (helm !== "ohne") {
-    ctx.fillStyle = helm === "krone" ? "#e2b84a" : helm === "kapuze" ? look.cloak : look.armor;
-    ctx.fillRect(cx - bh * 0.11, foot - bh * (helm === "krone" ? 0.9 : 0.86), bh * 0.22, bh * (helm === "krone" ? 0.07 : 0.12));
-  }
-  ctx.restore();
 }
 
 // Continuous winding cobblestone/dirt roads + castle courtyard aprons + arched stone bridges
@@ -1592,7 +1632,10 @@ function renderWorldLayers(
           const side = mineShiftSide(game, x, y);
           const mcx = cx + side * tw() * 0.95;
           const mfoot = foot - (side ? th() * 0.35 : 0);
-          if (icon) blit(ctx, icon, mcx, mfoot, mineHeight(game, x, y));
+          const mh = mineHeight(game, x, y);
+          // Gebäude stehen mit der ganzen Grundfläche auf, nicht nur mit der vordersten Ecke.
+          softShadow(ctx, mcx, mfoot - mh * 0.15, mh * 0.74, mh * 0.27);
+          if (icon) blit(ctx, icon, mcx, mfoot, mh);
           const px = mcx + tw() * 0.24;
           const py = mfoot - th() * 0.22;
           if (mine.owner != null || mine.lordHold) {
@@ -1622,15 +1665,13 @@ function renderWorldLayers(
           }
         } else if (mine) {
           const icon = sheet(`/game/mine-${mine.resource}.png`);
+          softShadow(ctx, cx, foot - th() * 0.18, th() * 0.89, th() * 0.32);
           if (icon) blit(ctx, icon, cx, foot, th() * 1.2);
         }
         const monster = monsterMap.get(tileKey);
         if (monster && live) {
           const mGlow = 0.24 + 0.14 * Math.sin(time / 300 + x + y);
-          ctx.fillStyle = `rgba(159, 24, 28, ${mGlow.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.ellipse(cx, foot + 1, tw() * 0.2, th() * 0.15, 0, 0, Math.PI * 2);
-          ctx.fill();
+          groundGlow(ctx, cx, foot, tw() * 0.24, th() * 0.17, "159, 24, 28", mGlow);
           const mSheetId = beastSheetId(monster.army);
           // M5: malerische 2.5D-Kreaturen statt pixeliger Animations-Sheets (Stilbruch hinter der Burg).
           const beastImg = sheet(`/game/${mSheetId}.png`);
@@ -1659,10 +1700,7 @@ function renderWorldLayers(
         const found = live ? chestMap.get(tileKey) : undefined;
         if (found) {
           const glow = 0.22 + 0.16 * Math.sin(time / 300 + x + y);
-          ctx.fillStyle = `rgba(248, 212, 112, ${glow.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.ellipse(cx, foot - 2, tw() * 0.18, th() * 0.16, 0, 0, Math.PI * 2);
-          ctx.fill();
+          groundGlow(ctx, cx, foot, tw() * 0.24, th() * 0.18, "248, 212, 112", glow);
           const chest = sheet("/game/chest.png");
           if (chest) blit(ctx, chest, cx, foot, th() * 0.85);
           if (found?.art) {
@@ -1814,18 +1852,24 @@ function renderWorldLayers(
           const mcx = mIso.x;
           const mfoot = mIso.y - liftOf(terrainAt(game, Math.round(mp.x), Math.round(mp.y))) + th() / 2 + 2;
           const glow = 0.32 + 0.16 * Math.sin(time / 290 + x + y);
-          ctx.fillStyle = `rgba(251, 191, 36, ${glow.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.ellipse(mcx, mfoot, tw() * 0.26, th() * 0.16, 0, 0, Math.PI * 2);
-          ctx.fill();
           const smithImg = merch.name === RUNE_SMITH.name ? sheet(RUNE_SMITH.figure) : null;
+          ctx.save();
+          if (!smithImg) {
+            // Der Wagen steht schräg im Bild: Schein und Schatten folgen der Linie seiner Räder.
+            ctx.translate(mcx, mfoot - tw() * 0.08);
+            ctx.transform(1, -0.5, 0, 1, 0, 0);
+            ctx.translate(-mcx, -mfoot);
+          }
+          groundGlow(ctx, mcx, mfoot, tw() * 0.32, th() * (smithImg ? 0.22 : 0.16), "251, 191, 36", glow);
+          if (!smithImg) softShadow(ctx, mcx, mfoot, tw() * 0.36, th() * 0.17);
+          ctx.restore();
           const caravanImg = sheet("/game/merchant-caravan.png");
           if (smithImg) {
             blit(ctx, smithImg, mcx, mfoot, th() * 1.9, { breath: still ? 0 : Math.sin(time / 620) * 0.012 });
           } else if (caravanImg) {
             const cw = tw() * 0.72;
             const ch = cw * (caravanImg.naturalHeight / Math.max(1, caravanImg.naturalWidth));
-            blit(ctx, caravanImg, mcx, mfoot, ch);
+            blit(ctx, caravanImg, mcx, mfoot, ch, { noShadow: true });
           } else {
             ctx.fillStyle = "#5c2d16";
             ctx.strokeStyle = "#fbbf24";
@@ -1871,11 +1915,12 @@ function renderWorldLayers(
             const hcx = spIso.x + (onTown ? tw() * 0.24 : 0);
             const hfoot = spIso.y - hLift + th() / 2 + 2 + (onTown ? th() * 0.78 : 0);
             if (i === game.turn) {
-              const ring = 0.52 + 0.26 * Math.sin(time / 280);
+              // Im Ritt verblasst der Standring: Sonst schiebt sich eine Scheibe mit ueber die Karte.
+              const ring = (0.52 + 0.26 * Math.sin(time / 280)) * (isMoving ? 1 - tr.speedFrac : 1);
               ctx.strokeStyle = `rgba(242, 206, 118, ${ring.toFixed(2)})`;
               ctx.lineWidth = 2.2;
               ctx.beginPath();
-              ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
+              ctx.ellipse(hcx, hfoot - th() * 0.06, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
             if (game.coop && i !== game.turn) {
@@ -1883,16 +1928,14 @@ function renderWorldLayers(
               ctx.strokeStyle = `rgba(56, 189, 248, ${allyRing.toFixed(2)})`;
               ctx.lineWidth = 2.2;
               ctx.beginPath();
-              ctx.ellipse(hcx, hfoot, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
+              ctx.ellipse(hcx, hfoot - th() * 0.06, tw() * 0.3, th() * 0.21, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
             const isoDirX = tr.dirX - tr.dirY;
             const isoDirY = (tr.dirX + tr.dirY) * 0.5;
-            if (isMoving && Math.abs(isoDirX) > 0.05) {
-              heroLastFacing[i] = isoDirX >= 0 ? 1 : -1;
-            }
-            const desiredFacing: 1 | -1 = heroLastFacing[i] ?? (i === 0 ? 1 : -1);
             const reduced = prefersReducedMotion();
+            const heading = heroHeading(i, tr.dirX, tr.dirY, isMoving, dt, reduced);
+            const desiredFacing = heading.flip;
             const pose = heroGallopPose(tr, time / 1000, i, reduced);
 
             if (isMoving && !reduced) {
@@ -1918,31 +1961,31 @@ function renderWorldLayers(
               }
             }
 
-            // Grounded warhorse contact shadow (pulses softly with gallop flight phase)
-            ctx.fillStyle = "rgba(12, 9, 6, 0.44)";
-            ctx.beginPath();
-            ctx.ellipse(hcx + 2, hfoot + 1, tw() * 0.3 * pose.shadowScale, th() * 0.16 * pose.shadowScale, 0, 0, Math.PI * 2);
-            ctx.fill();
-
             const knightImg = sheet(i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp");
             const look = pl.hero.look;
-            const clampedLift = Math.min(1.8, Math.max(0, pose.lift * zoom));
             if (knightImg) {
               // Beide Ritter-Sprites: unterste deckende Hufzeile bei 318/320; Schattenmitte liegt bei hfoot + 1.
-              const knightFoot = hfoot + 1;
-              if (look) drawHeroLookOverlay(ctx, look, hcx, knightFoot - clampedLift, th() * 1.72, desiredFacing, isMoving);
+              const knightH = th() * 2.25;
+              // Gewähltes Aussehen steckt im Bild selbst, so macht es Schritt und Neigung mit.
+              const outfit = look ? `${i}|${look.cloak}${look.armor}${look.helm}` : String(i);
+              const rider = look ? dressKnight(knightImg, outfit, look) : knightImg;
+              const phase = isMoving ? heroGaitPhase(tr) : time / 2600;
+              const step = gaitStep(phase, isMoving && !reduced ? tr.speedFrac : 0);
+              const knightFoot = hfoot + 1 + (step.dip * knightH) / 320;
+              // Hebt sich der Rumpf im Galopp, wird der Schatten unter dem Bauch heller; die Hufe bleiben am Boden.
+              const clampedLift = Math.min(1.8, Math.max(0, pose.lift * zoom));
+              drawHoofShadows(ctx, hcx, hfoot + 1, knightH, heading, step, 0.9 - clampedLift * 0.12);
               blit(ctx, knightImg, hcx, knightFoot, th() * 2.25, {
                 flipX: desiredFacing,
+                heading,
+                frame: reduced ? (look ? gaitFrame(rider, outfit, 0, 0) : undefined) : gaitFrame(rider, outfit, phase, isMoving ? tr.speedFrac : 0),
                 noShadow: true,
                 footAnchorY: 318 / 320,
-                stepLift: clampedLift,
-                lean: desiredFacing * pose.lean,
+                stepLift: 0,
                 breath: pose.breath,
               });
-              if (look) drawHeroLookFront(ctx, look, hcx, knightFoot - clampedLift, th() * 1.72);
             } else {
               preloadAllSpriteSheets();
-              if (look) drawHeroLookOverlay(ctx, look, hcx, hfoot, th() * 1.48, desiredFacing, isMoving);
               drawAnimatedSheet(ctx, {
                 sheetId: i === 0 ? "hero-red" : "hero-blue",
                 x: hcx,
@@ -1953,7 +1996,6 @@ function renderWorldLayers(
                 timeSec: time / 1000,
                 phase: i * 1.7,
               });
-              if (look) drawHeroLookFront(ctx, look, hcx, hfoot, th() * 1.48);
             }
           }
         }
@@ -2343,13 +2385,18 @@ function drawGroundMotion(ctx: CanvasRenderingContext2D, game: Game, cam: { x: n
 function drawPathRibbon(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, reach: Set<string>, path: PathNode[], time: number) {
   if (path.length === 0) return;
   const hero = game.players[game.turn].hero;
-  const pts = [hero, ...path].map((n) => {
+  // Das Band zeigt genau die Linie, die der Held reitet: heute bis zum Halt, danach der Rest.
+  let halt = 0;
+  while (halt < path.length && reach.has(`${path[halt].x},${path[halt].y}`)) halt++;
+  const whole = [hero, ...path];
+  const now = softRoute(whole.slice(0, halt + 1));
+  const later = softRoute(whole.slice(halt));
+  const pts = [...now, ...later.slice(1)].map((n, i) => {
     const p = iso(n.x, n.y, cam);
-    return { x: p.x, y: p.y - liftOf(terrainAt(game, n.x, n.y)) + th() / 2, today: n === hero || reach.has(`${n.x},${n.y}`) };
+    return { x: p.x, y: p.y - liftOf(terrainAt(game, Math.round(n.x), Math.round(n.y))) + th() / 2, today: i < now.length };
   });
   const last = pts.length - 1;
-  let split = 0;
-  while (split < last && pts[split + 1].today) split++;
+  const split = now.length - 1;
   const trace = (from: number, to: number) => {
     ctx.beginPath();
     ctx.moveTo(pts[from].x, pts[from].y);
@@ -2461,9 +2508,9 @@ function ensureCanvas(
 
 /**
  * Aufteilung in Haeppchen fuer je ein Bild. Ohne `shift` der ganze Grund in Streifen; mit `shift` nur die Raender,
- * die nach dem Verschieben des fertigen Bilds frei liegen.
+ * die nach dem Verschieben des fertigen Bilds frei liegen; mit `only` nur dieser Ausschnitt.
  */
-export function staticPatches(viewW: number, viewH: number, dpr: number, shift: { x: number; y: number } | null): Patch[] {
+export function staticPatches(viewW: number, viewH: number, dpr: number, shift: { x: number; y: number } | null, only?: Patch): Patch[] {
   const all = { x0: -STATIC_PAD, x1: viewW + STATIC_PAD, y0: -STATIC_PAD, y1: viewH + STATIC_PAD };
   // Kanten auf ganze Geraetepixel legen, sonst bleibt dort eine dunkle Haarlinie.
   const snap = (v: number) => Math.round(v * dpr) / dpr;
@@ -2475,6 +2522,11 @@ export function staticPatches(viewW: number, viewH: number, dpr: number, shift: 
     const cut = (i: number) => (i === 0 ? r.y0 : i === n ? r.y1 : snap(r.y0 + ((r.y1 - r.y0) * i) / n));
     for (let i = 0; i < n; i++) out.push({ x0: r.x0, x1: r.x1, y0: cut(i), y1: cut(i + 1) });
   };
+  if (only) {
+    const x0 = Math.max(all.x0, snap(only.x0)), x1 = Math.min(all.x1, snap(only.x1)), y0 = Math.max(all.y0, snap(only.y0)), y1 = Math.min(all.y1, snap(only.y1));
+    if (x1 > x0 && y1 > y0) split({ x0, x1, y0, y1 });
+    return out;
+  }
   if (!shift || Math.abs(shift.x) >= all.x1 - all.x0 || Math.abs(shift.y) >= all.y1 - all.y0) {
     split(all);
     return out;
@@ -2488,6 +2540,30 @@ export function staticPatches(viewW: number, viewH: number, dpr: number, shift: 
   split({ ...keep, y0: all.y0, y1: keep.y0 });
   split({ ...keep, y0: keep.y1, y1: all.y1 });
   return out;
+}
+
+/**
+ * Felder, an denen der gemalte Grund anders aussieht: neu aufgedeckt, Lichtung oder Ort dazu oder weg. Null, wenn alles gleich bleibt.
+ * Besitzer, Kalendertag und Figuren stehen nicht im Grund. In Schirmkoordinaten ohne Kamera: sx = x - y, sy = x + y.
+ */
+export function groundChange(a: Game, b: Game): { sx0: number; sx1: number; sy0: number; sy1: number } | null {
+  const W = b.w;
+  const r = { sx0: Infinity, sx1: -Infinity, sy0: Infinity, sy1: -Infinity };
+  const mark = (k: number) => {
+    const x = k % W, y = (k - x) / W;
+    r.sx0 = Math.min(r.sx0, x - y);
+    r.sx1 = Math.max(r.sx1, x - y);
+    r.sy0 = Math.min(r.sy0, x + y);
+    r.sy1 = Math.max(r.sy1, x + y);
+  };
+  const ia = getEntityIndex(a), ib = getEntityIndex(b), sa = a.seen[a.turn], sb = b.seen[b.turn];
+  const land = a.terrain !== b.terrain;
+  for (let k = 0; k < sb.length; k++) if (sa[k] !== sb[k] || ia.clearing[k] !== ib.clearing[k] || (land && a.terrain[k] !== b.terrain[k])) mark(k);
+  for (const f of ["townMap", "mineMap", "siteMap", "eventSiteMap"] as const) {
+    for (const k of ia[f].keys()) if (!ib[f].has(k)) mark(k);
+    for (const k of ib[f].keys()) if (!ia[f].has(k)) mark(k);
+  }
+  return r.sx1 < r.sx0 ? null : r;
 }
 
 function paintStaticBand(
@@ -2530,6 +2606,12 @@ function paintStaticBand(
 }
 
 
+/** Sicht, für die der Schleier über erkundetem Land gebaut ist. */
+let fogSight = "";
+/** Der Schleier folgt der Sicht auch dann, wenn der Boden darunter gleich bleibt. */
+function fogStale(game: Game): boolean {
+  return fogSight !== sightKey(game);
+}
 function applyFogToStaticCache(
   viewW: number,
   viewH: number,
@@ -2538,6 +2620,7 @@ function applyFogToStaticCache(
   dpr: number,
 ) {
   if (!staticCacheCtx) return;
+  fogSight = sightKey(game);
   const target = staticCacheCtx;
   target.setTransform(dpr, 0, 0, dpr, STATIC_PAD * dpr, STATIC_PAD * dpr);
   const prevLayer = worldLayer;
@@ -2615,7 +2698,15 @@ function stepStaticJob(
     const shift = scroll ? { x: Math.round((dirX + leadX) * dpr) / dpr, y: Math.round((dirY + leadY) * dpr) / dpr } : null;
     const camX = shift ? staticCamX + shift.x : cam.x + leadX;
     const camY = shift ? staticCamY + shift.y : cam.y + leadY;
-    staticJob = { camX, camY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, shift), shift, dpr, viewW, viewH };
+    const change = !scroll && staticGame && staticKey === key ? groundChange(staticGame, game) : null;
+    if (change) {
+      // Nur der veraenderte Ausschnitt; Rand fuer Baumhoehe, Schatten und Nachbarfelder (Strassen, Ufer).
+      const only = {
+        x0: staticCamX + (change.sx0 - 3) * (tw() / 2), x1: staticCamX + (change.sx1 + 3) * (tw() / 2),
+        y0: staticCamY + change.sy0 * (th() / 2) - th() * 5, y1: staticCamY + change.sy1 * (th() / 2) + th() * 3.5,
+      };
+      staticJob = { camX: staticCamX, camY: staticCamY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, null, only), shift: { x: 0, y: 0 }, dpr, viewW, viewH };
+    } else staticJob = { camX, camY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, shift), shift, dpr, viewW, viewH };
   }
   const job = staticJob;
   const cw = Math.ceil((viewW + STATIC_PAD * 2) * dpr);
@@ -2686,8 +2777,13 @@ export function renderWorld(
   }
   const dpr = ctx.getTransform().a || 1;
   bakedFlora = currentGfxQuality === "perf";
-  const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.day}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
+  const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
   const viewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+  const sightMoved = staticGame !== game;
+  if (staticCache && staticGame && staticGame !== game && staticKey === key && staticJob?.game !== game && !groundChange(staticGame, game)) {
+    if (staticJob?.game === staticGame) staticJob.game = game;
+    staticGame = game;
+  }
   const contentDirty = !staticCache || (staticGame !== game && staticGame !== npcGroundOf(game)) || staticKey !== key;
   const viewChanged = !staticCache || staticViewKey !== viewKey;
   if (contentDirty && viewChanged) {
@@ -2707,6 +2803,8 @@ export function renderWorld(
       stepStaticJob(viewW, viewH, game, cam, dpr, key, options, !inside, true);
     } else {
       staticCacheStats.hits++;
+      // Ist der Zug gerade geschehen, baut erst das nächste Bild den Schleier: Der Klick soll nicht stocken.
+      if (!sightMoved && fogStale(npcGroundOf(game))) applyFogToStaticCache(viewW, viewH, npcGroundOf(game), { x: staticCamX, y: staticCamY }, dpr);
     }
   }
   if (!staticCache || !staticCacheCtx) {

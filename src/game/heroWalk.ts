@@ -58,7 +58,32 @@ export function endHeroApproach(): void {
 }
 /** Geplante Laufzeit in Millisekunden. */
 export function walkDurationMs(points: WalkPoint[]): number {
-  return Math.max(HERO_WALK_MIN_DUR, routeLength(points) / HERO_WALK_SPEED) * 1000;
+  return walkSeconds(routeLength(softRoute(points))) * 1000;
+}
+/** Laenge plus Zuschlag fuers Anlaufen und Abbremsen, auf Fuenfzehntelsekunden: So kommt der Held bei 15 und 60 Bildern gleichzeitig an. */
+function walkSeconds(len: number): number {
+  return Math.max(4, Math.round((len / HERO_WALK_SPEED + Math.min(0.2, len * 0.05)) * 15)) / 15 - 0.001;
+}
+
+/**
+ * Laufweg in moeglichst wenigen geraden Stuecken: Treppen und Seitenschritte um ein Feld verschwinden, echte Ecken bleiben.
+ * Kein Feld des Marschwegs liegt weiter als ein Feld neben der Linie.
+ */
+export function softRoute(route: ReadonlyArray<WalkPoint>): WalkPoint[] {
+  if (route.length < 2) return route.map((p) => ({ x: p.x, y: p.y }));
+  const keep = (from: number, to: number): WalkPoint[] => {
+    const a = route[from], b = route[to];
+    const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+    let far = 1 + 1e-9, at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const p = route[i];
+      const u = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+      const d = Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
+      if (d > far) { far = d; at = i; }
+    }
+    return at < 0 ? [{ x: b.x, y: b.y }] : [...keep(from, at), ...keep(at, to)];
+  };
+  return [{ x: route[0].x, y: route[0].y }, ...keep(0, route.length - 1)];
 }
 
 /**
@@ -117,9 +142,8 @@ export interface WalkTrack {
 export const HERO_WALK_SPEED = 4.5; // Felder pro Sekunde (knackig & klar lesbar)
 export const HERO_WALK_DT_CAP = 0.15; // 150 ms Deckel fuer Heldenlauf (Alberti-Vertrag: 15 vs 60 FPS <= +5%)
 export const HERO_WALK_STEPS_PER_TILE = 2; // ~2 Galoppschritte pro Feld (Vergil-Vertrag)
-const HERO_WALK_MIN_DUR = 0.26;
-const HERO_WALK_RAMP_IN = 0.06;
-const HERO_WALK_RAMP_OUT = 0.09;
+const HERO_WALK_RAMP_IN = 0.24;
+const HERO_WALK_RAMP_OUT = 0.3;
 /** Groesserer Sprung ohne passenden Zug = Teleport/Laden/Rueckzug -> hart setzen. */
 export const HERO_SNAP_DIST = 7;
 
@@ -215,7 +239,7 @@ export function easeInOut(u: number): number {
 interface TrapSample { s: number; speedFrac: number; accelPhase: number }
 const trapOut: TrapSample = { s: 0, speedFrac: 0, accelPhase: 0 };
 
-/** Trapez-Profil: kurzer Antritt (60ms) -> konstante Fahrt -> weiches Abbremsen (90ms), Zero-GC via out-Parameter. */
+/** Trapez-Profil: Antritt (240ms) -> konstante Fahrt -> weiches Abbremsen (300ms), Zero-GC via out-Parameter. */
 function trapezoidDistance(elapsed: number, dur: number, len: number, rIn: number, rOut: number, out: TrapSample = trapOut): TrapSample {
   if (dur <= 1e-6 || len <= 1e-6) {
     out.s = len;
@@ -272,7 +296,7 @@ function snapTrack(tr: WalkTrack, x: number, y: number): void {
 
 function beginRoute(tr: WalkTrack, route: WalkPoint[], keepMomentum: boolean): void {
   const clean: WalkPoint[] = [];
-  for (const p of route) {
+  for (const p of softRoute(route)) {
     const last = clean[clean.length - 1];
     if (!last || Math.hypot(last.x - p.x, last.y - p.y) > 1e-6) clean.push({ x: p.x, y: p.y });
   }
@@ -287,7 +311,7 @@ function beginRoute(tr: WalkTrack, route: WalkPoint[], keepMomentum: boolean): v
   tr.len = len;
   tr.s = 0;
   tr.elapsed = 0;
-  const dur = Math.max(HERO_WALK_MIN_DUR, len / HERO_WALK_SPEED);
+  const dur = walkSeconds(len);
   tr.dur = dur;
   tr.rampIn = keepMomentum ? 0 : Math.min(HERO_WALK_RAMP_IN, dur * 0.25);
   tr.rampOut = Math.min(HERO_WALK_RAMP_OUT, dur * 0.3);
@@ -430,6 +454,11 @@ export interface GallopPose {
 
 const sharedPose: GallopPose = { lift: 0, breath: 0, lean: 0, shadowScale: 1 };
 
+/** Stand im Galoppzyklus: zwei Schritte sind ein Zyklus, Beine und Koerper teilen sich den Takt. */
+export function heroGaitPhase(tr: WalkTrack): number {
+  return (tr.strideDist * HERO_WALK_STEPS_PER_TILE) / 2;
+}
+
 /** 4-Phasen-Galopp gekoppelt an die zurueckgelegte Strecke (~2 Schritte/Feld), Zero-GC. */
 export function heroGallopPose(tr: WalkTrack, timeSec: number, heroIdx: number, reducedMotion = false): GallopPose {
   if (reducedMotion) {
@@ -440,15 +469,15 @@ export function heroGallopPose(tr: WalkTrack, timeSec: number, heroIdx: number, 
     return sharedPose;
   }
   if (tr.route !== null) {
-    const phase = tr.strideDist * HERO_WALK_STEPS_PER_TILE * Math.PI * 2;
+    const phase = heroGaitPhase(tr) * Math.PI * 2;
     const s = Math.sin(phase);
     const c = Math.cos(phase);
     const amp = 0.35 + 0.65 * tr.speedFrac;
     // Max-Grenzwert ow_grd <= 2px: knackige Huf-Federung (<=1.4px) statt Schweben
     const lift = Math.max(0, s) * 1.4 * amp;
     sharedPose.lift = lift;
-    sharedPose.breath = -c * 0.055 * amp;
-    sharedPose.lean = tr.speedFrac * 0.045 + tr.accelPhase * 0.055;
+    sharedPose.breath = -c * 0.012 * amp;
+    sharedPose.lean = tr.speedFrac * 0.02 + tr.accelPhase * 0.05 - c * 0.035 * amp;
     sharedPose.shadowScale = 1 - (lift / 1.4) * 0.14;
   } else {
     const idle = Math.sin(timeSec * 1.85 + heroIdx * 1.7);
