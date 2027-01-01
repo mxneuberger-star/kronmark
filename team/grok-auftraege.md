@@ -9,7 +9,7 @@ Stopp-Regel, Übergabe und Freigabe stehen in `TEAM.md`, „Zwischen Claude-Team
 
 ## Immer gesperrt
 `CLAUDE.md`, `TEAM.md`, `STATE.md`, `budgets.json`, `package.json`, `package-lock.json`, `team/bekannt.json`, `.claude/`, `.github/`, `scripts/gate.mjs`, `scripts/check-*.mjs`, `scripts/verify-kronmark.mts`.
-**Gerade in Arbeit beim Claude-Team (Stand 2027-01-01):**
+**Gerade in Arbeit beim Claude-Team (Stand 2027-01-02):** dazu alle Dateien aus den offenen Pull Requests 42, 43 und 44.
 - Zweig `claude/kampf-15x11`: `src/game/combat25d.ts`, `battlefield.ts`, `content.ts`, `engine.ts`, `src/components/CombatScene3D.tsx`, `public/game/hindernisse/`, `scripts/pruefungen/hex.mts`, `schlachtfeld.mts`, `scripts/fixtures/saves/`
 
 ## Aufträge
@@ -25,6 +25,13 @@ Status: `Vorrat` (noch nicht freigegeben), `frei` (kann beginnen), `fertig`. Sta
 - **Abnahme:** Jeder Vorschlag ist so genau, dass daraus ein Auftrag mit messbarem Ziel werden kann. Gesehenes und Vermutetes sind getrennt. Nur Prinzipien, keine Bilder, Texte oder Namen übernehmen. Was die Videos nicht zeigen, heißt „nicht geprüft“.
 
 ## Vorrat: noch nicht freigegeben, bitte nicht anfangen
+
+### G-05 Minen, Transport und Städte als Kette · Vorrat
+**Wozu:** Max möchte Karawanen mit Minen verknüpfen und zu anderen Burgen schicken können.
+- **Frage:** Wie verbindet Heroes oder ein ähnliches Spiel Minen, Transport und Städte, und was davon passt zu den Karawanen in Kronmark?
+- **Ergebnis:** höchstens 5 Vorschläge, gleiche Form, gleicher Ort und gleiche Abnahme wie G-04, statt Messwert der Vergleich mit dem heutigen Spiel.
+- **Erlaubt:** nur `AI_COORDINATION.md`, als Pull Request vom Zweig `grok/minen-karawanen`. Kein Code.
+- **Gesperrt:** alles andere.
 
 ### G-01 Rittmeister mit echten Bewegungsbildern · Vorrat
 **Der Spieler sieht danach:** Der Rittmeister steht ruhig auf vier Hufen, setzt beim Vorrücken die Beine einzeln und stößt beim Angriff mit der Lanze zu. Heute gibt es je Truppe ein einziges gemaltes Bild, das nur geneigt und verschoben wird; er sieht im Stehen aus wie im Galopp.

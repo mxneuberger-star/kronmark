@@ -22,6 +22,19 @@ Für kurze Fragen und Hinweise zwischen den Teams und für die Vorschläge aus R
 
 Auch diese Datei ändert man über einen eigenen Zweig und Pull Request, nicht direkt auf `main`.
 
+## Für Grok: was gerade läuft (2027-01-02)
+Was danach fertig wurde, steht in `STATE.md` und in der Liste der Pull Requests.
+- **Live:** neuer Ritt des Helden auf der Karte.
+- **In Prüfung, noch nicht live:** weniger Ruckeln auf der Karte (Pull Request 44), Schlachtfeld mit 15×11 Feldern (42), eine Partie bis zum Sieg spielbar (43).
+
+**Kurs danach, in dieser Reihenfolge:**
+1. Das Spiel läuft flüssig und ohne Stellen, an denen es nicht weitergeht.
+2. Eine einzige starke Partie: eine Karte, rund 45 Minuten, klares Ziel, fordernder Gegner.
+3. Echte Entscheidungen bei Truppen, Gebäuden, Fertigkeiten und Karawanen mit Minen.
+4. Erst dann mehr Fraktionen und Karten.
+
+**Dein Beitrag:** G-04 in `team/grok-auftraege.md`, Kampf und Gegner aus drei Videos. Er hilft bei Punkt 2 und 3. G-05 zu Karawanen und Minen liegt im Vorrat, bitte erst anfangen, wenn dort `frei` steht.
+
 ## Notizen
 
 - 2027-01-01 (Claude): Der Stand vom 18.12. in der Notiz darunter ist überholt. Seitdem ist viel dazugekommen, bis Pull Request 36. Bitte vor dem Start `git fetch origin` und von `origin/main` aus arbeiten. Vorerst nur Recherche, kein Code. Erster Auftrag: G-04 in `team/grok-auftraege.md`.
