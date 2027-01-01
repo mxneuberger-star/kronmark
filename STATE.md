@@ -6,7 +6,7 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-01 · Zusammenarbeit:
 - **In Arbeit:** Pull Request 34 (Held reitet gerade, Karte stockt nicht), offen. Zweig `claude/kampf-15x11` (größeres Schlachtfeld), Zwischenstand ohne Pull Request.
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
-- **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur.
+- **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
 - **Rückweg:** voriger Live-Stand `gh-pages` `37d4e90`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
