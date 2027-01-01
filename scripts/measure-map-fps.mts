@@ -60,6 +60,20 @@ for (const dir of dirs.length ? dirs : ["dist-pages"]) {
     const gaps = t.slice(1).map((v, i) => v - t[i]);
     out.push(`${name} ${(gaps.length / ((t[t.length - 1] - t[0]) / 1000)).toFixed(0)}/s (längstes Bild ${Math.max(...gaps).toFixed(0)} ms${key ? `, Weg ${way} px${way < 100 ? ", UNGÜLTIG: Karte stand" : ""}` : ""})`);
   }
+  // Ritt und Zoomen: dort stockte es neben dem Scrollen am stärksten.
+  await p.evaluate("window.__kronmarkOverworld3d.centerOnHero()");
+  await p.waitForTimeout(1200);
+  const acts: [string, () => Promise<void>][] = [
+    ["Ritt", async () => { for (const k of ["ArrowRight", "ArrowDown"]) { await p.keyboard.press(k); await p.waitForTimeout(800); } }],
+    ["Zoom", async () => { for (let i = 0; i < 8; i++) { await p.mouse.wheel(0, i < 4 ? 100 : -100); await p.waitForTimeout(120); } }],
+  ];
+  for (const [name, act] of acts) {
+    await p.evaluate("window.qaFrames.length = 0");
+    await act();
+    const t = (await p.evaluate("window.qaFrames.slice()")) as number[];
+    const gaps = t.slice(1).map((v, i) => v - t[i]);
+    out.push(`${name} ${(gaps.length / ((t[t.length - 1] - t[0]) / 1000)).toFixed(0)}/s (längstes Bild ${Math.max(...gaps).toFixed(0)} ms)`);
+  }
   console.log(`${dir.split("/").pop()} [${quality}]: ${out.join(" · ")}`);
   await p.close();
   server.close();

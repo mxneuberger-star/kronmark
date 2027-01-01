@@ -1,4 +1,6 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Karte läuft flüssiger (P-55)
+- **Karte:** Scrollen, Reiten und Zoomen ohne lange Aussetzer, Aussehen unverändert. Gemessen ohne Grafikkarte bei 1366×768 auf „Leicht“: Scrollen 26–35 → 39–47 Bilder je Sekunde, Ritt 38 → 49, Zoom 7 → 22, längstes Bild beim Zoomen 467 → 83 ms. Auf Max’ PC noch nicht gemessen.
 ## 2026-12-30 — Der Held reitet rund und ohne Stottern
 - **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Ritt geht in geraden Stücken, echte Ecken bleiben.
 - **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten. Nach vorn senkt sich der Kopf des Pferds, nach hinten hebt er sich (`heroHeading` in `draw.ts`), damit es nicht seitlich über die Karte rutscht.
