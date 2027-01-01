@@ -349,8 +349,7 @@ type Action =
   | { type: "event"; pick: "a" | "b" | "leave" }
   | { type: "dismissSummary" }
   | { type: "story"; scene: string; choice: string }
-  | { type: "bunker"; outcome: string }
-  | { type: "replace"; game: Game };
+  | { type: "bunker"; outcome: string };
 
 function reducer(state: Game, action: Action): Game {
   switch (action.type) {
@@ -500,8 +499,6 @@ function reducer(state: Game, action: Action): Game {
       return dismissCombatSummary(state);
     case "event":
       return resolveEvent(state, action.pick);
-    case "replace":
-      return action.game;
     default:
       return state;
   }

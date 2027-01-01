@@ -68,6 +68,9 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-61 | 2026-12-30 | auditor | S3 | Eindruck | Am Handy quer überdecken sich bei zwölf Trupps drei Paare von Namensschildern leicht. | 740×360, sechs gegen sechs Trupps | herald | neu |
 | P-62 | 2026-12-31 | tester-taktiker | S2 | Bedienung | Am Handy zündet der erste Tipp auf einen Hindernis-Knopf sofort, ohne Vorschau. Ölfass samt Pylon tötete so 7 Wölfe. | PR 31, ccac29d, Handygröße, Feldzug Normal, Karten-Code 3, Wölfe | herald | neu |
 | P-63 | 2026-12-31 | tester-taktiker | S2 | Bedienung | Decken sich zwei Gegner, wählt ein Tipp auf den sichtbaren hinteren Körper den vorderen. War vor den Sechsecken schon so. | PR 31, ccac29d, 1366×768, zwei Wegelagerer; src/game/combat25d.ts, Figurenkästen | pixel-smith | neu |
+| P-64 | 2026-12-31 | tester-taktiker | S2 | Bedienung | Handy: Steht ein Wolf direkt neben den eigenen Piken, bringen vier Tipps auf Körper und Ring keine Vorschau, erst ein Tipp knapp daneben. | PR 35, a988696, 412×839, Karten-Code 3, Tipps um 302/400, Treffer bei 320/390 | herald | neu |
+| P-65 | 2026-12-31 | tester-taktiker | S2 | Lesbarkeit | In der Belagerung sind die Hindernis-Knöpfe abgeschnitten („Ö…“, „Was…“, „Festu…“). | PR 35, a988696, 1366×768, Belagerung von Nebelwehr | herald | neu |
+| P-66 | 2026-12-31 | tester-taktiker | S2 | Spielgefühl | Fässer, Säulen und Pylone wirken von überall per Knopf und entscheiden Kämpfe, der eigene Standort bleibt nebensächlich. | PR 35, a988696; knapper Kampf mit Ölfass und Säule Sieg, ohne Niederlage | mechanicus | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).

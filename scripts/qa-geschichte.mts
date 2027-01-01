@@ -199,7 +199,8 @@ await Promise.all([{ width: 1920, height: 1080 }, { width: 1366, height: 768 }].
   check("Krise nennt beim Wagnis Chance und beide Ausgänge", odds.length === 2 && /Gelingt, Chance 50 %[\s\S]*Verteidigung/i.test(odds[0]) && /Misslingt, Chance 50 %[\s\S]*Truppen/i.test(odds[1]), odds);
   await shot(page, "wagnis");
   await page.keyboard.press("1");
-  check("Danach steht da, wie das Wagnis ausging", await page.getByText(/Das Wagnis (gelingt|misslingt): /).waitFor({ timeout: 4000 }).then(() => true, () => false));
+  // Ohne eigene Frist gelten die 20 s der Seite: Auf einem ausgelasteten Kern stand der Satz erst nach 8 s da, 4 s waren zu knapp.
+  check("Danach steht da, wie das Wagnis ausging", await page.getByText(/Das Wagnis (gelingt|misslingt): /).waitFor().then(() => true, () => false));
   await page.context().close();
 
   // Früherer Klang: in den Einstellungen wählbar, ersetzt die Musik und ist zu hören.

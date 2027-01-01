@@ -6,7 +6,7 @@
 - **Status:** Vorzubereiten in Schritt 4 (Testplan, 5 Leitfragen zu den ersten 5 Spielminuten, Messpunkte für Spaß/Klarheit/Schwierigkeit).
 
 ## 2. Lizenz-/Herkunfts-Klärung (falls beim Audit in Schritt 6 unklare Assets auftauchen)
-- **Status:** Noch keine offenen Fälle vor dem Voll-Audit.
+- **Status:** Ein offener Fall: Herkunft des Vorschaubilds `public/og.jpg` und seiner Kopie `fortschritt/titel.jpg` (Befund P-09 in `team/befunde.md`).
 
 ## 3. Menschlicher Playtest-Plan (Befehl C Punkt 4)
 - **Quelle:** `playtest-profiles-spec.md`, Abschnitt 5 „Checkliste: Menschlicher Playtest-Plan“ (5 Leitfragen zu den ersten 5 Spielminuten + Messpunkte Spaß/Klarheit/Schwierigkeit).
