@@ -792,7 +792,7 @@ export const UNIT_BRANCHES: Record<UnitId, Record<UnitBranch, UnitBranchDef>> = 
   },
   automaton: {
     bulwark: { id: "bulwark", name: "Demiurg-Bastion", atk: 1, def: 3, hpMult: 1.15, dmgMult: 1, speed: 0, blurb: "+3 Vert, +15 % LP – sakraler Gussstahl." },
-    reaper: { id: "reaper", name: "Schlacke-Brecher", atk: 3, def: 0, hpMult: 1, dmgMult: 1.12, speed: 0, blurb: "+3 Ang, +12 % Schaden – zerschmettert Säulen & Schilde." },
+    reaper: { id: "reaper", name: "Schlacke-Brecher", atk: 3, def: 0, hpMult: 1, dmgMult: 1.12, speed: 0, blurb: "+3 Ang, +12 % Schaden – zerschmettert Rüstung & Schilde." },
   },
   inquisitor: {
     bulwark: { id: "bulwark", name: "Siegel-Richterin", atk: 1, def: 2, hpMult: 1.12, dmgMult: 1.05, speed: 0, blurb: "+2 Vert, +12 % LP – unerschütterliche Inquisitorin." },
@@ -1367,7 +1367,7 @@ export const TECH_TREE: Record<TechId, TechDef> = {
     requires: ["war_flank"],
     cost: { gold: 1000, ore: 6, wood: 6 },
     days: 3,
-    summary: "+25 % Schaden gegen Arena-Objekte & Stadtmauern; ignoriert Trümmer-Deckungsmalus.",
+    summary: "+25 % Schaden gegen Festungstore; ignoriert Trümmer-Deckungsmalus.",
   },
   war_vanguard: {
     id: "war_vanguard",
@@ -1398,7 +1398,7 @@ export const TECH_TREE: Record<TechId, TechDef> = {
     requires: ["ele_oils"],
     cost: { gold: 750, crystal: 4, ore: 3 },
     days: 3,
-    summary: "Blitz auf Wasser gibt +40 % (statt +35 %) und kettet über 1 weiteres verbundenes Wasserfeld (max. 3 Stufen).",
+    summary: "Dein Blitz macht +10 % Schaden.",
   },
   ele_wards: {
     id: "ele_wards",
@@ -1418,7 +1418,7 @@ export const TECH_TREE: Record<TechId, TechDef> = {
     requires: ["ele_wards"],
     cost: { gold: 1550, crystal: 6, gems: 4 },
     days: 4,
-    summary: "1× pro Kampf: Elementar-Treffer auf Fass/Pylon gibt +20 % Explosionsschaden & +2 Mana.",
+    summary: "Dein erster Blitz in jedem Kampf macht +20 % Schaden und gibt 2 Mana zurück.",
   },
 };
 
@@ -2174,7 +2174,7 @@ export const UNIT_EVOLUTIONS: Record<EvolutionId, UnitEvolutionDef> = {
     hpBonusPct: 0.1,
     mpBonus: 0,
     blurb: "+1 Verteidigung, +10 % LP (im 25-%-Gesamtdeckel) – schwerer Durchbruch.",
-    effectBlurb: "Ab Rang 3: Ansturm zerschmettert brüchige Säulen sofort.",
+    effectBlurb: "Ab Rang 3: rammt Festungstore mit +50 % Schaden.",
   },
   pleroma_lancer: {
     id: "pleroma_lancer",
@@ -2627,7 +2627,7 @@ export const EXPEDITION_OATHS: Record<ExpeditionOathId, ExpeditionOathDef> = {
     id: "burning_march",
     name: "Brennende Mark",
     icon: "🔥",
-    blurb: "Zwei Ölfässer mehr auf der Gegnerseite, doppelt so oft Trockengras auf Wiesen und im Wald.",
+    blurb: "Zwei Öllachen auf der Gegnerseite, doppelt so oft Trockengras auf Wiesen und im Wald.",
     riskLabel: "Feuer findet auf dem Schlachtfeld mehr Nahrung",
     rewardLabel: "Extragold nach jedem Sieg, etwa so viel wie die Erfahrung, mindestens 30 · +10 % Wertung",
     scoreBonusPct: 10,

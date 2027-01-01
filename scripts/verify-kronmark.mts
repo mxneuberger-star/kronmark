@@ -3054,15 +3054,16 @@ function totalHp(u: Combatant) {
   const propsA = gCombatA.combat?.props ?? [];
   const propsB = gCombatB.combat?.props ?? [];
   check(
-    "Pass 13b Deterministische Arena-Props beim Kampfstart (2–3 Objekte, identisch bei gleichem Seed)",
+    "Pass 13b Deterministischer Kampfstart: freies Feld ohne Arena-Objekte, gleicher Seed = gleiche Hindernisse",
     gCombatA.mode === "combat" &&
-      propsA.length >= 2 &&
-      propsA.length <= 3 &&
-      JSON.stringify(propsA) === JSON.stringify(propsB) &&
+      propsA.length === 0 &&
+      propsB.length === 0 &&
+      (gCombatA.combat?.grid?.filter((t) => t.block).length ?? 0) >= 4 &&
+      JSON.stringify(gCombatA.combat?.grid) === JSON.stringify(gCombatB.combat?.grid) &&
       gCombatA.combat?.surfaces?.[0] === "none" &&
       gCombatA.combat?.surfaces?.[1] === "none" &&
       Boolean(COMBAT_PROPS.oil_barrel && SURFACE_INFO.electrified),
-    "count=" + propsA.length + ", equal=" + (JSON.stringify(propsA) === JSON.stringify(propsB))
+    "count=" + propsA.length + ", equal=" + (JSON.stringify(gCombatA.combat?.grid) === JSON.stringify(gCombatB.combat?.grid))
   );
 
   // 166. Pass 13b: propPreview() === triggerArenaProp() Parität + max. 3 Kettenstufen
@@ -4704,7 +4705,7 @@ function totalHp(u: Combatant) {
 
 // ── Pass 18: Phase-2 System-Synergien, Sieben Siegel, Schwüre, Bitset-Saves & 50-Tage-Fuzzer ──
 {
-  // 206. Festung <-> Schlachtfeld-Kopplung (Raffinerie -> Ölfässer, Kathedrale -> Archonten-Pylon + Parität, Unruhe -> Feuer-Trümmer)
+  // 206. Festung <-> Schlachtfeld-Kopplung (Raffinerie -> Öllachen, Kathedrale -> Segen + Parität, Unruhe -> Feuer-Trümmer)
   let gF = ({ ...newGame(1801, "foe", 60), mode: "map" as const });
   const t0 = gF.towns[0];
   t0.economy = getTownEconomy(gF, t0.id);
@@ -4722,8 +4723,9 @@ function totalHp(u: Combatant) {
   const gFCombat = tryMove(gF, tx, ty);
   const fc = gFCombat.combat;
   const fortCtx = fc?.fortressContext;
-  const hasExtraOil = (fc?.props?.filter((p) => p.id.startsWith("fort-oil-") && p.kind === "oil_barrel").length ?? 0) === 2;
-  const hasPylon = Boolean(fc?.props?.some((p) => p.id === "fort-archon-pylon" && p.allyAura && p.side === 0));
+  const oilTiles = fc?.grid?.filter((tile) => tile.surface === "oil") ?? [];
+  const hasExtraOil = oilTiles.length === 6 && oilTiles.every((tile) => tile.x > FIELD.cols / 2) && fc?.props?.length === 0;
+  const hasPylon = fc?.fortressContext?.blessedSide === 0;
   const fireEdgeCount = fc?.grid?.filter((tile) => tile.surface === "fire").length ?? 0;
 
   // Parität preview() === strike() MIT aktivem Archonten-Pylon & Unruhe-Malus
@@ -4743,10 +4745,10 @@ function totalHp(u: Combatant) {
       pFort != null &&
       afterFort.combat?.lastAction != null &&
       pFort.hit === afterFort.combat.lastAction.dmg &&
-      Boolean(pFort.note?.includes("Archonten-Pylon"));
+      Boolean(pFort.note?.includes("Segen der Kathedrale (+1)"));
   }
   check(
-    "Pass 18 Festung <-> Schlachtfeld: Raffinerie-Ölfässer, Kathedralen-Pylon (+1 ANG/VER & Parität) & Unruhe-Trümmer",
+    "Pass 18 Festung <-> Schlachtfeld: Raffinerie-Öllachen, Segen der Kathedrale (+1 ANG/VER & Parität) & Unruhe-Trümmer",
     Boolean(fortCtx) && hasExtraOil && hasPylon && fireEdgeCount >= 2 && fortParityOk,
     `oil=${hasExtraOil}, pylon=${hasPylon}, fireTiles=${fireEdgeCount}, parity=${fortParityOk}`
   );
@@ -7513,12 +7515,12 @@ function totalHp(u: Combatant) {
     // 257. Boss-Kampf-Start, Aura, Pylone & Schwierigkeits-Skalierung
     const gBossK = engageCalder(311, "kronmark");
     const gBossI = engageCalder(311, "iron");
-    const pylonsK = (gBossK.combat?.props ?? []).filter((p) => p.kind === "rune_pylon" && p.side === 1 && p.intact).length;
-    const pylonsI = (gBossI.combat?.props ?? []).filter((p) => p.kind === "rune_pylon" && p.side === 1 && p.intact).length;
+    const propsK = gBossK.combat?.props?.length;
+    const propsI = gBossI.combat?.props?.length;
     const bonK = getCalderBossBonuses(gBossK);
     const bonI = getCalderBossBonuses(gBossI);
     check(
-      "Calder 9x5 Boss-Start: kind='lord', Phase I, Schwierigkeits-Aura & Archonten-Pylone",
+      "Calder 9x5 Boss-Start: kind='lord', Phase I, Schwierigkeits-Aura, freies Feld ohne Pylone",
       gBossK.mode === "combat" &&
         gBossK.combat?.kind === "lord" &&
         gBossK.combat.enemyName === "Fürst Calder" &&
@@ -7527,10 +7529,10 @@ function totalHp(u: Combatant) {
         bonK.active &&
         bonK.attack === CALDER_BOSS_SPEC.auraByDifficulty.kronmark.attack &&
         bonI.attack === CALDER_BOSS_SPEC.auraByDifficulty.iron.attack &&
-        pylonsK >= CALDER_BOSS_SPEC.extraRunePylons.kronmark &&
-        pylonsI >= CALDER_BOSS_SPEC.extraRunePylons.iron &&
+        propsK === 0 &&
+        propsI === 0 &&
         (gBossK.combat.grid?.length ?? 0) === FIELD.cols * FIELD.rows,
-      JSON.stringify({ mode: gBossK.mode, kind: gBossK.combat?.kind, bonK, bonI, pylonsK, pylonsI })
+      JSON.stringify({ mode: gBossK.mode, kind: gBossK.combat?.kind, bonK, bonI, propsK, propsI })
     );
 
     // 258. 100 % Parität in Phase I: preview()===strike(), abilityPreview()===useUnitAbility(), spellPreview()===castSpell()
@@ -7839,7 +7841,9 @@ function totalHp(u: Combatant) {
     ],
     enemyArmy: [{ unitId: "pike", count: 5 }],
   });
-  const bossPylon = gBossProp.combat!.props!.find((p) => p.id === "boss-pylon-0" && p.kind === "rune_pylon" && p.side === 1);
+  // Neue Kämpfe haben keinen Pylon mehr, laufende aus älteren Ständen schon.
+  const bossPylon = { id: "boss-pylon-0", kind: "rune_pylon" as const, side: 1 as const, intact: true };
+  gBossProp.combat!.props = [structuredClone(bossPylon)];
   // 266a: Spieler-Parität unverändert (att.side === 0)
   const gPlayerTurn = structuredClone(gBossProp);
   const plUnitIdx = gPlayerTurn.combat!.units.findIndex((u) => u.side === 0 && u.count > 0);
@@ -7857,7 +7861,7 @@ function totalHp(u: Combatant) {
   gCalderTurn.combat!.units[calderUnitIdx].waited = true;
   gCalderTurn.combat!.units[calderUnitIdx].abilityCd = 2;
   gCalderTurn.combat!.surfaces = { 0: "water", 1: "none" };
-  gCalderTurn.combat!.props = [structuredClone(bossPylon!)];
+  gCalderTurn.combat!.props = [structuredClone(bossPylon)];
   const calderPick = aiChooseProp(gCalderTurn);
   const calderCountBefore = gCalderTurn.combat!.units[calderUnitIdx].count;
   const gAfterCalderPylon = aiStrike(gCalderTurn);
@@ -16372,7 +16376,7 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     const act = autoChoosePlayerAction(g);
     if (!act) break;
     const pv = act.kind === "ability" ? abilityPreview(g, act.targetIdx) : preview(g, act.targetIdx);
-    if (act.kind === "strike" && preview(g, act.targetIdx)?.note?.includes("Zähes Ringen −35 %")) text = true;
+    if (act.kind === "strike" && preview(g, act.targetIdx)?.note?.includes("Zähes Ringen −45 %")) text = true;
     const n = act.kind === "ability" ? useUnitAbility(g, act.targetIdx) : attackTarget(g, act.targetIdx);
     const la = n.combat?.lastAction;
     if (la) { strikes++; parity &&= pv?.hit === la.dmg && (pv?.back ?? 0) === (la.backDmg ?? 0); }
@@ -16385,7 +16389,7 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     solo.combat?.kind === "lord" && rounds >= 4 && rounds <= 6 && end.lastCombatSummary?.victor === "player" &&
       pvAuto?.turnCount === rounds && pvAuto?.victor === end.lastCombatSummary?.victor &&
       strikes >= 6 && parity && g.lastCombatSummary?.turnCount === rounds && text &&
-      sLog.includes("dein Schaden −35 %, seiner −49 %") && hot.combat?.kind === "lord" && !hLog.includes("Ringen") &&
+      sLog.includes("dein Schaden −45 %, seiner −57 %") && hot.combat?.kind === "lord" && !hLog.includes("Ringen") &&
       (autoResolveCombat(hot).lastCombatSummary?.turnCount ?? 9) < rounds,
     JSON.stringify({ rounds, victor: end.lastCombatSummary?.victor, pv: pvAuto?.turnCount, strikes, parity, step: g.lastCombatSummary?.turnCount, text, sLog, hot: autoResolveCombat(hot).lastCombatSummary?.turnCount }),
   );

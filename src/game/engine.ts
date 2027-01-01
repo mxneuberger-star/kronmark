@@ -312,12 +312,12 @@ export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> =
  * campStacks: Zahl der Haufen, in die sich ein Lager zu Kampfbeginn aufteilt (campFormation).
  * packArchers: Wegelagerer (Fernkampf) je Wolf in reinen Wolfsrudeln, damit Langbogen den Startkampf nicht allein entscheiden.
  * raids, raidFromDay, raidEveryDays: So viele Rudel sind je Spielerseite höchstens zugleich auf Streifzug, ab welchem Tag und in welchem Abstand neue aufbrechen (stepRaids).
- * defenderMuster: Faktor auf den Wochenzuwachs des Solo-Verteidigers der Gegnerfestung.
+ * defenderMuster: Faktor auf den Wochenzuwachs des Solo-Verteidigers der Gegnerfestung. Großes Feld: überall mal 0,85, das Verhältnis der Grade bleibt (Entspannt halb, Eisern ein Viertel schneller).
  */
 export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number; packArchers: number; campStacks: number; raids: number; raidFromDay: number; raidEveryDays: number }> = {
-  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5, packArchers: 0, campStacks: 2, raids: 1, raidFromDay: 18, raidEveryDays: 6 },
+  relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.425, packArchers: 0, campStacks: 2, raids: 1, raidFromDay: 18, raidEveryDays: 6 },
   kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 0.85, packArchers: 0.2, campStacks: 4, raids: 2, raidFromDay: 9, raidEveryDays: 3 },
-  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.1, packArchers: 0.25, campStacks: 5, raids: 3, raidFromDay: 9, raidEveryDays: 3 },
+  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.06, packArchers: 0.25, campStacks: 5, raids: 3, raidFromDay: 9, raidEveryDays: 3 },
 };
 /** Letzter Wochenbeginn, an dem Lager und Solo-Verteidiger noch wachsen. */
 export const GROWTH_LAST_DAY = 57;
@@ -757,9 +757,10 @@ export interface FortressBattlefieldContext {
   townId: number;
   townName: string;
   owner: 0 | 1;
-  extraOilBarrels: number;
-  hasArchonPylon: boolean;
-  archonPylonSide: Side | null;
+  /** Öllachen auf der Gegnerseite. Fehlt in älteren Spielständen. */
+  oilFields?: number;
+  /** Seite mit dem Segen der Kathedrale. Fehlt in älteren Spielständen. */
+  blessedSide?: Side | null;
   burningRubbleTiles: number;
   unrestMoralePenalty: boolean;
   distance: number;
@@ -789,11 +790,6 @@ export const CALDER_BOSS_SPEC = {
   enrageAttackBonus: 1,
   enrageInitBonus: 1,
   minXpReward: 36,
-  extraRunePylons: {
-    relaxed: 1,
-    kronmark: 1,
-    iron: 2,
-  },
   manaByDifficulty: {
     relaxed: 0,
     kronmark: 10,
@@ -805,7 +801,7 @@ export const CALDER_BOSS_SPEC = {
    * Nur im Solo-Spiel: nur dort wächst Calders Heer mit dem Tag (NAS 2b), nur dort ist es gemessen.
    * Zauber, Fässer und Rückstoß bleiben ungedämpft. Seite 0 = Spieler, Seite 1 = Calder.
    */
-  soloDamageMul: { 0: 0.65, 1: 0.51 },
+  soloDamageMul: { 0: 0.55, 1: 0.43 },
   phase1Spells: ["bolt", "shatter", "slow"] as readonly SpellId[],
   phase2ExtraSpells: ["psy_mind_rend", "psy_shatter_will"] as readonly SpellId[],
 } as const;
@@ -3281,9 +3277,14 @@ function syncCalderBossPhase(c: Combat): boolean {
   return true;
 }
 
+/** +1 Angriff und Verteidigung nahe einer Stadt mit großer Kathedrale. Ältere Kämpfe tragen dafür einen Pylon auf dem Feld. */
+function hasCathedralBlessing(c: Combat, side: Side): boolean {
+  return c.fortressContext?.blessedSide === side || Boolean(c.props?.some((p) => p.intact && p.allyAura && p.side === side));
+}
+
 function sideBonus(g: Game, side: 0 | 1, stat: "attack" | "defense") {
   let val = 0;
-  if (g.combat?.props?.some((p) => p.intact && p.allyAura && p.side === side)) {
+  if (g.combat && hasCathedralBlessing(g.combat, side)) {
     val += 1;
   }
   if (side === 1 && g.combat?.kind === "lord") {
@@ -3653,7 +3654,7 @@ export function preview(
     isFlanking(c, att, def, heroForSide(g, def.side)) ? "Flanke" : "",
     att.side === 0 && hasCoopFlankingBonus(g, c.destX, c.destY, g.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
     c.exposed === target ? "bloß" : "",
-    c.props?.some((p) => p.intact && p.allyAura && p.side === att.side) ? "Archonten-Pylon (+1)" : "",
+    hasCathedralBlessing(c, att.side) ? "Segen der Kathedrale (+1)" : "",
     c.fortressContext?.unrestMoralePenalty && c.fortressContext.owner === g.turn ? "Provinz-Unruhe (−1 ANG)" : "",
   ].filter(Boolean);
   const defCountBefore = def.count;
@@ -5935,6 +5936,12 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
   return { ...base, note: base.note === "Direktschaden" ? BURN_NOTE : `${base.note}, ${BURN_NOTE}` };
 }
 
+/** Forschung Pleroma-Katalysator: Der erste Blitz des Kampfs trifft härter und gibt Mana zurück. */
+function boltCatalyst(g: Game, c: Combat, side: Side): boolean {
+  const player = playerIdxForSide(g, side);
+  return !c.catalystUsed && player != null && getTechBonuses(g, player).catalystAvailable;
+}
+
 function spellPreviewBase(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side): SpellPreviewResult | null {
   if (state.mode !== "combat" || !state.combat) return null;
   const c = state.combat;
@@ -5969,6 +5976,11 @@ function spellPreviewBase(state: Game, spellId: SpellId, targetIndex: number, ca
     else if (tgtSurface === "water") dmg = Math.round(dmg * 1.35);
     const hasCoil = caster ? heroHasCore(caster, "archon_coil") : false;
     if (hasCoil) dmg = Math.round(dmg * 1.15);
+    const tech = casterPlayerIdx != null ? getTechBonuses(state, casterPlayerIdx) : null;
+    const coils = (tech?.chainLightningExtraHop ?? 0) > 0;
+    if (coils) dmg = Math.round(dmg * 1.1);
+    const catalyst = boltCatalyst(state, c, casterSide);
+    if (catalyst) dmg = Math.round(dmg * 1.2);
     if (isOvercharged) dmg = Math.round(dmg * (1 + OVERCHARGE_SPEC.dmgBonusPct));
     const siegeCover = getSiegeCoverReduction(c, tgt, true) * (1 - focusBypass);
     if (siegeCover > 0) dmg = Math.max(1, Math.round(dmg * (1 - siegeCover)));
@@ -5981,6 +5993,8 @@ function spellPreviewBase(state: Game, spellId: SpellId, targetIndex: number, ca
       arch ? "Erzmagier +20 %" : "",
       frost ? "Blutfrost +10 %" : "",
       hasCoil ? "Archonten-Spule +15 %" : "",
+      coils ? "Forschung Archonten-Spulen +10 %" : "",
+      catalyst ? "Katalysator +20 %, +2 Mana" : "",
       siegeCover > 0 ? `Wehrgang −${Math.round(siegeCover * 100)} %` : "",
       casterSide === 0 && hasCoopFlankingBonus(state, c.destX, c.destY, state.turn) ? "Flankierende Verbündete (+1 Moral)" : "",
       isOvercharged ? `Überladung +15 % (−${overchargeBurn} LP)` : "",
@@ -6071,6 +6085,10 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
   if (casterSide === 0) {
     const h = g.players[g.turn].hero;
     h.mana = Math.max(0, (h.mana ?? 0) - effCost);
+    if (spellId === "bolt" && boltCatalyst(g, c, casterSide)) {
+      c.catalystUsed = true;
+      h.mana = Math.min(maxManaOf(h) || 20, (h.mana ?? 0) + 2);
+    }
     c.spellUsed = true;
   } else {
     if (c.kind === "lord" && c.bossState) {
@@ -6532,29 +6550,10 @@ function beginCombat(
   }
   const terrainNote = combatTerrainNote(fieldTerrain);
   const propSeed = (g.seed ^ Math.imul(destX + 1, 73856093) ^ Math.imul(destY + 1, 19349663) ^ Math.imul(g.day, 83492791)) >>> 0;
-  const propRng = rng32(propSeed);
-  const propCount = propRng() < 0.5 ? 2 : 3;
-  const props: CombatProp[] = [];
-  for (let i = 0; i < propCount; i++) {
-    const kindIdx = Math.floor(propRng() * COMBAT_PROP_KINDS.length) % COMBAT_PROP_KINDS.length;
-    const pKind = COMBAT_PROP_KINDS[kindIdx];
-    const side: Side = i < 2 ? 1 : pKind === "water_cask" ? 0 : 1;
-    props.push({ id: `prop-${i}`, kind: pKind, side, intact: true });
-  }
   const fortressContext = getFortressBattlefieldContext(g, destX, destY, g.turn);
-  const extraOilCount = (fortressContext?.extraOilBarrels ?? 0) + (hasExpeditionOath(g, "burning_march") ? 2 : 0);
-  for (let i = 0; i < extraOilCount; i++) {
-    props.push({ id: `fort-oil-${i}`, kind: "oil_barrel", side: 1, intact: true });
-  }
-  if (fortressContext?.hasArchonPylon && fortressContext.archonPylonSide != null) {
-    props.push({
-      id: "fort-archon-pylon",
-      kind: "rune_pylon",
-      side: fortressContext.archonPylonSide,
-      intact: true,
-      allyAura: true,
-    });
-  }
+  const oilFields = (fortressContext?.oilFields ?? 0) + (hasExpeditionOath(g, "burning_march") ? 2 : 0);
+  // Fässer, Säulen und Pylone gibt es nur noch in Kämpfen aus älteren Spielständen.
+  const props: CombatProp[] = [];
   let siegeState: SiegeBattleState | null = null;
   if (kind === "siege") {
     const siegeTown = townAt(g, destX, destY);
@@ -6614,10 +6613,6 @@ function beginCombat(
       mana: CALDER_BOSS_SPEC.manaByDifficulty[diff],
       maxMana: CALDER_BOSS_SPEC.manaByDifficulty[diff],
     };
-    const pylonCount = CALDER_BOSS_SPEC.extraRunePylons[diff];
-    for (let i = 0; i < pylonCount; i++) {
-      props.push({ id: `boss-pylon-${i}`, kind: "rune_pylon", side: 1, intact: true });
-    }
   }
   const startLogLine = siegeState
     ? `Belagerung von ${siegeState.fortressName}: Festungsmauer (Spalte ${siegeState.wallCol + 1}) & Torhaus (${siegeState.gateMaxHp} LP).`
@@ -6679,7 +6674,7 @@ function beginCombat(
         }
       : {}),
   };
-  initCombatGrid(g, g.combat, propSeed);
+  initCombatGrid(g, g.combat, propSeed, oilFields);
   g.mode = "combat";
   const first = activeUnit(g.combat);
   if (first && first.side === 1) {
@@ -15150,10 +15145,12 @@ function resolveArenaProp(g: Game, propId: string): PropPreviewResult | null {
       const attUnit = att ? UNITS[att.unitId] : null;
       const base = att && attUnit ? Math.max(12, Math.round(((attUnit.min + attUnit.max) / 2) * att.count)) : 28;
       const isHeavySiege = Boolean(att && (att.unitId === "ogre" || att.unitId === "automaton" || att.unitId === "wyrm" || att.unitId === "rider"));
+      const ram = att ? getStackProgression(att) : null;
+      const cataphract = Boolean(ram?.evolutionActive && ram.evolution === "iron_cataphract");
       const techSiegeBonus = getTechBonuses(g, att && att.side === 0 ? g.turn : otherIndex(g.turn)).siegePropBonusPct ?? 0;
       const gateDmg = Math.max(
         10,
-        Math.round(base * (isHeavySiege ? 1.5 : 1) * (attUnit?.ranged && techSiegeBonus <= 0 ? 0.75 : 1) * (1 + techSiegeBonus))
+        Math.round(base * (isHeavySiege ? 1.5 : 1) * (cataphract ? 1.5 : 1) * (attUnit?.ranged && techSiegeBonus <= 0 ? 0.75 : 1) * (1 + techSiegeBonus))
       );
       if (c.siegeState?.isSiege && !c.siegeState.gateBreached) {
         c.siegeState.gateHp = Math.max(0, c.siegeState.gateHp - gateDmg);
@@ -15985,20 +15982,7 @@ export function isCombatGridConnected(grid: CombatGridTile[], props?: CombatProp
   return false;
 }
 
-function ensureGridConnectivity(grid: CombatGridTile[], props: CombatProp[]) {
-  if (isCombatGridConnected(grid, props)) return;
-  // Entferne blockierende Objekte deterministisch, bis links <-> rechts verbunden ist
-  for (let i = props.length - 1; i >= 0; i--) {
-    const p = props[i];
-    if (!p.intact || p.x == null || p.y == null || p.kind === "siege_gate") continue;
-    const tile = grid[cellIdx(grid, p.x, p.y)];
-    if (tile) tile.propId = null;
-    p.intact = false;
-    if (isCombatGridConnected(grid, props)) return;
-  }
-}
-
-function initCombatGrid(g: Game, c: Combat, seed: number) {
+function initCombatGrid(g: Game, c: Combat, seed: number, oilFields = 0) {
   const { cols, rows } = FIELD;
   const grid: CombatGridTile[] = [];
   for (let y = 0; y < rows; y++) {
@@ -16056,39 +16040,19 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
       grid[wk].surface = "none";
     }
   }
-  // Jedes Objekt hat einen Grund für seinen Platz: Fässer sind das Vorratslager ihrer Seite und stehen beisammen
-  // an der Flanke, Säulen sind Reste am Feldrand, Pylone wachen vor der Linie ihrer Seite.
   const low = rows - 1;
-  const flankTop = rng() < 0.5;
-  const spotsFor = (prop: CombatProp): Array<[number, number]> => {
-    const [near, mid] = prop.side === 1 ? [cols - 4, cols - 5] : [3, 4];
-    if (prop.kind === "crumbling_pillar") return flankTop ? [[7, low], [6, 0], [8, low], [7, 0]] : [[7, 0], [6, low], [8, 0], [7, low]];
-    if (prop.kind === "rune_pylon") return [[mid, 5], [mid, 3], [mid, 7], [near, 5]];
-    const flank = (outer: number, inner: number): Array<[number, number]> => [[near, outer], [mid, outer], [near, inner], [mid, inner]];
-    return flankTop ? [...flank(0, 1), ...flank(low, low - 1)] : [...flank(low, low - 1), ...flank(0, 1)];
-  };
-  for (let i = 0; i < (c.props?.length ?? 0); i++) {
-    const prop = c.props![i];
-    if (!prop.intact) continue;
-    if (prop.kind === "siege_gate" && c.siegeState?.isSiege) {
-      const gx = c.siegeState.wallCol;
-      const gy = c.siegeState.gateRow;
-      const gk = cellIdx(grid, gx, gy);
-      prop.x = gx;
-      prop.y = gy;
-      grid[gk].propId = prop.id;
-      usedPropCells.add(gk);
-      continue;
+  const gate = c.siegeState?.isSiege ? c.props?.find((p) => p.kind === "siege_gate" && p.intact) : undefined;
+  if (gate && c.siegeState) {
+    [gate.x, gate.y] = [c.siegeState.wallCol, c.siegeState.gateRow];
+    grid[cellIdx(grid, gate.x, gate.y)].propId = gate.id;
+  }
+  // Öllachen auf der Gegnerseite (Raffinerie, Feuermarsch): je ein Feld und zwei seiner Nachbarn, abwechselnd an beiden Flanken.
+  const oilRows = rng() < 0.5 ? [2, low - 2, 4, low - 4] : [low - 2, 2, low - 4, 4];
+  for (const y of oilRows.slice(0, oilFields)) {
+    const x = cols - 4;
+    for (const k of [cellIdx(grid, x, y), ...combatNeighbors(grid, x, y).map((nb) => nb.idx).slice(0, 2)]) {
+      if (!usedPropCells.has(k)) grid[k].surface = "oil";
     }
-    const anywhere = [7, 6, 8, 4, 10].flatMap((x) => [5, 0, low, 2, 8].map((y): [number, number] => [x, y]));
-    const spot = [...spotsFor(prop), ...anywhere].find(([x, y]) => !usedPropCells.has(cellIdx(grid, x, y)));
-    if (!spot) continue;
-    const k = cellIdx(grid, ...spot);
-    usedPropCells.add(k);
-    [prop.x, prop.y] = spot;
-    grid[k].propId = prop.id;
-    if (prop.kind === "oil_barrel") grid[k].surface = "oil";
-    else if (prop.kind === "water_cask") grid[k].surface = "water";
   }
 
   if (c.fortressContext && c.fortressContext.burningRubbleTiles > 0) {
@@ -16113,7 +16077,6 @@ function initCombatGrid(g: Game, c: Combat, seed: number) {
   // Vor dem Tor bleibt der Weg frei.
   if (siege) for (const x of [siege.wallCol - 1, siege.wallCol - 2]) for (const dy of [-1, 0, 1]) taken.add(cellIdx(grid, x, siege.gateRow + dy));
   placeObstacles(grid, siege ? "road" : c.terrain, rng32((seed ^ 0x0b57ac1e) >>> 0), taken, siege ? siege.wallCol - 2 : cols - 5);
-  if (c.props?.length) ensureGridConnectivity(grid, c.props);
   c.grid = grid;
 }
 
@@ -18892,16 +18855,15 @@ export function getFortressBattlefieldContext(
       if (sl.chain === "cathedral" && sl.tier > cathedralTier) cathedralTier = sl.tier;
     }
   }
-  const extraOilBarrels = refineryTier >= 2 ? 2 : refineryTier === 1 ? 1 : 0;
-  const hasArchonPylon = cathedralTier >= 2;
-  const archonPylonSide: Side | null = hasArchonPylon ? (bestTown.owner === attackerSide ? 0 : 1) : null;
+  const oilFields = refineryTier >= 2 ? 2 : refineryTier === 1 ? 1 : 0;
+  const blessedSide: Side | null = cathedralTier >= 2 ? (bestTown.owner === attackerSide ? 0 : 1) : null;
   const order = eco?.order ?? 25;
   const burningRubbleTiles = order <= -60 ? 3 : order < -25 ? 2 : 0;
   const unrestMoralePenalty = order < -25;
 
   const summaryLabels: string[] = [];
-  if (extraOilBarrels > 0) summaryLabels.push(`+${extraOilBarrels} Ölfässer (Raffinerie T${refineryTier})`);
-  if (hasArchonPylon) summaryLabels.push(`Archonten-Pylon (+1 ANG/VER, Kathedrale T${cathedralTier})`);
+  if (oilFields > 0) summaryLabels.push(`${oilFields === 1 ? "eine Öllache" : `${oilFields} Öllachen`} (Raffinerie T${refineryTier})`);
+  if (blessedSide != null) summaryLabels.push(`Segen der Kathedrale (+1 ANG/VER${blessedSide === 1 ? " für den Gegner" : ""}, Kathedrale T${cathedralTier})`);
   if (burningRubbleTiles > 0) summaryLabels.push(`${burningRubbleTiles} brennende Trümmer · Unruhe −1 ANG`);
 
   if (summaryLabels.length === 0) return null;
@@ -18909,9 +18871,8 @@ export function getFortressBattlefieldContext(
     townId: bestTown.id,
     townName: bestTown.name,
     owner: bestTown.owner,
-    extraOilBarrels,
-    hasArchonPylon,
-    archonPylonSide,
+    oilFields,
+    blessedSide,
     burningRubbleTiles,
     unrestMoralePenalty,
     distance: bestDist,

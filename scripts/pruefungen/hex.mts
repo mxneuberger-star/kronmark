@@ -103,22 +103,14 @@ export default function (check: Check) {
   const saved = deserializeSave(serializeSave(walk));
   check("Hex: Ein Spielstand mitten im Kampf lädt mit derselben Aufstellung", JSON.stringify(saved?.combat?.units.map((u) => [u.x, u.y])) === "[[4,2],[8,4]]" && saved?.combat?.grid?.length === 45);
 
-  // Dasselbe Lager an 40 Tagen: Jedes Objekt steht aus einem Grund da, wo es steht.
+  // Neue Kämpfe beginnen ohne Fässer, Säulen und Pylone. Was sperrt, sind die Hindernisse des Geländes.
   const odd: string[] = [];
-  let supplies = 0;
   for (let day = 1; day <= 40; day++) {
     const c = tryMove({ ...start, day } as Game, camp.x, camp.y).combat!;
-    const props = (c.props ?? []).filter((p) => p.intact);
-    const own = (p: { side: number; x?: number }) => (p.side === 1 ? p.x! >= FIELD.cols - 5 : p.x! <= 4);
-    for (const p of props) {
-      if (p.kind === "crumbling_pillar" ? p.y !== 0 && p.y !== FIELD.rows - 1 : !own(p)) odd.push(`Tag ${day}: ${p.kind} auf ${p.x},${p.y}`);
-      if (c.units.some((u) => u.x === p.x && u.y === p.y)) odd.push(`Tag ${day}: ${p.kind} steht auf einer Einheit`);
-    }
-    const stock = props.filter((p) => p.side === 1 && (p.kind === "oil_barrel" || p.kind === "water_cask"));
-    if (stock.length > 1) supplies++;
-    if (stock.length > 1 && !stock.every((p) => stock.some((q) => q !== p && hexDistance({ x: p.x!, y: p.y! }, { x: q.x!, y: q.y! }) === 1))) odd.push(`Tag ${day}: Fässer verstreut`);
+    if (c.props?.length || c.grid!.some((t) => t.propId)) odd.push(`Tag ${day}: ${c.props?.map((p) => p.kind).join(",")}`);
+    if (!c.grid!.some((t) => t.block)) odd.push(`Tag ${day}: keine Hindernisse`);
   }
-  check("Kampffeld: Fässer stehen beisammen im Lager ihrer Seite, Säulen am Rand, Pylone vor ihrer Linie", odd.length === 0 && supplies > 5, `${supplies} Lager; ${odd.slice(0, 4).join("; ")}`);
+  check("Kampffeld: Neue Kämpfe haben keine Fässer, Säulen und Pylone, dafür Hindernisse im Weg", odd.length === 0, odd.slice(0, 4).join("; "));
 
   const walls = arenaProps(siege.combat!).filter((p) => p.kind === "siege_wall");
   check("Belagerung: Die Mauer ist auf jedem Feld zu sehen, das sie sperrt, das Tor bleibt frei",

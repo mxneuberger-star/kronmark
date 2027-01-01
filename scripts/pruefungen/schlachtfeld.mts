@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { FIELD, fieldCols, fieldRows, isOpenField, WIDE_FIELD } from "../../src/game/battlefield";
 import { arenaObstacles } from "../../src/game/combat25d";
-import { aiStrike, attackTarget, autoResolveCombat, deserializeSave, getReachableCells, newGame, preview, serializeSave, startGame, tryMove, type Game } from "../../src/game/engine";
+import { aiStrike, attackTarget, autoResolveCombat, castSpell, propPreview, spellPreview, triggerArenaProp, deserializeSave, getReachableCells, newGame, preview, serializeSave, startGame, tryMove, type Game } from "../../src/game/engine";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 const TERRAINS = ["grass", "forest", "sand", "road"] as const;
@@ -93,4 +93,35 @@ export default function (check: Check) {
     if (autoResolveCombat(q).mode === "combat") old.push(`${name}: endet nicht`);
   }
   check("Schlachtfeld: gespeicherte Kämpfe mit 9×5 Feldern gehen in ihrer Größe weiter und lassen sich beenden", old.length === 0, old.join("; "));
+
+  // Forschung und Ausbau, die sich auf Fässer und Säulen bezogen, wirken weiter
+  const lab = (completed: string[]) => {
+    const q = fight(33, "road");
+    q.players[0].research = { completed, active: null } as never;
+    Object.assign(q.players[0].hero, { mana: 15, spells: ["bolt"] });
+    const c = q.combat!, foe = c.units.findIndex((u) => u.side === 1);
+    c.order = [0, foe]; c.cursor = 0; c.units[foe].count = 500;
+    const first = spellPreview(q, "bolt", foe)!, hp = (g: Game) => (g.combat!.units[foe].count - 1) * 1000 + g.combat!.units[foe].topHp;
+    const next = castSpell(q, "bolt", foe);
+    next.combat!.spellUsed = false;
+    return { first: first.dmg!, note: first.note, cost: first.manaCost!, mana: next.players[0].hero.mana!, hit: hp(q) !== hp(next), second: spellPreview(next, "bolt", foe)!.dmg! };
+  };
+  const plain = lab([]), coils = lab(["ele_conduct"]), cat = lab(["ele_catalyst"]);
+  check("Forschung: Archonten-Spulen stärken jeden Blitz, der Katalysator nur den ersten und gibt 2 Mana zurück",
+    plain.first === plain.second && coils.first === Math.round(plain.first * 1.1) && coils.second === coils.first &&
+      cat.first === Math.round(plain.first * 1.2) && cat.second === plain.first && cat.note.includes("+2 Mana") && cat.hit &&
+      plain.mana === 15 - plain.cost && cat.mana === plain.mana + 2, JSON.stringify({ plain, coils, cat }));
+
+  const ram = (evolution: string | null, rank: number) => {
+    const q = deserializeSave(readFileSync("scripts/fixtures/saves/kampf-9x5-belagerung.json", "utf8")) as Game;
+    const c = q.combat!, me = c.units.findIndex((u) => u.side === 0);
+    Object.assign(c.units[me], { unitId: "rider", count: 3, rank, xp: rank * 200, evolution });
+    c.order = [me, c.units.findIndex((u) => u.side === 1)]; c.cursor = 0;
+    Object.assign(c.siegeState!, { gateHp: 9999, gateMaxHp: 9999 });
+    const gate = c.props!.find((p) => p.kind === "siege_gate")!.id;
+    return [propPreview(q, gate)!.dmg, 9999 - triggerArenaProp(q, gate).combat!.siegeState!.gateHp];
+  };
+  const normal = ram(null, 4), heavy = ram("iron_cataphract", 4);
+  check("Ausbau: Der Eisen-Kataphrakt rammt das Festungstor ab Rang 3 mit 50 % mehr Schaden, Vorschau = Ergebnis",
+    normal[0] === normal[1] && heavy[0] === heavy[1] && Math.abs(heavy[0]! / normal[0]! - 1.5) < 0.03, JSON.stringify({ normal, heavy }));
 }
