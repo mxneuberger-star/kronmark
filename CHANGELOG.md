@@ -5,9 +5,9 @@
 - **Bodenkontakt:** Der Reiter schwebte über einer dunklen Scheibe. Jetzt steht in jedem Bild mindestens ein Huf auf dem Boden, mit eigenem Schatten je Huf (`gaitStep` in `heroGait.ts`). Schatten und Schein von Monstern, Händlern, Truhen und Minen liegen unter den Füßen statt davor.
 - **Selbst gestalteter Held:** Umhang, Rüstung und Kopfschmuck lagen als bunte Flächen über dem Reiter. Jetzt wird das gemalte Bild umgefärbt (`heroDress.ts`), Falten und Glanz bleiben. Krone, Kapuze und beim Vollhelm ein Helmbusch sind dazugemalt, „Ohne“ zeigt den gemalten Helm.
 - **Stottern:** Jeder Schritt und jeder neue Tag malte den ganzen Kartengrund neu. Jetzt nur noch neu aufgedecktes Gebiet und geänderte Orte (`groundChange` in `draw.ts`). Der Schleier über gerade nicht sichtbarem Land folgt weiter jedem Schritt.
-## 2026-12-31 — Einheiten stehen auf dem Boden (nicht veröffentlicht)
+## 2026-12-31 — Einheiten stehen auf dem Boden
 - **Kampf:** Einheiten und Helden schweben nicht mehr. Jeder Fuß und Huf steht einzeln auf dem Boden und hat einen eigenen Schatten. Im Gehen bleibt immer ein Fuß unten, statt dass die ganze Figur hüpft.
-## 2026-12-31 — Nahkämpfer müssen hinlaufen (P-25, nicht veröffentlicht)
+## 2026-12-31 — Nahkämpfer müssen hinlaufen (P-25)
 - **Kampf:** Nahkämpfer schlagen nur noch, wenn sie in diesem Zug neben ihrem Ziel ankommen. Sonst rücken sie so weit wie möglich vor. Vorher trafen sie über das ganze Feld. Das gilt für beide Seiten und für den Schnellkampf.
 - **Schilde hoch:** Wer vorrückt, ohne zu schlagen, nimmt bis zum Rundenende 30 % weniger Schaden durch Fernkampf.
 - **Freie Bahn:** Versperrt ein Fass, eine Säule oder ein Pylon den einzigen Weg, löst der Trupp es aus („räumt den Weg“).
@@ -17,33 +17,33 @@
 - **Kampffeld:** Einheiten ziehen auf Sechsecken statt auf Quadraten. Laufende Kämpfe aus alten Spielständen gehen auf Sechsecken weiter.
 - **Hindernisse:** Fässer stehen beisammen am Flügel ihrer Seite, Säulen am Feldrand, Pylone vor ihrer Linie. Arten und Anzahl bleiben.
 - **Belagerung:** Die Festungsmauer, die bisher unsichtbar sperrte, ist jetzt gezeichnet.
-## 2026-12-30 — Vorlesestimme ab Werk aus (nicht veröffentlicht)
+## 2026-12-30 — Vorlesestimme ab Werk aus
 - **Stimme:** Die Computerstimme liest nichts mehr vor, solange man sie nicht selbst einschaltet, auch bei bestehenden Einstellungen. Der Schalter bleibt oben rechts und unter „Stimmen“.
-## 2026-12-30 — Kein Gold mehr aus dem Nichts am Markt (P-37, nicht veröffentlicht)
+## 2026-12-30 — Kein Gold mehr aus dem Nichts am Markt (P-37)
 - **Behoben:** Waren vom Regionalmarkt oder von der Karawane ließen sich im Marktplatz der Festung sofort teurer verkaufen, Kristall etwa für 220 Gold gekauft und für 400 verkauft, ohne Tageslimit.
 - **Marktplatz:** Er kauft jetzt zum Kurs des Regionalmarkts an (bei üblichem Kurs 2 Holz für 100 statt 250 Gold, 1 Kristall für 129 statt 400) und auf dieselbe Tagesmenge von 10 je Ware. Einkaufen bleibt unverändert: Festpreis ohne Tageslimit. Die Zeile nennt den günstigeren Preis des Regionalmarkts.
 - **Karawane:** Rohstoffpakete kosten immer etwas mehr, als der Markt für die Ware zahlt, auch wenn man den Kurs vorher selbst gedrückt hat. Die Erz-Fuhre bleibt bei üblichem Kurs bei 600 Gold, die Kristall-Truhe kostet dann 850 statt 750. Der Knopf nennt den Preis.
-## 2026-12-30 — Platz im Spiel geschaffen (nicht veröffentlicht)
+## 2026-12-30 — Platz im Spiel geschaffen
 - **Größe:** Aus Three.js fallen der Teil für VR-Brillen und die Shader nie benutzter Materialien weg, rund 6.000 Byte gzip. Das Titelbild bleibt gleich. Benutzt später jemand ein gestrichenes Material, bricht der Bau mit Hinweis ab (`scripts/three-diet-plugin.mjs`).
 ## 2026-12-30 — Überfälle zeigen Ort und Folge
 - **Karte:** Bei einer Bedrohung fährt die Kamera an den Ort der Wirkung statt zum Startpunkt; eine rote Fahne steht über allem, auch hinter der Burg. Ein geplünderter Konvoi nennt Ort, Ware und die Tage Ausfall.
 - **Nachlesen:** Von Calder oder Nebelwehrs Trupps genommene Städte und Minen sowie geplünderte Konvois stehen am nächsten Tag unter „Späher melden“, mit „Zeigen“.
 - **Tempo:** Handel hält das Zugende nicht mehr auf: vier Händler zusammen 2,5 statt 8 Sekunden, weil keiner mehr auf den vorigen wartet.
 - **Texte:** Der Versorgungswagen nennt Besitzer und Ziel; der Rabatt steht im Laden nur noch einmal.
-## 2026-12-30 — Folgen und Chancen vorher sehen (nicht veröffentlicht)
+## 2026-12-30 — Folgen und Chancen vorher sehen
 - **Dom-Bunker (P-33):** Jeder Knopf nennt, wohin er führt: Das Gespräch geht weiter, oder es endet mit genau diesen Folgen, getrennt nach gelungenem und misslungenem Wurf. Vorher kamen −4 Ordnung überraschend.
 - **Krise „Verfluchtes Archonten-Siegel“ (P-33):** Das Wagnis nennt 50 % und beide Ausgänge. Vorher standen dort die Werte des feststehenden Ausgangs, ohne Chance und ohne Hinweis, dass es der wirkliche war. Danach sagt eine Meldung, wie es ausging.
 - **Münster (P-34):** Ab Tag 4 zieht ein Kurier mit einer brummenden Kiste nach Westen, Calder schreibt vom rauschenden Altar. Erst danach kommt der Funkruf.
 - **Ruf:** Das Fenster dazu öffnete nur die nirgends genannte Taste D. Jetzt führt „Reich“, „Weltlage und Ruf“ hin, und Szenen nennen diesen Ort. Überall heißt es „Ruf“.
 - **Tag 1:** Solange die ersten Schritte laufen, wirbt kein zweiter Hinweis für die Kampagne.
 - **Zugende:** Die ersten Schritte raten erst dann dazu, wenn heute kein späterer Schritt mehr geht.
-## 2026-12-30 — Eigene Musik (nicht veröffentlicht)
+## 2026-12-30 — Eigene Musik
 - **Musik:** Acht eigene Stücke für Startbild, Karte, Stadt, Kampf, die Schlacht gegen Calder, Blutmond, Gespräche und den Dom-Bunker. Sie teilen ein Motiv, blenden beim Ortswechsel über und setzen später fort, statt neu zu beginnen.
 - **Vorher:** ein leises Brummen aus zwei Tönen, ab Werk aus. In Kämpfen auf besonderem Boden lief immer derselbe Takt. Beides bleibt unter „Ton & Musik“ wählbar und ersetzt dort die Musik.
 - **Einstellungen:** Musik hat Schalter und Lautstärke für sich, unabhängig von den Effekten. Ab Werk an. Im verdeckten Fenster schweigt sie, unter der Erzählerstimme wird sie leiser.
 ## 2026-12-30 — Knöpfe und Fenster aus Eisen, Messing und Stein
 - **Bedienung:** Karte, Menü, alle Fenster, Stadt und Kampf nutzen eine Bauart: gebürstetes Eisen mit Messingkante, roter Lack für das Wichtigste, blauer Lack für Zauber, Stein für Fenster. Die Kartenleiste trägt gegossene Messingzeichen. Alle Flächen rechnet `scripts/ui-metall.py`, fremde Bilder sind nicht dabei.
-## 2026-12-30 — Nachschub stärkt das Heer (nicht veröffentlicht)
+## 2026-12-30 — Nachschub stärkt das Heer
 - **Verknüpfung:** Läuft eine eigene Minenroute seit mindestens zwei Tagen ungestört, kämpft jedes eigene Heer im Umkreis von 3 Feldern mit +1 Moral. Lagebericht und Kampfchronik nennen den Bonus. Blockierte und geplünderte Routen geben nichts.
 - **Fehler:** Der Kampf zeigte als Moral nur den Anteil aus der Truppenmischung, gerechnet wurde mit Führung, Provinz, Kronrat, Marsch und mehr. Jetzt stehen der wirkliche Wert und seine Gründe da (`combatMoraleParts`).
 - **Schmiede:** Der Ausbau nennt alle Kosten und bei einem gesperrten Knopf, was fehlt.
@@ -76,21 +76,21 @@
 - **Verschieben:** Der fertige Kartengrund wird weiterverwendet, nur die neuen Ränder werden gemalt (`staticPatches` in `draw.ts`). Messen mit `npx tsx scripts/measure-map-fps.mts`.
 - **Effekte:** Einsammeln, Erobern, Sieg und Tagesanbruch sind auf der Karte zu sehen (`src/game/mapFx.ts`); aus bei reduzierter Bewegung.
 - **Prüfung:** M4A.2 liest jetzt den neuen Bodenaufbau statt der alten Funktionsnamen.
-## 2026-12-30 — Schwüre, Wertung und Bestmarke (nicht veröffentlicht)
+## 2026-12-30 — Schwüre, Wertung und Bestmarke
 - **Schwüre:** Beim Vorbereiten eines Feldzugs (Solo, Koop) lassen sich bis zu drei freiwillige Bürden wählen. Sie wirkten seit Dezember in der Engine, kein Bildschirm bot sie an. Der Text zur Brennenden Mark nannte falsche Zahlen und sagt jetzt, was passiert.
 - **Spielende:** Die Wertung steht Zeile für Zeile da, dazu die eigene Bestmarke, der Code der Karte und „Gleiche Karte noch einmal“. Schwierigkeit zählt mit (−25 % / 0 / +40 %), Tempo nur noch bei Siegen; früher brachte eine schnelle Niederlage mehr Punkte als eine späte.
 - **Karten-Code:** Trägt Größe, Schwierigkeit, Koop, Schwüre und Landschaft. Alte Codes gelten weiter.
-## 2026-12-30 — Die Welt handelt nach „Zug beenden“ (nicht veröffentlicht)
+## 2026-12-30 — Die Welt handelt nach „Zug beenden“
 - **Händler** reisen bis zu 3 Felder am Tag von Festung zu Festung. Bei der Ankunft zahlen sie dem Besitzer 80 Gold Marktgeld. Vorher liefen sie ziellos ein Feld.
 - **Streifzüge:** Ab Tag 9 (Entspannt: Tag 18, seltener) ziehen höchstens 1 / 2 / 3 Rudel je Grad zugleich gegen Minen der Spieler. Die Meldung „Späher melden“ steht mindestens eine Nacht vorher auf der Karte, mit Ziel, Frist und Sprung zur Mine. Nach dem Überfall kehrt das Rudel in sein Lager zurück, jeder weitere braucht eine neue Warnung. Ein Held auf der Mine hält sie, Wachturm und Zitadelle schützen Minen im Umkreis von 7 Feldern. Es brechen nur Rudel bis 80 % der Heldenmacht auf. Zu zweit erfährt nur der Betroffene davon.
 - **Nebelwehr (nur Solo)** schickt alle 3 Tage einen Trupp zur nächsten freien Mine auf seiner Seite. Je mehr Minen es hält, desto mehr Verteidiger mustert es (70 % ohne Mine, 100 % mit drei, höchstens 120 %). Wer ihm Minen nimmt, schwächt es.
 - **Anzeige:** `npcMovesFor(g, side)` liefert Weg und Wirkung aller Figuren des letzten Tageswechsels, im Nebel verborgene Züge ausgenommen. Die Animation baut der Karten-Thread.
 - **Behoben:** Der Hinweis auf die Hofhaltung fehlte bei negativem Tagesgold.
-## 2026-12-30 — Kleine Lager fordern den Spieler (nicht veröffentlicht)
+## 2026-12-30 — Kleine Lager fordern den Spieler
 - **Aufstellung:** Lager stehen im Kampf in mehreren Haufen statt in einem (Grundzahl 2 / 4 / 5 je Grad, je Feld einer mehr oder weniger, höchstens 5). Anzahl und Macht bleiben gleich, ein einzelner Schlag beendet den Kampf seltener. Vorbild Heroes III. Gilt auch für alte Spielstände.
 - **Gegner-KI:** Nahkämpfer warten auf Normal und Eisern nicht mehr ab, solange der Spieler Schützen hat (P-11).
 - **Messung (Bot-Spieler auf Normal):** Siege ohne Verlust 43 bis 59 % statt 78 bis 85 %, Median 2 Runden statt 1.
-## 2026-12-30 — Geführter Einstieg und erzählte Szenen (nicht veröffentlicht)
+## 2026-12-30 — Geführter Einstieg und erzählte Szenen
 - **Erste Schritte:** Sieben Handgriffe vom Wachturm bis zu den ersten Truppen, in Solo und Koop bis Tag 10 im Zielkasten. Jeder nennt, wo man klickt und was es bringt; der passende Knopf leuchtet. Gezeigt wird nur, was heute geht. Ausblendbar.
 - **Szenen:** Bergleute, ein Späher, die Hanse, die Siegelwächter und Calder melden sich alle zwei bis vier Tage. Der Knopf nennt die Folgen, spätere Szenen greifen frühere Entscheidungen und die Kampagnenwahl auf (`src/game/story.ts`).
 - **Funkruf aus Münster:** Ab Tag 12 spielt man Kommandant Max im Dom-Bunker. Würfelproben zeigen ihre Aussicht vorher und den Wurf danach; jeder der vier Ausgänge wirkt in der Mark. Die Szene lag seit Dezember fertig und unerreichbar in `src/game/rpg/`.
@@ -106,7 +106,7 @@
 - **Karte:** Das Feldinfo-Schild liegt über der unteren Leiste statt auf dem Knopf „Stadt“ (P-22). Enter löst einen mit der Tastatur gewählten Knopf aus, statt den Tag zu beenden.
 - **Verzeichnis:** Ein aufgeklappter Ordner zeigt gleich seine erste Seite.
 - **Entfernt:** Taste M und Regler „Seitenleiste“; die Seitenleiste gibt es nicht mehr, beides wirkte nicht (P-18).
-## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte (nicht veröffentlicht)
+## 2026-12-30 — Schwierigkeitsgrade wirken auf die ganze Karte
 - **Lager der Wildnis:** Größe zu Spielbeginn ×1 / ×1,3 / ×1,6 (Entspannt / Normal / Eisern), dazu 4 / 8 / 12 % Zuwachs je Woche bis Tag 57. Vorher waren sie auf jedem Grad gleich und wuchsen nie.
 - **Nebelwehr (nur Solo):** Der Verteidiger wirbt jede Woche an (Faktor 0,5 / 1 / 1,25), in den ersten vier Wochen steigend. Vorher blieb er das ganze Spiel bei 44 Mann.
 - **Hofhaltung:** Ab Tag 16 kosten Goldvorräte über 20.000 täglich 40 % des Überschusses. Rundenvorschau und Chronik nennen den Betrag.
@@ -142,12 +142,12 @@
 - **Wirtschaft:** Industrie-Edikt senkt Rekrutierungskosten wirklich um 10 %.
 - **Zoom:** Tasten +, − und 0 wirken wieder.
 - **Technik:** Texttabelle wird nach Updates immer frisch geladen; Veröffentlichung ohne Force-Push; Modelle 1,33 MB kleiner; Fraktionen mit je einem Namen.
-## 2026-12-30 — Paket B3–B5 und Befunde des Prüfers (lokal, nicht veröffentlicht)
+## 2026-12-30 — Paket B3–B5 und Befunde des Prüfers
 - **B3:** Pfeiltasten bewegen nur den Helden. Umschalt+Pfeil schwenkt nur die Kamera.
 - **B4:** Kein sichtbarer Text unter 12 px in 11 geprüften Ansichten (vorher bis zu 108 je Fenster). Heldenfeld und Heldenbogen angepasst, damit nichts abgeschnitten ist.
 - **B5:** „Alle“ bzw. „Bezahlbar“ rekrutiert mit einem Klick. Voller Preis und Sperrgrund kommen aus `recruitPreview`.
 - **Prüfer:** Tasten 1–3 entscheiden keine verdeckte Krise mehr; Krisenfenster erscheint erst nach der Koop-Übergabe; gehaltenes Tab wandert nicht mehr auf „Zug beenden“; F1–F4 öffnen auf der Karte keine Browserfunktion.
-## 2026-12-30 — Paket B1/B2: Eingabe-Kontext (lokal, nicht veröffentlicht)
+## 2026-12-30 — Paket B1/B2: Eingabe-Kontext
 - Jede Taste gehört genau einem Bereich: Textfeld, Fenster oder Karte (`src/game/inputContext.ts`).
 - Offenes Fenster: Pfeiltasten bewegen den Helden nicht mehr und öffnen keine Stadt im Hintergrund. Tab bleibt im Fenster.
 - Kampfauswertung: Enter schließt nur die Auswertung, Esc öffnet nicht zusätzlich das Hauptmenü.
