@@ -13437,11 +13437,15 @@ function makeCombatFixture(
     (drawSrc.match(/if \(showGrid\) \{/g) ?? []).length >= 3 &&
     drawSrc.includes("groundClip(ctx, px, py, tw(), th())") &&
     drawSrc.includes("ctx.ellipse(hcx, hcy, tw() * 0.3, th() * 0.3");
-  // Gezeichnete Umrisse zählen: ohne Raster nur erreichbare Felder, mit Raster das ganze Feld.
+  // Gezeichnete Linien zählen: ohne Raster nur der Rand der Reichweite, mit Raster das ganze Feld.
+  class EdgePath { edges = 0; moveTo() { this.edges++; } lineTo() {} closePath() {} }
+  const globals = globalThis as { Path2D?: unknown };
+  const realPath2D = globals.Path2D;
+  globals.Path2D = EdgePath;
   const { CombatArena25D } = await import("../src/game/combat25d.ts");
   const outlines = (reachable: Map<string, number>) => {
     let n = 0;
-    const ctx = { beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke() { n++; } };
+    const ctx = { beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke(path?: EdgePath) { n += path ? path.edges : 1; } };
     const arena = Object.assign(Object.create(CombatArena25D.prototype), { width: 1366, height: 640, hoverCell: null, reachable, cols: FIELD.cols, rows: FIELD.rows, units: [], activeKey: null });
     arena.renderGrid(ctx, 0);
     return n;
@@ -13451,7 +13455,9 @@ function makeCombatFixture(
   draw.setShowGrid(true);
   const onLines = outlines(new Map());
   draw.setShowGrid(false);
-  const battleGated = offLines[0] === 0 && offLines[1] === 3 && onLines === FIELD.cols * FIELD.rows;
+  globals.Path2D = realPath2D;
+  // Drei Felder, die sich alle berühren: 18 Kanten, davon 3 doppelte im Inneren, bleiben 12 am Rand.
+  const battleGated = offLines[0] === 0 && offLines[1] === 12 && onLines === FIELD.cols * FIELD.rows;
   const optionWired =
     uiSrc.includes('data-testid="opt-show-grid"') &&
     uiSrc.includes("Raster anzeigen") &&

@@ -1,7 +1,7 @@
 // Max, 31.12.2026: Die Schlachtkarte ist zu klein. Neue Kämpfe haben 15×11 Felder mit Hindernissen, die nur den Weg
 // sperren. Alte Kämpfe laufen auf ihren 9×5 Feldern weiter.
 import { readFileSync } from "node:fs";
-import { FIELD, fieldCols, fieldRows, isOpenField, WIDE_FIELD } from "../../src/game/battlefield";
+import { FIELD, fieldCols, fieldRows, isOpenField, OBSTACLES, WIDE_FIELD } from "../../src/game/battlefield";
 import { arenaObstacles } from "../../src/game/combat25d";
 import { aiStrike, attackTarget, autoResolveCombat, castSpell, propPreview, spellPreview, triggerArenaProp, deserializeSave, getReachableCells, newGame, preview, serializeSave, startGame, tryMove, type Game } from "../../src/game/engine";
 
@@ -37,7 +37,7 @@ export default function (check: Check) {
     if (obs.reduce((n, o) => n + o.span, 0) !== grid.filter((t) => t.block).length) bad.push(`${seed} ${terrain}: Bild und Regel verschieden`);
     if (new Set(spots).size !== spots.length || c.units.some((u) => grid[u.y! * FIELD.cols + u.x!].block)) bad.push(`${seed} ${terrain}: Aufstellung`);
   }
-  check("Schlachtfeld: 15×11, jedes Feld erreichbar, mindestens vier Hindernisse, Trupps frei aufgestellt", bad.length === 0 && kinds.size === 6,
+  check("Schlachtfeld: 15×11, jedes Feld erreichbar, mindestens vier Hindernisse, Trupps frei aufgestellt", bad.length === 0 && kinds.size === Object.keys(OBSTACLES).length,
     `${fields} Felder, im Schnitt ${(blocked / fields).toFixed(1)} gesperrt, Arten ${[...kinds].join(",")}; ${bad.slice(0, 4).join("; ")}`);
 
   const same = JSON.stringify(fight(77, "forest").combat!.grid) === JSON.stringify(fight(77, "forest").combat!.grid);
