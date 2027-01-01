@@ -3,7 +3,7 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-01 · Zusammenarbeit:
 
 ## Aktueller Stand
 - **Live:** `main` `66cf49d` mit Pull Request 1 bis 36 (ohne 15 und 31, deren Inhalt kam über Sammelzweige), veröffentlicht am 2027-01-01 als `gh-pages` `ccef9a7`.
-- **Auf `main`, ohne Wirkung im Spiel:** Pull Request 37 (Zusammenarbeit mit Team Grok).
+- **Auf `main`, ohne Wirkung im Spiel:** Pull Request 37 bis 39 (Zusammenarbeit mit Team Grok, doppelte Dateien).
 - **In Arbeit:** Zweig `claude/kampf-15x11` (größeres Schlachtfeld mit Hindernissen), Zwischenstand ohne Pull Request.
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
