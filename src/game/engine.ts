@@ -316,8 +316,8 @@ export const DIFFICULTIES: Record<Difficulty, { name: string; blurb: string }> =
  */
 export const DIFFICULTY_RULES: Record<Difficulty, { campStart: number; campGrowth: number; defenderMuster: number; packArchers: number; campStacks: number; raids: number; raidFromDay: number; raidEveryDays: number }> = {
   relaxed: { campStart: 1, campGrowth: 0.04, defenderMuster: 0.5, packArchers: 0, campStacks: 2, raids: 1, raidFromDay: 18, raidEveryDays: 6 },
-  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 1, packArchers: 0.2, campStacks: 4, raids: 2, raidFromDay: 9, raidEveryDays: 3 },
-  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.25, packArchers: 0.25, campStacks: 5, raids: 3, raidFromDay: 9, raidEveryDays: 3 },
+  kronmark: { campStart: 1.3, campGrowth: 0.08, defenderMuster: 0.85, packArchers: 0.2, campStacks: 4, raids: 2, raidFromDay: 9, raidEveryDays: 3 },
+  iron: { campStart: 1.6, campGrowth: 0.12, defenderMuster: 1.1, packArchers: 0.25, campStacks: 5, raids: 3, raidFromDay: 9, raidEveryDays: 3 },
 };
 /** Letzter Wochenbeginn, an dem Lager und Solo-Verteidiger noch wachsen. */
 export const GROWTH_LAST_DAY = 57;
