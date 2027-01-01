@@ -7,6 +7,12 @@
 - **Entfernt:** Fässer, Säulen und Pylone stehen in neuen Kämpfen nicht mehr. Raffinerie und Schwur „Brennende Mark“ legen stattdessen Öllachen auf die Gegnerseite, die große Kathedrale segnet mit +1 Angriff und Verteidigung. „Archonten-Spulen“ geben jedem Blitz +10 %, „Pleroma-Katalysator“ dem ersten Blitz im Kampf +20 % und 2 Mana zurück, der Eisen-Kataphrakt rammt Festungstore mit +50 %.
 - **Schwierigkeit:** Nebelwehr rüstet 15 % langsamer auf, das Verhältnis der Grade bleibt. Gegen Fürst Calder gilt „zähes Ringen“ jetzt mit −45 % und −57 % statt −55 % und −65 %, weil der Anmarsch schon Zeit kostet.
 - **Flüssiger:** Hintergrund, Randabdunklung und Reichweite werden im Kampf einmal gemalt statt in jedem Bild.
+## 2026-12-30 — Der Held reitet rund und ohne Stottern
+- **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Ritt geht in geraden Stücken, echte Ecken bleiben.
+- **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten. Nach vorn senkt sich der Kopf des Pferds, nach hinten hebt er sich (`heroHeading` in `draw.ts`), damit es nicht seitlich über die Karte rutscht.
+- **Bodenkontakt:** Der Reiter schwebte über einer dunklen Scheibe. Jetzt steht in jedem Bild mindestens ein Huf auf dem Boden, mit eigenem Schatten je Huf (`gaitStep` in `heroGait.ts`). Schatten und Schein von Monstern, Händlern, Truhen und Minen liegen unter den Füßen statt davor.
+- **Selbst gestalteter Held:** Umhang, Rüstung und Kopfschmuck lagen als bunte Flächen über dem Reiter. Jetzt wird das gemalte Bild umgefärbt (`heroDress.ts`), Falten und Glanz bleiben. Krone, Kapuze und beim Vollhelm ein Helmbusch sind dazugemalt, „Ohne“ zeigt den gemalten Helm.
+- **Stottern:** Jeder Schritt und jeder neue Tag malte den ganzen Kartengrund neu. Jetzt nur noch neu aufgedecktes Gebiet und geänderte Orte (`groundChange` in `draw.ts`). Der Schleier über gerade nicht sichtbarem Land folgt weiter jedem Schritt.
 ## 2026-12-31 — Einheiten stehen auf dem Boden (nicht veröffentlicht)
 - **Kampf:** Einheiten und Helden schweben nicht mehr. Jeder Fuß und Huf steht einzeln auf dem Boden und hat einen eigenen Schatten. Im Gehen bleibt immer ein Fuß unten, statt dass die ganze Figur hüpft.
 ## 2026-12-31 — Nahkämpfer müssen hinlaufen (P-25, nicht veröffentlicht)
