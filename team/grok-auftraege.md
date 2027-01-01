@@ -45,6 +45,13 @@ Die übrigen neun Truppen folgen erst, wenn Max der Rittmeister gefällt. Für B
 - **Gesperrt:** alles andere.
 - **Abnahme:** Beide Dateien sind gleich, Werkzeug und Lizenz belegt. Ein vorhandenes Bild wird erst ersetzt, wenn Max zu genau diesem Bild Ja gesagt hat.
 
+### G-04 Kampf-Vergleich aus Spielvideos · frei
+**Wozu:** Max findet unsere Kämpfe zu kurz und will mehr Vielfalt bei den Truppen, statt dass alle nur mehr Schaden machen. Grundlage ist der Vorschlag des Grok-Teams, Videos von Heroes III auszuwerten.
+- **Umfang:** ein Durchgang, 3 bis 5 Videos, keine Dauerschleife. Drei Fragen: Wie lange dauern ausgeglichene Kämpfe? Was unterscheidet Truppen außer Schaden und Leben? Wann greift der Gegner an, wann wartet er?
+- **Erlaubt:** neue Datei `team/recherche/heroes-kampf.md`, dieser Abschnitt, eigene Datei in `team/funk/`.
+- **Gesperrt:** alles andere, auch Code und Werte. Die Umsetzung wählt danach das Claude-Team aus.
+- **Abnahme:** höchstens eine Seite, 3 bis 5 Vorschläge. Zu jedem: Video mit Zeitstelle, Vergleich mit unserem Messwert aus `STATE.md` oder `playtest-report.md`, was der Spieler danach merkt. Gesehenes und Vermutetes getrennt. Nur Prinzipien, keine Bilder, Texte oder Namen übernehmen.
+
 ## Übergabeliste
 | Datum | Von | An | Auftrag | Zweig | Ergebnis und offene Risiken |
 |---|---|---|---|---|---|
