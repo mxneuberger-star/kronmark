@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { RUNE_SMITH } from "../../src/game/content";
 import { inSight, sightKey, evaluateSupplyRouteStatus, findPath, getSupplyConvoyPos, marchStep, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
-import { cameraOn, groundChange, heroHeading, iso, pickTile, setViewZoom, spotLabel, staticPatches } from "../../src/game/draw";
+import { cameraOn, groundChange, heroHeading, iso, pickTile, setViewZoom, splitRects, spotLabel, staticPatches } from "../../src/game/draw";
 import { gaitStep, legSwing } from "../../src/game/heroGait";
 import { dyePixel } from "../../src/game/heroDress";
 import { softRoute } from "../../src/game/heroWalk";
@@ -180,6 +180,14 @@ export default function (check: Check) {
   });
   check("Orte: Klick auf die Fahne wählt den Ort, das Schild nennt Name und Lager",
     picked.join() === "true,true,false" && names.join("|") === `Erzgrube · gehört dir|Erzgrube · gehört ${land.players[1].name}|Erzgrube · frei|Erzgrube · besetzt von Calder` && spotLabel(land, 41, 40) === null, JSON.stringify({ picked, names }));
+
+  // Bäume vor Figuren: Überlappende Ausschnitte werden lückenlos und ohne doppelte Fläche zerlegt.
+  const cuts = [{ x0: 0, x1: 10, y0: 0, y1: 10 }, { x0: 5, x1: 15, y0: 5, y1: 15 }, { x0: 2, x1: 8, y0: 2, y1: 20 }, { x0: 6, x1: 7, y0: 6, y1: 7 }];
+  const pieces = splitRects(cuts);
+  const inside = (r: { x0: number; x1: number; y0: number; y1: number }, x: number, y: number) => x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1;
+  let wrong = 0;
+  for (let y = 0.5; y < 22; y++) for (let x = 0.5; x < 17; x++) if (pieces.filter((r) => inside(r, x, y)).length !== (cuts.some((r) => inside(r, x, y)) ? 1 : 0)) wrong++;
+  check("Karte: Bäume vor Figuren liegen auch bei mehreren Figuren nur einmal übereinander", wrong === 0, `${wrong} Felder falsch`);
 
   // Bodenkontakt: In jedem Bild des Ritts und im Stand steht mindestens ein Huf auf dem Boden, keiner steckt darin.
   const gaps = [0, 0.4, 1].flatMap((v) => Array.from({ length: 12 }, (_, i) => gaitStep((i + 0.5) / 12, v).hooves.map((q) => q.gap)));
