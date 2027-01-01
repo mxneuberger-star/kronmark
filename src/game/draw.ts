@@ -31,6 +31,7 @@ import {
   tilePattern,
   tinted,
   windSway,
+  ART,
 } from "./worldArt";
 import { drawMapFx, trackMapFx } from "./mapFx";
 import { cartsByTile, drawCart, drawSupplyGround, drawSupplySigns } from "./supplyArt";
@@ -43,6 +44,7 @@ import {
   currentWeekEvent,
   seasonOfWeek,
   explored,
+  heroSight,
   evaluateRouteSafety,
   getLordIntent,
   inSight,
@@ -326,6 +328,8 @@ function resolveAssetUrl(src: string): string {
 
 let packedState = 0; // 0=idle, 1=loading, 2=done
 let sheetEpoch = 0;
+/** Nur Bilder, die im Kartengrund stecken, machen ihn ungueltig; sonst malt jede nachgeladene Figur die ganze Karte neu. */
+const GROUND_ART = /(meadow-painterly|pine-painterly|oak-painterly|peak|sand|water|basalt_stone|ruined_cobble)\.\w+$/;
 function sheet(src: string): HTMLImageElement | null {
   if (src.endsWith(".webp") && !src.includes("/pbr/") && !src.includes("/sheets/") && !src.includes("/fx/") && !src.includes("/figuren/")) {
     if (typeof Image === "undefined") return null;
@@ -339,7 +343,7 @@ function sheet(src: string): HTMLImageElement | null {
             const img = new Image();
             if (k.includes("meadow")) img.dataset.seamless = "1";
             const rec: Sheet = { img, ok: false, bad: false, at: 0 };
-            img.onload = () => { rec.ok = true; sheetEpoch++; };
+            img.onload = () => { rec.ok = true; if (GROUND_ART.test(k)) sheetEpoch++; };
             img.src = uri;
             sheets.set(k.slice(k.lastIndexOf("/") + 1), rec);
           }
@@ -359,7 +363,7 @@ function sheet(src: string): HTMLImageElement | null {
     img.onload = () => {
       rec!.ok = true;
       rec!.bad = false;
-      sheetEpoch++;
+      if (GROUND_ART.test(src)) sheetEpoch++;
     };
     img.onerror = () => {
       rec!.bad = true;
@@ -412,7 +416,7 @@ function mirrored(img: HTMLImageElement | null): CanvasImageSource | null {
     c = document.createElement("canvas");
     c.width = w * 2;
     c.height = h * 2;
-    const g = c.getContext("2d");
+    const g = c.getContext("2d", ART);
     if (!g) return img;
     for (let i = 0; i < 4; i++) {
       g.setTransform(i & 1 ? -1 : 1, 0, 0, i >> 1 ? -1 : 1, (i & 1) * w * 2, (i >> 1) * h * 2);
@@ -681,7 +685,8 @@ function drawCastShadows(ctx: CanvasRenderingContext2D, game: Game, cam: { x: nu
       const t = terrainAt(game, x, y);
       if (t === "water" || t === "road") continue;
       const p = iso(x, y, cam);
-      if (staticBand && (p.y < staticBand.y0 - 60 * zoom || p.y > staticBand.y1 + 90 * zoom)) continue;
+      // Der Schatten reicht so hoch und breit wie der hoechste Gipfel.
+      if (staticBand && (p.y < staticBand.y0 - 60 * zoom || p.y > staticBand.y1 + 90 * zoom || p.x < staticBand.x0 - tw() * 2.2 || p.x > staticBand.x1 + tw() * 1.3)) continue;
       const foot = p.y - liftOf(t) + th() / 2 + 2;
       if (t === "mountain") {
         const peak = sheet("/game/peak.png");
@@ -746,7 +751,7 @@ function collectCovers(game: Game, idx: EntityIndex, cam: { x: number; y: number
     const p = iso(x, y, cam);
     const foot = p.y + th() / 2;
     if (p.x < -tw() * 2 || p.x > viewW + tw() * 2 || foot < -th() || foot - up * th() > viewH) return;
-    covers.push({ x0: p.x - tw() * 1.15, x1: p.x + tw() * 1.15, y0: foot - up * th(), y1: foot + th() * 0.7, sum: Math.floor(x + y), x: order });
+    covers.push({ x0: Math.round(p.x - tw() * 1.15), x1: Math.round(p.x + tw() * 1.15), y0: Math.round(foot - up * th()), y1: Math.round(foot + th() * 0.7), sum: Math.floor(x + y), x: order });
   };
   for (const t of game.towns) add(t.x, t.y, 4.6);
   for (const list of [game.mines, game.monsters, game.chests, game.sites, game.eventSites, game.merchants, game.scars]) for (const o of list ?? []) if (explored(game, o.x, o.y)) add(o.x, o.y, 2.9);
@@ -759,6 +764,54 @@ function collectCovers(game: Game, idx: EntityIndex, cam: { x: number; y: number
   }
 }
 
+/** Zerlegt sich ueberlappende Ausschnitte in getrennte Rechtecke, damit durchscheinende Baeume nirgends doppelt liegen. */
+export function splitRects(rects: readonly Patch[]): Patch[] {
+  const out: Patch[] = [];
+  for (const r of rects) {
+    let rest: Patch[] = [r];
+    for (const o of out.slice()) {
+      const next: Patch[] = [];
+      for (const q of rest) {
+        const x0 = Math.max(q.x0, o.x0), x1 = Math.min(q.x1, o.x1), y0 = Math.max(q.y0, o.y0), y1 = Math.min(q.y1, o.y1);
+        if (x0 >= x1 || y0 >= y1) {
+          next.push(q);
+          continue;
+        }
+        if (q.y0 < y0) next.push({ x0: q.x0, x1: q.x1, y0: q.y0, y1: y0 });
+        if (y1 < q.y1) next.push({ x0: q.x0, x1: q.x1, y0: y1, y1: q.y1 });
+        if (q.x0 < x0) next.push({ x0: q.x0, x1: x0, y0, y1 });
+        if (x1 < q.x1) next.push({ x0: x1, x1: q.x1, y0, y1 });
+      }
+      rest = next;
+    }
+    out.push(...rest);
+  }
+  return out;
+}
+
+/** Nur die Ausschnitte eines stehenden Baums malen. Eine Maske je Baum kostete beim Scrollen die meiste Zeit. */
+function blitCut(ctx: CanvasRenderingContext2D, img: HTMLImageElement, footX: number, footY: number, h: number, flip: number, see: number, cuts: readonly Patch[]) {
+  const scale = h / Math.max(1, img.naturalHeight);
+  const w = img.naturalWidth * scale;
+  const left = footX - w / 2;
+  const top = footY - h * getSpriteMetrics(img).footAnchorY;
+  if (see < 1) ctx.globalAlpha = see;
+  if (flip < 0) {
+    ctx.save();
+    ctx.scale(-1, 1);
+  }
+  for (const c of cuts.length > 1 ? splitRects(cuts) : cuts) {
+    const x0 = Math.max(left, c.x0), x1 = Math.min(left + w, c.x1), y0 = Math.max(top, c.y0), y1 = Math.min(top + h, c.y1);
+    if (x1 - x0 < 0.5 || y1 - y0 < 0.5) continue;
+    ctx.drawImage(
+      img, (flip < 0 ? left + w - x1 : x0 - left) / scale, (y0 - top) / scale, (x1 - x0) / scale, (y1 - y0) / scale,
+      flip < 0 ? -x1 : x0, y0, x1 - x0, y1 - y0,
+    );
+  }
+  if (flip < 0) ctx.restore();
+  if (see < 1) ctx.globalAlpha = 1;
+}
+
 /** Baeume und Gipfel eines Felds; mit onlyCovers nur vor Figuren und auf deren Ausschnitt begrenzt. */
 function drawFlora(
   ctx: CanvasRenderingContext2D, game: Game, idx: EntityIndex, x: number, y: number, t: Terrain, cx: number, foot: number,
@@ -769,17 +822,13 @@ function drawFlora(
   if (onlyCovers && hit(cx - tw() * 1.1, cx + tw() * 1.1, foot - th() * 3.4, foot + th() * 0.5).length === 0) return;
   const put = (img: HTMLImageElement, tx: number, ty: number, h: number, opts: BlitOpts, see: number) => {
     const cut = onlyCovers ? hit(tx - h * 0.6, tx + h * 0.6, ty - h * 1.05, ty + h * 0.1) : null;
-    if (cut?.length === 0) return;
     if (cut) {
-      ctx.save();
-      ctx.beginPath();
-      for (const c of cut) ctx.rect(c.x0, c.y0, c.x1 - c.x0, c.y1 - c.y0);
-      ctx.clip();
+      if (cut.length > 0) blitCut(ctx, img, tx, ty, h, opts.flipX ?? 1, see, cut);
+      return;
     }
     if (see < 1) ctx.globalAlpha = see;
     blit(ctx, img, tx, ty, h, opts);
     if (see < 1) ctx.globalAlpha = 1;
-    if (cut) ctx.restore();
   };
   if (t === "mountain") {
     const peak = sheet("/game/peak.png");
@@ -1145,6 +1194,24 @@ function ensureFogCanvas(
   return { canvas, ctx };
 }
 
+let fogDotSprite: HTMLCanvasElement | null = null;
+/** Ein Nebelfleck als fertiges Bild: viele Stempel sind fuer die Grafikkarte viel billiger als viele Ellipsen. */
+function fogDot(): HTMLCanvasElement {
+  if (!fogDotSprite) {
+    fogDotSprite = document.createElement("canvas");
+    fogDotSprite.width = 64;
+    fogDotSprite.height = 32;
+    const g = fogDotSprite.getContext("2d");
+    if (g) {
+      g.fillStyle = "#ffffff";
+      g.beginPath();
+      g.ellipse(32, 16, 32, 16, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  return fogDotSprite;
+}
+
 let fogBuildOnly = false;
 let fogOverlayReady = false;
 
@@ -1224,11 +1291,8 @@ function drawSeamlessFogPass(
       if (seen) continue;
       const p = iso(x, y, cam);
       const cy = p.y + th() * 0.5;
-      mc.globalAlpha = 1;
       // Weiche Ellipsen statt Rauten: ueberlappen lueckenlos und hinterlassen kein Rauten-Gitter.
-      mc.beginPath();
-      mc.ellipse(p.x, cy, hw * 1.55, hh * 1.7, 0, 0, Math.PI * 2);
-      mc.fill();
+      mc.drawImage(fogDot(), p.x - hw * 1.55, cy - hh * 1.7, hw * 3.1, hh * 3.4);
     }
   }
   mc.globalAlpha = 1;
@@ -1285,9 +1349,7 @@ function drawSeamlessFogPass(
           if (!explored(game, x, y) || inSight(game, x, y)) continue;
           const p = iso(x, y, cam);
           const cy = p.y + th() * 0.5;
-          bc.beginPath();
-          bc.ellipse(p.x, cy, hw * 1.55, hh * 1.7, 0, 0, Math.PI * 2);
-          bc.fill();
+          bc.drawImage(fogDot(), p.x - hw * 1.55, cy - hh * 1.7, hw * 3.1, hh * 3.4);
         }
       }
       bc.setTransform(1, 0, 0, 1, 0, 0);
@@ -1317,6 +1379,7 @@ function drawSeamlessFogPass(
     fogBoostCtx?.clearRect(0, 0, mw, mh);
     fogBoostCtx?.drawImage(fogTint, 0, 0);
     fogOverlayReady = true;
+    fogComposedAt = -1e9;
     return;
   }
   ctx.save();
@@ -1354,6 +1417,9 @@ function prepareFogOverlay(
   }
 }
 
+/** Der Nebel zieht so langsam, dass 15 neue Mischungen je Sekunde reichen; die Kamerafahrt bleibt davon unberuehrt. */
+const FOG_COMPOSE_MS = 66;
+let fogComposedAt = -1e9;
 const BIOME_FOG: Record<MapBiome, string> = { kronmark: "124, 136, 150", frostmark: "176, 200, 224", aschewueste: "164, 122, 84", blutmoor: "138, 74, 78" };
 
 /**
@@ -1396,7 +1462,10 @@ function drawFogOverlay(
   time = 0,
 ) {
   if (!fogOverlayReady || !fogTint) return;
-  composeFogFrame(biome, time);
+  if (time < fogComposedAt || time - fogComposedAt >= FOG_COMPOSE_MS) {
+    composeFogFrame(biome, time);
+    fogComposedAt = time;
+  }
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = true;
@@ -1411,6 +1480,51 @@ function drawFogOverlay(
   // Welt und legte sich ueber bereits erkundeten Boden (schwarzer Boden unter Burg/Held/Baeumen).
   ctx.drawImage(fogTint, -STATIC_PAD + ox, -STATIC_PAD + oy, viewW + STATIC_PAD * 2, viewH + STATIC_PAD * 2);
   ctx.restore();
+}
+
+/** Lichtstrahlen und Randabdunklung stecken schon in der Nebelebene ("Leicht"). */
+let atmosphereDone = false;
+function drawLightShafts(ctx: CanvasRenderingContext2D, game: Game, viewW: number, viewH: number, time: number) {
+  const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
+  const season = seasonOfWeek(game.day).id;
+  // Volumetric diagonal gothic light shafts (adapted to Bloodmoon + active Season)
+  ctx.save();
+  for (let ray = 0; ray < 3; ray++) {
+    const rx = viewW * (0.18 + ray * 0.32) + Math.sin(time / 3200 + ray * 1.8) * 36;
+    const rayAlpha = (isBloodMoon ? 0.058 : season === "harvest" ? 0.052 : 0.04) * (0.75 + 0.25 * Math.sin(time / 2400 + ray));
+    const rg = ctx.createLinearGradient(rx, 0, rx + viewW * 0.16, viewH * 0.85);
+    const rayRgb = isBloodMoon
+      ? "210, 32, 38"
+      : season === "bloodfrost"
+        ? "168, 206, 242"
+        : season === "ashstorm"
+          ? "162, 134, 118"
+          : season === "harvest"
+            ? "246, 196, 98"
+            : "224, 194, 132";
+    rg.addColorStop(0, `rgba(${rayRgb}, ${rayAlpha.toFixed(3)})`);
+    rg.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(rx - 45, 0);
+    ctx.lineTo(rx + 65, 0);
+    ctx.lineTo(rx + viewW * 0.22 + 95, viewH);
+    ctx.lineTo(rx + viewW * 0.22 - 95, viewH);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawVignette(ctx: CanvasRenderingContext2D, game: Game, viewW: number, viewH: number, time: number) {
+  const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
+  const bmPulse = isBloodMoon ? 0.08 * Math.sin(time / 480) : 0;
+  const vig = ctx.createRadialGradient(viewW / 2, viewH * 0.48, viewH * (isBloodMoon ? 0.2 : 0.24), viewW / 2, viewH * 0.5, viewH * 0.8);
+  vig.addColorStop(0, isBloodMoon ? `rgba(120, 12, 18, ${(0.08 + bmPulse * 0.5).toFixed(3)})` : "rgba(0,0,0,0)");
+  vig.addColorStop(0.7, isBloodMoon ? `rgba(138, 16, 22, ${(0.34 + bmPulse).toFixed(3)})` : "rgba(26, 6, 10, 0.10)");
+  vig.addColorStop(1, isBloodMoon ? "rgba(14, 2, 5, 0.82)" : "rgba(7, 2, 5, 0.30)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, viewW, viewH);
 }
 
 function renderWorldLayers(
@@ -1499,6 +1613,7 @@ function renderWorldLayers(
         if (staticBand && (p.y < staticBand.y0 - 280 || p.y > staticBand.y1 + 80)) continue;
 
         if (pass === 0) {
+          if (staticBand && (p.x < staticBand.x0 - tw() || p.x > staticBand.x1 + tw())) continue;
           if (staticBand && (p.y < staticBand.y0 - 80 * zoom || p.y > staticBand.y1 + 20 * zoom)) continue;
           drawTop(ctx, game, x, y, p.x, p.y, t);
           continue;
@@ -2015,33 +2130,7 @@ function renderWorldLayers(
 
   const isBloodMoon = currentWeekEvent(game).id === "bloodmoon";
   const season = seasonOfWeek(game.day).id;
-  // Volumetric diagonal gothic light shafts (adapted to Bloodmoon + active Season)
-  ctx.save();
-  for (let ray = 0; ray < 3; ray++) {
-    const rx = viewW * (0.18 + ray * 0.32) + Math.sin(time / 3200 + ray * 1.8) * 36;
-    const rayAlpha = (isBloodMoon ? 0.058 : season === "harvest" ? 0.052 : 0.04) * (0.75 + 0.25 * Math.sin(time / 2400 + ray));
-    const rg = ctx.createLinearGradient(rx, 0, rx + viewW * 0.16, viewH * 0.85);
-    const rayRgb = isBloodMoon
-      ? "210, 32, 38"
-      : season === "bloodfrost"
-        ? "168, 206, 242"
-        : season === "ashstorm"
-          ? "162, 134, 118"
-          : season === "harvest"
-            ? "246, 196, 98"
-            : "224, 194, 132";
-    rg.addColorStop(0, `rgba(${rayRgb}, ${rayAlpha.toFixed(3)})`);
-    rg.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = rg;
-    ctx.beginPath();
-    ctx.moveTo(rx - 45, 0);
-    ctx.lineTo(rx + 65, 0);
-    ctx.lineTo(rx + viewW * 0.22 + 95, viewH);
-    ctx.lineTo(rx + viewW * 0.22 - 95, viewH);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
+  if (!atmosphereDone) drawLightShafts(ctx, game, viewW, viewH, time);
 
   // Drifting grimdark seasonal particles (embers, frost flakes, or ashstorm streaks; zero-allocation loop)
   const particleCount = season === "ashstorm" || season === "bloodfrost" ? 34 : 26;
@@ -2072,13 +2161,7 @@ function renderWorldLayers(
     ctx.arc(ex, ey, sz, 0, Math.PI * 2);
     ctx.fill();
   }
-  const bmPulse = isBloodMoon ? 0.08 * Math.sin(time / 480) : 0;
-  const vig = ctx.createRadialGradient(viewW / 2, viewH * 0.48, viewH * (isBloodMoon ? 0.2 : 0.24), viewW / 2, viewH * 0.5, viewH * 0.8);
-  vig.addColorStop(0, isBloodMoon ? `rgba(120, 12, 18, ${(0.08 + bmPulse * 0.5).toFixed(3)})` : "rgba(0,0,0,0)");
-  vig.addColorStop(0.7, isBloodMoon ? `rgba(138, 16, 22, ${(0.34 + bmPulse).toFixed(3)})` : "rgba(26, 6, 10, 0.10)");
-  vig.addColorStop(1, isBloodMoon ? "rgba(14, 2, 5, 0.82)" : "rgba(7, 2, 5, 0.30)");
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, viewW, viewH);
+  if (!atmosphereDone) drawVignette(ctx, game, viewW, viewH, time);
 
   // Pass 15: Illuminated trade route arcs between connected fortresses (isometric world map)
   if (game.tradeRoutes && game.tradeRoutes.length > 0) {
@@ -2453,6 +2536,8 @@ export function stackLabel(unitId: keyof typeof UNITS, count: number) {
 // ── M4B P0: Offscreen-Cache der statischen Weltebene (Boden, Terrain, Straßen, Nebelrand) ──
 const STATIC_PAD = 480;
 const STATIC_BANDS = 8;
+/** Ab diesem Anteil des Rands wird nachgemalt. Deutlich mehr als der Vorlauf (0,42), sonst laeuft das waehrend der Fahrt in jedem Bild. */
+const STATIC_TRIGGER = 0.5;
 /** Ausschnitt des Kartengrunds in Bildpunkten der Ansicht. */
 interface Patch { x0: number; x1: number; y0: number; y1: number }
 let worldLayer: "all" | "static" | "dynamic" = "all";
@@ -2466,6 +2551,8 @@ let floraCacheCtx: CanvasRenderingContext2D | null = null;
 let floraBack: HTMLCanvasElement | null = null;
 let floraBackCtx: CanvasRenderingContext2D | null = null;
 let staticKey = "";
+let staticEpoch = -1;
+let staticZoom = 1;
 let staticViewKey = "";
 let staticCamX = 0;
 let staticCamY = 0;
@@ -2483,11 +2570,13 @@ type StaticJob = {
   patches: Patch[];
   /** Verschiebung des fertigen Bilds, das weiterverwendet wird; null nach einer Aenderung am Spiel. */
   shift: { x: number; y: number } | null;
-  dpr: number;
-  viewW: number;
-  viewH: number;
+  /** Schritte des Umkopierens: erst der Grund, im naechsten Bild die Baeume. */
+  copied: number;
+  epoch: number;
 };
 let staticJob: StaticJob | null = null;
+let screenHaze: HTMLCanvasElement | null = null;
+let screenHazeCtx: CanvasRenderingContext2D | null = null;
 
 function ensureCanvas(
   canvas: HTMLCanvasElement | null,
@@ -2510,11 +2599,11 @@ function ensureCanvas(
  * Aufteilung in Haeppchen fuer je ein Bild. Ohne `shift` der ganze Grund in Streifen; mit `shift` nur die Raender,
  * die nach dem Verschieben des fertigen Bilds frei liegen; mit `only` nur dieser Ausschnitt.
  */
-export function staticPatches(viewW: number, viewH: number, dpr: number, shift: { x: number; y: number } | null, only?: Patch): Patch[] {
+export function staticPatches(viewW: number, viewH: number, dpr: number, shift: { x: number; y: number } | null, only?: Patch, bands = STATIC_BANDS): Patch[] {
   const all = { x0: -STATIC_PAD, x1: viewW + STATIC_PAD, y0: -STATIC_PAD, y1: viewH + STATIC_PAD };
   // Kanten auf ganze Geraetepixel legen, sonst bleibt dort eine dunkle Haarlinie.
   const snap = (v: number) => Math.round(v * dpr) / dpr;
-  const share = ((all.x1 - all.x0) * (all.y1 - all.y0)) / STATIC_BANDS;
+  const share = ((all.x1 - all.x0) * (all.y1 - all.y0)) / bands;
   const out: Patch[] = [];
   const split = (r: Patch) => {
     if (r.x1 - r.x0 < 0.01 || r.y1 - r.y0 < 0.01) return;
@@ -2565,6 +2654,10 @@ export function groundChange(a: Game, b: Game): { sx0: number; sx1: number; sy0:
   }
   return r.sx1 < r.sx0 ? null : r;
 }
+
+/** Aendert sich davon etwas, ist der fertige Kartengrund unbrauchbar. */
+const staticView = (viewW: number, viewH: number, dpr: number, game: Game) =>
+  `${viewW}x${viewH}|${dpr.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
 
 function paintStaticBand(
   target: CanvasRenderingContext2D,
@@ -2668,7 +2761,9 @@ function rebuildStaticFull(
   if (bakedFlora) ({ canvas: floraCache, ctx: floraCacheCtx } = ensureCanvas(floraCache, floraCacheCtx, cw, ch, true));
   paintStaticBand(staticCacheCtx, viewW, viewH, game, cam, dpr, null, options, bakedFlora ? floraCacheCtx : null);
   staticKey = key;
-  staticViewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+  staticEpoch = sheetEpoch;
+  staticZoom = zoom;
+  staticViewKey = staticView(viewW, viewH, dpr, game);
   staticCamX = cam.x;
   staticCamY = cam.y;
   staticGame = game;
@@ -2686,27 +2781,38 @@ function stepStaticJob(
   key: string,
   options?: { showCanvasMinimap?: boolean },
   finish = false,
-  scroll = false,
 ) {
+  // Beim Zoomen steht das alte Bild skaliert da und deckt den Schirm: kein Zeitdruck am Rand.
+  const edge = staticZoom === zoom ? Math.max(Math.abs(cam.x - staticCamX), Math.abs(cam.y - staticCamY)) : 0;
   if (!staticJob || staticJob.key !== key || staticJob.game !== game) {
     // Zentrum etwas voraus in Bewegungsrichtung, damit der neue Cache die Fahrt abdeckt.
     const dirX = cam.x - staticCamX;
     const dirY = cam.y - staticCamY;
     const leadX = Math.abs(dirX) < 1 ? 0 : Math.sign(dirX) * STATIC_PAD * 0.42;
     const leadY = Math.abs(dirY) < 1 ? 0 : Math.sign(dirY) * STATIC_PAD * 0.42;
+    const far = edge > STATIC_PAD * STATIC_TRIGGER;
     // Ganze Geraetepixel, damit das verschobene Bild scharf bleibt.
-    const shift = scroll ? { x: Math.round((dirX + leadX) * dpr) / dpr, y: Math.round((dirY + leadY) * dpr) / dpr } : null;
-    const camX = shift ? staticCamX + shift.x : cam.x + leadX;
-    const camY = shift ? staticCamY + shift.y : cam.y + leadY;
-    const change = !scroll && staticGame && staticKey === key ? groundChange(staticGame, game) : null;
-    if (change) {
-      // Nur der veraenderte Ausschnitt; Rand fuer Baumhoehe, Schatten und Nachbarfelder (Strassen, Ufer).
-      const only = {
-        x0: staticCamX + (change.sx0 - 3) * (tw() / 2), x1: staticCamX + (change.sx1 + 3) * (tw() / 2),
-        y0: staticCamY + change.sy0 * (th() / 2) - th() * 5, y1: staticCamY + change.sy1 * (th() / 2) + th() * 3.5,
-      };
-      staticJob = { camX: staticCamX, camY: staticCamY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, null, only), shift: { x: 0, y: 0 }, dpr, viewW, viewH };
-    } else staticJob = { camX, camY, key, game, band: 0, patches: staticPatches(viewW, viewH, dpr, shift), shift, dpr, viewW, viewH };
+    const turned = staticZoom !== zoom;
+    const shift = far ? { x: Math.round((dirX + leadX) * dpr) / dpr, y: Math.round((dirY + leadY) * dpr) / dpr } : { x: 0, y: 0 };
+    staticJob = { camX: staticCamX + shift.x, camY: staticCamY + shift.y, key, game, band: 0, patches: [], shift, copied: 0, epoch: sheetEpoch };
+    if (staticGame && staticEpoch === sheetEpoch && !turned && staticGame.turn === game.turn) {
+      // Nur malen, was fehlt: die freien Raender und den veraenderten Ausschnitt.
+      const change = staticGame !== game ? groundChange(staticGame, game) : null;
+      if (far) staticJob.patches.push(...staticPatches(viewW, viewH, dpr, shift, undefined, STATIC_BANDS * 2));
+      if (change) {
+        // Rand fuer Baumhoehe, Schatten und Nachbarfelder (Strassen, Ufer).
+        const only = {
+          x0: staticJob.camX + (change.sx0 - 3) * (tw() / 2), x1: staticJob.camX + (change.sx1 + 3) * (tw() / 2),
+          y0: staticJob.camY + change.sy0 * (th() / 2) - th() * 5, y1: staticJob.camY + change.sy1 * (th() / 2) + th() * 3.5,
+        };
+        staticJob.patches.push(...staticPatches(viewW, viewH, dpr, null, only, STATIC_BANDS * 2));
+      }
+    } else {
+      staticJob.shift = null;
+      staticJob.camX = cam.x + (turned ? 0 : leadX);
+      staticJob.camY = cam.y + (turned ? 0 : leadY);
+      staticJob.patches = staticPatches(viewW, viewH, dpr, null, undefined, turned ? STATIC_BANDS * 2 : STATIC_BANDS);
+    }
   }
   const job = staticJob;
   const cw = Math.ceil((viewW + STATIC_PAD * 2) * dpr);
@@ -2716,21 +2822,20 @@ function stepStaticJob(
   staticBackCtx = made.ctx;
   if (!staticBackCtx) return;
   if (bakedFlora) ({ canvas: floraBack, ctx: floraBackCtx } = ensureCanvas(floraBack, floraBackCtx, cw, ch, true));
-  if (job.band === 0 && job.shift) {
-    const move = (to: CanvasRenderingContext2D | null, from: HTMLCanvasElement | null) => {
-      if (!to || !from) return;
+  while (job.shift && job.copied < (bakedFlora ? 2 : 1)) {
+    const [to, from] = job.copied === 0 ? [staticBackCtx, staticCache] : [floraBackCtx, floraCache];
+    job.copied++;
+    if (to && from) {
       to.setTransform(1, 0, 0, 1, 0, 0);
       to.globalCompositeOperation = "copy";
-      to.drawImage(from, Math.round(job.shift!.x * dpr), Math.round(job.shift!.y * dpr));
+      to.drawImage(from, Math.round(job.shift.x * dpr), Math.round(job.shift.y * dpr));
       to.globalCompositeOperation = "source-over";
-    };
-    move(staticBackCtx, staticCache);
-    if (bakedFlora) move(floraBackCtx, floraCache);
-    job.shift = null;
+    }
     if (!finish) return;
   }
-  // Ein Haeppchen pro Bild; nur wenn der Rand schon ueberschritten ist, drei.
-  const limit = job.band + (finish ? 3 : 1);
+  // Kleine Haeppchen: so viele je Bild, dass alles fertig ist, bevor der Vorrat am Rand aufgebraucht ist.
+  const room = Math.max(0, Math.min(1, (edge / STATIC_PAD - STATIC_TRIGGER) / (0.92 - STATIC_TRIGGER)));
+  const limit = Math.max(job.band + (finish ? 4 : 1), Math.ceil(job.patches.length * room));
   const painted = job.band < job.patches.length;
   while (job.band < limit && job.band < job.patches.length) {
     paintStaticBand(staticBackCtx, viewW, viewH, game, { x: job.camX, y: job.camY }, dpr, job.patches[job.band], options, bakedFlora ? floraBackCtx : null);
@@ -2747,7 +2852,9 @@ function stepStaticJob(
     staticBackCtx = prevCtx;
     [floraCache, floraCacheCtx, floraBack, floraBackCtx] = [floraBack, floraBackCtx, floraCache, floraCacheCtx];
     staticKey = job.key;
-    staticViewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+    staticEpoch = job.epoch;
+    staticZoom = zoom;
+    staticViewKey = staticView(viewW, viewH, dpr, game);
     staticCamX = job.camX;
     staticCamY = job.camY;
     staticGame = job.game;
@@ -2778,17 +2885,22 @@ export function renderWorld(
   const dpr = ctx.getTransform().a || 1;
   bakedFlora = currentGfxQuality === "perf";
   const key = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.turn}|${game.biome ?? ""}|${sheetEpoch}`;
-  const viewKey = `${viewW}x${viewH}|${dpr.toFixed(3)}|${zoom.toFixed(3)}|${currentGfxQuality}|${showGrid ? 1 : 0}|${currentMapLens}|${game.seed}|${game.biome ?? ""}`;
+  const viewKey = staticView(viewW, viewH, dpr, game);
   const sightMoved = staticGame !== game;
   if (staticCache && staticGame && staticGame !== game && staticKey === key && staticJob?.game !== game && !groundChange(staticGame, game)) {
     if (staticJob?.game === staticGame) staticJob.game = game;
     staticGame = game;
   }
   const contentDirty = !staticCache || (staticGame !== game && staticGame !== npcGroundOf(game)) || staticKey !== key;
-  const viewChanged = !staticCache || staticViewKey !== viewKey;
-  if (contentDirty && viewChanged) {
+  // Reicht das alte Bild beim Zoomen nicht bis an den Rand, hilft nur sofortiges Neumalen.
+  const covers = (k: number) => {
+    const ox = cam.x / k - staticCamX, oy = cam.y / k - staticCamY;
+    return ox - STATIC_PAD <= 0 && oy - STATIC_PAD <= 0 && ox + viewW + STATIC_PAD >= viewW / k && oy + viewH + STATIC_PAD >= viewH / k;
+  };
+  if (!staticCache || staticViewKey !== viewKey || (staticZoom !== zoom && !covers(zoom / staticZoom))) {
     rebuildStaticFull(viewW, viewH, game, cam, dpr, key, options);
-    staticViewKey = viewKey;
+  } else if (staticZoom !== zoom) {
+    stepStaticJob(viewW, viewH, game, cam, dpr, key, options);
   } else if (contentDirty) {
     // Sprite-Load, Zug oder Nebel: alten Cache weiterzeigen und streifenweise erneuern.
     const edgeNow = Math.max(Math.abs(cam.x - staticCamX), Math.abs(cam.y - staticCamY));
@@ -2798,9 +2910,8 @@ export function renderWorld(
     const dy = cam.y - staticCamY;
     const edge = Math.max(Math.abs(dx), Math.abs(dy));
     const inside = edge <= STATIC_PAD - 2;
-    // Deutlich mehr als der Vorlauf in stepStaticJob, sonst wird waehrend jeder Fahrt in jedem Bild nachgemalt.
-    if (edge > STATIC_PAD * 0.55 || staticJob) {
-      stepStaticJob(viewW, viewH, game, cam, dpr, key, options, !inside, true);
+    if (edge > STATIC_PAD * STATIC_TRIGGER || staticJob) {
+      stepStaticJob(viewW, viewH, game, cam, dpr, key, options, !inside);
     } else {
       staticCacheStats.hits++;
       // Ist der Zug gerade geschehen, baut erst das nächste Bild den Schleier: Der Klick soll nicht stocken.
@@ -2813,10 +2924,22 @@ export function renderWorld(
     renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);
     return;
   }
+  const grow = zoom / staticZoom;
   const ox = cam.x - staticCamX;
   const oy = cam.y - staticCamY;
+  // Waehrend des Zoomens: Lage des alten Bilds im neuen Massstab.
+  const fogX = cam.x / grow - staticCamX;
+  const fogY = cam.y / grow - staticCamY;
   const lay = (layer: HTMLCanvasElement) => {
     ctx.save();
+    if (grow !== 1) {
+      ctx.setTransform(dpr * grow, 0, 0, dpr * grow, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "low";
+      ctx.drawImage(layer, fogX - STATIC_PAD, fogY - STATIC_PAD, layer.width / dpr, layer.height / dpr);
+      ctx.restore();
+      return;
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
     const w = Math.round(viewW * dpr);
@@ -2826,7 +2949,23 @@ export function renderWorld(
   };
   lay(staticCache);
   drawGroundMotion(ctx, game, cam, viewW, viewH, time);
-  drawFogOverlay(ctx, viewW, viewH, ox, oy, dpr, game.biome, time);
+  // "Leicht": Nebel, Lichtstrahlen und Randabdunklung klein mischen und als eine Ebene auflegen, statt den Schirm fuenfmal zu fuellen.
+  // Der Blutmond dunkelt so stark ab, dass seine Abdunklung weiter ueber den Figuren liegen muss.
+  const merge = currentGfxQuality === "perf" && fogOverlayReady && game.mode !== "title" && currentWeekEvent(game).id !== "bloodmoon";
+  const haze = merge ? ensureFogCanvas(screenHaze, screenHazeCtx, Math.ceil(viewW * FOG_SCALE), Math.ceil(viewH * FOG_SCALE)) : null;
+  if (haze?.ctx) {
+    screenHaze = haze.canvas;
+    screenHazeCtx = haze.ctx;
+    haze.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    haze.ctx.clearRect(0, 0, haze.canvas.width, haze.canvas.height);
+    drawFogOverlay(haze.ctx, viewW, viewH, fogX, fogY, FOG_SCALE * grow, game.biome, time);
+    haze.ctx.setTransform(FOG_SCALE, 0, 0, FOG_SCALE, 0, 0);
+    drawLightShafts(haze.ctx, game, viewW, viewH, time);
+    drawVignette(haze.ctx, game, viewW, viewH, time);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "low";
+    ctx.drawImage(haze.canvas, 0, 0, haze.canvas.width / FOG_SCALE, haze.canvas.height / FOG_SCALE);
+  } else drawFogOverlay(ctx, viewW, viewH, fogX, fogY, dpr * grow, game.biome, time);
   if (game.mode !== "title") {
     drawSupplyGround(ctx, game, time, viewW, viewH, th() / 46, prefersReducedMotion(), (x, y) => {
       const p = iso(x, y, cam);
@@ -2850,9 +2989,11 @@ export function renderWorld(
     collectCovers(game, getEntityIndex(game), cam, viewW, viewH);
   }
   worldLayer = "dynamic";
+  atmosphereDone = Boolean(haze?.ctx);
   try {
     renderWorldLayers(ctx, viewW, viewH, game, cam, hover, reach, path, time, options);
   } finally {
+    atmosphereDone = false;
     worldLayer = "all";
   }
 }

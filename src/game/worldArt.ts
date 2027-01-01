@@ -136,13 +136,18 @@ export function regionsFor(key: string, terrain: readonly Terrain[], w: number, 
 // ── Nahtloses Wolkenrauschen (einmal erzeugt) ──
 const noiseCache = new Map<string, HTMLCanvasElement>();
 /** Farbe mit weich verrauschter Deckkraft, 256×256, kachelbar. */
+/**
+ * Fertige Vorlagen liegen im Hauptspeicher: Der Kartengrund wird dort gemalt,
+ * und jedes Zuruecklesen aus der Grafikkarte haelt das Bild rund 8 ms an (gemessen auf der Radeon 610M).
+ */
+export const ART: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 export function noiseTile(rgb: Rgb): HTMLCanvasElement {
   let c = noiseCache.get(rgb);
   if (c) return c;
   const S = 256;
   c = document.createElement("canvas");
   c.width = c.height = S;
-  const g = c.getContext("2d");
+  const g = c.getContext("2d", ART);
   if (g) {
     const img = g.createImageData(S, S);
     const [r, gr, b] = rgb.split(",").map(Number);
@@ -198,7 +203,7 @@ export function tinted(img: HTMLImageElement, tint: Tint, foot = 0.4): HTMLImage
   const c = document.createElement("canvas");
   c.height = Math.min(256, img.naturalHeight);
   c.width = Math.round((c.height * img.naturalWidth) / img.naturalHeight);
-  const g = c.getContext("2d");
+  const g = c.getContext("2d", ART);
   if (!g) return img;
   g.imageSmoothingQuality = "high";
   g.drawImage(img, 0, 0, c.width, c.height);
@@ -272,6 +277,46 @@ function softEdge(ctx: CanvasRenderingContext2D, path: Path2D, rgb: Rgb, width: 
   }
 }
 
+const softLayers = new WeakMap<Region, Map<string, { c: HTMLCanvasElement; x: number; y: number; k: number }>>();
+/**
+ * Breiter weicher Saum eines ganzen Gebiets, einmal klein vorgemalt und nur noch vergroessert aufgelegt.
+ * Die vielen breiten Linien kosteten auf Max' Rechner (Radeon 610M) je Nachmalen 100 bis 180 ms, das war das Ruckeln beim Scrollen.
+ */
+function softLayer(ctx: CanvasRenderingContext2D, region: Region, rgb: Rgb, width: number, alpha: number, steps: number) {
+  if (region.loops.length === 0) return;
+  let per = softLayers.get(region);
+  if (!per) softLayers.set(region, (per = new Map()));
+  const key = `${rgb}|${width}`;
+  let hit = per.get(key);
+  if (!hit) {
+    const pad = width;
+    let x = Infinity, y = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const l of region.loops) {
+      x = Math.min(x, l.x0);
+      y = Math.min(y, l.y0);
+      x1 = Math.max(x1, l.x1);
+      y1 = Math.max(y1, l.y1);
+    }
+    x -= pad;
+    y -= pad;
+    const k = Math.min(1 / 6, 2048 / (x1 + pad - x));
+    const c = document.createElement("canvas");
+    c.width = Math.ceil((x1 + pad - x) * k);
+    c.height = Math.ceil((y1 + pad - y) * k);
+    const g = c.getContext("2d", { willReadFrequently: true });
+    if (!g) return softEdge(ctx, region.path, rgb, width, alpha, steps);
+    g.setTransform(k, 0, 0, k, -x * k, -y * k);
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    softEdge(g, region.path, rgb, width, alpha, steps);
+    per.set(key, (hit = { c, x, y, k }));
+  }
+  const q = ctx.imageSmoothingQuality;
+  ctx.imageSmoothingQuality = "low";
+  ctx.drawImage(hit.c, hit.x, hit.y, hit.c.width / hit.k, hit.c.height / hit.k);
+  ctx.imageSmoothingQuality = q;
+}
+
 export interface GroundTextures {
   base: CanvasImageSource | null;
   sand: CanvasImageSource | null;
@@ -318,11 +363,11 @@ export function paintGround(
   const water = visible(regions.water);
   const mountain = visible(regions.mountain);
   // Waldboden
-  softEdge(ctx, forest.path, look.moss, 72, 0.05, 11);
+  softLayer(ctx, regions.forest, look.moss, 72, 0.05, 11);
   ctx.fillStyle = `rgba(${look.moss}, 0.42)`;
   ctx.fill(forest.path, "evenodd");
   // Sand
-  softEdge(ctx, sand.path, look.beach, 48, 0.07, 10);
+  softLayer(ctx, regions.sand, look.beach, 48, 0.07, 10);
   ctx.globalAlpha = 0.6;
   ctx.fillStyle = tex1(tex.sand, 0.6) ?? `rgb(${look.beach})`;
   ctx.fill(sand.path, "evenodd");
@@ -333,7 +378,7 @@ export function paintGround(
   }
 
   // Ufer: Sandstreifen, Böschung, dann Wasser zehn Einheiten tiefer
-  softEdge(ctx, water.path, look.beach, 40, 0.1, 9);
+  softLayer(ctx, regions.water, look.beach, 40, 0.1, 9);
   ctx.save();
   ctx.clip(water.path, "evenodd");
   flood("rgb(58, 44, 30)");
@@ -344,12 +389,12 @@ export function paintGround(
   ctx.clip(water.path, "evenodd");
   flood(tex1(tex.water, 0.7), biome === "kronmark" ? 0.3 : 0.14, "soft-light");
   flood(tilePattern(ctx, noiseTile(look.shallow), 2.6), 0.2);
-  softEdge(ctx, water.path, look.shallow, 124, 0.062, 18);
+  softLayer(ctx, regions.water, look.shallow, 124, 0.062, 18);
   softEdge(ctx, water.path, "228, 240, 236", 9, 0.12, 4);
   ctx.restore();
 
   // Fels: Sockel in Schichten hochgezogen, unten dunkel, oben hell
-  softEdge(ctx, mountain.path, "34, 30, 28", 60, 0.06, 10);
+  softLayer(ctx, regions.mountain, "34, 30, 28", 60, 0.06, 10);
   const rock = tex1(tex.rock, 0.42) ?? "rgb(96, 90, 82)";
   for (let up = 0; up <= 26; up += 2) {
     ctx.save();
