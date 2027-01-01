@@ -353,6 +353,9 @@ interface DyingUnit {
   dur: number;
 }
 
+/** Rand der vorgemalten Ebene, damit beim Wackeln nichts Schwarzes hereinragt. */
+const GROUND_PAD = 12;
+
 export class CombatArena25D {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -384,6 +387,8 @@ export class CombatArena25D {
   private activeKey: string | null = null;
   private props: CombatPropSync[] = [];
   private reachable: ReadonlyMap<string, number> = new Map();
+  private reach: { cells: ReadonlyMap<string, number>; key: string; area: Path2D; edge: Path2D } | null = null;
+  private ground: { key: string; canvas: HTMLCanvasElement } | null = null;
   private hoverCell: { x: number; y: number; mode: "move" | "attack" | "spell" } | null = null;
 
   private unitAnims = new Map<string, UnitAnim>();
@@ -1062,27 +1067,7 @@ export class CombatArena25D {
       ctx.translate(Math.sin(now * 0.08) * s, Math.cos(now * 0.11) * s * 0.5);
     }
 
-    const bg = loadImg(backdropForTerrain(this.terrain, this.isSiege));
-    if (bg) {
-      const scale = Math.max(W / bg.naturalWidth, H / bg.naturalHeight);
-      const dw = bg.naturalWidth * scale;
-      const dh = bg.naturalHeight * scale;
-      ctx.drawImage(bg, (W - dw) / 2, (H - dh) * 0.42, dw, dh);
-    } else {
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, "#141822");
-      g.addColorStop(0.5, "#1f271e");
-      g.addColorStop(1, "#12100d");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-    }
-
-    const vig = ctx.createRadialGradient(W * 0.5, H * 0.52, H * 0.22, W * 0.5, H * 0.52, Math.max(W, H) * 0.72);
-    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-    vig.addColorStop(0.7, "rgba(8, 6, 8, 0.16)");
-    vig.addColorStop(1, "rgba(5, 3, 6, 0.66)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(this.groundLayer(), -GROUND_PAD, -GROUND_PAD, W + 2 * GROUND_PAD, H + 2 * GROUND_PAD);
 
     this.renderGrid(ctx, now);
     this.renderDust(ctx);
@@ -1137,18 +1122,100 @@ export class CombatArena25D {
     this.onFrameProject?.(projected);
   }
 
+  /**
+   * Alles, was im Kampf stillsteht, einmal vorgemalt: Hintergrund, Randabdunklung, Lichtschleier, Schatten der Hindernisse.
+   * Ganzflächige Verläufe in jedem Bild kosten auf schwachen Rechnern den größten Teil der Bildrate.
+   */
+  private groundLayer(): HTMLCanvasElement {
+    const W = this.width, H = this.height;
+    const bg = loadImg(backdropForTerrain(this.terrain, this.isSiege));
+    const key = [this.canvas.width, this.canvas.height, W, H, this.terrain, this.isSiege, Boolean(bg), this.cols, this.rows, this.obstacles.map((o) => `${o.kind}${o.col},${o.row}`)].join("|");
+    if (this.ground?.key === key) return this.ground.canvas;
+    const canvas = this.ground?.canvas ?? document.createElement("canvas");
+    const dpr = this.canvas.width / W;
+    canvas.width = Math.round((W + 2 * GROUND_PAD) * dpr);
+    canvas.height = Math.round((H + 2 * GROUND_PAD) * dpr);
+    const ctx = canvas.getContext("2d", { alpha: false })!;
+    ctx.setTransform(dpr, 0, 0, dpr, GROUND_PAD * dpr, GROUND_PAD * dpr);
+    const area = [-GROUND_PAD, -GROUND_PAD, W + 2 * GROUND_PAD, H + 2 * GROUND_PAD] as const;
+    if (bg) {
+      const scale = Math.max(W / bg.naturalWidth, H / bg.naturalHeight);
+      const dw = bg.naturalWidth * scale, dh = bg.naturalHeight * scale;
+      // Erst leicht vergrößert als Rand für das Wackeln bei schweren Treffern, dann genau
+      ctx.drawImage(bg, ...area);
+      ctx.drawImage(bg, (W - dw) / 2, (H - dh) * 0.42, dw, dh);
+    } else {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, "#141822");
+      g.addColorStop(0.5, "#1f271e");
+      g.addColorStop(1, "#12100d");
+      ctx.fillStyle = g;
+      ctx.fillRect(...area);
+    }
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.52, H * 0.22, W * 0.5, H * 0.52, Math.max(W, H) * 0.72);
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(0.7, "rgba(8, 6, 8, 0.16)");
+    vig.addColorStop(1, "rgba(5, 3, 6, 0.66)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(...area);
+    // Dezenter Lichtschleier auf den hinteren Reihen
+    ctx.fillStyle = "rgba(255, 226, 170, 0.035)";
+    ctx.fill(this.cellPath([0, 1].flatMap((y) => Array.from({ length: this.cols }, (_, x) => ({ x, y })))));
+    for (const o of this.obstacles) this.renderObstacleShadow(ctx, o);
+    this.ground = { key, canvas };
+    return canvas;
+  }
+
+  private cellPath(cells: ReadonlyArray<{ x: number; y: number }>): Path2D {
+    const path = new Path2D();
+    for (const c of cells) {
+      hexCorners(c.x, c.y).forEach(([u, v], i) => {
+        const p = this.gridToScreen(u, v);
+        if (i) path.lineTo(p.x, p.y); else path.moveTo(p.x, p.y);
+      });
+      path.closePath();
+    }
+    return path;
+  }
+
+  /** Reichweite als eine Fläche mit Linien nur am Rand, neu berechnet nur, wenn sich etwas ändert. */
+  private reachShape(active: { col: number; row: number } | null): { area: Path2D; edge: Path2D } {
+    const key = `${this.width}|${this.height}|${this.cols}|${active?.col},${active?.row}`;
+    if (this.reach?.cells === this.reachable && this.reach.key === key) return this.reach;
+    const cells = [...this.reachable.keys()].map((k) => { const [x, y] = k.split(",").map(Number); return { x, y }; })
+      .filter((c) => c.x !== active?.col || c.y !== active.row);
+    const edge = new Path2D();
+    for (const c of cells) {
+      const pts = hexCorners(c.x, c.y).map(([u, v]) => this.gridToScreen(u, v));
+      for (let i = 0; i < 6; i++) {
+        const n = hexStep(c, (i + 5) % 6);
+        if (this.reachable.has(`${n.x},${n.y}`) || (active?.col === n.x && active.row === n.y)) continue;
+        edge.moveTo(pts[i].x, pts[i].y);
+        edge.lineTo(pts[(i + 1) % 6].x, pts[(i + 1) % 6].y);
+      }
+    }
+    this.reach = { cells: this.reachable, key, area: this.cellPath(cells), edge };
+    return this.reach;
+  }
+
   private renderGrid(ctx: CanvasRenderingContext2D, now: number): void {
     const pulse = 0.65 + 0.35 * Math.sin(now / 260);
     const gridOn = getShowGrid();
     const acting = this.units.find((u) => u.key === this.activeKey && u.alive);
     const active = acting && !this.unitAnims.get(acting.key)?.move ? acting : null;
+    if (this.reachable.size) {
+      const { area, edge } = this.reachShape(active);
+      ctx.fillStyle = `rgba(232, 192, 98, ${(0.17 + 0.05 * pulse).toFixed(3)})`;
+      ctx.fill(area);
+      ctx.strokeStyle = "rgba(246, 214, 138, 0.7)";
+      ctx.lineWidth = 1.6;
+      ctx.stroke(edge);
+    }
     for (let row = 0; row < this.rows; row++) {
       for (let col = 0; col < this.cols; col++) {
-        const key = `${col},${row}`;
-        const isReach = this.reachable.has(key);
         const isHover = this.hoverCell?.x === col && this.hoverCell?.y === row;
         const isActive = active?.col === col && active.row === row;
-        if (!isReach && !isHover && !isActive && !gridOn && row > 1) continue;
+        if (!isHover && !isActive && (!gridOn || this.reachable.has(`${col},${row}`))) continue;
         const pts = hexCorners(col, row).map(([u, v]) => this.gridToScreen(u, v));
 
         ctx.beginPath();
@@ -1168,21 +1235,7 @@ export class CombatArena25D {
           ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
           ctx.lineWidth = 2.4;
           ctx.stroke();
-        } else if (isReach) {
-          // Reichweite als eine Fläche: Linien nur am Rand
-          ctx.fillStyle = `rgba(232, 192, 98, ${(0.17 + 0.05 * pulse).toFixed(3)})`;
-          ctx.fill();
-          ctx.strokeStyle = "rgba(246, 214, 138, 0.7)";
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            const n = hexStep({ x: col, y: row }, (i + 5) % 6);
-            if (this.reachable.has(`${n.x},${n.y}`) || (active?.col === n.x && active.row === n.y)) continue;
-            ctx.moveTo(pts[i].x, pts[i].y);
-            ctx.lineTo(pts[(i + 1) % 6].x, pts[(i + 1) % 6].y);
-          }
-          ctx.stroke();
-        } else if (gridOn) {
+        } else {
           // Höhenstaffelung: hintere Reihen (Anhöhe) liegen heller im Licht, vordere im Bodenschatten
           const depth = row / (this.rows - 1);
           ctx.fillStyle = row <= 1
@@ -1192,10 +1245,6 @@ export class CombatArena25D {
           ctx.strokeStyle = row <= 1 ? "rgba(236, 210, 150, 0.16)" : "rgba(210, 188, 140, 0.10)";
           ctx.lineWidth = 0.9;
           ctx.stroke();
-        } else if (row <= 1) {
-          // Ohne Raster: nur ein sehr dezenter Lichtschleier auf der Anhöhe (hintere Reihen)
-          ctx.fillStyle = "rgba(255, 226, 170, 0.035)";
-          ctx.fill();
         }
       }
     }
@@ -1322,14 +1371,16 @@ export class CombatArena25D {
     ctx.restore();
   }
 
-  private renderObstacle(ctx: CanvasRenderingContext2D, o: ArenaObstacle): void {
-    const img = loadImg(`game/hindernisse/${o.kind}.webp`);
-    if (!img) return;
+  private obstacleBox(o: ArenaObstacle) {
     const a = this.cellCenter(o.col, o.row), b = this.cellCenter(o.col + o.span - 1, o.row);
     const cell = this.cellCenter(o.col + 1, o.row).x - a.x;
-    const w = cell * (o.span + OBSTACLE_ART.pad), h = (w * img.height) / img.width, x = (a.x + b.x) / 2;
+    return { x: (a.x + b.x) / 2, y: a.y, cell, w: cell * (o.span + OBSTACLE_ART.pad) };
+  }
+
+  private renderObstacleShadow(ctx: CanvasRenderingContext2D, o: ArenaObstacle): void {
+    const { x, y, cell } = this.obstacleBox(o);
     ctx.save();
-    ctx.translate(x + cell * 0.06, a.y + h * 0.02);
+    ctx.translate(x + cell * 0.06, y + cell * 0.02 * o.span);
     ctx.scale(1, 0.24 / o.span + 0.06);
     const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, (cell * o.span) / 2 + cell * 0.12);
     shade.addColorStop(0, "rgba(6, 6, 8, 0.72)");
@@ -1340,9 +1391,16 @@ export class CombatArena25D {
     ctx.arc(0, 0, (cell * o.span) / 2 + cell * 0.12, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  private renderObstacle(ctx: CanvasRenderingContext2D, o: ArenaObstacle): void {
+    const img = loadImg(`game/hindernisse/${o.kind}.webp`);
+    if (!img) return;
+    const { x, y, w } = this.obstacleBox(o);
+    const h = (w * img.height) / img.width;
     // Jedes zweite Hindernis gespiegelt, damit sich gleiche Bilder nicht wiederholen
     ctx.save();
-    ctx.translate(x, a.y - h * OBSTACLE_ART.ground);
+    ctx.translate(x, y - h * OBSTACLE_ART.ground);
     if ((o.col + o.row * 3) % 2) ctx.scale(-1, 1);
     ctx.drawImage(img, -w / 2, 0, w, h);
     ctx.restore();
