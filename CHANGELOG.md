@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Der Zielkasten führt bis zum Sieg (P-35)
+- **Ort:** „Festung zeigen“ unter „Dein Ziel“ fährt vom ersten Tag an nach Nebelwehr, markiert das Feld rot und nennt die Reisezeit, auch wenn dort noch Nebel liegt. Vorher hatte die Aufgabe keinen Ort.
+- **Weg:** „Hinreiten“ gibt es jetzt auch für Nebelwehr, Lager, Calder und die erste Mine. Durch unerkundetes Land geht es bis an den Rand des Nebels.
+- **Rat:** Er nennt weitere Minen, den nächsten Bau, die Aufwertung zur Elite und den Zeitpunkt für den Sturm auf Nebelwehr. Dafür rechnet das Spiel eine Probeschlacht samt dem Nachschub, der bis zur Ankunft noch kommt. Für eine Handvoll Rekruten schickt er niemanden mehr zurück.
+- **Verlorene Festung:** Steht der Held noch darin, bringt ihn „Hinreiten“ hinaus. Ist Nebelwehr schlagbar und näher als der Rückweg, bleibt das Heer auf Kurs.
 ## 2026-12-30 — Der Held reitet rund und ohne Stottern
 - **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Ritt geht in geraden Stücken, echte Ecken bleiben.
 - **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten. Nach vorn senkt sich der Kopf des Pferds, nach hinten hebt er sich (`heroHeading` in `draw.ts`), damit es nicht seitlich über die Karte rutscht.

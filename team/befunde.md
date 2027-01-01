@@ -39,7 +39,7 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-32 | 2026-12-30 | playtester | S3 | Fehler | „Anwerben (300 Gold)“ wirkt bei 140 Gold aktiv, der Klick bleibt ohne Reaktion. | Tag 12, Stadt mit unter 300 Gold | herald | gewählt |
 | P-33 | 2026-12-30 | playtester | S3 | Eindruck | Der Funkruf nennt Chancen, aber keine Folgen (−4 Ordnung überraschte); die Krise an Tag 16 nennt beim Wagnis keine Chance. | Funkruf; Krise an Tag 16 | lorekeeper | zu, Tester bestätigt (Pull Request 18) |
 | P-34 | 2026-12-30 | playtester | S3 | Eindruck | Harter Sprung von Rittern zur Technikwelt von Münster, der Zusammenhang bleibt unklar. | Bis zum Funkruf spielen | lorekeeper | zu, Tester bestätigt (Pull Request 18) |
-| P-35 | 2026-12-30 | playtester | S3 | Fehler | Der Rat pendelt zwischen „zurück nach Dornwacht“ und „gegen Nebelwehr ziehen“ (`src/game/goal.ts`). | Mehrere Tage dem Rat folgen | herald | gewählt |
+| P-35 | 2026-12-30 | playtester | S3 | Fehler | Der Rat pendelt zwischen „zurück nach Dornwacht“ und „gegen Nebelwehr ziehen“ (`src/game/goal.ts`). | Mehrere Tage dem Rat folgen | herald | behoben |
 | P-36 | 2026-12-30 | playtester | S2 | Eindruck | Von Tag 5 bis 9 wollte er aufhören: lange Rückwege, Siege in Runde 1. | Karte bis Tag 9 spielen | herald | neu, zuerst messen |
 | P-37 | 2026-12-30 | tester-aufbau | S1 | Fehler | Geldmaschine: Kristall kostet auf dem Regionalmarkt 220 Gold und bringt am Stadtmarkt 400, ohne Tageslimit. Ursache: zwei Preislisten, `MARKET` und `MARKET_BASE_PRICE` in `src/game/content.ts`. | Regional kaufen, am Stadtmarkt verkaufen | mechanicus | gewählt, hat Vorrang |
 | P-38 | 2026-12-30 | tester-aufbau | S2 | Fehler | Der Verkaufsknopf am Stadtmarkt ist fern der Stadt aktiv, der Klick bewirkt nichts und meldet nichts. | Held außerhalb, Markt, „-1 (+400 Gold)“ | herald | gewählt |
@@ -74,3 +74,5 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).
+| P-67 | 2027-01-02 | Ratschlag-Bot | S2 | Spielgefühl | Schlägt Calder den Helden, lagert er vor Dornwacht und schlägt das geschwächte Heer alle zwei bis drei Tage wieder (`reprieveUntil`, drei Tage Schonzeit, `src/game/engine.ts`). Die Partie endet dann weder mit Sieg noch mit Niederlage. | `npx tsx scripts/advice-run.mts --grade=iron --days=60`: 0 von 8 Partien entschieden | mechanicus | neu |
+| P-68 | 2027-01-02 | Ratschlag-Bot | S3 | Fehler | Die Bot-Spieler treffen die Kampagnenwahl nie, weil sie „a“ und „b“ statt der echten Namen schicken. Ihre Zahlen enthalten die Kampagne also nicht. | `scripts/playtest-profiles.mts`, Aufruf von `chooseCampaignBranch` | mechanicus | neu |
