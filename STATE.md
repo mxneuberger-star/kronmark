@@ -2,8 +2,8 @@
 Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-01 · Zusammenarbeit: siehe `TEAM.md`
 
 ## Aktueller Stand
-- **Auf `main` (2027-01-01):** alle Pakete bis Pull Request 36, zuletzt Kampf auf Sechsecken, Hinlaufen im Nahkampf, Füße am Boden. Spielcode gleich `96c27ed`, einzeln nachzulesen in `CHANGELOG.md`. Die Abschnitte darunter sind älter.
-- **In Arbeit:** Pull Request 34 (Held auf der Karte) und Zweig `claude/kampf-15x11` (größeres Schlachtfeld mit Hindernissen).
+- **Auf `main` (2027-01-01):** alle Pakete bis Pull Request 37, zuletzt Hinlaufen im Nahkampf, Füße am Boden, neuer Heldenritt auf der Karte (34). Veröffentlicht ist der Stand `66cf49d`. Einzeln nachzulesen in `CHANGELOG.md`. Die Abschnitte darunter sind älter.
+- **In Arbeit:** Zweig `claude/kampf-15x11` (größeres Schlachtfeld mit Hindernissen).
 - **Prüfungen (`b151751` plus Teamworkflow):** ein Befehl `npm run gate`. verify 566/566 · tsc 0 Fehler · Budgets 5/5, gemessen an der veröffentlichten Fassung (Gzip 450.551 / 495.000 B = 91,0 %, Assets 87,7 %) · 25 Bot-Partien ohne Absturz oder Sackgasse.
 - **Schwüre, Wertung, Bestmarke (Zweig claude/project-thread-9dxsqs):** gebaut, wartet auf Prüfer und Nachspielen. Offen: Koop-Spielende nur über die gemeinsame Wertungsfunktion geprüft, nicht im Browser. Schwüre messen: `--oaths=` bei measure-balance und playtest-profiles.
 - **Altlasten (`team/bekannt.json`):** 125 Lint-Fehler, 16 rote Tests der alten Grok-App-Vorlage. Standen vorher nicht hier.
