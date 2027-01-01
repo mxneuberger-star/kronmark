@@ -12,28 +12,27 @@ Keine neuen: kein Absturz, kein blockiertes Fenster, Schadensvorschau = Ergebnis
 
 | Spielertyp | Stufe | Sieg / Niederlage / Tageslimit | Endtag (Median) | Erste sinnvolle Aktion | Kämpfe | davon verloren | Siege ohne Verlust | Runden je Kampf (Median, höchstens) | Tage ohne Fortschritt | Gold am Ende (Median) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Zufall | kronmark | 0 / 5 / 0 | 26 | Tag 1, 1, 1, 1, 1 | 53 | 34 % | 20 % | 3, 7 | 19 % | 17198 |
-| Vorsichtig | kronmark | 0 / 1 / 4 | 40 | Tag 1, 1, 1, 1, 1 | 83 | 2 % | 63 % | 2, 12 | 23 % | 22365 |
-| Angreifer | kronmark | 0 / 2 / 3 | 40 | Tag 1, 1, 1, 1, 1 | 189 | 2 % | 43 % | 2, 10 | 23 % | 25213 |
-| Wirtschaft | kronmark | 0 / 2 / 3 | 40 | Tag 1, 1, 1, 1, 1 | 84 | 14 % | 57 % | 2, 11 | 17 % | 25478 |
-| Anfaenger | relaxed | 0 / 0 / 5 | 40 | Tag 1, 1, 1, 1, 1 | 109 | 2 % | 67 % | 1, 16 | 39 % | 22566 |
+| Zufall | kronmark | 0 / 5 / 0 | 26 | Tag 1, 1, 1, 1, 1 | 48 | 48 % | 12 % | 3, 7 | 15 % | 9758 |
+| Vorsichtig | kronmark | 0 / 1 / 4 | 40 | Tag 1, 1, 1, 1, 1 | 79 | 11 % | 44 % | 2, 15 | 26 % | 22540 |
+| Angreifer | kronmark | 0 / 2 / 3 | 40 | Tag 1, 1, 1, 1, 1 | 125 | 12 % | 26 % | 2, 12 | 25 % | 20974 |
+| Wirtschaft | kronmark | 0 / 2 / 3 | 40 | Tag 1, 1, 1, 1, 1 | 78 | 18 % | 34 % | 2, 12 | 20 % | 25083 |
+| Anfaenger | relaxed | 0 / 0 / 5 | 40 | Tag 1, 1, 1, 1, 1 | 108 | 3 % | 61 % | 1, 18 | 40 % | 21972 |
 
 ## Auffälligkeiten
 
-- Vorsichtig: 63 % der gewonnenen Kämpfe kosten keine einzige Einheit. Kämpfe sind zu leicht.
-- Angreifer: 1 von 5 Partien stehen mindestens 8 Tage still (Seed 11 ab Tag 24). Entweder fehlt dem Spieler ein Ziel oder dem Bot die Idee, im Browser prüfen.
-- Wirtschaft: 57 % der gewonnenen Kämpfe kosten keine einzige Einheit. Kämpfe sind zu leicht.
-- Anfaenger: 67 % der gewonnenen Kämpfe kosten keine einzige Einheit. Kämpfe sind zu leicht.
+- Vorsichtig: 26 % der Tage ohne Kampf, Bau, Mine oder neue Gegend. Zum Teil liegt das am Bot, bitte im Browser gegenprüfen.
+- Angreifer: 1 von 5 Partien stehen mindestens 8 Tage still (Seed 11 ab Tag 22). Entweder fehlt dem Spieler ein Ziel oder dem Bot die Idee, im Browser prüfen.
+- Anfaenger: 61 % der gewonnenen Kämpfe kosten keine einzige Einheit. Kämpfe sind zu leicht.
 - Anfaenger: Median 1 Runden je Kampf, Ziel sind 2 bis 6.
-- Anfaenger: 39 % der Tage ohne Kampf, Bau, Mine oder neue Gegend. Zum Teil liegt das am Bot, bitte im Browser gegenprüfen.
+- Anfaenger: 40 % der Tage ohne Kampf, Bau, Mine oder neue Gegend. Zum Teil liegt das am Bot, bitte im Browser gegenprüfen.
 - Anfaenger gewinnt auf „relaxed“ 0 von 5 Partien, Ziel ist mindestens die Hälfte.
 
 ## Was die Bots benutzt haben
 
 | Spielertyp | Aktionen über alle Seeds |
 |---|---|
-| Zufall | Einheiten-Faehigkeit 48, Verteidigen oder Warten 35, Mine 33, Forschung 20, Rekrutieren 13, Bau foundry 5, Bau market 5, Bau sawmill 5, Bau watch 5, Zauber bolt 5, Bau barracks 4, Bau range 4, Bau silo 4, Bau citadel 3, Bau spire 2, Zauber haste 2, Bau stable 1, Zauber bless 1, Zauber shatter 1 |
-| Vorsichtig | Einheiten-Faehigkeit 155, Zauber bolt 124, Mine 117, Rekrutieren 50, Forschung 34, Bau barracks 5, Bau citadel 5, Bau foundry 5, Bau market 5, Bau range 5, Bau sawmill 5, Bau stable 5, Bau watch 5 |
-| Angreifer | Einheiten-Faehigkeit 254, Zauber bolt 136, Mine 111, Forschung 42, Rekrutieren 28, Bau barracks 5, Bau market 5, Bau range 5, Bau sawmill 5, Bau spire 5, Bau stable 5, Bau watch 5 |
-| Wirtschaft | Zauber bolt 142, Einheiten-Faehigkeit 137, Mine 123, Forschung 47, Rekrutieren 45, Markt 12, Bau barracks 5, Bau citadel 5, Bau foundry 5, Bau market 5, Bau range 5, Bau sawmill 5, Bau silo 5, Bau spire 5, Bau stable 5, Bau watch 5 |
-| Anfaenger | Einheiten-Faehigkeit 78, Mine 68, Rekrutieren 55, Zauber bolt 44, Forschung 16, Bau barracks 5, Bau range 5, Bau watch 5 |
+| Zufall | Einheiten-Faehigkeit 50, Verteidigen oder Warten 27, Mine 25, Forschung 14, Bau foundry 5, Bau market 5, Bau sawmill 5, Bau watch 5, Rekrutieren 5, Zauber ward 4, Bau barracks 3, Bau citadel 3, Bau range 3, Zauber bolt 3, Bau silo 2, Bau stable 1 |
+| Vorsichtig | Einheiten-Faehigkeit 154, Zauber bolt 138, Mine 121, Rekrutieren 59, Forschung 26, Bau barracks 5, Bau citadel 5, Bau foundry 5, Bau market 5, Bau range 5, Bau sawmill 5, Bau stable 5, Bau watch 5 |
+| Angreifer | Einheiten-Faehigkeit 171, Zauber bolt 147, Mine 100, Rekrutieren 47, Forschung 26, Bau barracks 5, Bau market 5, Bau range 5, Bau sawmill 5, Bau spire 5, Bau stable 5, Bau watch 5 |
+| Wirtschaft | Zauber bolt 144, Einheiten-Faehigkeit 128, Mine 120, Forschung 48, Rekrutieren 48, Markt 11, Bau barracks 5, Bau citadel 5, Bau foundry 5, Bau market 5, Bau range 5, Bau sawmill 5, Bau silo 5, Bau spire 5, Bau stable 5, Bau watch 5 |
+| Anfaenger | Einheiten-Faehigkeit 74, Mine 65, Rekrutieren 58, Zauber bolt 48, Forschung 16, Bau barracks 5, Bau range 5, Bau watch 5 |

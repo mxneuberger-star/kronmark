@@ -1,5 +1,6 @@
 import { fromIso, getViewZoom, setViewZoom } from "../src/game/draw";
 import { zoomCameraAt } from "../src/game/cameraPan";
+import { hexNeighbors } from "../src/game/hex";
 import { gameOwnsKey, nextFocusIndex, resolveInputContext } from "../src/game/inputContext";
 import {
   newGame,
@@ -403,6 +404,16 @@ function check(name: string, ok: boolean, detail = "") {
     failed++;
     console.log(`FAIL: ${name}${detail ? " — " + detail : ""}`);
   }
+}
+
+/** Stellt den Angreifer auf ein freies Feld neben sein Ziel: Nahkampf trifft nur Nachbarfelder (P-25). */
+function engage(g: Game, attIdx: number, foeIdx: number): void {
+  const c = g.combat!;
+  const foe = c.units[foeIdx];
+  const free = hexNeighbors(foe.x!, foe.y!, 9, 5).find(
+    (n) => !c.units.some((u) => u.count > 0 && u.x === n.x && u.y === n.y) && !c.props?.some((p) => p.intact && p.x === n.x && p.y === n.y),
+  );
+  if (free) Object.assign(c.units[attIdx], { x: free.x, y: free.y });
 }
 
 function startMapGame(seed = 3, stance: "off" | "foe" | "red" | "blue" = "foe"): Game {
@@ -2254,6 +2265,7 @@ function totalHp(u: Combatant) {
   cFlank.units[foeIdx].retaliated = true;
   cFlank.units[foeIdx].count = 20;
   cFlank.units[foeIdx].topHp = UNITS[cFlank.units[foeIdx].unitId].health;
+  engage(gFlank, meleeIdx, foeIdx);
   const hpBeforeFlank = (cFlank.units[foeIdx].count - 1) * UNITS[cFlank.units[foeIdx].unitId].health + cFlank.units[foeIdx].topHp;
   const pFlank = preview(gFlank, foeIdx)!;
   const gFlankAfter = attackTarget(gFlank, foeIdx);
@@ -2539,6 +2551,7 @@ function totalHp(u: Combatant) {
   gRPC.combat!.arenaMod = "bloodground";
   gRPC.combat!.units[fiR].count = 25;
   gRPC.combat!.units[fiR].topHp = UNITS[gRPC.combat!.units[fiR].unitId].health;
+  engage(gRPC, aiR, fiR);
   const hpBR = (gRPC.combat!.units[fiR].count - 1) * UNITS[gRPC.combat!.units[fiR].unitId].health + gRPC.combat!.units[fiR].topHp;
   const rPrev = preview(gRPC, fiR)!;
   const gRPAfter = attackTarget(gRPC, fiR);
@@ -4035,6 +4048,7 @@ function totalHp(u: Combatant) {
     // Stelle sicher, dass unsere Einheit am Zug ist
     gc.combat!.cursor = 0;
     gc.combat!.order = [0, foeIdx];
+    engage(gc, 0, foeIdx);
     const p = preview(gc, foeIdx);
     const afterAtk = attackTarget(gc, foeIdx);
     const actDmg = afterAtk.combat?.lastAction?.dmg ?? -1;
@@ -4136,6 +4150,7 @@ function totalHp(u: Combatant) {
   gOv.combat!.cursor = 0;
   gOv.combat!.order = [0, 1];
 
+  engage(gOv, 0, 1);
   const prevOv = preview(gOv, 1)!;
   const attHpBefore = (gOv.combat!.units[0].count - 1) * unitHealth("pike") + gOv.combat!.units[0].topHp;
   const afterOvStrike = attackTarget(gOv, 1);
@@ -16191,6 +16206,7 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
         sampleInterpolatedLift: hw92e.sampleInterpolatedLift,
         sampleTileLiftBound: () => 10,
         heroGallopPose: hw92e.heroGallopPose,
+        heroGaitPhase: hw92e.heroGaitPhase, heroHeading: () => ({ flip: 1, narrow: 1, slope: 0 }), gaitFrame: () => undefined, gaitStep: () => ({ frame: 0, level: 0, dip: 0, hooves: [] }), drawHoofShadows() {},
         prefersReducedMotion: () => false,
         heroLastFacing: { 0: 1, 1: -1 },
         sheet: (name: string) => ({ name }),

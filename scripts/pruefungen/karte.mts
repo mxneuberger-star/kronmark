@@ -1,9 +1,12 @@
 // Weltkarte: Karteneffekte und Anmarsch.
 import { existsSync } from "node:fs";
 import { RUNE_SMITH } from "../../src/game/content";
-import { evaluateSupplyRouteStatus, getSupplyConvoyPos, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
+import { inSight, sightKey, evaluateSupplyRouteStatus, findPath, getSupplyConvoyPos, marchStep, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
-import { staticPatches } from "../../src/game/draw";
+import { groundChange, heroHeading, staticPatches } from "../../src/game/draw";
+import { gaitStep, legSwing } from "../../src/game/heroGait";
+import { dyePixel } from "../../src/game/heroDress";
+import { softRoute } from "../../src/game/heroWalk";
 import { mapFxActive, trackMapFx } from "../../src/game/mapFx";
 import { approachRoute } from "../../src/game/heroWalk";
 import { endNpcShow, npcActorsAt, npcSpotlight, planNpcSteps, startNpcShow } from "../../src/game/npcShow";
@@ -131,4 +134,60 @@ export default function (check: Check) {
   const cases = [{ x: 400, y: 0 }, { x: -400, y: 0 }, { x: 0, y: 300 }, { x: -250, y: -120 }, { x: 5000, y: 0 }];
   const off = cases.map((c) => area(c) - (w * hh - Math.max(0, w - Math.abs(c.x)) * Math.max(0, hh - Math.abs(c.y))));
   check("Kartengrund: Nach dem Verschieben werden genau die freien Ränder nachgemalt", area(null) === w * hh && off.every((d) => Math.abs(d) < 1), off.join());
+
+  // Marschweg: Bei gleichen Kosten geht es geradeaus aufs Ziel, nicht im rechten Winkel; heutiger Halt liegt auf demselben Weg.
+  const flat = startGame(newGame(3, "off", 84, "kronmark", { gameMode: "solo" }));
+  Object.assign(flat, { mode: "map", monsters: [], mines: [], towns: [], terrain: flat.terrain.map(() => "grass" as const), lord: null });
+  flat.seen[0].fill(true);
+  const me = flat.players[0].hero;
+  Object.assign(me, { x: 40, y: 40, mp: 60 });
+  const far = findPath(flat, 47, 47)!;
+  const bow = Math.max(...far.map((n) => Math.abs(n.x - n.y)));
+  const smooth = softRoute([me, ...far]);
+  me.mp = Math.floor(far[7].cost);
+  const halt = marchStep(flat, 47, 47)!;
+  check("Marsch: Schräg gegenüber läuft der Held gerade hin, gleich teuer, und hält unterwegs auf demselben Weg",
+    bow <= 1 && far.length === 14 && smooth.every((q) => Math.abs(q.x - q.y) <= 0.5) && far.some((n) => n.x === halt.x && n.y === halt.y), JSON.stringify({ bow, smooth, halt }));
+  const elbow = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }, { x: 3, y: 2 }, { x: 3, y: 3 }];
+  check("Marsch: Echte Ecken bleiben Ecken, Start und Ziel bleiben genau", JSON.stringify(softRoute(elbow)) === JSON.stringify([elbow[0], elbow[3], elbow[6]]));
+  const swing = (beat: number) => Array.from({ length: 12 }, (_, i) => legSwing(beat, i / 12, 1).hip);
+  check("Marsch: Die Beine schwingen gegengleich und ruhen im Stand", swing(0).every((v, i) => Math.abs(v + swing(0.5)[i]) < 1e-9) && Math.max(...swing(0)) > 0.3 && [0, 0.3, 0.7].every((q) => Math.abs(legSwing(0, q, 0).hip) + legSwing(0, q, 0).knee === 0));
+
+  // Kartengrund: Ein Schritt ohne neues Gebiet, ein Besitzerwechsel oder ein neuer Tag malen nichts neu, neues Gebiet nur dort.
+  const calm = { ...flat, day: flat.day + 1, players: flat.players.map((q, i) => (i ? q : { ...q, hero: { ...q.hero, x: 41 } })) } as Game;
+  const lit = { ...flat, seen: [flat.seen[0].slice(), flat.seen[1]] } as Game;
+  lit.seen[0][10 * flat.w + 20] = false;
+  check("Kartengrund: Nur aufgedecktes Gebiet wird nachgemalt, ein Marsch oder ein neuer Tag allein nicht",
+    groundChange(flat, calm) === null && JSON.stringify(groundChange(lit, flat)) === JSON.stringify({ sx0: 10, sx1: 10, sy0: 30, sy1: 30 }), JSON.stringify([groundChange(flat, calm), groundChange(lit, flat)]));
+
+  // Bodenkontakt: In jedem Bild des Ritts und im Stand steht mindestens ein Huf auf dem Boden, keiner steckt darin.
+  const gaps = [0, 0.4, 1].flatMap((v) => Array.from({ length: 12 }, (_, i) => gaitStep((i + 0.5) / 12, v).hooves.map((q) => q.gap)));
+  check("Held: In jedem Bild berührt mindestens ein Huf den Boden, keiner sinkt ein", gaps.every((q) => Math.abs(Math.min(...q)) < 1e-9 && q.length === 4) && gaitStep(0, 0).dip === 0, JSON.stringify(gaps.map((q) => Math.min(...q))));
+
+  // Reiter: nie gequetscht, auch nicht beim Wenden; im Stand ruhig und in voller Breite; der Kopf zeigt, wohin es geht.
+  const ride = (dx: number, dy: number, moving: boolean, frames: number) => Array.from({ length: frames }, () => ({ ...heroHeading(9, dx, dy, moving, 1 / 60, false) }));
+  const legs = ([[1, 0], [0, 1], [-1, 0], [0, -1], [0.7, 0.7], [-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7]] as const).map(([dx, dy]) => ride(dx, dy, true, 40));
+  const rest = ride(1, 0, false, 90);
+  const last = legs.map((l) => l[39]);
+  check("Held: Reiter wird in keiner Richtung gequetscht, hält im Stand still und neigt sich in Laufrichtung",
+    [...legs.flat(), ...rest].every((p) => p.narrow >= 0.75 && Math.abs(p.flip) === 1) && last.map((p) => Math.sign(Math.round(p.slope * 50))).join() === "1,1,-1,-1,1,-1,0,0" &&
+      last.map((p) => p.flip).join() === "1,-1,-1,1,1,1,1,-1" && rest.slice(60).every((p) => p.narrow > 0.999 && Math.abs(p.slope) < 0.001), JSON.stringify(last));
+
+  // Aussehen: Umhang und Rüstung nehmen die gewählte Farbe an; Fahne, Fell und Goldsaum bleiben gemalt.
+  const dye = (x: number, y: number, c: number[]) => dyePixel(x, y, c, [30, 58, 138], [229, 231, 235]);
+  const cape = dye(60, 120, [170, 25, 25]), steel = dye(145, 125, [120, 112, 98]);
+  check("Held: Gewählte Farben färben Umhang und Rüstung, nicht Fahne, Fell und Goldsaum",
+    !!cape && cape[2] > cape[0] * 2 && !!steel && steel[0] > 150 && [dye(230, 60, [170, 25, 25]), dye(180, 260, [120, 60, 30]), dye(40, 115, [220, 150, 60])].every((c) => c === null), JSON.stringify({ cape, steel }));
+
+  // Sicht: Ändert sich irgendwo inSight, ändert sich auch der Schlüssel, nach dem der Schleier neu gebaut wird.
+  const base = startGame(newGame(3, "off", 84, "kronmark", { gameMode: "solo" }));
+  const variants: Game[] = [base, structuredClone(base), structuredClone(base), structuredClone(base), structuredClone(base), structuredClone(base)];
+  variants[1].players[0].hero.x += 3;
+  variants[2].towns.find((t) => t.owner === 1)!.owner = 0;
+  variants[3].turn = 1;
+  variants[4].coop = true;
+  variants[5].day += 1;
+  const view = variants.map((g) => g.terrain.map((_, i) => (inSight(g, i % g.w, Math.floor(i / g.w)) ? 1 : 0)).join(""));
+  const keys = variants.map(sightKey);
+  check("Schleier: Schlüssel und Sicht ändern sich gemeinsam", view.every((v, i) => (v === view[0]) === (keys[i] === keys[0])) && new Set(keys).size === 5, keys.join(" "));
 }
