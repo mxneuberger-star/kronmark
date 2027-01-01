@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Orte auf der Karte klar erkennen (P-56, nicht veröffentlicht)
+- **Besitzer:** An jeder eroberten Mine weht eine große Fahne. Farbe und Form nennen das Lager: rot mit Krone, blau mit Raute, orange und zerrissen beim Eisernen Fürsten. Sie steht auch an Minen außer Sichtweite.
+- **Zeigen:** Ein leuchtender Umriss zeigt, welcher Ort gemeint ist, ein Schild darüber nennt Name und Besitzer (`drawSpotMark`, `spotLabel` in `draw.ts`).
+- **Treffen:** Der Klick zählt auf dem ganzen Bild samt schmalem Rand und auf der Fahne.
 ## 2026-12-30 — Der Held reitet rund und ohne Stottern
 - **Weg:** Bei gleichen Marschkosten geht es geradeaus aufs Ziel statt im rechten Winkel oder mit Seitenhopsern (`stepBack` in `engine.ts`). Kosten und Reichweite sind unverändert; Vorschau und Marsch nutzen denselben Weg. Der Ritt geht in geraden Stücken, echte Ecken bleiben.
 - **Reiter:** Beine, Umhang und Fahne bewegen sich, im Stand weht nur der Stoff. Alles entsteht aus dem vorhandenen Bild (`src/game/heroGait.ts`). Weiches Anreiten und Anhalten. Nach vorn senkt sich der Kopf des Pferds, nach hinten hebt er sich (`heroHeading` in `draw.ts`), damit es nicht seitlich über die Karte rutscht.
