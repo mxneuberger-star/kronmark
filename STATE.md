@@ -2,13 +2,13 @@
 Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-01 · Zusammenarbeit: siehe `TEAM.md`
 
 ## Aktueller Stand
-- **Live:** `main` `96c27ed` mit Pull Request 1 bis 33, 35 und 36 (ohne 15 und 31, deren Inhalt kam über Sammelzweige), veröffentlicht am 2026-12-31 als `gh-pages` `8cac926`.
-- **Auf `main`, noch nicht live:** Pull Request 34 (Held reitet gerade, Karte stockt beim Losreiten nicht) und 37 (Zusammenarbeit mit Team Grok).
+- **Live:** `main` `66cf49d` mit Pull Request 1 bis 36 (ohne 15 und 31, deren Inhalt kam über Sammelzweige), veröffentlicht am 2027-01-01 als `gh-pages` `ccef9a7`.
+- **Auf `main`, ohne Wirkung im Spiel:** Pull Request 37 (Zusammenarbeit mit Team Grok).
 - **In Arbeit:** Zweig `claude/kampf-15x11` (größeres Schlachtfeld mit Hindernissen), Zwischenstand ohne Pull Request.
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
 - **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
-- **Rückweg:** voriger Live-Stand `gh-pages` `37d4e90`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
+- **Rückweg:** voriger Live-Stand `gh-pages` `8cac926`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
 | Ziel | Ist beim vernünftigen Aufbau |
