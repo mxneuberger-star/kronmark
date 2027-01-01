@@ -10,7 +10,6 @@ Stopp-Regel, Übergabe und Freigabe stehen in `TEAM.md`, „Zwischen Claude-Team
 ## Immer gesperrt
 `CLAUDE.md`, `TEAM.md`, `STATE.md`, `budgets.json`, `package.json`, `package-lock.json`, `team/bekannt.json`, `.claude/`, `.github/`, `scripts/gate.mjs`, `scripts/check-*.mjs`, `scripts/verify-kronmark.mts`.
 **Gerade in Arbeit beim Claude-Team (Stand 2027-01-01):**
-- Pull Request 34: `src/game/draw.ts`, `engine.ts`, `heroGait.ts`, `heroWalk.ts`, `src/components/Overworld3D.tsx`, `src/game/heroDress.ts`, `scripts/pruefungen/karte.mts`, `scripts/qa-overworld.mts`, `CHANGELOG.md`, `lessons-kronmark.md`, `team/befunde.md`
 - Zweig `claude/kampf-15x11`: `src/game/combat25d.ts`, `battlefield.ts`, `content.ts`, `engine.ts`, `src/components/CombatScene3D.tsx`, `public/game/hindernisse/`, `scripts/pruefungen/hex.mts`, `schlachtfeld.mts`, `scripts/fixtures/saves/`
 
 ## Aufträge
@@ -44,7 +43,7 @@ Die übrigen neun Truppen folgen erst, wenn Max der Rittmeister gefällt. Für B
 - **Vorlage:** der blaue Ritter, Eintrag `hero-knight-blue.webp` in `public/game/overworld-sprites.json`. Das Bild steckt dort als Base64-Text und muss zum Ansehen erst in eine Datei umgewandelt werden.
 - **Umfang:** je Richtung 1 Standbild und 8 Galoppbilder, zusammen 18. Namen: `held_sued_stand`, `held_sued_galopp_1` bis `_8`, `held_ost_stand`, `held_ost_galopp_1` bis `_8`.
 - **Erlaubt:** neuer Ordner `public/game/held/`, neue Zeilen in `CREDITS.md`, eigene Datei in `team/funk/`.
-- **Gesperrt:** alles andere, besonders die Dateien aus Pull Request 34. Den Einbau übernimmt das Claude-Team, weil dort gerade am Heldenlauf gearbeitet wird.
+- **Gesperrt:** alles andere, besonders der Code für den Heldenlauf (Pull Request 34). Den Einbau übernimmt das Claude-Team.
 - **Format:** gemalt in 512×512, abgelegt als WebP mit 256×256 und durchsichtigem Hintergrund, zusammen höchstens 400 KB. Gleiche Figur, Größe und Bodenhöhe in allen Bildern, kein Schatten im Bild.
 - **Abnahme:** Galopp läuft im Kreis ohne Sprung, Held und Pferd sind in beiden Richtungen dieselben, im Stand sind alle Hufe am Boden, Lizenz wie bei G-01.
 
@@ -54,7 +53,7 @@ Die übrigen neun Truppen folgen erst, wenn Max der Rittmeister gefällt. Für B
 - **Sonst:** eigenes Bild, 1200×630, JPEG, höchstens 250 KB, gemalt und düster, ohne fremde Namen oder Figuren.
 - **Erlaubt:** `public/og.jpg`, die gleiche Kopie `fortschritt/titel.jpg`, der Eintrag dazu in `CREDITS.md`, eigene Datei in `team/funk/`.
 - **Gesperrt:** alles andere.
-- **Abnahme:** Den Befund P-09 schließt das Claude-Team. Beide Dateien sind gleich, Werkzeug und Lizenz belegt. Ein vorhandenes Bild wird erst ersetzt, wenn Max zu genau diesem Bild Ja gesagt hat.
+- **Abnahme:** Beide Dateien sind gleich, Werkzeug und Lizenz belegt. Ein vorhandenes Bild wird erst ersetzt, wenn Max zu genau diesem Bild Ja gesagt hat. Den Befund P-09 schließt das Claude-Team.
 
 ## Übergabeliste
 | Datum | Von | An | Auftrag | Zweig | Ergebnis und offene Risiken |
