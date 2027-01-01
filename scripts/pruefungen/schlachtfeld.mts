@@ -112,6 +112,33 @@ export default function (check: Check) {
       cat.first === Math.round(plain.first * 1.2) && cat.second === plain.first && cat.note.includes("+2 Mana") && cat.hit &&
       plain.mana === 15 - plain.cost && cat.mana === plain.mana + 2, JSON.stringify({ plain, coils, cat }));
 
+  // Der Katalysator zählt je Seite, auch wenn der Gegner zaubert
+  const duel = (used?: boolean) => {
+    const q = fight(33, "road");
+    for (const p of [0, 1] as const) {
+      q.players[p].research = { completed: ["ele_catalyst"], active: null } as never;
+      Object.assign(q.players[p].hero, { mana: 15, spells: ["bolt"] });
+    }
+    const c = q.combat!, foe = c.units.findIndex((u) => u.side === 1);
+    c.kind = "hero";
+    c.order = [foe, 0]; c.cursor = 0; c.units[0].count = 500; c.units[foe].count = 500; c.units[foe].waited = true; c.exposed = 0; // lohnendes Ziel, also zaubert der Gegner
+    if (used !== undefined) c.catalystUsed = used;
+    return { q, foe };
+  };
+  const bonus = (g: Game, target: number, side: 0 | 1) => spellPreview(g, "bolt", target, side)!.note.includes("Katalysator");
+  const { q: before, foe: enemy } = duel();
+  const cost = spellPreview(before, "bolt", 0, 1)!.manaCost!;
+  const after = aiStrike(before);
+  const saved = deserializeSave(serializeSave(after))!;
+  const sides = {
+    cast: after.combat!.firstSpellCast?.[1] === true,
+    first: bonus(before, 0, 1), again: bonus(after, 0, 1), other: bonus(after, enemy, 0), loaded: bonus(saved, 0, 1) || !bonus(saved, enemy, 0),
+    mana: after.players[1].hero.mana, want: 15 - cost + 2,
+    oldYes: bonus(duel(true).q, 0, 1) || bonus(duel(true).q, enemy, 0), oldNo: bonus(duel(false).q, 0, 1) && bonus(duel(false).q, enemy, 0),
+  };
+  check("Forschung: Der Katalysator zählt je Seite nur für den ersten Blitz, auch beim Gegner und nach dem Laden",
+    sides.cast && sides.first && !sides.again && sides.other && !sides.loaded && sides.mana === sides.want && !sides.oldYes && sides.oldNo, JSON.stringify(sides));
+
   const ram = (evolution: string | null, rank: number) => {
     const q = deserializeSave(readFileSync("scripts/fixtures/saves/kampf-9x5-belagerung.json", "utf8")) as Game;
     const c = q.combat!, me = c.units.findIndex((u) => u.side === 0);

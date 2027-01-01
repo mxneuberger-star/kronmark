@@ -850,7 +850,8 @@ export interface Combat {
   props?: CombatProp[];
   surfaces?: Record<Side, SurfaceId>;
   grid?: CombatGridTile[];
-  catalystUsed?: boolean;
+  /** Je Seite verbraucht. Ältere Stände kennen nur ein Ja oder Nein für beide. */
+  catalystUsed?: boolean | Record<Side, boolean>;
   vanguardBlockUsed?: Record<Side, boolean>;
   initialFoePower?: number;
   fortressContext?: FortressBattlefieldContext | null;
@@ -5950,9 +5951,19 @@ export function spellPreview(state: Game, spellId: SpellId, targetIndex: number,
 }
 
 /** Forschung Pleroma-Katalysator: Der erste Blitz des Kampfs trifft härter und gibt Mana zurück. */
+const catalystSpent = (c: Combat, side: Side): boolean =>
+  typeof c.catalystUsed === "object" ? c.catalystUsed[side] : Boolean(c.catalystUsed);
+
+/** Verbraucht den Katalysator dieser Seite und schreibt ihrem Helden das Mana gut. */
+function spendCatalyst(g: Game, c: Combat, side: Side): void {
+  c.catalystUsed = { 0: catalystSpent(c, 0), 1: catalystSpent(c, 1), [side]: true };
+  const h = heroForSide(g, side);
+  if (h) h.mana = Math.min(maxManaOf(h) || 20, (h.mana ?? 0) + 2);
+}
+
 function boltCatalyst(g: Game, c: Combat, side: Side): boolean {
   const player = playerIdxForSide(g, side);
-  return !c.catalystUsed && player != null && getTechBonuses(g, player).catalystAvailable;
+  return !catalystSpent(c, side) && player != null && getTechBonuses(g, player).catalystAvailable;
 }
 
 function spellPreviewBase(state: Game, spellId: SpellId, targetIndex: number, casterSide: Side): SpellPreviewResult | null {
@@ -6098,10 +6109,6 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
   if (casterSide === 0) {
     const h = g.players[g.turn].hero;
     h.mana = Math.max(0, (h.mana ?? 0) - effCost);
-    if (spellId === "bolt" && boltCatalyst(g, c, casterSide)) {
-      c.catalystUsed = true;
-      h.mana = Math.min(maxManaOf(h) || 20, (h.mana ?? 0) + 2);
-    }
     c.spellUsed = true;
   } else {
     if (c.kind === "lord" && c.bossState) {
@@ -6112,6 +6119,7 @@ function commitSpellAction(g: Game, spellId: SpellId, targetIndex: number, caste
     }
     c.aiSpellRound = c.round;
   }
+  if (spellId === "bolt" && boltCatalyst(g, c, casterSide)) spendCatalyst(g, c, casterSide);
   c.firstSpellCast = { 0: Boolean(c.firstSpellCast?.[0]), 1: Boolean(c.firstSpellCast?.[1]), [casterSide]: true };
   if (wasFirstSpell && casterHero?.worn?.armor === "ash_cloak" && tgt.side !== casterSide) {
     igniteStack(tgt, 2);
@@ -6669,7 +6677,7 @@ function beginCombat(
     exposed: null,
     props,
     surfaces: { 0: "none", 1: "none" },
-    catalystUsed: false,
+    catalystUsed: { 0: false, 1: false },
     vanguardBlockUsed: { 0: false, 1: false },
     initialFoePower: power(enemy),
     fortressContext,
@@ -16620,11 +16628,9 @@ export function resolveSurfaceChain(
         if (wasGrass) tile.wasGrass = true;
         if (wasOil) {
           let blastDmg = 18;
-          if (actorTech?.catalystAvailable && !c.catalystUsed && prop) {
-            c.catalystUsed = true;
+          if (actorTech?.catalystAvailable && !catalystSpent(c, actorSide) && prop) {
+            spendCatalyst(g, c, actorSide);
             blastDmg = Math.round(blastDmg * 1.2);
-            const h = heroForSide(g, actorSide);
-            if (h) h.mana = Math.min(maxManaOf(h) || 20, (h.mana ?? 0) + 2);
           }
           damageUnitOnTile(cur.idx, blastDmg, "burn");
           if (cur.depth + 1 < MAX_GRID_CHAIN_DEPTH) {
