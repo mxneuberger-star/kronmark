@@ -71,7 +71,6 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-64 | 2026-12-31 | tester-taktiker | S2 | Bedienung | Handy: Steht ein Wolf direkt neben den eigenen Piken, bringen vier Tipps auf Körper und Ring keine Vorschau, erst ein Tipp knapp daneben. | PR 35, a988696, 412×839, Karten-Code 3, Tipps um 302/400, Treffer bei 320/390 | herald | neu |
 | P-65 | 2026-12-31 | tester-taktiker | S2 | Lesbarkeit | In der Belagerung sind die Hindernis-Knöpfe abgeschnitten („Ö…“, „Was…“, „Festu…“). | PR 35, a988696, 1366×768, Belagerung von Nebelwehr | herald | neu |
 | P-66 | 2026-12-31 | tester-taktiker | S2 | Spielgefühl | Fässer, Säulen und Pylone wirken von überall per Knopf und entscheiden Kämpfe, der eigene Standort bleibt nebensächlich. | PR 35, a988696; knapper Kampf mit Ölfass und Säule Sieg, ohne Niederlage | mechanicus | neu |
-| P-67 | 2027-01-02 | auditor | S2 | Bedienung | Ereignis mit Wagnis: Der Tastendruck „1“ zeigt gelegentlich keinen Ausgang. Ursache offen; Vermutung: Die Taste kommt manchmal nicht an, das könnte auch Spieler treffen. Nicht einfach länger warten lassen. | scripts/qa-geschichte.mts:201, 1920×1080, rot auf main 96c27ed und PR 38 (a3f82a1), sonst grün | engine-smith | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).
