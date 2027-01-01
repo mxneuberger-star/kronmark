@@ -304,19 +304,8 @@ for (const viewport of viewports) {
     await p.close();
   }
 
-  // 3g. Verschobener Kartengrund: Das weiterverwendete Bild mit nachgemalten Rändern gleicht einem ganz neu gemalten.
-  {
-    const p = await open(g3d);
-    // Umschalt+Pfeil schiebt nur die Karte. Der erste Weg lädt die Bilder der Gegend (das malt alles neu),
-    // der Rückweg danach verwendet nur noch das verschobene Bild mit nachgemalten Rändern.
-    await p.keyboard.down("Shift");
-    for (const [key, ms] of [["ArrowRight", 3500], ["ArrowDown", 2000], ["", 2500], ["ArrowLeft", 1800], ["ArrowUp", 900]] as const) {
-      if (key) await p.keyboard.down(key);
-      await p.waitForTimeout(ms);
-      if (key) await p.keyboard.up(key);
-    }
-    await p.keyboard.up("Shift");
-    await p.waitForTimeout(1500);
+  /** Vergleicht den stückweise nachgemalten Kartengrund mit einem ganz neu gemalten. */
+  const groundSeam = async (p: Page) => {
     const clip = { x: 340, y: 60, width: viewport.width - 680, height: viewport.height - 260 };
     // Je drei Bilder: Was sich dazwischen von selbst bewegt (Held, Zielring, Vögel), gehört nicht zum Kartengrund.
     const shots = async () => {
@@ -327,14 +316,14 @@ for (const viewport of viewports) {
       }
       return out;
     };
-    const scrolled = await shots();
+    const live = await shots();
     // Eine andere Fenstergröße lässt den ganzen Grund in einem Stück neu malen, die Kamera bleibt stehen.
     await p.setViewportSize({ width: viewport.width, height: viewport.height + 40 });
     await p.waitForTimeout(900);
     await p.setViewportSize(viewport);
     await p.waitForTimeout(1500);
     const fresh = await shots();
-    const seam = await p.evaluate(async (all) => {
+    return p.evaluate(async (all) => {
       const px: Uint8ClampedArray[] = [];
       let w = 0;
       let h = 0;
@@ -357,11 +346,62 @@ for (const viewport of viewports) {
       }
       let still = 0;
       let off = 0;
-      for (let n = 0; n < moving.length; n++) if (!moving[n]) { still++; if (Math.abs(px[2][n * 4] - px[3][n * 4]) + Math.abs(px[2][n * 4 + 1] - px[3][n * 4 + 1]) > 60) off++; }
-      return { abweichend: off / still, geprüft: still / moving.length };
-    }, [...scrolled, ...fresh]);
+      let haze = 0;
+      for (let n = 0; n < moving.length; n++) if (!moving[n]) {
+        const d = Math.abs(px[2][n * 4] - px[3][n * 4]) + Math.abs(px[2][n * 4 + 1] - px[3][n * 4 + 1]);
+        still++;
+        if (d > 60) off++;
+        if (d > 30) haze++;
+      }
+      return { abweichend: off / still, schleier: haze / still, geprüft: still / moving.length };
+    }, [...live, ...fresh]);
+  };
+
+  // 3g. Verschobener Kartengrund: Das weiterverwendete Bild mit nachgemalten Rändern gleicht einem ganz neu gemalten.
+  {
+    const p = await open(g3d);
+    // Umschalt+Pfeil schiebt nur die Karte. Der erste Weg lädt die Bilder der Gegend (das malt alles neu),
+    // der Rückweg danach verwendet nur noch das verschobene Bild mit nachgemalten Rändern.
+    await p.keyboard.down("Shift");
+    for (const [key, ms] of [["ArrowRight", 3500], ["ArrowDown", 2000], ["", 2500], ["ArrowLeft", 1800], ["ArrowUp", 900]] as const) {
+      if (key) await p.keyboard.down(key);
+      await p.waitForTimeout(ms);
+      if (key) await p.keyboard.up(key);
+    }
+    await p.keyboard.up("Shift");
+    await p.waitForTimeout(1500);
+    const seam = await groundSeam(p);
     if (SHOTS) await p.screenshot({ path: join(SHOTS, `verschoben-${tag}.png`) });
     check(`${tag} Verschobene Karte ohne Lücken und Nähte`, seam.abweichend < 0.01 && seam.geprüft > 0.6, JSON.stringify(seam));
+    await p.close();
+  }
+
+  // 3i. Marsch ins Unbekannte: Nur das neu aufgedeckte Gebiet wird gemalt, das Ergebnis gleicht einem ganz neuen Bild.
+  {
+    const g = baseGame();
+    const h = g.players[0].hero;
+    // Verdeckt ist nur der Wald unter dem Helden (Wiese sähe auch falsch gemalt gleich aus): Die Bilder der Gegend sind dann schon geladen, sonst malt jedes neue Bild alles neu.
+    g.seen[0] = g.seen[0].map((_, i) => { const dx = (i % g.w) - h.x, dy = Math.floor(i / g.w) - h.y; return !(dx >= -3 && dx <= 7 && dy >= 2 && dy <= 9); });
+    const p = await open(g);
+    for (const key of ["ArrowDown", "ArrowRight"]) { await p.keyboard.press(key); await p.waitForTimeout(900); }
+    await p.waitForTimeout(1500);
+    const now = await read(p);
+    const seam = await groundSeam(p);
+    if (SHOTS) await p.screenshot({ path: join(SHOTS, `aufgedeckt-${tag}.png`) });
+    check(`${tag} Neu aufgedecktes Gebiet ohne Lücken und Nähte`, now.seen[0].filter(Boolean).length > g.seen[0].filter(Boolean).length + 10 && seam.abweichend < 0.01 && seam.geprüft > 0.6, JSON.stringify(seam));
+    await p.close();
+  }
+
+  // 3j. Ritt durch bekanntes Land: Der Boden bleibt, aber der Schleier über nicht sichtbarem Land muss mitwandern.
+  {
+    const g = baseGame();
+    const p = await open(g);
+    for (let i = 0; i < 4; i++) { await p.keyboard.press("ArrowDown"); await p.waitForTimeout(700); }
+    await p.waitForTimeout(1500);
+    const now = await read(p);
+    const seam = await groundSeam(p);
+    if (SHOTS) await p.screenshot({ path: join(SHOTS, `schleier-${tag}.png`) });
+    check(`${tag} Schleier wandert beim Ritt durch bekanntes Land mit`, now.players[0].hero.y >= g.players[0].hero.y + 3 && seam.schleier < 0.02 && seam.geprüft > 0.6, JSON.stringify({ y: now.players[0].hero.y - g.players[0].hero.y, ...seam }));
     await p.close();
   }
 

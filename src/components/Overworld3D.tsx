@@ -63,7 +63,9 @@ function drawMouseFeedback(
   now: number,
 ) {
   ctx.save();
-  if (hover && hover.x >= 0 && hover.y >= 0 && hover.x < g.w && hover.y < g.h) {
+  const me = g.players[g.turn].hero;
+  // Auf dem Feld des eigenen Helden kein Ring: Er läge beim Ankommen quer über dem Reiter.
+  if (hover && hover.x >= 0 && hover.y >= 0 && hover.x < g.w && hover.y < g.h && (hover.x !== me.x || hover.y !== me.y)) {
     const intent = classifyTileIntent(g, hover.x, hover.y);
     const col = TILE_INTENT_RING[intent];
     const c = tileCenter(hover.x, hover.y, cam, g);
