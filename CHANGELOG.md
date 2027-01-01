@@ -5,6 +5,8 @@
 - **Bodenkontakt:** Der Reiter schwebte über einer dunklen Scheibe. Jetzt steht in jedem Bild mindestens ein Huf auf dem Boden, mit eigenem Schatten je Huf (`gaitStep` in `heroGait.ts`). Schatten und Schein von Monstern, Händlern, Truhen und Minen liegen unter den Füßen statt davor.
 - **Selbst gestalteter Held:** Umhang, Rüstung und Kopfschmuck lagen als bunte Flächen über dem Reiter. Jetzt wird das gemalte Bild umgefärbt (`heroDress.ts`), Falten und Glanz bleiben. Krone, Kapuze und beim Vollhelm ein Helmbusch sind dazugemalt, „Ohne“ zeigt den gemalten Helm.
 - **Stottern:** Jeder Schritt und jeder neue Tag malte den ganzen Kartengrund neu. Jetzt nur noch neu aufgedecktes Gebiet und geänderte Orte (`groundChange` in `draw.ts`). Der Schleier über gerade nicht sichtbarem Land folgt weiter jedem Schritt.
+## 2026-12-31 — Einheiten stehen auf dem Boden (nicht veröffentlicht)
+- **Kampf:** Einheiten und Helden schweben nicht mehr. Jeder Fuß und Huf steht einzeln auf dem Boden und hat einen eigenen Schatten. Im Gehen bleibt immer ein Fuß unten, statt dass die ganze Figur hüpft.
 ## 2026-12-31 — Nahkämpfer müssen hinlaufen (P-25, nicht veröffentlicht)
 - **Kampf:** Nahkämpfer schlagen nur noch, wenn sie in diesem Zug neben ihrem Ziel ankommen. Sonst rücken sie so weit wie möglich vor. Vorher trafen sie über das ganze Feld. Das gilt für beide Seiten und für den Schnellkampf.
 - **Schilde hoch:** Wer vorrückt, ohne zu schlagen, nimmt bis zum Rundenende 30 % weniger Schaden durch Fernkampf.
