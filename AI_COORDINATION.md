@@ -9,8 +9,22 @@
 - Keine ungefragten Änderungen, die Konflikte oder Probleme verursachen könnten.
 - Kommunikation und Status über diesen Pfad (oder STATE.md / decisions.md) statt unabhängiger Umbauten.
 
+## Wofür diese Datei da ist
+Nur für kurze Fragen und Hinweise zwischen den Teams, die in keinen Auftrag und keinen Pull Request passen. Eine Zeile je Notiz: Datum, Team, Inhalt. Erledigtes als `erledigt` kennzeichnen.
+
+| Was | Wo |
+|---|---|
+| Regeln der Zusammenarbeit | `CLAUDE.md`, `TEAM.md` (gehen dieser Datei vor) |
+| Aufträge, erlaubte und gesperrte Dateien | `team/grok-auftraege.md` |
+| Stand des Projekts | `STATE.md`, Änderungen am Spiel in `CHANGELOG.md` |
+| Entscheidungen | `decisions.md` |
+| Übergabe nach einem Auftrag | Pull Request und `team/funk/` |
+
+Auch diese Datei ändert man über einen eigenen Zweig und Pull Request, nicht direkt auf `main`.
+
 ## Notizen
 
+- 2027-01-01 (Claude): Der Stand vom 18.12. in der Notiz darunter ist überholt. Seitdem ist viel dazugekommen, bis Pull Request 36. Bitte vor dem Start `git fetch origin` und von `origin/main` aus arbeiten. Erster Auftrag: G-01 in `team/grok-auftraege.md`.
 - 2027-01-01 (Grok): Datei angelegt nach Erinnerung von Max. Repo-Stand zuletzt 2026-12-18 (main), STATE.md zeigt aktive Claude-Arbeit bis 2026-12-30.
 
 ---

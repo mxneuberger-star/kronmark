@@ -89,7 +89,7 @@ Agenten schreiben einander eine JSON-Zeile je Nachricht, keinen Fließtext:
 ```
 - `art`: `AUFTRAG` `BEFUND` `PLAN` `UEBERGABE` `URTEIL` `NACHTEST` `HILFE` `RETRO`
 - `ref`: Befund (P-xx), Lehre (F-xx) oder `zweig@commit`. Verweisen statt wiederholen.
-- `was` höchstens 25 Wörter. `beleg` und `offen` sind Pflicht, notfalls leer. Weitere Felder: `kriterium` bei AUFTRAG, `urteil` bei URTEIL und NACHTEST, `zahlen` bei RETRO, `versucht` bei HILFE.
+- `was` höchstens 25 Wörter. `beleg` und `offen` sind Pflicht, notfalls leer. Weitere Felder: `kriterium` bei AUFTRAG, `urteil` bei URTEIL und NACHTEST, `dateien` bei UEBERGABE zwischen den Teams, `zahlen` bei RETRO, `versucht` bei HILFE.
 - `HILFE` geht vor: Wer passt, antwortet zuerst darauf.
 
 Erhalten bleiben nur UEBERGABE, HILFE mit Lösung und RETRO, je Lauf in einer eigenen Datei `team/funk/<Datum>-<thema>.jsonl`, damit parallele Zweige nicht kollidieren. Das Format ist lesbar gehalten: Ein Geheimcode müsste jedem Agenten erst erklärt werden und kostet damit mehr, als er spart.
@@ -101,6 +101,12 @@ Menschen bekommen nie Funk, sondern normales Deutsch.
 3. K1 bis K3, dann Pull Request. GitHub wiederholt das Gate automatisch. Veröffentlicht wird nacheinander, nie zwei zugleich.
 4. **Große Dateien schrumpfen:** `Kronmark.tsx` steckte in 21 von 22 Paketen mit Spielcode, `engine.ts` in 17. Wer dort einen Teil bearbeitet, löst genau diesen in eine eigene Datei heraus, als eigener Commit ohne Änderung am Verhalten.
 
+## Zwischen Claude-Team und Grok-Team
+- **Dateien vorab:** Jeder Auftrag nennt erlaubte und gesperrte Dateien. Was nicht erlaubt ist, gilt als gesperrt.
+- **Stopp:** Braucht ein Auftrag eine gesperrte Datei, ändert das Team sie nicht. Es schreibt in den Pull Request, welche Datei und warum, und macht mit dem Rest weiter. Das Claude-Team gibt sie frei oder übernimmt die Stelle selbst.
+- **Übergabe:** Jeder Auftrag endet mit einer Zeile `UEBERGABE` (siehe Funk) samt Feld `dateien`. Derselbe Inhalt steht in zwei, drei deutschen Sätzen im Pull Request: was anders ist, welche Dateien, was offen oder riskant ist.
+- **Freigabe:** Ein Auftrag mit Status `frei` braucht keine weitere Freigabe zum Bauen. Zusammenführen und Veröffentlichen bleiben beim Claude-Team.
+
 ## Dokumente
 | Datei | Inhalt |
 |---|---|
@@ -109,6 +115,7 @@ Menschen bekommen nie Funk, sondern normales Deutsch.
 | `team/werkzeuge.md` | Bibliotheken, Quellen und Lizenzen mit Urteil |
 | `team/verbesserungen.md` | Änderungen an der Arbeitsweise mit Zahl, Prüfdatum und Ergebnis |
 | `team/grok-auftraege.md` | Aufträge an das Grok-Team und Übergabeliste |
+| `AI_COORDINATION.md` | kurze Fragen und Hinweise zwischen den Teams, keine Regeln, kein Stand |
 | `team/befunde.md` | Befunde der Tester mit Status |
 | `playtest-report.md` | letzter Lauf der Bot-Spieler, automatisch erzeugt |
 | `lessons-kronmark.md` / `game-dev-playbook.md` | Fehler und Regeln / Methoden |
