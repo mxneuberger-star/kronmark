@@ -15355,7 +15355,7 @@ export {
 
 
 // ══════════════════════════════════════════════════════════════════════════════
-// Pass 14: Forschungssystem (Tech Tree), Taktisches 9×5-Kampf-Grid & Doktrinen
+// Pass 14: Forschungssystem (Tech Tree), Taktisches Kampf-Grid & Doktrinen
 // ══════════════════════════════════════════════════════════════════════════════
 
 // ── 14A: Charakter-Editor-Konfiguration mit Tag-1-Balance-Deckeln (P1 & P2) ──
@@ -15881,7 +15881,7 @@ function tickPlayerResearch(g: Game, side: 0 | 1) {
   }
 }
 
-// ── 14C: Taktisches 9×5-Kampf-Grid, 6er-BFS & Deterministische Kettenreaktionen ──
+// ── 14C: Taktisches Kampf-Grid, 6er-BFS & Deterministische Kettenreaktionen ──
 export interface CombatReachCell {
   x: number;
   y: number;
@@ -16515,7 +16515,7 @@ export function moveCombatUnit(state: Game, tx: number, ty: number): Game {
   return g;
 }
 
-// Deterministische Geländekettenreaktion auf 9×5 (max. 3 Stufen, max. 12 Kacheln, Visited-Set)
+// Deterministische Geländekettenreaktion (max. 3 Stufen, max. 12 Kacheln, Visited-Set)
 export function resolveSurfaceChain(
   g: Game,
   c: Combat,

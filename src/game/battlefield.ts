@@ -35,13 +35,12 @@ export const OBSTACLES: Record<ObstacleKind, { name: string; span: number }> = {
   boulder: { name: "Felsblock", span: 1 },
   crag: { name: "Felsriegel", span: 2 },
   trunk: { name: "Umgestürzter Stamm", span: 3 },
-  stump: { name: "Baumstumpf", span: 1 },
   wall: { name: "Mauerrest", span: 3 },
   grave: { name: "Grabstein", span: 1 },
 };
 const BY_TERRAIN: Record<string, readonly ObstacleKind[]> = {
-  grass: ["boulder", "trunk", "grave", "crag", "stump"],
-  forest: ["trunk", "stump", "boulder", "trunk", "stump"],
+  grass: ["boulder", "trunk", "grave", "crag", "boulder"],
+  forest: ["trunk", "boulder", "crag", "trunk", "boulder"],
   mountain: ["crag", "boulder", "crag", "boulder", "wall"],
   sand: ["boulder", "wall", "crag", "grave", "boulder"],
   road: ["wall", "grave", "boulder", "crag", "grave"],

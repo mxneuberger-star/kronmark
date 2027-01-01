@@ -1438,7 +1438,7 @@ export type GridTileSurface =
   | "electrified"
   | "rubble";
 
-export type ObstacleKind = "boulder" | "crag" | "trunk" | "stump" | "wall" | "grave";
+export type ObstacleKind = "boulder" | "crag" | "trunk" | "wall" | "grave";
 
 export interface CombatGridTile {
   x: number;

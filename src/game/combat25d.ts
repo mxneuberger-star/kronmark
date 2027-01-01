@@ -1035,8 +1035,8 @@ export class CombatArena25D {
       q.t += dt;
       if (wasNeg && q.t >= 0) {
         if (this.goreDecals.length >= 80) this.goreDecals.shift();
-        if (q.power === 3) this.goreDecals.push({ x: q.x - q.dir * 4, y: q.gy + 3, rx: 30, ry: 12, scorch: true });
-        this.goreDecals.push({ x: q.x + q.dir * 6, y: q.gy + 2, rx: 16 + q.power * 11, ry: 6 + q.power * 4, scorch: false });
+        if (q.power === 3) this.goreDecals.push({ x: q.x - q.dir * 4, y: q.gy + 3, rx: this.wide ? 18 : 30, ry: this.wide ? 7 : 12, scorch: true });
+        this.goreDecals.push({ x: q.x + q.dir * 6, y: q.gy + 2, rx: (16 + q.power * 11) * (this.wide ? 0.55 : 1), ry: (6 + q.power * 4) * (this.wide ? 0.55 : 1), scorch: false });
       }
       if (q.t >= 1.1) this.goreFx.splice(i, 1);
     }
