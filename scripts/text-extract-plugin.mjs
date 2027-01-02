@@ -106,6 +106,42 @@ function collectIds(code, clean) {
   visit(sf);
 }
 
+// Zeichnungen der benutzten Lucide-Symbole wandern als JSON in dieselbe Tabelle. Sie wird vor dem Spielstart geladen.
+// Die zufälligen Schlüssel der Bibliothek ersetzt eine laufende Nummer, React braucht sie nur zur Unterscheidung.
+const ICONS = /\/lucide-react\/dist\/esm\/icons\/([a-z0-9-]+)\.js$/;
+const iconIds = new Map();
+function collectIcons(root, files) {
+  iconIds.clear();
+  const dir = join(root, "node_modules/lucide-react/dist/esm");
+  const index = join(dir, "lucide-react.js");
+  if (!existsSync(index)) return;
+  const fileOf = new Map();
+  for (const m of readFileSync(index, "utf8").matchAll(/export \{([^}]+)\} from '\.\/icons\/([a-z0-9-]+)\.js'/g))
+    for (const n of m[1].matchAll(/default as (\w+)/g)) fileOf.set(n[1], m[2]);
+  const used = new Set();
+  for (const file of files)
+    for (const m of readFileSync(file, "utf8").matchAll(/import \{([^}]+)\} from "lucide-react"/g))
+      for (const n of m[1].split(",")) used.add(fileOf.get(n.trim().split(/\s+as\s+/)[0]));
+  used.delete(undefined);
+  for (const name of [...used].sort()) {
+    const node = iconNode(readFileSync(join(dir, "icons", `${name}.js`), "utf8"));
+    if (node) iconIds.set(name, idFor(JSON.stringify(node.list)));
+  }
+}
+function iconNode(code) {
+  const sf = ts.createSourceFile("icon.js", code, ts.ScriptTarget.Latest, true);
+  for (const st of sf.statements) {
+    const d = ts.isVariableStatement(st) ? st.declarationList.declarations[0] : null;
+    if (d?.name.getText(sf) !== "__iconNode" || !d.initializer || !ts.isArrayLiteralExpression(d.initializer)) continue;
+    const list = d.initializer.elements.map((el, i) => [
+      el.elements[0].text,
+      Object.fromEntries(el.elements[1].properties.map((p) => [p.name.text, p.name.text === "key" ? i : p.initializer.text])),
+    ]);
+    return { list, from: d.initializer.getStart(sf), to: d.initializer.getEnd() };
+  }
+  return null;
+}
+
 export function textExtractPlugin() {
   return {
     name: "kronmark-text-extract",
@@ -121,10 +157,16 @@ export function textExtractPlugin() {
         if (file.endsWith("/src/game/blurbLoader.ts")) continue;
         collectIds(readFileSync(file, "utf8"), file);
       }
+      collectIcons(process.cwd(), sourceFiles(root));
     },
     transform(code, id) {
       if (this.environment && this.environment.name !== "client") return null;
             const clean = id.split("?")[0];
+      const icon = clean.match(ICONS)?.[1];
+      if (iconIds.has(icon)) {
+        const { from, to } = iconNode(code);
+        return { code: 'import { __kmIcon } from "/src/game/blurbLoader.ts";\n' + code.slice(0, from) + "__kmIcon(" + iconIds.get(icon) + ")" + code.slice(to), map: null };
+      }
       if (!clean.includes("/src/") || clean.includes("node_modules")) return null;
       if (!/\.(ts|tsx)$/.test(clean)) return null;
       if (clean.endsWith("/src/game/blurbLoader.ts")) return null;
