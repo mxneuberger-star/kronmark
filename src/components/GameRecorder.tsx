@@ -65,6 +65,7 @@ export function RecordPage({ source, onStarted }: { source: RecordSource; onStar
       )}
       {!rec.on && rec.message && <p role="status">{rec.message}</p>}
       {!rec.on && list.map((s) => <SessionRow key={s.id} s={s} onGone={refresh} />)}
+      <p className="border-t border-gold-dim/40 pt-2 text-muted">Nur eine Stelle ausprobieren? Dieser Feldzug bleibt dabei unberührt. <a data-testid="test-link-menu" className="text-gold underline" href="?test" target="_blank" rel="noreferrer">Testmodus öffnen</a></p>
     </section>
   );
 }

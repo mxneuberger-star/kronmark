@@ -15,7 +15,7 @@ function combatAnimating(): boolean {
   const api = (window as unknown as { __kronmark3d?: { isPresentationBusy?: () => boolean } }).__kronmark3d;
   return Boolean(api?.isPresentationBusy?.());
 }
-import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 // Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
 const COMBAT_3D_READY = true;
 const LazyCombatScene3D = lazy(() => import("./CombatScene3D"));
@@ -728,7 +728,12 @@ const coarse = () => window.matchMedia("(pointer: coarse)").matches;
 /** Kurztext der Vorschau, wenn ein Nahkämpfer sein Ziel in diesem Zug nicht erreicht. */
 const MARCH_LABEL = { move: "rückt vor", gate: "rammt das Tor", clear: "räumt den Weg", hold: "hält Stellung" } as const;
 
-export function Kronmark() {
+/** Im Testmodus landet Gespeichertes nur im flüchtigen Speicher, das muss die Meldung sagen. */
+const TEST_SAVED_DE = "Nur im Test gemerkt. Beim Neuladen ist es weg.";
+/** Testmodus (TestMode.tsx): eigener Startstand und die Leiste dazu. */
+export interface TestHook { game: Game; bar: (state: Game, replace: (g: Game) => void) => ReactNode }
+
+export function Kronmark({ test }: { test?: TestHook }) {
   const [blurbsReady, setBlurbsReady] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -740,7 +745,7 @@ export function Kronmark() {
       alive = false;
     };
   }, []);
-  const [state, commitAction] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  const [state, commitAction] = useReducer(reducer, undefined, () => test?.game ?? newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
   // Die Aufnahme schreibt jeden Zug mit, der wirklich gilt.
   const recTap = useRef<((action: { type: string }) => void) | null>(null);
   const [recorderSeen, setRecorderSeen] = useState(false);
@@ -1976,6 +1981,7 @@ export function Kronmark() {
   return (
     <main className="flex h-screen flex-col bg-ink text-parchment lg:flex-row">
       {recorderSeen && <Suspense fallback={null}><LazyRecordBar combat={state.mode === "combat"} /></Suspense>}
+      {test?.bar(state, (game) => { dispatch({ type: "replace", game }); setLoadNo((n) => n + 1); setShowMainMenu(false); })}
       <div
         ref={wrapRef}
         className="relative min-h-[52vh] flex-1 touch-none lg:min-h-0"
@@ -2813,8 +2819,9 @@ export function Kronmark() {
                         }
                         setCanLoad(true);
                         sfx("gold");
-                        setSeedMsg("Spielstand gespeichert.");
-                        showSaveToast("Spielstand gespeichert.");
+                        const told = test ? TEST_SAVED_DE : "Spielstand gespeichert.";
+                        setSeedMsg(told);
+                        showSaveToast(told);
                       }}
                     >
                       Speichern
@@ -2905,7 +2912,7 @@ export function Kronmark() {
                                   return;
                                 }
                                 sfx("gold");
-                                setSlotNotice(`In Speicherplatz ${slot} gespeichert.`);
+                                setSlotNotice(test ? TEST_SAVED_DE : `In Speicherplatz ${slot} gespeichert.`);
                               }}
                             >
                               Speichern

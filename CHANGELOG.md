@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Testmodus
+- **Direkt hinein:** Ein Link führt ohne Partie in eine Schlacht, die Stadt, auf die Karte oder in eines von 49 Ereignissen. Truppen, Gegner, Boden, Tag und Schwierigkeit sind wählbar.
+- **Werte:** Truppen, Held und Vorräte lassen sich sofort ändern, auch mitten im Kampf. Geänderte Truppenwerte stehen mit im Link.
+- **Sicher:** Echte Spielstände, Bestmarken und Einstellungen bleiben unberührt. Der rote Reiter am linken Rand zeigt, dass es ein Test ist. Zu finden im Menü unter „Partie aufnehmen“.
 ## 2027-01-02 — Partie aufnehmen
 - **Einschalten:** Beim Vorbereiten eines Feldzugs unter „Partie aufnehmen“, in einer laufenden Partie im Hauptmenü. Ohne das bleibt alles aus.
 - **Notiz:** Knopf „Notiz“ oder Taste B, dann sprechen oder schreiben. Gespeichert werden Stimme, Video ab rund 15 Sekunden davor, Zeitpunkt, Spielstand und Bildrate. Auf Wunsch läuft das Video die ganze Partie mit.

@@ -2682,7 +2682,7 @@ export function threatWord(foe: Stack[], mine: Stack[], outlook?: AutoResolvePre
   return r < 0.2 ? "leicht" : r < 0.6 ? "fordernd" : r < 1 ? "gefährlich" : "übermächtig";
 }
 
-function xpNeed(level: number) {
+export function xpNeed(level: number) {
   return 40 * level;
 }
 
@@ -15665,7 +15665,7 @@ function manhattan(a: { x?: number; y?: number }, b: { x?: number; y?: number })
   return Math.abs((a.x ?? 0) - (b.x ?? 0)) + Math.abs((a.y ?? 0) - (b.y ?? 0));
 }
 
-function unitMaxHp(u: Stack | Combatant): number {
+export function unitMaxHp(u: Stack | Combatant): number {
   return unitHealth(u.unitId, u.upgraded, u.branch, u);
 }
 

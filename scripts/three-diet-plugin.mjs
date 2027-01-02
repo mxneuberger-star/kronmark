@@ -14,6 +14,11 @@ const XR_STUB = `class WebXRManager extends EventDispatcher {
 	getDepthSensingMesh() { return null; }
 }
 `;
+/** Gemeinsame Shader-Werteblöcke und Nachbearbeitung nach dem Zeichnen: im Spiel nirgends angelegt. Three.js ruft davon nur das Aufräumen auf. */
+const STUBS = {
+  WebGLUniformsGroups: "function WebGLUniformsGroups() { return { update() {}, bind() {}, dispose() {} }; }\n",
+  WebGLOutput: "function WebGLOutput() {}\n",
+};
 /** Shader-Bausteine nur für die Materialien und Funktionen in UNUSED. */
 const CHUNKS = [
   "meshphong_vert", "meshphong_frag", "lights_phong_fragment", "lights_phong_pars_fragment",
@@ -34,7 +39,7 @@ const NEVER = [
 const GLB_USED = ["EXT_texture_webp", "KHR_mesh_quantization", "KHR_materials_transmission"];
 const LOADER_UNUSED = ["Clearcoat", "DiffuseRoughness", "Dispersion", "Sheen", "Volume", "Ior", "EmissiveStrength", "Specular", "Iridescence", "Anisotropy", "Bump"]
   .map((n) => `GLTFMaterials${n}Extension`).concat("GLTFTextureBasisUExtension", "GLTFTextureAVIFExtension", "GLTFLightsExtension", "GLTFMeshoptCompression", "GLTFMeshGpuInstancing");
-const UNUSED = /\b(MeshPhongMaterial|MeshToonMaterial|MeshMatcapMaterial|MeshNormalMaterial|LineDashedMaterial|LightProbe\w*|iridescence\w*|MeshPhysicalMaterial|BatchedMesh|RectAreaLight|SunLight|clippingPlanes|alphaHash|lightMap|displacementMap|logarithmicDepthBuffer|reversedDepthBuffer|(?:Linear|Reinhard|Cineon|AgX|Neutral)ToneMapping)\b|\.xr\b/;
+const UNUSED = /\b(MeshPhongMaterial|MeshToonMaterial|MeshMatcapMaterial|MeshNormalMaterial|LineDashedMaterial|LightProbe\w*|iridescence\w*|MeshPhysicalMaterial|BatchedMesh|RectAreaLight|SunLight|clippingPlanes|alphaHash|lightMap|displacementMap|logarithmicDepthBuffer|reversedDepthBuffer|UniformsGroup|uniformsGroups|outputBufferType|setEffects|fromJSON|(?:Linear|Reinhard|Cineon|AgX|Neutral)ToneMapping)\b|\.xr\b/;
 
 /** Einrückung und Luft an Klammern und Kommas: Für die Grafikkarte ohne Bedeutung. Zeilen mit # bleiben bis auf die Einrückung gleich. */
 const tighten = (line) => { const t = line.trim(); return t.startsWith("#") ? t : t.replace(/([(,;]) +/g, "$1").replace(/ +([),;])/g, "$1"); };
@@ -106,6 +111,11 @@ export function slimThree(code) {
   const inUse = [...code.matchAll(/\bxr\.(\w+)/g)].map((m) => m[1]).filter((n) => !n.endsWith("EventListener") && !XR_STUB.includes(n));
   if (inUse.length) throw new Error(`three-diet: Three.js ruft Neues am VR-Teil auf: ${inUse.join(", ")}`);
   let out = code.slice(0, from) + XR_STUB + code.slice(to);
+  for (const [name, stub] of Object.entries(STUBS)) {
+    const a = out.indexOf(`\nfunction ${name}(`) + 1, b = out.indexOf("\n}\n", a) + 3;
+    if (a < 1 || b < 3) throw new Error(`three-diet: ${name} nicht gefunden`);
+    out = out.slice(0, a) + stub + out.slice(b);
+  }
   const at = out.indexOf("const ShaderChunk = {");
   const list = out.slice(at, out.indexOf("};", at));
   for (const chunk of CHUNKS) {
@@ -115,6 +125,14 @@ export function slimThree(code) {
     out = out.slice(0, text.index) + `const ${name} = "";` + out.slice(text.index + text[0].length);
   }
   return out.replace(/^((?:const|var) [\w$]+ = )("(?:[^"\\]|\\.)*#(?:[^"\\]|\\.)*");$/gm, (all, head, text) => /\\n|#if/.test(text) ? `${head}${JSON.stringify(stripNever(head.includes(" tonemapping_pars_fragment ") ? onlyAces(JSON.parse(text)) : JSON.parse(text)))};` : all);
+}
+
+/** Speichern und Laden ganzer 3D-Szenen als Text (toJSON, fromJSON): Das Spiel baut seine Szenen im Code und lädt nur GLB-Modelle. */
+export function slimCore(code) {
+  let n = 0;
+  const out = code.replace(/\n\t(?:static )?(?:toJSON|fromJSON)\([^\n]*\) \{\n[^]*?\n\t\}(?=\n)/g, () => (n++, ""));
+  if (n < 50) throw new Error(`three-diet: nur ${n} Stellen von toJSON und fromJSON gefunden`);
+  return out;
 }
 
 export function threeDietPlugin() {
@@ -130,6 +148,7 @@ export function threeDietPlugin() {
     },
     transform(code, id) {
       if (/[\\/]loaders[\\/]GLTFLoader\.js$/.test(id.split("?")[0])) return { code: slimLoader(code), map: null };
+      if (/[\\/]three[\\/]build[\\/]three\.core\.js$/.test(id.split("?")[0])) return { code: slimCore(code), map: null };
       return /[\\/]three[\\/]build[\\/]three\.module\.js$/.test(id.split("?")[0]) ? { code: slimThree(code), map: null } : null;
     },
   };

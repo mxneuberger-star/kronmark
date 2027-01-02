@@ -18,7 +18,7 @@ const PART_BYTES = 25_000_000;
 
 type Chunk = { t: number; blob: Blob };
 type Take = { no: number; rec: MediaRecorder; stream: MediaStream; head: Blob | null; h264: boolean; chunks: Chunk[]; pending: Blob[]; canvas?: HTMLCanvasElement; w: number; h: number };
-type Note = { n: number; t: number; end?: number; day: number; mode: string; view: string; text?: string; voice?: string; clips?: { file: string; fromMs: number }[] };
+type Note = { n: number; t: number; end?: number; day: number; mode: string; view: string; link?: string; text?: string; voice?: string; clips?: { file: string; fromMs: number }[] };
 type Part =
   | { s: number; k: "log"; text: string }
   | { s: number; k: "video"; take: number; blob: Blob }
@@ -251,7 +251,7 @@ export async function toggleNote(): Promise<void> {
   if (note) return endNote();
   if (probe) { probe = null; if (take?.rec.state === "paused") take.rec.resume(); }
   const g = getGame();
-  const mine: Note = (note = { n: ++session.notes, t: now(), day: g.day, mode: g.mode, view: viewName() });
+  const mine: Note = (note = { n: ++session.notes, t: now(), day: g.day, mode: g.mode, view: viewName(), ...(location.search ? { link: location.search } : {}) });
   noteSave = serializeSave(g);
   draft = "";
   show({ note: { since: Date.now(), voice: false }, message: "" });

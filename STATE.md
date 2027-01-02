@@ -8,7 +8,8 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-02 · Zusammenarbeit:
 - **Reich und Heer:** Truppen lassen sich teilen und zusammenlegen, unter Reich zeigt die Übersicht Einnahmen, Ausgaben und die Haltung jeder Macht mit Gründen (51).
 - **Handel und Diplomatie (57):** Karawanen ab der Mine in eigene und verbündete Städte, Boten, Verträge und Ansehen bei freien Städten, Tribut an Calder, Karawanen unter Reich, „Handel & Markt“, der Rest unter Diplomatie (nur solo). Code: `src/game/ties.ts`, `src/game/diplomacy.ts`, Prüfung `scripts/pruefungen/handel.mts`.
 - **Aufnahme (59):** „Partie aufnehmen“ beim Feldzugstart und im Hauptmenü, Knopf „Notiz“ (Taste B). Code: `src/lib/recorder/`, `src/components/GameRecorder.tsx`. Schickt Max eine Datei: `python3 scripts/aufnahme-lesen.py datei.zip` macht daraus Text und Bildbögen.
-- **Platz:** rund 492.700 von 495.000 Byte. Symbolzeichnungen und feste Tabellen liegen in der Texttabelle, weitere Zeichnungen und Texte dorthin auslagern spart am meisten.
+- **Testmodus:** Link `?test`, siehe `docs/testmodus.md`. Tester springen damit direkt an die Stelle.
+- **Platz:** rund 489.500 von 495.000 Byte. Zuletzt frei geworden durch ungenutzte Teile von Three.js (`scripts/three-diet-plugin.mjs`), davor durch die Texttabelle.
 - **Als Nächstes:** Forschung, Talentbäume und Stadtrat, Befunde P-84 bis P-89, dazu die Sprüche von Max dem Coolen als Ton (Reihenfolge legt die Koordination fest).
 - **Karte:** ohne Rückholungen von der Grafikkarte (48), auf Max’ PC mit demselben Eingriff rund 60 Bilder je Sekunde gemessen. Pfeiltasten schieben die Karte, Umschalt+Pfeil bewegt den Helden, ein Klick auf ein fernes Ziel reitet los (52).
 - **Max der Coole:** neues Aussehen, Nebenaufgabe „Das Pendel“ mit Höhle und drei Wahlen (53).
