@@ -117,7 +117,7 @@ function nextStep(g: Game): GoalHint {
   const ready = rival && g.solo ? (rival.lordHold ? rival !== lost : canStorm(g, rival)) : null;
   // Steht der Held in einer eigenen Stadt, spart die Reise in eine andere oft Tage.
   const hop = isWorld(g) && rival && (ready || lost) ? shortcut(g, lost ?? rival) : null;
-  if (hop) return { goal, step: `Öffne ${hop.from.name} und reise von dort nach ${hop.to.name}, das bringt dich näher an ${(lost ?? rival!).name}`, at: { x: hop.from.x, y: hop.from.y } };
+  if (hop) return { goal, step: `Öffne „Stadt“, blättere zu ${hop.to.name} und hole dein Heer dorthin. Das spart Tage auf dem Weg gegen ${(lost ?? rival!).name}`, at: { x: hop.from.x, y: hop.from.y } };
   if (rival && ready && (marchDays(g, rival) < daysLeft || (lost && marchDays(g, rival) <= marchDays(g, lost)))) {
     return h.mp >= 1
       ? { goal, step: `Dein Heer ist stark genug: Zieh gegen ${rival.name}`, at: march, march }

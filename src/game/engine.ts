@@ -3332,7 +3332,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     if (fallen && g.lord) {
       fallen.garrison = [];
       fallen.lordHold = true;
-      if (g.lord) restFromCities(g, g.lord);
+      restFromCities(g, g.lord);
       syncSupplyRoutes(g);
       pruneInvalidTradeRoutes(g);
       pushLog(g, g.lord.name + " besetzt " + fallen.name + "!");
@@ -7807,10 +7807,11 @@ export function openTown(state: Game, townId?: number): Game {
 /** Weltkarte: Der Held reist von einer eigenen Stadt in die andere. Kostet den Rest des Tages, mindestens den halben Marsch. Null heißt: geht. */
 export function travelBlock(g: Game, townId: number): string | null {
   const hero = g.players[g.turn].hero;
-  const from = g.towns.find((t) => t.id === g.focusTown);
-  const to = g.towns.find((t) => t.id === townId);
-  if (!isWorld(g) || g.mode !== "town" || !from || !to || from === to || to.owner !== g.turn || to.lordHold) return "Dorthin führt keine Reise.";
-  if (!nearTown(g, from) || from.lordHold) return `${hero.name} ist nicht in ${from.name}.`;
+  const own = heldCities(g, g.turn);
+  const from = own.find((t) => nearTown(g, t));
+  const to = own.find((t) => t.id === townId);
+  if (!isWorld(g) || g.mode !== "town" || !to || from === to) return "Dorthin führt keine Reise.";
+  if (!from) return `${hero.name} steht in keiner deiner Städte.`;
   if (hero.mp * 2 < moveOf(hero)) return "Dafür braucht der Held noch den halben Marsch des Tages.";
   if (g.lord?.alive && (manhattan(g.lord, to) <= 1 || manhattan(g.lord, from) <= 1)) return `${g.lord.name} sperrt das Tor.`;
   return null;

@@ -68,9 +68,9 @@ export function playByAdvice(seed: number, grade: E.Difficulty, days: number, wo
     const end = () => { const d = g.day; g = E.endTurn(g); settle(); if (g.day === d && g.winner == null) run.stuck.push(`T${d} Zugende geht nicht: ${g.note}`); };
     if (repeat > 0) end();
     else if (/Kampagne|Asche-Charta/.test(hint.step) && pending) g = E.chooseCampaignBranch(g, pending, CAMPAIGN_CHAPTERS_DE.find((c) => c.act === pending)!.choices[0].id);
-    else if (/ und reise von dort nach /.test(hint.step)) {
-      const [from, to] = [0, 1].map((i) => g.towns.find((t) => t.name === hint.step.match(/Öffne (.+) und reise von dort nach (.+?),/)![i + 1])!);
-      g = E.closeTown(E.travelTo(E.openTown(g, from.id), to.id));
+    else if (/hole dein Heer dorthin/.test(hint.step)) {
+      const to = g.towns.find((t) => hint.step.includes(`blättere zu ${t.name} `))!;
+      g = E.closeTown(E.travelTo(E.openTown(g, to.id), to.id));
     }
     else if (/^Beende den Zug/.test(hint.step)) end();
     else if (/^Baue|^Für neue Truppen/.test(hint.step) && town) {
