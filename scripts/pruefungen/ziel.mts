@@ -11,15 +11,17 @@ export default function (check: Check) {
   const mine = goalHint(act), dark = goalHint({ ...act, seen: [act.seen[0].map(() => false), act.seen[1]] } as typeof solo);
   const owned = { ...act, mines: act.mines.map((m, i) => (i === 0 ? { ...m, owner: 0 as const } : m)) };
   // P-20: Karten-Code 3 bis zur Kaserne nachgespielt. Der Hinweis nennt nur, was wirklich geht.
-  const home = (patch: Partial<Town>, res: Partial<Record<string, number>> = {}, hero = {}) => goalHint({
-    ...owned,
+  // P-35: Freie Minen gehen Lagern vor. Wo es um Lager geht, gehören deshalb schon alle Minen dem Spieler.
+  const all = owned.mines.map((m) => ({ ...m, owner: 0 as const }));
+  const home = (patch: Partial<Town>, res: Partial<Record<string, number>> = {}, hero = {}, mines = owned.mines) => goalHint({
+    ...owned, mines,
     towns: owned.towns.map((t) => (t.id === 0 ? { ...t, ...patch } : t)),
     players: [{ ...owned.players[0], resources: { ...owned.players[0].resources, ...res }, hero: { ...owned.players[0].hero, ...hero } }, owned.players[1]],
   } as typeof solo).step;
   const rich = { gold: 9000, wood: 50, ore: 50 }, army = { buildings: ["hall", "watch", "barracks"] as Town["buildings"], builtToday: true };
   const steps = {
     watch: home({}, rich), tomorrow: home({ buildings: ["hall", "watch"], builtToday: true }, rich), poor: home({ buildings: ["hall", "watch"] }, { gold: 100, wood: 0, ore: 5 }),
-    recruit: home({ ...army, pool: { pike: 5 } }, rich), far: home({ ...army, pool: { pike: 5 } }, rich, { x: 20 }), march: home(army, rich),
+    recruit: home({ ...army, pool: { pike: 5 } }, rich), far: home({ ...army, pool: { pike: 5 } }, rich, { x: 20 }), march: home(army, rich, {}, all), mine: home(army, rich),
   };
   // Calder hält Dornwacht: Die Rückeroberung geht vor, auch vor der offenen Kampagnenwahl. Gewonnen ist laut Engine mit Nebelwehr allein.
   const fallen = { ...solo, towns: solo.towns.map((t) => (t.id === 0 ? { ...t, lordHold: true } : t)), coopCapitalCountdown: { playerId: 0 as const, townId: 0, daysLeft: 5 } };
@@ -31,7 +33,7 @@ export default function (check: Check) {
     goalHint(solo).goal.includes("Nebelwehr") && goalHint(solo).step.includes("Kampagne") && goalHint(coop).goal.includes("Calder") &&
     mine.at != null && explored(act, mine.at.x, mine.at.y) && dark.at == null && dark.step.includes("Nebel") &&
     steps.watch.startsWith("Baue in Dornwacht „Wachturm“, danach die Kaserne") && steps.tomorrow.includes("Morgen") && steps.tomorrow.includes("Kaserne") &&
-    steps.poor.includes("1400 Gold und 5 Holz") && steps.recruit.startsWith("Wirb in Dornwacht") && steps.far.startsWith("Reite nach Dornwacht zurück") && /^(Besiege „|Erkunde die Karte)/.test(steps.march),
+    steps.poor.includes("1400 Gold und 5 Holz") && steps.recruit.startsWith("Wirb in Dornwacht") && steps.far.startsWith("Reite nach Dornwacht zurück") && /^(Besiege „|Erkunde die Karte)/.test(steps.march) && steps.mine.startsWith("Besetze eine weitere Mine"),
     JSON.stringify({ solo: goalHint(solo), coop: goalHint(coop), mine, dark, steps }));
 
   // P-05 Nachspiel: Der Rat „Reite zurück“ führt auch über mehrere Tage wirklich heim. Ganze Karte aufgedeckt, Held am anderen Ende des Wegs.
@@ -49,7 +51,7 @@ export default function (check: Check) {
     days > 1 && nearTown(trip, town) && tired.ride == null && tired.step.startsWith("Beende den Zug"), JSON.stringify({ spot, days, at: [trip.players[0].hero.x, trip.players[0].hero.y], tired }));
 
   // Der Gegner wird genannt und gezeigt, aber nur, wenn die Karte ihn zeichnet und dieses Heer ihn schlägt.
-  const near = place({ ...lit, towns: lit.towns.map((t) => (t.id === 0 ? { ...t, ...army, pool: {} } : t)) }, town.x, town.y, 20);
+  const near = place({ ...lit, mines: all, towns: lit.towns.map((t) => (t.id === 0 ? { ...t, ...army, pool: {} } : t)) }, town.x, town.y, 20);
   const foe = (name: string, dx: number, count: number) => ({ x: town.x + dx, y: town.y, name, army: [{ unitId: "pike" as const, count }] });
   const open = Array.from({ length: 9 }, (_, i) => i - 4).filter((dx) => dx && inSight(near, town.x + dx, town.y) && marchStep(near, town.x + dx, town.y)).sort((a, b) => Math.abs(a) - Math.abs(b));
   const strong = foe("Riesen", open[0], 9999), weak = foe("Strolche", open[open.length - 1], 1);

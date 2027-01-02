@@ -1412,6 +1412,34 @@ export function marchStep(g: Game, x: number, y: number): { x: number; y: number
   return { x: cell % w, y: Math.floor(cell / w) };
 }
 
+/**
+ * Heutiges Marschziel in Richtung (x, y), auch wenn dazwischen noch Nebel liegt: Dann geht es an den Rand des Erkundeten, der dem Ziel am nächsten liegt.
+ * Der eigene Standort heißt „heute kein Marsch mehr“, null „kein Weg“. Sucht das ganze erreichbare Gebiet ab, also nur auf Klick rufen.
+ */
+export function approachStep(g: Game, x: number, y: number): { x: number; y: number } | null {
+  const direct = explored(g, x, y) ? marchStep(g, x, y) : null;
+  if (direct) return direct;
+  const hero = current(g).hero;
+  const { dist, prev, visited, w } = spread(g, null, PATH_DIAGNOSE_MAX_MP);
+  const start = hero.y * w + hero.x;
+  const taken = new Set([...g.monsters, ...g.towns, ...(g.lord?.alive ? [g.lord] : [])].map((p) => p.y * w + p.x));
+  let goal = -1;
+  let best = Infinity;
+  for (const cell of visited) {
+    const cx = cell % w;
+    const cy = (cell - cx) / w;
+    if (cell === start || taken.has(cell)) continue;
+    const dark = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inMap(cx + dx, cy + dy, w, g.h) && !explored(g, cx + dx, cy + dy));
+    // Offenes Gelände kostet 2 bis 3 Marsch je Feld: So zählt der Umweg gegen das, was danach noch fehlt.
+    const score = dist[cell] + 3 * manhattan({ x: cx, y: cy }, { x, y });
+    if (dark && score < best) { best = score; goal = cell; }
+  }
+  if (goal < 0) return null;
+  let cell = goal;
+  while (dist[cell] > Math.max(0, Math.floor(hero.mp))) cell = stepBack(dist, prev, w, cell, start, goal);
+  return { x: cell % w, y: Math.floor(cell / w) };
+}
+
 /** Weiter als das (rund drei Tagesmärsche) sucht `nearestByMarch` nicht: Sichtbares liegt näher, und die Karte hat bis zu 65.536 Felder. */
 const NEAREST_MAX_MP = 60;
 
@@ -6534,6 +6562,24 @@ export function battleOutlookPreview(state: Game, x: number, y: number): AutoRes
   const hostile = monsterAt(state, x, y) >= 0 || heroAt(state, x, y, state.turn) != null || townAt(state, x, y) != null ||
     (state.lord?.alive === true && state.lord.x === x && state.lord.y === y);
   return hostile ? autoResolvePreview(tryMove(state, x, y)) : null;
+}
+
+/**
+ * Aussicht für den Sturm auf die Festung des Solo-Gegners, auch wenn der Held noch fern ist: Er steht dafür in einer Kopie direkt davor.
+ * `growth` rechnet die Verteidiger hoch, falls sie bis zur Ankunft noch mustern. Ohne Zauber gerechnet, also eher vorsichtig.
+ * Immer mit demselben Tag: Sonst würfelt ein knapper Kampf jeden Morgen neu, und der Rat kippt ohne Anlass hin und her (P-35).
+ */
+export function stormOutlook(state: Game, town: Town, growth = 1): AutoResolvePreview | null {
+  const side = state.turn;
+  const lit = state.terrain.map(() => true);
+  const day: Game = { ...state, day: 1, seen: [lit, lit] };
+  const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: town.x + dx, y: town.y + dy }))
+    .find((p) => inMap(p.x, p.y, state.w, state.h) && !blocked(day, p.x, p.y, p, side) && monsterAt(state, p.x, p.y) < 0);
+  if (!spot || state.mode !== "map" || state.offer != null || state.event) return null;
+  const grow = (army: Stack[]) => army.map((s) => ({ ...s, count: Math.ceil(s.count * growth) }));
+  const players = state.players.map((p, i) => ({ ...p, hero: i === side ? { ...p.hero, ...spot, mp: 90 } : { ...p.hero, army: grow(p.hero.army) } })) as Game["players"];
+  const near: Game = { ...day, players, towns: state.towns.map((t) => (t === town ? { ...t, garrison: grow(t.garrison ?? []) } : t)) };
+  return autoResolvePreview(tryMove(near, town.x, town.y));
 }
 
 export function autoResolveCombat(state: Game): Game {

@@ -30,7 +30,7 @@ import {
 } from "@/game/act1Prologue";
 import { RunScore } from "@/components/RunScore";
 import { GameConfirm, type Question } from "@/components/GameConfirm";
-import { goalHint, outlookAt } from "@/game/goal";
+import { goalHint, marchDays, outlookAt } from "@/game/goal";
 import { StoryDialog } from "@/components/StoryDialog";
 import { bunkerPending, chooseStory, epilogue, finishBunker } from "@/game/story";
 import { MenuTree, type MenuNode } from "@/components/MenuTree";
@@ -279,6 +279,7 @@ import {
   type Game,
   type PathNode,
   type Stance,
+  approachStep,
 } from "@/game/engine";
 import { supplyAt, supplyNote } from "@/game/supplyArt";
 import { setShowGrid, type GfxQuality, type MapLens } from "@/game/draw";
@@ -1416,6 +1417,11 @@ export function Kronmark() {
   };
   const answerCrisisRef = useRef(answerCrisis);
   answerCrisisRef.current = answerCrisis;
+  const say = (text: string, ms: number) => {
+    setReachToast(text);
+    if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
+    reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), ms);
+  };
   const toast = reachToast === CAMPAIGN_DAY1_HINT && guidedByFirstSteps(state) ? null : reachToast;
   const crisisPreviews = useMemo(
     () => (state.activeCrisisEvent && CRISIS_EVENTS[state.activeCrisisEvent] ? [0, 1, 2].map((ci) => crisisEventPreview(state, ci)) : null),
@@ -2018,10 +2024,24 @@ export function Kronmark() {
               onChangeStance={(st) => {
                 dispatch({ type: "heroStance", stance: st });
               }}
-              onShowGoal={(x, y) => setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true }))}
+              onShowGoal={(x, y) => {
+                setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true }));
+                const fort = explored(state, x, y) ? null : state.towns.find((t) => t.x === x && t.y === y);
+                if (fort) say(`Hier liegt ${fort.name}, noch im Nebel verborgen. Der Ritt dauert etwa ${marchDays(state, fort)} Tage.`, 7000);
+              }}
               onRide={(x, y) => {
                 sfx("step");
                 dispatch({ type: "move", x, y });
+              }}
+              onMarch={(x, y) => {
+                // Der Weg durch den Nebel kostet Rechenzeit, deshalb erst beim Klick suchen.
+                const to = approachStep(state, x, y);
+                if (to && (to.x !== player.hero.x || to.y !== player.hero.y)) {
+                  sfx("step");
+                  dispatch({ type: "move", x: to.x, y: to.y });
+                  return;
+                }
+                say(to ? "Heute reicht der Marsch nicht weiter. Beende den Zug." : "Von hier führt noch kein bekannter Weg dorthin. Erkunde erst die Umgebung.", 3200);
               }}
               onMinimapSelect={(gx, gy) => {
                 focus3dTile(gx, gy);
