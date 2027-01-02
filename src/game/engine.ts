@@ -1,4 +1,5 @@
 import { cellIdx, deployRows, FIELD, fieldCols, fieldMove, fieldRows, inField, isLongShot, placeObstacles, WIDE_FIELD } from "./battlefield";
+import { biomeAt, cityGuard, heldCities, isWorld, WORLD_CALDER_REST, WORLD_CITIES, WORLD_GOAL, WORLD_REVEAL, WORLD_RIVAL_DAY, WORLD_SIZE } from "./worldMap";
 import { hexDirection, hexDistance, hexNeighbors, hexStep } from "./hex";
 import {
   ARTS,
@@ -202,8 +203,9 @@ export type MapSize = (typeof MAP_SIZES)[number];
 export const SAVE_KEY = "kronmark-v2";
 
 export type Terrain = "grass" | "forest" | "water" | "mountain" | "road" | "sand";
-export type MapBiome = "kronmark" | "frostmark" | "aschewueste" | "blutmoor";
-export const MAP_BIOME_IDS: readonly string[] = ["kronmark", "frostmark", "aschewueste", "blutmoor"];
+/** "welt" ist die große Weltkarte: Sie trägt alle vier Landschaften, siehe worldMap.ts. */
+export type MapBiome = "kronmark" | "frostmark" | "aschewueste" | "blutmoor" | "welt";
+export const MAP_BIOME_IDS: readonly string[] = ["kronmark", "frostmark", "aschewueste", "blutmoor", "welt"];
 export type HeroHelm = "krone" | "kapuze" | "vollhelm" | "ohne";
 export interface HeroLook { armor: string; cloak: string; helm: HeroHelm }
 const HERO_HELMS: readonly string[] = ["krone", "kapuze", "vollhelm", "ohne"];
@@ -463,6 +465,8 @@ export interface Lord {
   gold?: number;
   initialPower?: number;
   reprieveUntil?: number;
+  /** Weltkarte: So lange lässt er nach einer Eroberung die Städte in Ruhe. */
+  cityRestUntil?: number;
   lastSeenHeroPos?: [{ x: number; y: number; day: number } | null, { x: number; y: number; day: number } | null];
 }
 
@@ -644,7 +648,8 @@ export interface Town {
   name: string;
   x: number;
   y: number;
-  owner: 0 | 1;
+  /** null = freie Stadt der Weltkarte. */
+  owner: 0 | 1 | null;
   buildings: BuildingId[];
   builtToday: boolean;
   pool: Partial<Record<UnitId, number>>;
@@ -1530,6 +1535,7 @@ export function diagnoseTileReach(state: Game, x: number, y: number): TileReachD
 }
 
 export function nearTown(g: Game, town: Town) {
+  if (town.owner == null) return false;
   const h = g.players[town.owner].hero;
   return manhattan(h, town) <= 1 && g.turn === town.owner;
 }
@@ -2922,7 +2928,8 @@ function ownTown(g: Game, player: 0 | 1) {
 
 function wipeHero(g: Game, player: 0 | 1) {
   const p = g.players[player];
-  const town = ownTown(g, player);
+  // Mit mehreren Städten flieht er in die nächste, die noch hält.
+  const town = heldCities(g, player).sort((a, b) => manhattan(p.hero, a) - manhattan(p.hero, b))[0] ?? ownTown(g, player);
   p.resources.gold = Math.max(0, p.resources.gold - 400);
   if (town) {
     p.hero.x = town.x;
@@ -3043,12 +3050,21 @@ function checkWinner(g: Game) {
     return;
   }
   if (g.solo) syncCoopCapitalCountdown(g, false);
-  const owners = new Set(g.towns.map((t) => t.owner));
-  if (owners.size === 1) {
-    g.winner = g.towns[0].owner;
+  if (isWorld(g)) {
+    const held = heldCities(g, 0);
+    if (held.length < WORLD_GOAL || !held.some((t) => t.id === 1)) return;
+    g.winner = 0;
     g.mode = "victory";
     g.combat = null;
-    pushLog(g, `${g.players[g.winner].name} hält beide Festungen.`);
+    pushLog(g, `${g.players[0].name} herrscht über ${held.length} Städte.`);
+    return;
+  }
+  const winner = g.towns[0].owner;
+  if (winner != null && g.towns.every((t) => t.owner === winner)) {
+    g.winner = winner;
+    g.mode = "victory";
+    g.combat = null;
+    pushLog(g, `${g.players[winner].name} hält beide Festungen.`);
   }
 }
 
@@ -3191,6 +3207,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       pruneInvalidTradeRoutes(g);
       syncSupplyRoutes(g);
       pushLog(g, `${town.name} ${verb}.`);
+      openRegion(g, town, me);
     };
     if (c.kind === "monster" && c.monsterIndex != null) {
       const camp = g.monsters[c.monsterIndex];
@@ -3315,6 +3332,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     if (fallen && g.lord) {
       fallen.garrison = [];
       fallen.lordHold = true;
+      if (g.lord) restFromCities(g, g.lord);
       syncSupplyRoutes(g);
       pruneInvalidTradeRoutes(g);
       pushLog(g, g.lord.name + " besetzt " + fallen.name + "!");
@@ -6890,7 +6908,10 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     town.lordHold = false;
     syncSupplyRoutes(g);
     pushLog(g, `${hero.name} befreit ${town.name}!`);
-    syncCoopCapitalCountdown(g, false);
+    if (isWorld(g)) {
+      town.owner = g.turn;
+      checkWinner(g);
+    } else syncCoopCapitalCountdown(g, false);
     reveal(g, g.turn);
     return g;
   }
@@ -6918,6 +6939,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     pruneInvalidTradeRoutes(g);
     syncSupplyRoutes(g);
     pushLog(g, `${town.name} ist genommen.`);
+    openRegion(g, town, g.turn);
     checkWinner(g);
     reveal(g, g.turn);
     return g;
@@ -7469,6 +7491,29 @@ function paintSightFor(g: Game, player: 0 | 1, cx: number, cy: number, radius: n
   g.seen = player === 0 ? [copy, g.seen[1]] : [g.seen[0], copy];
 }
 
+/** Weltkarte: Mit der Stadt öffnet sich ihr Umland. */
+function openRegion(g: Game, town: Town, player: 0 | 1) {
+  if (!isWorld(g)) return;
+  paintSightFor(g, player, town.x, town.y, WORLD_REVEAL);
+  pushLog(g, `Das Umland von ${town.name} liegt offen. Du hältst ${heldCities(g, player).length} von ${WORLD_GOAL} Städten.`);
+}
+
+/** Weltkarte, Wochenbeginn: Freie Städte mustern, und Nebelwehr schließt sich nach und nach die nächsten an. */
+function stepWorldWeek(g: Game): void {
+  if (!isWorld(g)) return;
+  const free = g.towns.filter((t) => t.owner == null);
+  const rate = DIFFICULTY_RULES[g.difficulty ?? "kronmark"].campGrowth;
+  if (g.day <= GROWTH_LAST_DAY) for (const t of free) t.garrison = (t.garrison ?? []).map((s) => ({ ...s, count: s.count + Math.ceil(s.count * rate) }));
+  const seat = g.towns.find((t) => t.id === 1)!;
+  if (g.day < WORLD_RIVAL_DAY || (g.day - WORLD_RIVAL_DAY) % 14 !== 0 || seat.owner !== 1 || seat.lordHold) return;
+  const prey = free.sort((a, b) => manhattan(a, seat) - manhattan(b, seat) || a.id - b.id)[0];
+  if (!prey) return;
+  prey.owner = 1;
+  const text = `${prey.name} beugt sich ${seat.name}. ${g.players[1].name} hält jetzt ${heldCities(g, 1).length} Städte.`;
+  pushLog(g, text);
+  pushWorldTicker(g, { day: g.day, category: "calder", speaker: seat.name, text, targetPos: { x: prey.x, y: prey.y } });
+}
+
 export function reveal(g: Game, player: 0 | 1) {
   if (!g.seen?.[player]) return;
   if (g.coop) {
@@ -7506,14 +7551,14 @@ export function reveal(g: Game, player: 0 | 1) {
   const cur = g.seen[player];
   const h = g.players[player].hero;
   const hSight = heroSight(g, player);
-  const town = g.towns.find((t) => t.owner === player);
+  const own = g.towns.filter((t) => t.owner === player);
   const dirty =
     hasUnseenInRadius(cur, g.w, g.h, h.x, h.y, hSight) ||
-    (town != null && hasUnseenInRadius(cur, g.w, g.h, town.x, town.y, townSight(town)));
+    own.some((town) => hasUnseenInRadius(cur, g.w, g.h, town.x, town.y, townSight(town)));
   if (!dirty) return;
   const copy = cur.slice();
   paintSight(copy, g.w, g.h, h.x, h.y, hSight);
-  if (town) paintSight(copy, g.w, g.h, town.x, town.y, townSight(town));
+  for (const town of own) paintSight(copy, g.w, g.h, town.x, town.y, townSight(town));
   g.seen = player === 0 ? [copy, g.seen[1]] : [g.seen[0], copy];
 }
 
@@ -7739,7 +7784,8 @@ export function dropItem(state: Game, bagIndex: number | null, slot: SlotId | nu
 }
 
 export function openTown(state: Game, townId?: number): Game {
-  if (state.mode !== "map" || state.offer != null) return state;
+  // Aus einer Stadt heraus geht es nur gezielt in die nächste.
+  if ((state.mode !== "map" && !(state.mode === "town" && townId != null)) || state.offer != null) return state;
   const g = cloneGame(state);
   const hero = g.players[g.turn].hero;
   // GB-91: Eigene Stadt auch oeffnen, wenn der Held weit weg ist (Fern-Stadtbau).
@@ -7755,6 +7801,33 @@ export function openTown(state: Game, townId?: number): Game {
   g.mode = "town";
   g.focusTown = town.id;
   if (nearTown(g, town)) refillMana(g, g.turn);
+  return g;
+}
+
+/** Weltkarte: Der Held reist von einer eigenen Stadt in die andere. Kostet den Rest des Tages, mindestens den halben Marsch. Null heißt: geht. */
+export function travelBlock(g: Game, townId: number): string | null {
+  const hero = g.players[g.turn].hero;
+  const from = g.towns.find((t) => t.id === g.focusTown);
+  const to = g.towns.find((t) => t.id === townId);
+  if (!isWorld(g) || g.mode !== "town" || !from || !to || from === to || to.owner !== g.turn || to.lordHold) return "Dorthin führt keine Reise.";
+  if (!nearTown(g, from) || from.lordHold) return `${hero.name} ist nicht in ${from.name}.`;
+  if (hero.mp * 2 < moveOf(hero)) return "Dafür braucht der Held noch den halben Marsch des Tages.";
+  if (g.lord?.alive && (manhattan(g.lord, to) <= 1 || manhattan(g.lord, from) <= 1)) return `${g.lord.name} sperrt das Tor.`;
+  return null;
+}
+
+export function travelTo(state: Game, townId: number): Game {
+  if (travelBlock(state, townId)) return state;
+  const g = cloneGame(state);
+  const hero = g.players[g.turn].hero;
+  const to = g.towns.find((t) => t.id === townId)!;
+  hero.x = to.x;
+  hero.y = to.y;
+  hero.mp = 0;
+  g.focusTown = to.id;
+  refillMana(g, g.turn);
+  reveal(g, g.turn);
+  pushLog(g, `${hero.name} reist mit dem Heer nach ${to.name}.`);
   return g;
 }
 
@@ -9511,8 +9584,8 @@ export function syncSupplyRoutes(g: Game): SupplyRoute[] {
   return routes;
 }
 
-function isLordHostileTo(lord: Lord, side: 0 | 1): boolean {
-  if (!lord.alive) return false;
+function isLordHostileTo(lord: Lord, side: 0 | 1 | null): boolean {
+  if (!lord.alive || side == null) return false;
   if (lord.stance === "foe") return true;
   if (lord.stance === "red") return side !== 0;
   if (lord.stance === "blue") return side !== 1;
@@ -10503,6 +10576,13 @@ function lordField(g: Game, lord: Lord, _stub: Hero) {
 
 const CALDER_CONTACT_OPEN_DAY = 12;
 
+/** Ohne Pause nahm er auf der Weltkarte alle zwei Tage dieselbe Stadt, und der Held ritt nur noch hinterher. */
+function restFromCities(g: Game, lord: Lord): void {
+  if (isWorld(g)) lord.cityRestUntil = g.day + WORLD_CALDER_REST;
+}
+const sparesCities = (g: Game, lord: Lord) => isWorld(g) && g.day < (lord.cityRestUntil ?? 0);
+
+
 function calderPathOpen(field: ReturnType<typeof lordField>, lord: Lord, goal: { x: number; y: number }): boolean {
   if (goal.x === lord.x && goal.y === lord.y) return false;
   const path = reconstructLordPath(field, goal);
@@ -10549,7 +10629,8 @@ function calderPatrolGoal(
 
 function tuneCalderActivity(g: Game, lord: Lord, field: ReturnType<typeof lordField>, aiState: CommanderAiState): void {
   if (!lord.alive || g.coop) return;
-  const playerTown = g.towns.find((t) => t.owner === 0 && !t.lordHold) ?? null;
+  // Auf der Weltkarte zieht er gegen die nächste Stadt, nicht immer gegen die Heimat.
+  const playerTown = sparesCities(g, lord) ? null : heldCities(g, 0).sort((a, b) => manhattan(lord, a) - manhattan(lord, b) || a.id - b.id)[0] ?? null;
   const contacted = g.towns.some((t) => t.lordHold && t.owner === 0);
   if (g.day < CALDER_CONTACT_OPEN_DAY) {
     const goal = aiState.targetPos;
@@ -11187,6 +11268,7 @@ function actLord(g: Game, clash: [boolean]): number {
       }
       if (heroAt(g, step.x, step.y) != null) break;
       const stepTown = townAt(g, step.x, step.y);
+      if (stepTown && sparesCities(g, lord)) break;
       if (stepTown && !stepTown.lordHold && isLordHostileTo(lord, stepTown.owner)) {
         const townTruce = stepTown.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
         if (townTruce) break;
@@ -11212,6 +11294,7 @@ function actLord(g: Game, clash: [boolean]): number {
         moved = true;
         stepTown.garrison = [];
         stepTown.lordHold = true;
+        restFromCities(g, lord);
         lord.gold = (lord.gold ?? 0) + 220;
         syncSupplyRoutes(g);
         pruneInvalidTradeRoutes(g);
@@ -11311,6 +11394,7 @@ function actLord(g: Game, clash: [boolean]): number {
           if (lord.alive) {
             siegeTown.garrison = [];
             siegeTown.lordHold = true;
+            restFromCities(g, lord);
             lord.gold = (lord.gold ?? 0) + 220;
             syncSupplyRoutes(g);
             pruneInvalidTradeRoutes(g);
@@ -11611,6 +11695,8 @@ export function endTurn(state: Game): Game {
   stepSupplyRoutes(g);
   if (g.day > 1 && (g.day - 1) % END_TURN_PREVIEW_SPEC.weekLengthDays === 0) {
     for (const town of g.towns) {
+      // Freie Städte halten ihre Rekruten der ersten Woche bereit, sonst brächte spätes Erobern ein fertiges Heer.
+      if (town.owner == null) continue;
       const ecoSum = getTownEconomySummary(g, town.id);
       const ecoGrowthDelta = ecoSum.growthPct / 100;
       for (const b of town.buildings) {
@@ -11680,6 +11766,7 @@ export function endTurn(state: Game): Game {
     tickFactionMemoryWeekly(g);
     growCampsWeekly(g);
     musterSoloDefender(g);
+    stepWorldWeek(g);
   }
   const clash: [boolean] = [false];
   const fieldsComputed = actLord(g, clash);
@@ -12291,6 +12378,32 @@ function buildMap(rand: () => number, w: number, h: number, biome: MapBiome = "k
   return { terrain, red, blue };
 }
 
+/** Freie Städte der Weltkarte: Platz ebnen und jede mit einer Straße an die Heimat oder an eine nähere Stadt anschließen. */
+function foundCities(terrain: Terrain[], w: number, h: number, red: Pt, difficulty: Difficulty): Town[] {
+  const linked: Pt[] = [red, { x: Math.floor(w / 2), y: Math.floor(h / 2) }, mirrorPt(red, w, h)];
+  const price: Partial<Record<Terrain, number>> = { road: 1, mountain: 24, water: 14, forest: 5 };
+  const mul = DIFFICULTY_RULES[difficulty].campStart;
+  return WORLD_CITIES.map(([name, fx, fy, , rank], i) => {
+    const at: Pt = { x: Math.round(fx * (w - 1)), y: Math.round(fy * (h - 1)) };
+    for (let y = at.y - 2; y <= at.y + 2; y++) for (let x = at.x - 2; x <= at.x + 2; x++) {
+      const t = terrain[idx(x, y, w)];
+      if (t === "water" || t === "mountain") terrain[idx(x, y, w)] = "grass";
+    }
+    const hub = linked.reduce((a, b) => (cheb(at, b) < cheb(at, a) ? b : a));
+    for (const p of route(at, hub, w, h, (x, y) => price[terrain[idx(x, y, w)]] ?? 2)) {
+      if (p.x > 0 && p.y > 0 && p.x < w - 1 && p.y < h - 1) terrain[idx(p.x, p.y, w)] = "road";
+    }
+    linked.push(at);
+    const buildings: BuildingId[] = ["hall", "watch", "barracks", ...(rank > 1 ? (["range"] as const) : []), ...(rank > 2 ? (["stable"] as const) : [])];
+    const pool: Town["pool"] = {};
+    for (const b of buildings) {
+      const unit = buildingById(b).recruits;
+      if (unit) pool[unit] = UNITS[unit].growth;
+    }
+    return { id: i + 2, name, ...at, owner: null, buildings, builtToday: false, pool, garrison: cityGuard(rank).map((s) => ({ ...s, count: Math.round(s.count * mul) })) };
+  });
+}
+
 function spotNear(
   terrain: Terrain[],
   w: number,
@@ -12363,10 +12476,13 @@ export function newGame(
   const cy = Math.floor(h / 2);
 
   const rand = rng32(seed);
-  const biome: MapBiome = heroCfg?.biome && MAP_BIOME_IDS.includes(heroCfg.biome) ? heroCfg.biome : "kronmark";
+  const wanted = heroCfg?.biome && MAP_BIOME_IDS.includes(heroCfg.biome) ? heroCfg.biome : "kronmark";
+  const biome: MapBiome = wanted === "welt" && (!isSoloMode || w < WORLD_SIZE) ? "kronmark" : wanted;
   const { terrain, red, blue } = buildMap(rand, w, h, biome);
+  const cities = biome === "welt" ? foundCities(terrain, w, h, red, difficulty) : [];
 
   const occupied = new Set([`${red.x},${red.y}`, `${blue.x},${blue.y}`]);
+  for (const c of cities) occupied.add(`${c.x},${c.y}`);
   const claim = (p: Pt) => {
     occupied.add(`${p.x},${p.y}`);
     const m = mirrorPt(p, w, h);
@@ -12738,6 +12854,7 @@ export function newGame(
         builtToday: false,
         pool: {},
       },
+      ...cities,
     ],
     players: [
       { name: "Rotsiegel", resources: startRes(), hero: hero("Severin", red.x, red.y) },
@@ -12825,7 +12942,8 @@ export function newGame(
   }
   if (biome !== "kronmark") {
     game.biome = biome;
-    applyBiomePoiMix(game, biome);
+    applyBiomePoiMix(game);
+    if (biome === "welt") game.log = ["Die Welt ist größer als die Kronmark. Sechs freie Städte liegen zwischen dir und Nebelwehr."];
   }
   reveal(game, 0);
   reveal(game, 1);
@@ -12837,10 +12955,12 @@ export function newGame(
 }
 
 /** Biome POI mix: deterministic renames/resource shifts by tile hash (no RNG consumption). */
-function applyBiomePoiMix(g: Game, biome: MapBiome) {
+function applyBiomePoiMix(g: Game) {
   // Prefix keeps original name keywords (Strauch/Dieb/Wegelager/Oger/Wyrm) so trophy & sprite mapping stays intact
-  const pre = biome === "frostmark" ? "Frost-" : biome === "aschewueste" ? "Aschen-" : "Moor-";
   for (const m of g.monsters) {
+    const biome = biomeAt(g, m.x, m.y);
+    if (biome === "kronmark") continue;
+    const pre = biome === "frostmark" ? "Frost-" : biome === "aschewueste" ? "Aschen-" : "Moor-";
     const ids = m.army.map((s) => s.unitId as string);
     if (ids.includes("wyrm")) continue;
     const hsh = ((m.x * 73856093) ^ (m.y * 19349663)) >>> 0;
@@ -12849,6 +12969,7 @@ function applyBiomePoiMix(g: Game, biome: MapBiome) {
     if (biome === "aschewueste" && ids.includes("bandit") && hsh % 4 === 1) m.army = m.army.map((s) => ({ ...s, count: s.count + 1 }));
   }
   for (const m of g.mines) {
+    const biome = biomeAt(g, m.x, m.y);
     const hsh = ((m.x * 83492791) ^ (m.y * 2971215073)) >>> 0;
     if (biome === "frostmark" && m.resource === "wood" && hsh % 2 === 0) { m.resource = "ore"; }
     else if (biome === "frostmark" && m.resource === "gold" && hsh % 3 === 0) { m.resource = "crystal"; m.yield = 1; }
@@ -13989,7 +14110,7 @@ export function campaignStats(g: Game, player: 0 | 1 = g.turn): CampaignStats {
     .reduce((sum, t) => sum + power(t.garrison ?? []), 0);
   const exp = explorationStats(g, player);
   const truceDaysLeft = player === 0 && g.truceUntilDay != null ? Math.max(0, g.truceUntilDay - g.day) : 0;
-  const winProgress = g.towns.length > 0 ? Math.min(100, Math.round((townsOwned / g.towns.length) * 100)) : 0;
+  const winProgress = Math.min(100, Math.round((townsOwned / (isWorld(g) ? WORLD_GOAL : Math.max(1, g.towns.length))) * 100));
   return {
     day: g.day,
     week: Math.floor((Math.max(1, g.day) - 1) / 7) + 1,
@@ -17675,6 +17796,7 @@ function findRebelSpawnTile(g: Game, town: Town): { x: number; y: number } | nul
 
 function tickTownEconomies(g: Game) {
   for (const town of g.towns) {
+    if (town.owner == null) continue;
     const eco = ensureTownEconomy(town);
     if (!eco.bankruptPaused) {
       for (const slot of eco.slots) {
@@ -18649,6 +18771,7 @@ export function evaluateCommanderIntent(
 
   // 3. Belagerung (siege)
   for (const town of g.towns) {
+    if (sparesCities(g, lord)) break;
     if (town.lordHold) continue;
     if (town.owner == null || !hostileSides.includes(town.owner)) continue;
     const guardedByStrongerHero = g.players.some(
@@ -19459,7 +19582,7 @@ const CODE_TO_DIFF: Record<string, Difficulty> = {
 };
 
 /** Siebter Teil des Codes; die Kronmark selbst hat keinen, damit alte Codes gleich bleiben. */
-const BIOME_TO_CODE: Partial<Record<MapBiome, string>> = { frostmark: "F", aschewueste: "A", blutmoor: "B" };
+const BIOME_TO_CODE: Partial<Record<MapBiome, string>> = { frostmark: "F", aschewueste: "A", blutmoor: "B", welt: "W" };
 
 export function encodeShareSeed(payload: ShareSeedPayload): string {
   const size = Math.max(24, Math.min(256, Math.floor(payload.size)));

@@ -20,7 +20,10 @@ import { dressKnight } from "./heroDress";
 import { GAIT_TALL, gaitFrame, gaitStep, type GaitStep } from "./heroGait";
 import { getSpriteFootAnchorY, getSpriteMetrics } from "./spriteRig";
 import {
-  BIOME_LOOK,
+  type BIOME_LOOK,
+  FREE_CITY,
+  lookAt,
+  paintLands,
   castShadow,
   crestSprite,
   noiseTile,
@@ -33,6 +36,7 @@ import {
   windSway,
   ART,
 } from "./worldArt";
+import { isWorld, landMap } from "./worldMap";
 import { drawMapFx, trackMapFx } from "./mapFx";
 import { cartsByTile, drawCart, drawSupplyGround, drawSupplySigns } from "./supplyArt";
 import { drawNpcMarks, npcActorsAt, npcGroundOf, npcShowActive, npcSpotlight, type NpcActor } from "./npcShow";
@@ -454,8 +458,8 @@ function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number;
   const height = staticBand ? staticBand.y1 - staticBand.y0 : viewH + pad * 2;
   const left = staticBand ? staticBand.x0 : -pad;
   const width = staticBand ? staticBand.x1 - staticBand.x0 : viewW + pad * 2;
-  const biome = game.biome ?? "kronmark";
-  inWorldUnits(ctx, cam, () =>
+  const biome = isWorld(game) ? "kronmark" : (game.biome ?? "kronmark");
+  inWorldUnits(ctx, cam, () => {
     paintGround(
       ctx,
       mapRegions(game),
@@ -470,8 +474,9 @@ function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number;
       (top - cam.y) / zoom - 1,
       width / zoom + 2,
       height / zoom + 24,
-    ),
-  );
+    );
+    if (isWorld(game)) paintLands(ctx, game);
+  });
 }
 
 interface BlitOpts {
@@ -586,8 +591,8 @@ function contour(img: HTMLImageElement, color: string, h: number): HTMLCanvasEle
   return c;
 }
 /** Farben der Lager auf der Karte: beide Spieler, dann der Eiserne Fürst. */
-const SIDE_COLORS = ["#c62f28", "#3b7fd0", "#d97706"];
-const sideOf = (o: { owner: number | null; lordHold?: boolean }) => (o.lordHold ? 2 : (o.owner ?? -1));
+export const SIDE_COLORS = ["#c62f28", "#3b7fd0", "#d97706"];
+export const sideOf = (o: { owner: number | null; lordHold?: boolean }) => (o.lordHold ? 2 : (o.owner ?? -1));
 /** Name und Besitzer des Orts auf diesem Feld; nur für gezeichnete Orte aufrufen. */
 export function spotLabel(game: Game, x: number, y: number): { text: string; side: number } | null {
   const here = (o: { x: number; y: number }) => o.x === x && o.y === y;
@@ -1004,20 +1009,19 @@ function drawFlora(
 /** Alle Baeume und Gipfel eines Streifens von hinten nach vorn in die eigene Bildschicht. */
 function paintFloraLayer(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number; y: number }, x0: number, x1: number, y0: number, y1: number) {
   const idx = getEntityIndex(game);
-  const look = BIOME_LOOK[game.biome ?? "kronmark"];
   for (let sum = 0; sum <= game.w + game.h - 2; sum++) {
     for (let x = Math.max(0, sum - game.h + 1); x <= Math.min(game.w - 1, sum); x++) {
       const y = sum - x;
       const p = iso(x, y, cam);
       if (p.x < x0 - tw() * 1.2 || p.x > x1 + tw() * 1.2 || p.y < y0 - th() * 1.5 || p.y > y1 + th() * 3.5 || !explored(game, x, y)) continue;
       const t = terrainAt(game, x, y);
-      if (t !== "water") drawFlora(ctx, game, idx, x, y, t, p.x, p.y - liftOf(t) + th() / 2 + 2, cam, look, 0, true, false);
+      if (t !== "water") drawFlora(ctx, game, idx, x, y, t, p.x, p.y - liftOf(t) + th() / 2 + 2, cam, lookAt(game, x, y), 0, true, false);
     }
   }
 }
 
 function drawTop(ctx: CanvasRenderingContext2D, game: Game, x: number, y: number, px: number, py: number, t: Terrain) {
-  if ((t === "grass" || t === "sand") && zoom >= 0.6) paintTileDecor(ctx, x, y, px, py + th() / 2, zoom, game.biome ?? "kronmark");
+  if ((t === "grass" || t === "sand") && zoom >= 0.6) paintTileDecor(ctx, x, y, px, py + th() / 2, zoom, isWorld(game) ? landMap(game)[y * game.w + x] : (game.biome ?? "kronmark"));
   if (showGrid) {
     ctx.strokeStyle = t === "water" ? "rgba(148, 198, 224, 0.2)" : "rgba(255, 236, 198, 0.16)";
     ctx.lineWidth = 1;
@@ -1577,7 +1581,7 @@ function prepareFogOverlay(
 /** Der Nebel zieht so langsam, dass 15 neue Mischungen je Sekunde reichen; die Kamerafahrt bleibt davon unberuehrt. */
 const FOG_COMPOSE_MS = 66;
 let fogComposedAt = -1e9;
-const BIOME_FOG: Record<MapBiome, string> = { kronmark: "124, 136, 150", frostmark: "176, 200, 224", aschewueste: "164, 122, 84", blutmoor: "138, 74, 78" };
+const BIOME_FOG: Record<MapBiome, string> = { kronmark: "124, 136, 150", frostmark: "176, 200, 224", aschewueste: "164, 122, 84", blutmoor: "138, 74, 78", welt: "124, 136, 150" };
 
 /**
  * Nebel und Wolkenschatten eines Bilds in Maskenaufloesung mischen: ziehende helle und dunkle Baenke im Nebel,
@@ -1807,8 +1811,7 @@ function renderWorldLayers(
 
         const cx = p.x;
         const foot = p.y + th() / 2 + 2;
-        const look = BIOME_LOOK[game.biome ?? "kronmark"];
-        drawFlora(ctx, game, entities, x, y, t, cx, foot, cam, look, bakedFlora ? 0 : time, still || bakedFlora, bakedFlora);
+        drawFlora(ctx, game, entities, x, y, t, cx, foot, cam, lookAt(game, x, y), bakedFlora ? 0 : time, still || bakedFlora, bakedFlora);
         spotOn = hover !== null && hover.x === x && hover.y === y;
         const tileKey = y * W + x;
         const scar = scarMap.get(tileKey);
@@ -1855,7 +1858,8 @@ function renderWorldLayers(
             ctx.stroke();
             ctx.restore();
           }
-          const castle = sheet(town.owner === 0 ? "/game/castle-medieval-red.webp" : "/game/castle-medieval-blue.webp");
+          let castle = sheet(town.owner === 0 ? "/game/castle-medieval-red.webp" : "/game/castle-medieval-blue.webp");
+          if (castle && town.owner == null) castle = tinted(castle, FREE_CITY, 0);
           if (castle) {
             if (currentGfxQuality === "perf") {
               // Perf: ein guenstiger Kontaktschatten entlang des Felssockels, keine Allokation
@@ -2472,7 +2476,7 @@ function renderWorldLayers(
         const pulse = 0.84 + 0.16 * Math.sin(sec * 2.1 + tn.x * 0.7);
         const r = 64 * pulse;
         ctx.globalAlpha = currentGfxQuality === "ultra" ? 0.52 : 0.36;
-        ctx.drawImage(tn.owner === 0 ? amberGlow : cyanGlow, tp.x - r, tp.y - 16 - r, r * 2, r * 2);
+        ctx.drawImage(tn.owner !== 1 ? amberGlow : cyanGlow, tp.x - r, tp.y - 16 - r, r * 2, r * 2);
       }
       for (const s of game.sites) {
         if ((s.kind !== "shrine" && s.kind !== "well") || !explored(game, s.x, s.y)) continue;

@@ -1,3 +1,4 @@
+import { heldCities, isWorld } from "@/game/worldMap";
 import { useEffect, useState } from "react";
 import {
   ARTS,
@@ -26,6 +27,8 @@ import {
   gearUpgradeCost,
   MAX_GEAR_TIER,
   recruitPreview,
+  nearTown,
+  travelBlock,
   townMarketRate,
   townMerchantOffer,
   upgradeCost,
@@ -71,6 +74,8 @@ const CITADEL_HOTSPOTS: ReadonlyArray<{ id: BuildingId; left: string; top: strin
 
 export type StrongholdAction =
   | { type: "leave" }
+  | { type: "town"; townId: number }
+  | { type: "travel"; townId: number }
   | { type: "build"; id: BuildingId }
   | { type: "hire"; id: UnitId; count: number }
   | { type: "trade"; resource: (typeof MARKET_GOODS)[number]; dir: "buy" | "sell" }
@@ -161,6 +166,9 @@ export default function Stronghold3D({
   const [hoveredId, setHoveredId] = useState<BuildingId | null>(null);
   const [hire, setHire] = useState<Record<string, number>>({ pike: 1, bow: 1, rider: 1 });
   const [dockOpen, setDockOpen] = useState(true);
+  const mine = heldCities(state, state.turn);
+  const journeys = isWorld(state) && nearTown(state, town) ? mine.filter((t) => t.id !== town.id) : [];
+  const nextTown = mine.length > 1 ? mine[(mine.findIndex((t) => t.id === town.id) + 1) % mine.length] : null;
 
   useEffect(() => {
     (window as unknown as { __kmStrongholdStats?: () => Record<string, unknown> }).__kmStrongholdStats = () => ({
@@ -290,6 +298,29 @@ export default function Stronghold3D({
           </button>
           <div className="flex items-baseline gap-2">
             <h1 className="font-display text-sm tracking-wide text-amber-50">{town.name}</h1>
+            {nextTown && (
+              <button
+                type="button"
+                data-testid="next-town"
+                className="km-medieval-btn px-2 py-0.5 text-xs text-amber-100"
+                onClick={() => onDispatch({ type: "town", townId: nextTown.id })}
+              >
+                Weiter nach {nextTown.name}
+              </button>
+            )}
+            {journeys.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                data-testid={`travel-${t.id}`}
+                className="km-medieval-btn px-2 py-0.5 text-xs text-amber-100 disabled:opacity-50"
+                disabled={travelBlock(state, t.id) != null}
+                title={travelBlock(state, t.id) ?? `Held und Heer sind sofort in ${t.name}. Kostet den restlichen Marsch des Tages.`}
+                onClick={() => onDispatch({ type: "travel", townId: t.id })}
+              >
+                Reise nach {t.name}
+              </button>
+            ))}
             <span className="border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-semibold uppercase tracking-widest text-amber-300">
               Stufe {liveTier}/3
             </span>

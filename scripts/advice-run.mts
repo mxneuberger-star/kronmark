@@ -1,4 +1,4 @@
-// Spielt Solo-Partien nur nach dem Rat im Zielkasten. Aufruf: npx tsx scripts/advice-run.mts [--seeds=3,11] [--grade=relaxed,kronmark] [--days=90] [--log]
+// Spielt Solo-Partien nur nach dem Rat im Zielkasten. Aufruf: npx tsx scripts/advice-run.mts [--seeds=3,11] [--grade=relaxed,kronmark] [--days=90] [--log] [--world]
 import * as E from "../src/game/engine";
 import { goalHint } from "../src/game/goal";
 import { firstSteps } from "../src/game/firstSteps";
@@ -26,8 +26,8 @@ function fight(g: E.Game): E.Game {
 }
 
 /** Ein Spieler, der genau tut, was der Zielkasten sagt, und je Kampf einen Blitz wirft, den Rest spielt der Schnellkampf. */
-export function playByAdvice(seed: number, grade: E.Difficulty, days: number): AdviceRun {
-  let g = E.startGame(E.newGame(seed, "foe", 84, grade, { gameMode: "solo" }));
+export function playByAdvice(seed: number, grade: E.Difficulty, days: number, world = false): AdviceRun {
+  let g = E.startGame(E.newGame(seed, "foe", world ? 160 : 84, grade, { gameMode: "solo", ...(world ? { biome: "welt" as const } : {}) }));
   const run: AdviceRun = { end: "offen", day: 1, stuck: [], steps: {}, log: [] };
   const settle = () => {
     for (let i = 0; i < 60 && g.winner == null; i++) {
@@ -47,7 +47,7 @@ export function playByAdvice(seed: number, grade: E.Difficulty, days: number): A
       }
     }
   };
-  let last = "", repeat = 0;
+  let last = "", repeat = 0, seenFlags = "";
   while (g.winner == null && g.day <= days) {
     settle();
     if (g.winner != null) break;
@@ -60,12 +60,18 @@ export function playByAdvice(seed: number, grade: E.Difficulty, days: number): A
     const mark = `${g.day}|${h.x},${h.y}|${hint.step}|${h.army.map((s) => s.count)}`;
     repeat = mark === last ? repeat + 1 : 0;
     last = mark;
+    const flags = g.towns.map((t) => (t.lordHold ? "C" : t.owner ?? "-")).join("");
+    if (flags !== seenFlags) run.log.push(`T${g.day} Städte ${(seenFlags = flags)} Heer ${E.power(h.army)}`);
     const before = g;
     const pending = E.getCampaignState(g).pendingAct;
-    const town = g.towns.find((t) => t.owner === 0 && !t.lordHold);
+    const held = g.towns.filter((t) => t.owner === 0 && !t.lordHold), town = held.find((t) => hint.step.includes(t.name)) ?? held[0];
     const end = () => { const d = g.day; g = E.endTurn(g); settle(); if (g.day === d && g.winner == null) run.stuck.push(`T${d} Zugende geht nicht: ${g.note}`); };
     if (repeat > 0) end();
     else if (/Kampagne|Asche-Charta/.test(hint.step) && pending) g = E.chooseCampaignBranch(g, pending, CAMPAIGN_CHAPTERS_DE.find((c) => c.act === pending)!.choices[0].id);
+    else if (/ und reise von dort nach /.test(hint.step)) {
+      const [from, to] = [0, 1].map((i) => g.towns.find((t) => t.name === hint.step.match(/Öffne (.+) und reise von dort nach (.+?),/)![i + 1])!);
+      g = E.closeTown(E.travelTo(E.openTown(g, from.id), to.id));
+    }
     else if (/^Beende den Zug/.test(hint.step)) end();
     else if (/^Baue|^Für neue Truppen/.test(hint.step) && town) {
       g = E.openTown(g, town.id);
@@ -76,7 +82,7 @@ export function playByAdvice(seed: number, grade: E.Difficulty, days: number): A
       g = E.closeTown(g);
     } else if (/^Wirb/.test(hint.step) && town) {
       g = E.openTown(g, town.id);
-      for (const u of E.getTownRecruitableUnits(g.towns[town.id]).reverse()) { const n = E.maxAffordableRecruitCount(g, u); if (n > 0) g = E.recruit(g, u, n); }
+      for (const u of E.getTownRecruitableUnits(g.towns.find((t) => t.id === town.id)!).reverse()) { const n = E.maxAffordableRecruitCount(g, u); if (n > 0) g = E.recruit(g, u, n); }
       g = E.closeTown(g);
     } else if (/^Werte/.test(hint.step) && town) {
       g = E.openTown(g, town.id);
@@ -99,7 +105,7 @@ export function playByAdvice(seed: number, grade: E.Difficulty, days: number): A
 const arg = (n: string) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
 if (process.argv[1]?.endsWith("advice-run.mts")) {
   for (const grade of (arg("grade") ?? "relaxed,kronmark,iron").split(",") as E.Difficulty[]) for (const seed of (arg("seeds") ?? "3,11,27,42,77").split(",").map(Number)) {
-    const r = playByAdvice(seed, grade, Number(arg("days") ?? 90));
+    const r = playByAdvice(seed, grade, Number(arg("days") ?? 90), process.argv.includes("--world"));
     console.log(grade, seed, r.end, "Tag", r.day, r.stuck.join("; "), "|", r.log.slice(-4).join(" | "));
     if (process.argv.includes("--log")) console.log(r.steps, r.log);
   }

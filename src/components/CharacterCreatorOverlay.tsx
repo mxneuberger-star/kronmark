@@ -1,5 +1,6 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { HeroPortrait } from "@/components/HeroPortrait";
+import { WORLD_GOAL, WORLD_SIZE } from "@/game/worldMap";
 import { MenuTree, type MenuNode } from "@/components/MenuTree";
 import { Dices } from "lucide-react";
 import {
@@ -80,10 +81,12 @@ const P2_NAMES = [
   "Nyx Rabenkrone",
 ];
 
-const MAP_CHOICES: readonly { size: number; label: string }[] = [
+/** Die Weltkarte ist keine weitere Größe, sondern eine eigene Karte mit allen Landschaften (`welt`). */
+const MAP_CHOICES: readonly { size: number; label: string; world?: boolean }[] = [
   { size: 36, label: "Klein" },
   { size: 84, label: "Mittel" },
   { size: 160, label: "Groß" },
+  { size: WORLD_SIZE, label: "Weltkarte", world: true },
 ];
 
 export const DEFAULT_LOOK: HeroLook = { armor: "#4b5563", cloak: "#7f1d1d", helm: "ohne" };
@@ -251,10 +254,12 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
     };
     return HERO_PAGES.map(([id, label]) => [String(n) + id, label, values[id]]);
   };
+  const world = biome === "welt" && gameMode === "solo";
+  const mapOn = (c: (typeof MAP_CHOICES)[number]) => c.size === mapSize && Boolean(c.world) === world;
   const folders: [string, string, MenuNode[]][] = [
     ["campaign", "Feldzug", [
       ["mode", "Spielweise", modes.find(([id]) => id === gameMode)![1]],
-      ["world", "Karte & Schwierigkeit", [MAP_CHOICES.find((c) => c.size === mapSize)?.label, DIFF_CHOICES.find((c) => c.id === difficulty)?.label].filter(Boolean).join(", ")],
+      ["world", "Karte & Schwierigkeit", [MAP_CHOICES.find(mapOn)?.label, DIFF_CHOICES.find((c) => c.id === difficulty)?.label].filter(Boolean).join(", ")],
       // Schwüre richten sich gegen Fürst Calder; im Duell am selben PC gibt es keine Wertung.
       ...(gameMode === "hotseat" ? [] : [["oaths", "Schwüre", oaths.length ? `${oaths.length} von ${EXPEDITION_OATH_IDS.length}` : "Keine"] as const]),
     ]],
@@ -289,13 +294,23 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
         {page === "world" && (
           <div className="grid gap-2">
             <p className="tracking-wider text-muted">Kartengröße</p>
-            <div className="grid grid-cols-3 gap-2">
-              {MAP_CHOICES.map(({ size, label }) => choice(mapSize === size, "map-size-" + String(size), () => onChangeMapSize(size), label))}
-            </div>
-            <p className="mt-2 tracking-wider text-muted">Landschaft</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {BIOME_CHOICES.map(({ id, label }) => choice(biome === id, "biome-" + id, () => onChangeBiome(id), label))}
+              {MAP_CHOICES.filter((c) => !c.world || gameMode === "solo").map((c) => choice(mapOn(c), c.world ? "map-world" : "map-size-" + String(c.size), () => {
+                onChangeMapSize(c.size);
+                if (c.world) onChangeBiome("welt");
+                else if (biome === "welt") onChangeBiome("kronmark");
+              }, c.label))}
             </div>
+            {world ? (
+              <p data-testid="world-blurb">Alle vier Landschaften auf einer Karte, dazu sechs freie Städte. Du gewinnst mit {WORLD_GOAL} Städten, Nebelwehr muss dabei sein. Nebelwehr sammelt selbst Städte ein. Das dauert deutlich länger als ein Feldzug auf der mittleren Karte.</p>
+            ) : (
+              <>
+                <p className="mt-2 tracking-wider text-muted">Landschaft</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {BIOME_CHOICES.map(({ id, label }) => choice(biome === id, "biome-" + id, () => onChangeBiome(id), label))}
+                </div>
+              </>
+            )}
             <p className="mt-2 tracking-wider text-muted">Schwierigkeit</p>
             <div className="grid grid-cols-3 gap-2">
               {DIFF_CHOICES.map(({ id, label }) => choice(difficulty === id, "diff-btn-" + id, () => onChangeDifficulty(id), label))}

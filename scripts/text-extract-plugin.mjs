@@ -38,6 +38,8 @@ function isUiText(v) {
   if (CLASSY.test(v)) return false;
   // Eingebettete SVG-Bilder wandern mit in die Texttabelle, das entlastet das Spielpaket.
   if (v.startsWith("data:image/svg+xml,")) return true;
+  // Gemalte Pfade (Porträts, Wappen, Zeiger) ebenso: lange Zahlenreihen packen im Spielpaket schlecht.
+  if (v.length > 24 && /^(M-?[\d.]|<path |<circle )/.test(v)) return true;
   if (/^(#|\/|https?:|data:|\.\/)/.test(v)) return false;
   if (/[{}=]|=>/.test(v)) return false;
   if (!/[A-Za-zÄÖÜäöüß]/.test(v)) return false;

@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { RES_KEYS, RES_LABEL } from "@/game/content";
-import type { Game } from "@/game/engine";
+import { power, type Game } from "@/game/engine";
+import { heldCities, isWorld, WORLD_GOAL } from "@/game/worldMap";
 import { amountText, powerViews, realmLedger, type LedgerRow } from "@/game/realmLedger";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
@@ -96,6 +97,22 @@ export const RealmOverview = memo(function RealmOverview({ state }: { state: Gam
         <p data-testid="ledger-lost" className="km-eco-panel text-[13px] text-amber-200">
           {book.lost.label}, dir entgehen {amountText(book.lost.amount).replaceAll("+", "")} am Tag. {book.lost.why}.
         </p>
+      )}
+
+      {isWorld(state) && (
+        <section className="km-eco-panel" data-testid="world-cities">
+          <h3 className="mb-2 font-display text-sm text-gold">Städte der Welt: {heldCities(state, state.turn).length} von {WORLD_GOAL}</h3>
+          <ul className="grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-2">
+            {state.towns.map((t) => (
+              <li key={t.id} className="flex justify-between gap-3">
+                <span className="text-parchment">{t.name}{t.id === 1 ? " (Pflicht)" : ""}</span>
+                <span className={t.lordHold ? "text-amber-200" : t.owner === state.turn ? "text-emerald-300" : t.owner == null ? "text-muted" : "text-red-300"}>
+                  {t.lordHold ? "von Calder besetzt" : t.owner === state.turn ? "gehört dir" : `${t.owner == null ? "frei" : state.players[t.owner].name}${t.garrison?.length ? `, Besatzung Macht ${power(t.garrison)}` : ""}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <h3 className="pt-1 font-display text-sm text-gold">Wie die Mächte zu dir stehen</h3>
