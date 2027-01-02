@@ -1,4 +1,10 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Karawanen ab der Mine und echte Diplomatie
+- **Karawanen:** Unter Reich, „Handel & Markt“ steht jede deiner Minen mit ihrem Ziel. Bis zu vier Wagen schickst du in eine andere eigene Stadt (deren Ausbau zählt, +2 Ordnung am Tag) oder zu einem Vertragspartner, der mehr zahlt als der Markt. Der Ertrag steht vorher da, der Wagen fährt sichtbar über die Karte und kann überfallen werden.
+- **Diplomatie:** Neuer Reiter im Reich, allein gegen den Rechner. Geschenke, Handelsabkommen mit Nebelwehr und Handelsverträge mit freien Städten der Weltkarte. Ab Ansehen +25 lässt Nebelwehr eine Stadt in Ruhe, ab +60 tritt sie dir ohne Kampf bei.
+- **Wort halten:** Wer einen Vertrag hat, kann den Partner erst nach der Kündigung angreifen, und die anderen Städte merken sich den Bruch. Auch ein Angriff ohne Vertrag macht sie misstrauischer.
+- **Calder:** Tribut kauft vier Tage Waffenstillstand, jedes Mal teurer. Er besetzt in dieser Zeit keine deiner Minen mehr. Nach einem Bruch nimmt er eine Woche lang kein Gold.
+- **Hinweise:** Ein Klick auf einen Vertragspartner sagt, warum du nicht angreifst. „Zeigen“ führt von der Liste zur Mine auf der Karte.
 ## 2027-01-02 — Mehrere Helden, Rotten ohne Held und große Übersicht
 - **Gaststätte:** Neuer Bau (600 Gold, 5 Holz), nur wenn du allein spielst. Dort heuerst du bis zu drei weitere Helden an, je 1500, 2500 und 4000 Gold. Jede Woche sitzen andere da. Ein geschlagener Held ist nicht verloren, er kommt für 1000 Gold mit Stufe und Ausrüstung zurück.
 - **Rotten:** Unter „Heer“ und in der Stadtwache schickst du Truppen ohne Held los, bis zu vier Rotten. Sie marschieren, kämpfen, besetzen Minen und bewachen Städte. Zaubern, Orte betreten und Ausrüstung tragen kann nur ein Held.

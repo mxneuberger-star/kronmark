@@ -2415,7 +2415,8 @@ export type MemoryReason =
   | "common_enemy"
   | "tribute_paid"
   | "caravan_trade"
-  | "shared_defense";
+  | "shared_defense"
+  | "gift";
 
 export const MEMORY_REASON_SPEC: Record<
   MemoryReason,
@@ -2430,6 +2431,7 @@ export const MEMORY_REASON_SPEC: Record<
   tribute_paid: { label: "Tribut / Reliquie", delta: 12, decayPerWeek: -3, loreKey: "loyal_trade" },
   caravan_trade: { label: "Karawanenhandel", delta: 4, decayPerWeek: 0, loreKey: "loyal_trade" },
   shared_defense: { label: "Entsatz", delta: 18, decayPerWeek: -2, loreKey: "common_enemy" },
+  gift: { label: "Geschenk", delta: 10, decayPerWeek: 0, loreKey: "loyal_trade" },
 };
 
 export type DiplomacyStance = "hostile" | "suspicious" | "neutral" | "favorable" | "sworn";

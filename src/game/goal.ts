@@ -1,3 +1,5 @@
+import { cityOffers, JOIN_REP } from "./diplomacy";
+import { tieOf, wordGiven } from "./ties";
 import { heldCities, isWorld, WORLD_GOAL } from "./worldMap";
 import { HIRE_GOLD } from "./marshal";
 import { canSplitUp, partiesOf } from "./parties";
@@ -87,7 +89,8 @@ function nextCity(g: Game): Game["towns"][number] | undefined {
   const open = g.towns.filter((t) => t.owner !== g.turn || t.lordHold);
   const seat = open.find((t) => t.id === 1);
   if (seat && heldCities(g, g.turn).length >= WORLD_GOAL - 1) return seat;
-  const free = open.filter((t) => t.id !== 1);
+  // Wer unter Vertrag steht, wird nicht angegriffen.
+  const free = open.filter((t) => t.id !== 1 && (t.lordHold || !tieOf(g, t.id).pact));
   const need = (t: (typeof open)[number]) => (t.lordHold ? 0 : power(t.garrison ?? [])) + marchDays(g, t) * 4;
   return free.sort((a, b) => need(a) - need(b) || a.id - b.id)[0] ?? open[0];
 }
@@ -120,6 +123,10 @@ function nextStep(g: Game): GoalHint {
   // Steht der Held in einer eigenen Stadt, spart die Reise in eine andere oft Tage.
   const hop = isWorld(g) && rival && (ready || lost) ? shortcut(g, lost ?? rival) : null;
   if (hop) return { goal, step: `Öffne „Stadt“, blättere zu ${hop.to.name} und hole dein Heer dorthin. Das spart Tage auf dem Weg gegen ${(lost ?? rival!).name}`, at: { x: hop.from.x, y: hop.from.y } };
+  const ally = !isWorld(g) ? undefined : g.towns.find((t) => t.owner == null && tieOf(g, t.id).pact && tieOf(g, t.id).rep >= JOIN_REP);
+  if (ally && cityOffers(g, ally).every((o) => o.id !== "join" || !o.no)) return { goal, step: `${ally.name} will sich dir anschließen: Nimm die Stadt unter „Reich“, Diplomatie auf`, at: { x: ally.x, y: ally.y } };
+  const bound = rival && ready && !rival.lordHold ? wordGiven(g, rival) : null;
+  if (bound) return { goal, step: `Dein Heer ist stark genug gegen ${rival!.name}. ${bound.replace(/\.$/, "")}`, at: march };
   if (rival && ready && (marchDays(g, rival) < daysLeft || (lost && marchDays(g, rival) <= marchDays(g, lost)))) {
     return h.mp >= 1
       ? { goal, step: `Dein Heer ist stark genug: Zieh gegen ${rival.name}`, at: march, march }

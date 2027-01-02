@@ -2,6 +2,7 @@ import {
   courtLevy, currentWeekEvent, getFactionMemory, getFactionTradeBonusPct, getSupplyNetworkSummary, goldBonusOf, HERO_SPECS, incomeOf, stanceForAttitude,
   type Game, type IncomeEntry, type IncomeSource,
 } from "./engine";
+import { buyerOf, rivalPact } from "./ties";
 import { BUILDINGS, DIPLOMACY_STANCE_LABELS_DE, MEMORY_REASON_SPEC, RES_KEYS, RES_LABEL, SKILLS, type DiplomacyStance, type ResKey } from "./content";
 
 export interface LedgerRow {
@@ -36,6 +37,7 @@ const NAMES: Record<Source, [label: string, why?: string]> = {
   works: ["Holzhof, Schmelze und Ernte"],
   silo: [silo],
   trade: ["Handelsrouten", "Lohn der Eskorten schon abgezogen"],
+  caravan: ["Karawanen", "verkaufen, was deine Minen fördern"],
   estates: [`Fertigkeit „${SKILLS.estates.name}“`],
   gear: ["Ausrüstung des Helden"],
   province: ["Herrschaft über die Minen", "du hältst genug Minen der Mark"],
@@ -66,7 +68,7 @@ export function realmLedger(g: Game, side: 0 | 1): RealmLedger {
   net.gold -= court;
 
   const rows = new Map<string, LedgerRow & { plus: boolean }>();
-  const mines = g.mines.filter((m) => m.owner === side && !m.lordHold).length;
+  const mines = g.mines.filter((m) => m.owner === side && !m.lordHold && !buyerOf(g, g.supplyRoutes?.find((r) => r.owner === side && r.mineX === m.x && r.mineY === m.y))).length;
   for (const e of book) {
     const plus = e.n > 0;
     const key = `${e.what} ${e.place ?? ""} ${plus}`;
@@ -133,6 +135,7 @@ function calderNow(g: Game): string {
 function rivalNow(g: Game): string {
   if (g.coop) return "Dein Mitspieler, ihr kämpft gemeinsam";
   const dip = g.tradeDiplomacy;
+  if (rivalPact(g)) return "Handelsabkommen, die Waffen ruhen";
   const trade = dip?.embargoedBy[0] || dip?.embargoedBy[1] ? "Handelsembargo" : dip?.tradePact ? "Handelsabkommen" : "kein Handelsabkommen";
   return `Kriegsgegner, ${trade}`;
 }
@@ -143,7 +146,7 @@ export function powerViews(g: Game): PowerView[] {
     const bonus = getFactionTradeBonusPct(g, "guild");
     const [now, effect] =
       fm.factionId === "calder" ? [calderNow(g), !g.lord?.alive ? "Die Zahl selbst ändert nichts an Preisen oder Kämpfen." : fm.attitude <= -50 ? "Er greift deinen Helden eher an als andere Ziele." : "Ab −50 greift er deinen Helden eher an als andere Ziele."]
-      : fm.factionId === "rival" ? [rivalNow(g), "Die Zahl selbst ändert nichts an Preisen oder Kämpfen."]
+      : fm.factionId === "rival" ? [rivalNow(g), !g.solo || g.coop ? "Die Zahl selbst ändert nichts an Preisen oder Kämpfen." : "Ab −14 ist ein Handelsabkommen möglich, ab +25 ohne Gebühr und mit besseren Preisen für deine Karawanen."]
       : fm.factionId === "guild" ? [bonus ? `Ausrüstung bei Karawanen ${Math.abs(bonus)} % ${bonus > 0 ? "günstiger" : "teurer"}` : "Karawanen verkaufen zum üblichen Preis", "Ab +25 wird Ausrüstung bei Karawanen 10 % günstiger, ab −15 teurer."]
       : ["Kein Bündnis, kein Streit", "Die Zahl selbst ändert nichts an Preisen oder Kämpfen."];
     const recent = fm.entries.slice(-REASONS_SHOWN).reverse();
@@ -151,6 +154,6 @@ export function powerViews(g: Game): PowerView[] {
     const rest = fm.attitude - reasons.reduce((n, r) => n + r.delta, 0);
     if (rest) reasons.push({ text: fm.entries.length ? "Anfangshaltung, Älteres und was mit der Zeit verblasst" : "Anfangshaltung", delta: rest });
     const stance = stanceForAttitude(fm.attitude);
-    return { id: fm.factionId, name: fm.name, attitude: fm.attitude, stance, stanceName: DIPLOMACY_STANCE_LABELS_DE[stance].name, now, effect, reasons };
+    return { id: fm.factionId, name: fm.factionId === "rival" && g.solo ? `${fm.name} (${g.towns.find((t) => t.id === 1)?.name})` : fm.name, attitude: fm.attitude, stance, stanceName: DIPLOMACY_STANCE_LABELS_DE[stance].name, now, effect, reasons };
   });
 }
