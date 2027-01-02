@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { RES_KEYS, RES_LABEL } from "@/game/content";
 import { power, type Game } from "@/game/engine";
 import { heldCities, isWorld, WORLD_GOAL } from "@/game/worldMap";
@@ -34,23 +34,32 @@ function Rows({ title, rows, empty, bar, testid }: { title: string; rows: Ledger
   );
 }
 
-/** Eine Karte je Macht, auch für „Weltlage und Ruf“. */
-export function PowerCards({ state }: { state: Game }) {
+/** Name, Haltung und Balken von −100 bis +100. */
+export function RepBar({ name, label, rep }: { name: string; label: string; rep: number }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <strong className="text-sm text-parchment">{name}</strong>
+        <span className={`shrink-0 text-[13px] font-semibold ${rep >= 25 ? "text-emerald-300" : rep <= -15 ? "text-red-300" : "text-amber-200"}`}>{label} {signed(rep)}</span>
+      </div>
+      <div className="relative mt-1.5 h-2 rounded bg-white/10" aria-hidden>
+        <span className="absolute inset-y-0 left-1/2 w-px bg-parchment/50" />
+        <span
+          className={`absolute inset-y-0 rounded ${rep >= 0 ? "bg-emerald-500" : "bg-red-500"}`}
+          style={{ left: `${50 + Math.min(0, rep) / 2}%`, width: `${Math.abs(rep) / 2}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Eine Karte je Macht, auch für „Weltlage und Ruf“. Mit `actions` stehen darunter die Boten. */
+export function PowerCards({ state, actions }: { state: Game; actions?: Record<string, ReactNode> }) {
   return (
     <>
         {powerViews(state).map((p) => (
           <section key={p.id} data-testid={`power-${p.id}`} className="km-eco-panel">
-            <div className="flex items-baseline justify-between gap-2">
-              <strong className="text-sm text-parchment">{p.name}</strong>
-              <span className={`shrink-0 text-[13px] font-semibold ${p.attitude >= 25 ? "text-emerald-300" : p.attitude <= -15 ? "text-red-300" : "text-amber-200"}`}>{p.stanceName} {signed(p.attitude)}</span>
-            </div>
-            <div className="relative mt-1.5 h-2 rounded bg-white/10" aria-hidden>
-              <span className="absolute inset-y-0 left-1/2 w-px bg-parchment/50" />
-              <span
-                className={`absolute inset-y-0 rounded ${p.attitude >= 0 ? "bg-emerald-500" : "bg-red-500"}`}
-                style={{ left: `${50 + Math.min(0, p.attitude) / 2}%`, width: `${Math.abs(p.attitude) / 2}%` }}
-              />
-            </div>
+            <RepBar name={p.name} label={p.stanceName} rep={p.attitude} />
             <p className="mt-2 text-[13px] text-parchment">{p.now}.</p>
             <p className="text-[12px] text-muted">{p.effect}</p>
             <p className="mt-2 text-[12px] font-semibold text-gold">Warum</p>
@@ -62,6 +71,7 @@ export function PowerCards({ state }: { state: Game }) {
                 </li>
               ))}
             </ul>
+            {actions?.[p.id] && <div className="mt-2 space-y-2 border-t border-gold-dim/25 pt-2">{actions[p.id]}</div>}
           </section>
         ))}
     </>

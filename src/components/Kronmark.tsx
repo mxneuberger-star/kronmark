@@ -1,3 +1,4 @@
+import { wordGiven } from "@/game/ties";
 import { heldCities, isWorld } from "@/game/worldMap";
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
@@ -615,7 +616,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   if (town) {
     const foe = state.players[turn === 0 ? 1 : 0].hero;
     const guard = live && !state.coop && foe.x === hover.x && foe.y === hover.y ? ` · ${threatDe(foe.army, hero.army, outlook)}${rough}` : "";
-    return `${terrain} ${hover.x},${hover.y} · ${town.name}${guard} · ${march}`;
+    return `${terrain} ${hover.x},${hover.y} · ${town.name}${guard}${town.owner !== turn && !town.lordHold && wordGiven(state, town) ? " · Vertrag, kein Angriff" : ""} · ${march}`;
   }
   const merch = state.merchants?.find((m) => m.x === hover.x && m.y === hover.y);
   if (merch) return `${terrain} ${hover.x},${hover.y} · ${merch.name} (${discountDe(merch.discountPct)}${guildPriceDe(state)}) · ${march}`;

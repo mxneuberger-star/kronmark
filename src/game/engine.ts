@@ -1,4 +1,5 @@
 import { cellIdx, deployRows, FIELD, fieldCols, fieldMove, fieldRows, inField, isLongShot, placeObstacles, WIDE_FIELD } from "./battlefield";
+import { buyerOf, canDeliver, CARAVAN_ORDER, caravanMines, caravanPrice, FRIENDLY, MAX_CARAVANS, rivalPact, shiftOthers, shiftTie, supplied, tickTies, tieOf, wordGiven, type CityTie, type EnvoyState } from "./ties";
 import { biomeAt, cityGuard, heldCities, isWorld, WORLD_CALDER_REST, WORLD_CITIES, WORLD_GOAL, WORLD_REVEAL, WORLD_RIVAL_DAY, WORLD_SIZE } from "./worldMap";
 import { canSplitUp, chiefOf, dropParty, lead, partiesOf } from "./parties";
 import { hexDirection, hexDistance, hexNeighbors, hexStep } from "./hex";
@@ -501,6 +502,8 @@ export interface Mine {
   yield: number;
   owner: 0 | 1 | null;
   lordHold?: boolean;
+  /** Stadt, in die der Wagen fährt, wenn der Spieler es so will. Fehlt sie, fährt er in die nächste eigene. */
+  caravanTo?: number;
 }
 
 export interface Monster {
@@ -982,6 +985,9 @@ export interface Game {
   supplyRoutes?: SupplyRoute[];
   marketState?: DynamicMarketState;
   tradeDiplomacy?: TradeDiplomacyState;
+  /** Verhältnis zu den freien Städten der Weltkarte, je Stadtnummer. */
+  cityTies?: Record<number, CityTie>;
+  envoy?: EnvoyState;
   factionMemory?: Record<string, FactionMemory>;
   worldTicker?: WorldTickerEntry[];
   worldBoss?: WorldBossState | null;
@@ -6935,6 +6941,12 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   const mi = monsterAt(g, dest.x, dest.y);
   const foe = heroAt(g, dest.x, dest.y, g.turn);
   const town = townAt(g, dest.x, dest.y);
+  const onLord = !!g.lord?.alive && g.lord.x === dest.x && g.lord.y === dest.y;
+  const word = mi >= 0 ? null : foe != null ? wordGiven(g, "rival") : onLord ? wordGiven(g, "lord") : town && town.owner !== g.turn && !town.lordHold ? wordGiven(g, town) : null;
+  if (word) {
+    g.note = word;
+    return g;
+  }
   hero.mp -= dest.cost;
   if (mi >= 0) {
     hero.x = prev.x;
@@ -6995,6 +7007,11 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
   hero.y = dest.y;
   recordMove();
   if (town && town.owner !== g.turn) {
+    // Wer eine freie Stadt angreift, verschreckt die übrigen, je Stadt einmal.
+    if (town.owner == null && tieOf(g, town.id).rep > -60) {
+      shiftTie(g, town.id, -60 - tieOf(g, town.id).rep);
+      shiftOthers(g, town.id, -8);
+    }
     const defenders = (town.garrison ?? []).filter((st) => st.count > 0);
     if (defenders.length > 0) {
       hero.x = prev.x;
@@ -7587,7 +7604,7 @@ function stepWorldWeek(g: Game): void {
   if (g.day <= GROWTH_LAST_DAY) for (const t of free) t.garrison = (t.garrison ?? []).map((s) => ({ ...s, count: s.count + Math.ceil(s.count * rate) }));
   const seat = g.towns.find((t) => t.id === 1)!;
   if (g.day < WORLD_RIVAL_DAY || (g.day - WORLD_RIVAL_DAY) % 14 !== 0 || seat.owner !== 1 || seat.lordHold) return;
-  const prey = free.sort((a, b) => manhattan(a, seat) - manhattan(b, seat) || a.id - b.id)[0];
+  const prey = free.filter((t) => tieOf(g, t.id).rep < FRIENDLY).sort((a, b) => manhattan(a, seat) - manhattan(b, seat) || a.id - b.id)[0];
   if (!prey) return;
   prey.owner = 1;
   const text = `${prey.name} beugt sich ${seat.name}. ${g.players[1].name} hält jetzt ${heldCities(g, 1).length} Städte.`;
@@ -9507,7 +9524,7 @@ function computeSupplyTier(town: Town, resource: ResKey): 1 | 2 | 3 {
   return 1;
 }
 
-function computeSupplyPath(g: Game, sx: number, sy: number, tx: number, ty: number): Array<{ x: number; y: number }> {
+function computeSupplyPath(g: Game, sx: number, sy: number, tx: number, ty: number, maxNodes = MAX_SUPPLY_SEARCH_NODES): Array<{ x: number; y: number }> {
   if (sx === tx && sy === ty) return [{ x: sx, y: sy }];
   const w = g.w;
   const h = g.h;
@@ -9538,7 +9555,7 @@ function computeSupplyPath(g: Game, sx: number, sy: number, tx: number, ty: numb
   };
   let expanded = 0;
 
-  while (heapK.length > 0 && expanded < MAX_SUPPLY_SEARCH_NODES) {
+  while (heapK.length > 0 && expanded < maxNodes) {
     const bestKey = heapK[0];
     const bestD = heapD[0];
     const lastK = heapK.pop()!;
@@ -9617,9 +9634,12 @@ export function syncSupplyRoutes(g: Game): SupplyRoute[] {
   for (const mine of g.mines) {
     if (mine.owner == null || mine.lordHold) continue;
     const owner = mine.owner;
-    let bestTown: Town | null = null;
-    let bestDist = Infinity;
+    const sent = mine.caravanTo == null ? undefined : g.towns.find((t) => t.id === mine.caravanTo);
+    let bestTown: Town | null = sent && canDeliver(g, owner, sent, mine.resource) ? sent : null;
+    if (!bestTown) delete mine.caravanTo;
+    let bestDist = bestTown ? -1 : Infinity;
     for (const town of g.towns) {
+      if (bestDist < 0) break;
       if (town.owner !== owner || town.lordHold) continue;
       const d = manhattan(town, mine);
       if (d < bestDist || (d === bestDist && (!bestTown || town.id < bestTown.id))) {
@@ -9654,7 +9674,9 @@ export function syncSupplyRoutes(g: Game): SupplyRoute[] {
         unbrokenDays: Math.max(0, Math.floor(old.unbrokenDays)),
       });
     } else {
-      const path = computeSupplyPath(g, mine.x, mine.y, bestTown.x, bestTown.y);
+      const path = computeSupplyPath(g, mine.x, mine.y, bestTown.x, bestTown.y, bestTown === sent ? g.w * g.h : undefined);
+      // Umleiten heilt keinen Überfall und löst keine Sperre.
+      const was = [...prevById.values()].find((r) => r.owner === owner && r.mineX === mine.x && r.mineY === mine.y && r.townId !== bestTown.id);
       routes.push({
         id,
         owner,
@@ -9667,9 +9689,9 @@ export function syncSupplyRoutes(g: Game): SupplyRoute[] {
         path,
         progress: 0,
         direction: 1,
-        status: "active",
-        blockaded: false,
-        plunderCooldown: 0,
+        status: was?.status ?? "active",
+        blockaded: was?.blockaded ?? false,
+        plunderCooldown: was?.plunderCooldown ?? 0,
         unbrokenDays: 0,
       });
     }
@@ -9771,7 +9793,7 @@ function stepSupplyRoutes(g: Game): void {
     if (g.lord && !lordTruce && isLordHostileTo(g.lord, r.owner)) {
       if (Math.abs(g.lord.x - pos.x) + Math.abs(g.lord.y - pos.y) <= 1) blocked = true;
     }
-    if (!blocked && !g.coop) {
+    if (!blocked && !g.coop && !rivalPact(g)) {
       const foe = g.players[r.owner === 0 ? 1 : 0].hero;
       if (manhattan(foe, pos) <= 1) blocked = true;
     }
@@ -9878,6 +9900,27 @@ function supplyRouteMineYield(g: Game, mine: Mine, route: SupplyRoute | undefine
   return { res: eff, bonusGold };
 }
 
+/** Was diese Mine morgen brächte, wenn ihr Wagen ungestört in diese Stadt führe: Ware für den eigenen Speicher oder Gold vom Käufer. */
+export function caravanYield(g: Game, mine: Mine, town: Town): { res: number; gold: number } {
+  const probe = { tier: computeSupplyTier(town, mine.resource), resource: mine.resource, townId: town.id, path: [town], plunderCooldown: 0, status: "active", blockaded: false } as unknown as SupplyRoute;
+  const { res, bonusGold } = supplyRouteMineYield({ ...g, day: g.day + 1 }, mine, probe);
+  return town.owner === mine.owner ? { res, gold: bonusGold } : { res: 0, gold: bonusGold + res * caravanPrice(g, town, mine.resource as MarketGood) };
+}
+
+/** Schickt den Wagen einer eigenen Mine in eine andere Stadt. Null heißt: wieder in die nächste eigene. */
+export function sendCaravan(state: Game, x: number, y: number, townId: number | null): Game {
+  const g = cloneGame(state);
+  const mine = mineAt(g, x, y);
+  if (!mine || mine.owner !== g.turn || mine.lordHold) return state;
+  if (townId != null && mine.caravanTo == null && caravanMines(g, g.turn).length >= MAX_CARAVANS) return noted(state, `Höchstens ${MAX_CARAVANS} Minen können zugleich in andere Städte liefern.`);
+  if (townId == null) delete mine.caravanTo;
+  else mine.caravanTo = townId;
+  const route = syncSupplyRoutes(g).find((r) => r.mineX === x && r.mineY === y);
+  if (townId != null && (mine.caravanTo !== townId || !route?.path.length)) return noted(state, "Dorthin führt kein Weg.");
+  pushLog(g, `Der Wagen mit ${RES_LABEL[mine.resource]} fährt jetzt nach ${g.towns.find((t) => t.id === route?.townId)?.name}.`);
+  return g;
+}
+
 export type SupplyBlockadeReason = "none" | "lord" | "enemy_hero" | "monster" | "plundered";
 
 export interface SupplyRouteReport {
@@ -9948,7 +9991,7 @@ export function evaluateSupplyRouteStatus(g: Game, routeId: string): SupplyRoute
   } else if (pos) {
     if (g.lord && !lordTruce && isLordHostileTo(g.lord, route.owner) && Math.abs(g.lord.x - pos.x) + Math.abs(g.lord.y - pos.y) <= 1) {
       blockadeReason = "lord";
-    } else if (!g.coop) {
+    } else if (!g.coop && !rivalPact(g)) {
       const foe = g.players[route.owner === 0 ? 1 : 0].hero;
       if (manhattan(foe, pos) <= 1) blockadeReason = "enemy_hero";
     }
@@ -9972,7 +10015,7 @@ export function evaluateSupplyRouteStatus(g: Game, routeId: string): SupplyRoute
       const dLord = Math.abs(g.lord.x - pos.x) + Math.abs(g.lord.y - pos.y);
       if (dLord <= 10) threat += Math.max(8, (11 - dLord) * 6);
     }
-    if (!g.coop) {
+    if (!g.coop && !rivalPact(g)) {
       const foe = g.players[route.owner === 0 ? 1 : 0].hero;
       const dFoe = manhattan(foe, pos);
       if (dFoe <= 8) threat += Math.max(6, (9 - dFoe) * 5);
@@ -10058,10 +10101,11 @@ export function getSupplyNetworkSummary(g: Game, player: 0 | 1): SupplyNetworkSu
     else if (rep.status === "plundered") plunderedRoutes += 1;
     if (rep.escorted) escortedRoutes += 1;
     if (rep.dangerWarning) dangerRoutes += 1;
-    dailyYield[rep.resource] += rep.effectiveYield;
+    const shop = buyerOf(g, r);
+    dailyYield[shop ? "gold" : rep.resource] += shop ? rep.effectiveYield * caravanPrice(g, shop, rep.resource as MarketGood) : rep.effectiveYield;
     if (rep.bonusGold > 0) dailyYield.gold += rep.bonusGold;
     const lostRes = Math.max(0, rep.potentialYield - rep.effectiveYield);
-    if (lostRes > 0) lostYield[rep.resource] += lostRes;
+    if (lostRes > 0) lostYield[shop ? "gold" : rep.resource] += shop ? lostRes * caravanPrice(g, shop, rep.resource as MarketGood) : lostRes;
     const lostGold = Math.max(0, rep.potentialBonusGold - rep.bonusGold);
     if (lostGold > 0) lostYield.gold += lostGold;
   }
@@ -10103,7 +10147,7 @@ export function goldBonusOf(g: Game, side: 0 | 1, gold: number): number {
 }
 
 export type IncomeSource =
-  | "mine" | "mine_bonus" | "tax" | "district" | "upkeep" | "works" | "silo" | "trade" | "estates" | "gear" | "province" | "spec" | "council" | "tech" | "army" | "war";
+  | "mine" | "mine_bonus" | "tax" | "district" | "upkeep" | "works" | "silo" | "trade" | "caravan" | "estates" | "gear" | "province" | "spec" | "council" | "tech" | "army" | "war";
 
 /** Ein Posten im Kassenbuch. Alle Posten zusammen ergeben genau `incomeOf`. */
 export interface IncomeEntry {
@@ -10134,7 +10178,9 @@ export function incomeOf(g: Game, player: 0 | 1, book?: IncomeEntry[]): Record<R
         }
       }
       const { res, bonusGold } = supplyRouteMineYield(g, mine, route);
-      add(mine.resource, res, "mine");
+      const buyer = buyerOf(g, route);
+      if (buyer) add("gold", res * caravanPrice(g, buyer, mine.resource as MarketGood), "caravan", buyer.name);
+      else add(mine.resource, res, "mine");
       if (bonusGold > 0) add("gold", bonusGold, "mine_bonus");
     }
   }
@@ -11462,7 +11508,7 @@ function actLord(g: Game, clash: [boolean]): number {
         }
       }
       const mine = mineAt(g, step.x, step.y);
-      if (mine) {
+      if (mine && !(mine.owner === 0 && truceHolds(g))) {
         if (lord.stance === "foe") {
           const robbed = mine.owner;
           const wasPlayerOwned = robbed != null;
@@ -11821,6 +11867,7 @@ export function endTurn(state: Game): Game {
   tickTownEconomies(g);
   tickTradeRoutesAndMarket(g);
   stepSupplyRoutes(g);
+  tickTies(g);
   if (g.day > 1 && (g.day - 1) % END_TURN_PREVIEW_SPEC.weekLengthDays === 0) {
     for (const town of g.towns) {
       // Freie und von Nebelwehr eingenommene Städte halten ihre Rekruten der ersten Woche bereit, sonst brächte spätes Erobern ein fertiges Heer.
@@ -13563,6 +13610,8 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     }
   }
   if (g.tradeRoutes && !Array.isArray(g.tradeRoutes)) g.tradeRoutes = [];
+  if (g.cityTies && (typeof g.cityTies !== "object" || Object.values(g.cityTies).some((t) => typeof t?.rep !== "number" || Number.isNaN(t.rep)))) delete g.cityTies;
+  if (g.envoy && typeof g.envoy !== "object") delete g.envoy;
   if (g.supplyRoutes !== undefined && !Array.isArray(g.supplyRoutes)) {
     g.supplyRoutes = undefined;
   }
@@ -13805,6 +13854,22 @@ export function seasonOfWeek(day: number): SeasonInfo {
   return SEASONS[SEASON_ORDER[weekIdx % SEASON_ORDER.length]];
 }
 
+const truceHolds = (g: Game) => g.truceUntilDay != null && g.day <= g.truceUntilDay;
+
+/** Jeder Tribut macht den nächsten teurer, sonst wäre Frieden auf Dauer billiger als ein Heer. */
+export const tributeCost = (g: Game): number => 450 + 150 * (g.envoy?.tributes ?? 0);
+const GRUDGE_DAYS = 7;
+
+/** Warum Calder gerade kein Gold nimmt. Null heißt: Er nimmt es. */
+export function tributeBlock(g: Game): string | null {
+  if (!g.lord?.alive) return "Fürst Calder ist derzeit nicht im Feld.";
+  if (hasExpeditionOath(g, "archon_silence")) return "Schweigen der Archonten: Kein Tribut-Pakt mit Fürst Calder möglich.";
+  if ((g.truceUntilDay ?? 0) > g.day) return `Der Waffenstillstand läuft noch bis Tag ${g.truceUntilDay}.`;
+  if ((g.envoy?.grudgeUntil ?? 0) > g.day) return `Nach deinem Wortbruch nimmt Calder bis Tag ${g.envoy!.grudgeUntil} kein Gold.`;
+  const cost = tributeCost(g);
+  return g.players[0].resources.gold < cost ? `Fürst Calder fordert ${cost} Gold Tribut.` : null;
+}
+
 export type DiplomacyKind = "tribute" | "provoke";
 
 export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
@@ -13813,21 +13878,22 @@ export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
   const g = cloneGame(state);
   const p = g.players[0];
   if (kind === "tribute") {
-    if (hasExpeditionOath(state, "archon_silence")) {
-      return noted(state, "Schweigen der Archonten: Kein Tribut-Pakt mit Fürst Calder möglich.");
-    }
-    if (p.resources.gold < 450) return noted(state, "Fürst Calder fordert 450 Gold Tribut.");
-    p.resources.gold -= 450;
+    const no = tributeBlock(state);
+    if (no) return noted(state, no);
+    const cost = tributeCost(state);
+    p.resources.gold -= cost;
+    g.envoy = { ...g.envoy, tributes: (g.envoy?.tributes ?? 0) + 1 };
     g.truceUntilDay = g.day + 4;
-    if (g.lord) g.lord.gold = (g.lord.gold ?? 400) + 450;
+    if (g.lord) g.lord.gold = (g.lord.gold ?? 400) + cost;
     recordFactionMemory(g, "calder", "tribute_paid");
-    pushLog(g, `Tribut an ${g.lord!.name} (450 Gold): Waffenstillstand bis Tag ${g.truceUntilDay}.`);
+    pushLog(g, `Tribut an ${g.lord!.name} (${cost} Gold): Waffenstillstand bis Tag ${g.truceUntilDay}.`);
     return g;
   }
   if (!state.truceUntilDay || state.truceUntilDay <= state.day) {
     return noted(state, "Kein aktiver Waffenstillstand zum Brechen vorhanden.");
   }
   g.truceUntilDay = undefined;
+  g.envoy = { ...g.envoy, grudgeUntil: g.day + GRUDGE_DAYS };
   chiefOf(p).xp += 150;
   g.lord!.mp += 2;
   recordFactionMemory(g, "calder", "treaty_broken");
@@ -17369,7 +17435,7 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
   const orderTradePct = orderBand === "stable" ? 5 : 0;
 
   const taxGoldMul = Math.max(0.2, Math.round((taxDef.goldMul + orderTaxDelta + edictDef.taxGoldMulDelta) * 100) / 100);
-  const dailyOrderDelta = taxDef.orderPerDay + edictDef.orderPerDay + slotOrderPerDay;
+  const dailyOrderDelta = taxDef.orderPerDay + edictDef.orderPerDay + slotOrderPerDay + (town && supplied(g, town) ? CARAVAN_ORDER : 0);
   const growthPct = taxDef.growthPct + edictDef.growthPct + orderGrowthPct;
   const maxTradeRoutes = Math.min(MAX_ROUTES_PER_TOWN, 1 + extraTradeRoutes);
 
@@ -18079,9 +18145,33 @@ function pruneInvalidTradeRoutes(g: Game) {
     if (!from || !to || from.owner !== r.owner) return false;
     if (r.partnerSide === "self" && to.owner !== r.owner) return false;
     if (r.partnerSide === "coop" && (!g.coop || to.owner === r.owner)) return false;
+    if (to.owner == null) return !!tieOf(g, to.id).pact;
     if (r.partnerSide === "faction" && (to.owner === r.owner || embargoed || !dip?.tradePact)) return false;
     return true;
   });
+}
+
+/** Nach einem gekündigten Vertrag: Routen enden, Karawanen fahren wieder nach Hause. */
+export function dropBrokenTrade(g: Game): void {
+  pruneInvalidTradeRoutes(g);
+  syncSupplyRoutes(g);
+}
+
+/** Eine freie Stadt schließt sich ohne Kampf an. */
+export function welcomeTown(g: Game, town: Town): void {
+  town.owner = g.turn;
+  town.builtToday = false;
+  dropBrokenTrade(g);
+  openRegion(g, town, g.turn);
+  checkWinner(g);
+  reveal(g, g.turn);
+}
+
+export function ensurePact(g: Game, on: boolean): void {
+  const dip = ensureTradeDiplomacy(g);
+  dip.tradePact = on;
+  if (on) dip.embargoedBy = [false, false];
+  else dip.breachPenaltyUntilDay[g.turn] = g.day + 2;
 }
 
 function tickTradeRoutesAndMarket(g: Game) {
@@ -18152,6 +18242,12 @@ export function establishTradeRoute(
     partnerSide = "self";
   } else if (g.coop) {
     partnerSide = "coop";
+  } else if (to.owner == null) {
+    if (!tieOf(g, to.id).pact) {
+      g.note = `Dafür brauchst du einen Handelsvertrag mit ${to.name} (Reiter Diplomatie).`;
+      return g;
+    }
+    partnerSide = "faction";
   } else {
     const dip = ensureTradeDiplomacy(g);
     if (dip.embargoedBy[0] || dip.embargoedBy[1]) {
@@ -18159,7 +18255,7 @@ export function establishTradeRoute(
       return g;
     }
     if (!dip.tradePact) {
-      g.note = "Für Fremd-Handelsrouten ist ein aktives Handelsabkommen nötig.";
+      g.note = "Für Fremd-Handelsrouten ist ein aktives Handelsabkommen nötig (Reiter Diplomatie).";
       return g;
     }
     partnerSide = "faction";
@@ -18245,7 +18341,7 @@ export function setTradeDiplomacy(state: Game, action: "pact" | "embargo" | "lif
     } else {
       recordFactionMemory(g, "rival", "embargo");
     }
-    pruneInvalidTradeRoutes(g);
+    dropBrokenTrade(g);
     pushLog(g, `${g.players[side].name} verhängt ein Handels-Embargo.`);
   } else {
     dip.embargoedBy[side] = false;
@@ -19042,6 +19138,7 @@ export function evaluateCommanderIntent(
   for (const mine of g.mines) {
     if (mine.lordHold) continue;
     if (friendSide != null && mine.owner === friendSide) continue;
+    if (mine.owner === 0 && truceHolds(g)) continue;
     const mDist = manhattan(lord, mine);
     if (mDist > 18 && field?.dist.get(mine.y * g.w + mine.x) == null) continue;
     const d = distTo(mine);
