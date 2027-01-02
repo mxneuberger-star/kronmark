@@ -1,6 +1,7 @@
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
+import { realmLedger } from "@/game/realmLedger";
 import { endNpcShow, npcThreat, startNpcShow } from "@/game/npcShow";
 import { approachRoute, endHeroApproach, getHeroDisplayPos, rememberHeroWalk, startHeroApproach, walkDurationMs } from "@/game/heroWalk";
 const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";
@@ -28,6 +29,7 @@ import {
   readStoredVoiceEnabled,
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
+import { mergeTroops, splitTroop } from "@/game/troops";
 import { RunScore } from "@/components/RunScore";
 import { GameConfirm, type Question } from "@/components/GameConfirm";
 import { goalHint, marchDays, outlookAt } from "@/game/goal";
@@ -147,7 +149,6 @@ import {
   findPath,
   fleeCombat,
   gearLines,
-  incomeOf,
   initiative,
   MAP_SIZES,
   MAP_W,
@@ -330,11 +331,13 @@ type Action =
   | { type: "heroStance"; stance: HeroStance }
   | { type: "decree"; decree: CrownDecree }
   | { type: "council"; techId: CouncilTechId }
-  | { type: "drill"; unitId: UnitId }
-  | { type: "upgrade"; unitId: UnitId }
+  | { type: "drill"; unitId: UnitId; at?: number }
+  | { type: "upgrade"; unitId: UnitId; at?: number }
+  | { type: "split"; at: number; n: number }
+  | { type: "merge"; from: number; into: number }
   | { type: "spec"; spec: HeroSpec }
-  | { type: "garrison"; unitId: UnitId; toGarrison: boolean }
-  | { type: "branch"; unitId: UnitId; branch: UnitBranch }
+  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number }
+  | { type: "branch"; unitId: UnitId; branch: UnitBranch; at?: number }
   | { type: "resolveMapEvent"; choice: number }
   | { type: "resolveCrisisEvent"; choice: number }
   | { type: "buyTownGear"; townId: number; artId: ArtId }
@@ -444,15 +447,19 @@ function reducer(state: Game, action: Action): Game {
     case "council":
       return enactCouncilTech(state, action.techId);
     case "drill":
-      return drillStack(state, action.unitId);
+      return drillStack(state, action.unitId, action.at);
     case "upgrade":
-      return upgradeStack(state, action.unitId);
+      return upgradeStack(state, action.unitId, action.at);
+    case "split":
+      return splitTroop(state, action.at, action.n);
+    case "merge":
+      return mergeTroops(state, action.from, action.into);
     case "spec":
       return chooseHeroSpec(state, action.spec);
     case "garrison":
-      return transferGarrison(state, action.unitId, action.toGarrison);
+      return transferGarrison(state, action.unitId, action.toGarrison, undefined, action.at);
     case "branch":
-      return chooseUnitBranch(state, action.unitId, action.branch);
+      return chooseUnitBranch(state, action.unitId, action.branch, action.at);
     case "resolveMapEvent":
       return resolveMapEvent(state, action.choice);
     case "resolveCrisisEvent":
@@ -804,7 +811,7 @@ export function Kronmark() {
   const [showEco, setShowEco] = useState(false);
   const [showReliquary, setShowReliquary] = useState(false);
   const [showHeroSheet, setShowHeroSheet] = useState(false);
-  const [heroSheetTab, setHeroSheetTab] = useState<"tree" | "gear">("tree");
+  const [heroSheetTab, setHeroSheetTab] = useState<"tree" | "gear" | "army">("tree");
   const [showWorldIntel, setShowWorldIntel] = useState(false);
   const [showCampaign, setShowCampaign] = useState(false);
   const lastPromptedCampaignKeyRef = useRef<string | null>(null);
@@ -1914,7 +1921,7 @@ export function Kronmark() {
 
 
   const player = current(state);
-  const income = incomeOf(state, state.turn);
+  const income = realmLedger(state, state.turn).net;
   const town = state.towns.find((t) => t.id === state.focusTown) ?? null;
   const tone = state.turn === 0 ? "text-crimson" : "text-azure";
 
@@ -2471,6 +2478,9 @@ export function Kronmark() {
             onUnlockKeystone={(keystoneId) => dispatch({ type: "unlockKeystone", keystoneId })}
             onEquipBagIndex={(bagIndex) => dispatch({ type: "equip", index: bagIndex })}
             onUnequipSlot={(slot) => dispatch({ type: "unequip", slot })}
+            unitSpriteSrc={unitSpriteSrc}
+            onSplit={(at, n) => { sfx("garrison"); dispatch({ type: "split", at, n }); }}
+            onMerge={(from, into) => { sfx("garrison"); dispatch({ type: "merge", from, into }); }}
           />
         )}
         {showReliquary && (state.mode === "map" || state.mode === "town") && (
@@ -3265,6 +3275,7 @@ export function Kronmark() {
               gfxQuality={gfxQuality}
               reducedMotion={typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)}
               unitSpriteSrc={unitSpriteSrc}
+              onOpenArmy={() => { setHeroSheetTab("army"); setShowHeroSheet(true); }}
               onDispatch={(action) => dispatch(action)}
               onSfx={(name) => sfx(name as Parameters<typeof sfx>[0])}
               onQualityAutoDrop={(next) => setGfxQualityState(next)}

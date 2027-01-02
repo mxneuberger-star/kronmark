@@ -6,6 +6,7 @@ import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { cameraOn, iso, setViewZoom } from "../src/game/draw";
 import { deserializeSave, newGame, reachable, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
+import { realmLedger } from "../src/game/realmLedger";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -340,7 +341,35 @@ await Promise.all([{ tag: "hoch", width: 412, height: 839 }, { tag: "quer", widt
     await page.context().close();
   };
 
-  await Promise.all(Object.entries({ karte, fenster, kampf: () => kampf().then(zauber), zugende: () => zugende().then(prolog) }).map(([name, part]) => part().catch((e) => check(`${tag} ${name} läuft durch`, false, String(e).slice(0, 300)))));
+  /** Truppen teilen mit dem Finger, danach die Übersicht im Reich. */
+  const heer = async () => {
+    const start = baseGame();
+    start.players[0].hero.army = [{ unitId: "pike", count: 40 }, { unitId: "bow", count: 20 }];
+    const { page } = await open(start);
+    await mapReady(page);
+    await page.getByTestId("hud-army-btn").tap();
+    await page.getByTestId("army-split").waitFor();
+    const bad = await badButtons(page, "[data-testid=hero-sheet-modal]");
+    const closeIn = await page.evaluate(() => document.querySelector("[data-testid=hero-sheet-close]")!.getBoundingClientRect().right <= document.querySelector("[data-testid=hero-sheet-modal] > div")!.getBoundingClientRect().right);
+    await page.getByLabel("Einen mehr abteilen").tap();
+    await page.getByTestId("army-split").tap();
+    const split = (await read(page)).players[0].hero.army.map((s) => s.count).join();
+    await shot(page, "truppen");
+    await page.getByTestId("army-merge-1").tap();
+    const merged = (await read(page)).players[0].hero.army.map((s) => s.count).join();
+    check(`${tag} Truppen: teilen und zusammenlegen mit dem Finger, Schließen im Bild`, split === "19,21,20" && merged === "40,20" && closeIn && !bad.length, JSON.stringify([split, merged, closeIn, bad]));
+    await page.getByTestId("hero-sheet-close").tap();
+    const gold = realmLedger(start, 0).net.gold;
+    const shown = `${gold > 0 ? "+" : ""}${gold}`.replace("-", "−");
+    const hud = (await page.locator("ul[aria-label=Ressourcen]:visible li").first().innerText()).replace("-", "−");
+    await page.locator("[data-hud-anchor=bottom-right] button", { hasText: "Reich" }).tap();
+    const ledger = await page.getByTestId("ledger-gold").innerText();
+    await shot(page, "reich");
+    check(`${tag} Reich: Übersicht und Kopfleiste nennen dasselbe Tagesgold`, hud.includes(shown) && ledger.includes(shown), JSON.stringify([shown, hud, ledger]));
+    await page.context().close();
+  };
+
+  await Promise.all(Object.entries({ karte, fenster: () => fenster().then(heer), kampf: () => kampf().then(zauber), zugende: () => zugende().then(prolog) }).map(([name, part]) => part().catch((e) => check(`${tag} ${name} läuft durch`, false, String(e).slice(0, 300)))));
   check(`${tag} keine Fehler in der Konsole`, errors.length === 0, errors.slice(0, 3).join("; "));
 }));
 

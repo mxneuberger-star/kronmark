@@ -1633,6 +1633,48 @@ export function mergeStackXp(
   return { xp, rank: rankForXp(xp) };
 }
 
+/** Platz eines Trupps: `at` meint genau diesen Platz, ohne Angabe gilt der erste Trupp dieser Einheit. -1 heißt, dort steht keiner. */
+export function stackIndex(army: readonly Stack[], unitId: UnitId, at?: number): number {
+  const fits = (s: Stack | undefined) => s != null && s.unitId === unitId && s.count > 0;
+  return at == null ? army.findIndex(fits) : fits(army[at]) ? at : -1;
+}
+
+/** Dürfen zwei Trupps zu einem werden? Nur bei gleicher Einheit und Ausbildung, sonst gingen bezahlte Aufwertungen verloren oder kämen gratis dazu. */
+export function sameTroop(a: Stack, b: Stack): boolean {
+  return a.unitId === b.unitId && (a.vet ?? 0) === (b.vet ?? 0) && !!a.upgraded === !!b.upgraded && a.branch === b.branch && a.evolution === b.evolution;
+}
+
+/** Der kleinste Trupp nimmt Zuwachs zuerst auf, bei Gleichstand der vordere. */
+const smallest = (troops: readonly Stack[]): Stack | undefined => troops.reduce<Stack | undefined>((a, b) => (a && a.count <= b.count ? a : b), undefined);
+
+/** Zu diesen Trupps stoßen Neue: zuerst zu denen ohne Ausbildung. Sonst machte ein einzelner abgeteilter Elite-Krieger alle Neuen gratis zur Elite. */
+function recruitTroops(army: readonly Stack[], unitId: UnitId): Stack[] {
+  const own = army.filter((s) => s.unitId === unitId);
+  const plain = own.filter((s) => !s.upgraded && !s.vet && !s.branch && !s.evolution);
+  return plain.length ? plain : own;
+}
+
+/**
+ * Verteilt `n` Krieger so, dass immer der kleinste Trupp wächst. Ginge alles in einen, ließen sich vor dem Anwerben Einzelne als Köder abteilen,
+ * und die Mindestgröße beim Teilen (`MIN_SHARE` in `troops.ts`) wäre umgangen. Ohne `xp` bleibt die Erfahrung der Trupps, wie sie ist.
+ */
+function fillTroops(troops: Stack[], n: number, xp?: number): void {
+  const was = troops.map((s) => s.count);
+  for (let i = 0; i < n; i++) smallest(troops)!.count++;
+  if (xp == null) return;
+  troops.forEach((s, i) => {
+    if (s.count === was[i] || !(s.xp || s.rank || xp)) return;
+    Object.assign(s, mergeStackXp(was[i], s.xp ?? 0, s.count - was[i], xp));
+  });
+}
+
+/** Neue Krieger stoßen zum Heer, aus der Festung oder durch ein Ereignis. */
+function joinArmy(army: Stack[], unitId: UnitId, n: number, xp?: number): void {
+  const troops = recruitTroops(army, unitId);
+  if (troops.length) fillTroops(troops, n, xp);
+  else army.push({ unitId, count: n });
+}
+
 export function unitHealth(
   unitId: UnitId,
   upgraded?: boolean,
@@ -8296,7 +8338,7 @@ export interface DrillPreviewResult {
 }
 
 /** Deterministische, pure Vorschau für drillStack(state, unitId) in der 3D-Festung. Single Source of Truth: simuliert drillStack() auf einer Kopie und garantiert 100 % Parität (drillPreview() === drillStack()). */
-export function drillPreview(state: Game, unitId: UnitId): DrillPreviewResult | null {
+export function drillPreview(state: Game, unitId: UnitId, at?: number): DrillPreviewResult | null {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
   const def = UNITS[unitId];
   if (!def) return null;
@@ -8306,7 +8348,7 @@ export function drillPreview(state: Game, unitId: UnitId): DrillPreviewResult | 
   const side = state.turn;
   const p0 = state.players[side];
   const res = p0.resources;
-  const existingStack = p0.hero.army.find((s) => s.unitId === unitId && s.count > 0) ?? null;
+  const existingStack = p0.hero.army[stackIndex(p0.hero.army, unitId, at)] ?? null;
   const unitName = unitLabel(unitId, existingStack?.upgraded, existingStack?.branch);
   const stackCount = existingStack?.count ?? 0;
   const cost: Partial<Record<ResKey, number>> = {
@@ -8368,8 +8410,8 @@ export function drillPreview(state: Game, unitId: UnitId): DrillPreviewResult | 
     };
   }
 
-  const after = drillStack(state, unitId);
-  const afterStack = after.players[side].hero.army.find((s) => s.unitId === unitId && s.count > 0)!;
+  const after = drillStack(state, unitId, at);
+  const afterStack = after.players[side].hero.army[stackIndex(p0.hero.army, unitId, at)];
   const vetAfter = Math.min(DRILL_PREVIEW_SPEC.maxVet, Math.max(0, afterStack.vet ?? 0));
   const vetDelta = vetAfter - vetBefore;
   const damageBonusPctAfter = vetAfter * DRILL_PREVIEW_SPEC.damageBonusPctPerRank;
@@ -8399,14 +8441,14 @@ export function drillPreview(state: Game, unitId: UnitId): DrillPreviewResult | 
   };
 }
 
-export function drillStack(state: Game, unitId: UnitId): Game {
+export function drillStack(state: Game, unitId: UnitId, at?: number): Game {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
   const def = UNITS[unitId];
   if (!def) return state;
   const town = state.towns.find((t) => t.id === state.focusTown);
   if (!town || town.owner !== state.turn || !nearTown(state, town)) return state;
   const p0 = state.players[state.turn];
-  const st0 = p0.hero.army.find((s) => s.unitId === unitId && s.count > 0);
+  const st0 = p0.hero.army[stackIndex(p0.hero.army, unitId, at)];
   if (!st0) return noted(state, "Dieser Haufen steht nicht im Heer.");
   if ((st0.vet ?? 0) >= DRILL_PREVIEW_SPEC.maxVet) {
     return noted(state, `${def.name} trägt bereits Veteranen-Rang ${DRILL_PREVIEW_SPEC.maxVet}.`);
@@ -8421,7 +8463,7 @@ export function drillStack(state: Game, unitId: UnitId): Game {
   const g = cloneGame(state);
   const p = g.players[g.turn];
   pay(p.resources, drillCost);
-  const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
+  const st = p.hero.army[stackIndex(p0.hero.army, unitId, at)];
   st.vet = Math.min(DRILL_PREVIEW_SPEC.maxVet, (st.vet ?? 0) + 1);
   pushLog(
     g,
@@ -8501,7 +8543,7 @@ export function upgradeCost(unitId: UnitId, count: number): Partial<Record<ResKe
 }
 
 /** Deterministische, pure Vorschau für upgradeStack(state, unitId) in der 3D-Festung. Single Source of Truth: simuliert upgradeStack() auf einer Kopie und garantiert 100 % Parität (upgradePreview() === upgradeStack()). */
-export function upgradePreview(state: Game, unitId: UnitId): UpgradePreviewResult | null {
+export function upgradePreview(state: Game, unitId: UnitId, at?: number): UpgradePreviewResult | null {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
   const def = UNITS[unitId];
   if (!def) return null;
@@ -8512,7 +8554,7 @@ export function upgradePreview(state: Game, unitId: UnitId): UpgradePreviewResul
   const p0 = state.players[side];
   const res = p0.resources;
   const armyBefore = p0.hero.army;
-  const existingStack = armyBefore.find((s) => s.unitId === unitId && s.count > 0) ?? null;
+  const existingStack = armyBefore[stackIndex(armyBefore, unitId, at)] ?? null;
   const requiredBuilding = BUILDINGS.find((b) => b.recruits === unitId) ?? null;
   const requiredBuildingId: BuildingId | null = requiredBuilding ? requiredBuilding.id : null;
   const requiredBuildingName: string | null = requiredBuilding ? requiredBuilding.name : null;
@@ -8593,9 +8635,9 @@ export function upgradePreview(state: Game, unitId: UnitId): UpgradePreviewResul
     };
   }
 
-  const after = upgradeStack(state, unitId);
+  const after = upgradeStack(state, unitId, at);
   const afterArmy = after.players[side].hero.army;
-  const afterStack = afterArmy.find((s) => s.unitId === unitId && s.count > 0)!;
+  const afterStack = afterArmy[stackIndex(armyBefore, unitId, at)];
   const attackAfter = def.attack + (afterStack.upgraded ? UPGRADE_PREVIEW_SPEC.attackBonus : 0);
   const defenseAfter = def.defense + (afterStack.upgraded ? UPGRADE_PREVIEW_SPEC.defenseBonus : 0);
   const hpAfter = unitHealth(unitId, afterStack.upgraded, afterStack.branch, afterStack);
@@ -8642,7 +8684,7 @@ export function upgradePreview(state: Game, unitId: UnitId): UpgradePreviewResul
   };
 }
 
-export function upgradeStack(state: Game, unitId: UnitId): Game {
+export function upgradeStack(state: Game, unitId: UnitId, at?: number): Game {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
   if (!UNITS[unitId]) return state;
   const town = state.towns.find((t) => t.id === state.focusTown);
@@ -8650,7 +8692,7 @@ export function upgradeStack(state: Game, unitId: UnitId): Game {
   const built = BUILDINGS.find((b) => b.recruits === unitId);
   if (built && !town.buildings.includes(built.id)) return noted(state, `Für die Aufwertung fehlt noch ${built.name}.`);
   const p0 = state.players[state.turn];
-  const st0 = p0.hero.army.find((s) => s.unitId === unitId && s.count > 0);
+  const st0 = p0.hero.army[stackIndex(p0.hero.army, unitId, at)];
   if (!st0) return noted(state, "Dieser Haufen steht nicht im Heer.");
   if (st0.upgraded) return noted(state, `${unitLabel(unitId, true)} ist bereits aufgewertet.`);
   const cost = upgradeCost(unitId, st0.count);
@@ -8658,7 +8700,7 @@ export function upgradeStack(state: Game, unitId: UnitId): Game {
   const g = cloneGame(state);
   const p = g.players[g.turn];
   pay(p.resources, cost);
-  const st = p.hero.army.find((x) => x.unitId === unitId && x.count > 0)!;
+  const st = p.hero.army[stackIndex(p0.hero.army, unitId, at)];
   st.upgraded = true;
   const msg = `${UNITS[unitId].name} aufgewertet zu ${UNITS[unitId].upgradedName} (+${UPGRADE_PREVIEW_SPEC.attackBonus} Ang, +${UPGRADE_PREVIEW_SPEC.defenseBonus} Vert, +${UPGRADE_PREVIEW_SPEC.hpBonusPct} % LP).`;
   pushLog(g, msg);
@@ -8727,7 +8769,7 @@ export interface GarrisonPreviewResult {
 const GARRISON_NO_STACK_NOTE = "Kein passender Haufen vorhanden.";
 const GARRISON_LAST_WARRIOR_NOTE = "Mindestens 1 Krieger muss beim Helden bleiben.";
 
-export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolean, count?: number): Game {
+export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolean, count?: number, at?: number): Game {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return state;
   const town0 = state.towns.find((t) => t.id === state.focusTown);
   if (!town0 || town0.owner !== state.turn || !nearTown(state, town0)) return state;
@@ -8737,7 +8779,7 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
   const army = g.players[g.turn].hero.army;
   const src = toGarrison ? army : town.garrison;
   const dst = toGarrison ? town.garrison : army;
-  const idx = src.findIndex((s) => s.unitId === unitId && s.count > 0);
+  const idx = stackIndex(src, unitId, at);
   if (idx < 0) return noted(state, GARRISON_NO_STACK_NOTE);
   const st = src[idx];
   const moveN = Math.max(GARRISON_PREVIEW_SPEC.minTransferCount, Math.min(count ?? st.count, st.count));
@@ -8746,21 +8788,16 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
     if (remainingTotal < GARRISON_PREVIEW_SPEC.minHeroArmyWarriors) return noted(state, GARRISON_LAST_WARRIOR_NOTE);
   }
   st.count -= moveN;
-  const match = dst.find((s) => s.unitId === unitId && (s.vet ?? 0) === (st.vet ?? 0) && !!s.upgraded === !!st.upgraded);
-  if (match) {
-    const merged = mergeStackXp(match.count, match.xp ?? 0, moveN, st.xp ?? 0);
-    match.count += moveN;
-    if (merged.xp > 0 || match.xp || st.xp) {
-      match.xp = merged.xp;
-      match.rank = merged.rank;
-    }
-    if (!match.evolution && st.evolution) match.evolution = st.evolution;
+  const match = dst.filter((s) => sameTroop(s, st));
+  if (match.length) {
+    fillTroops(match, moveN, st.xp ?? 0);
   } else {
     dst.push({
       unitId,
       count: moveN,
       ...(st.vet ? { vet: st.vet } : {}),
       ...(st.upgraded ? { upgraded: true } : {}),
+      ...(st.branch ? { branch: st.branch } : {}),
       ...(st.xp ? { xp: st.xp } : {}),
       ...(st.rank ? { rank: st.rank } : {}),
       ...(st.evolution ? { evolution: st.evolution } : {}),
@@ -8777,6 +8814,7 @@ export function garrisonPreview(
   unitId: UnitId,
   toGarrison: boolean,
   count?: number,
+  at?: number,
 ): GarrisonPreviewResult | null {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
   const town = state.towns.find((t) => t.id === state.focusTown);
@@ -8795,7 +8833,7 @@ export function garrisonPreview(
   const heroStackCountBefore = armyBefore.length;
   const garrisonStackCountBefore = garrisonBefore.length;
 
-  const st = srcBefore.find((s) => s.unitId === unitId && s.count > 0);
+  const st = srcBefore[stackIndex(srcBefore, unitId, at)];
   if (!st) {
     const label = unitLabel(unitId, false);
     return {
@@ -8839,9 +8877,7 @@ export function garrisonPreview(
   const maxTransferable = toGarrison
     ? Math.max(0, Math.min(st.count, heroTotalUnitsBefore - GARRISON_PREVIEW_SPEC.minHeroArmyWarriors))
     : st.count;
-  const matchBefore = dstBefore.find(
-    (s) => s.unitId === unitId && (s.vet ?? 0) === (st.vet ?? 0) && !!s.upgraded === !!st.upgraded,
-  );
+  const matchBefore = smallest(dstBefore.filter((s) => sameTroop(s, st)));
   const destStackCountBefore = matchBefore?.count ?? 0;
   const destStackRankBefore: VetRank | null = matchBefore
     ? (matchBefore.rank ?? rankForXp(matchBefore.xp ?? 0))
@@ -8883,14 +8919,12 @@ export function garrisonPreview(
     };
   }
 
-  const after = transferGarrison(state, unitId, toGarrison, count);
+  const after = transferGarrison(state, unitId, toGarrison, count, at);
   const townAfter = after.towns.find((t) => t.id === town.id)!;
   const armyAfter = after.players[side].hero.army;
   const garrisonAfter = townAfter.garrison ?? [];
   const dstAfter = toGarrison ? garrisonAfter : armyAfter;
-  const matchAfter = dstAfter.find(
-    (s) => s.unitId === unitId && (s.vet ?? 0) === (st.vet ?? 0) && !!s.upgraded === !!st.upgraded,
-  );
+  const matchAfter = dstAfter[matchBefore ? dstBefore.indexOf(matchBefore) : dstAfter.length - 1];
   const heroTotalUnitsAfter = armyAfter.reduce((sum, s) => sum + s.count, 0);
   const garrisonTotalUnitsAfter = garrisonAfter.reduce((sum, s) => sum + s.count, 0);
   const sourceStackCountAfter = st.count - moveN;
@@ -9059,7 +9093,7 @@ export function recruitPreview(
   const side = state.turn;
   const res = state.players[side].resources;
   const armyBefore = state.players[side].hero.army;
-  const existingStack = armyBefore.find((s) => s.unitId === unitId);
+  const existingStack = smallest(recruitTroops(armyBefore, unitId));
   const unitName = unitLabel(unitId, existingStack?.upgraded, existingStack?.branch);
   const requiredBuilding = BUILDINGS.find((b) => b.recruits === unitId) ?? null;
   const requiredBuildingId: BuildingId | null = requiredBuilding ? requiredBuilding.id : null;
@@ -9159,7 +9193,7 @@ export function recruitPreview(
   const after = recruit(state, unitId, req);
   const afterTown = after.towns.find((t) => t.id === town.id)!;
   const afterArmy = after.players[side].hero.army;
-  const afterStack = afterArmy.find((s) => s.unitId === unitId)!;
+  const afterStack = existingStack ? afterArmy[armyBefore.indexOf(existingStack)] : afterArmy[afterArmy.length - 1];
   const poolAfter = afterTown.pool[unitId] ?? 0;
   const stackCountAfter = afterStack.count;
   const stackXpAfter = afterStack.xp ?? 0;
@@ -9251,17 +9285,7 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
   pay(res, cost);
   town.pool[unitId] = have - n;
   const army = g.players[g.turn].hero.army;
-  const stack = army.find((s) => s.unitId === unitId);
-  if (stack) {
-    const merged = mergeStackXp(stack.count, stack.xp ?? 0, n, RECRUIT_PREVIEW_SPEC.freshRecruitXp);
-    stack.count += n;
-    if (stack.xp || stack.rank) {
-      stack.xp = merged.xp;
-      stack.rank = merged.rank;
-    }
-  } else {
-    army.push({ unitId, count: n });
-  }
+  joinArmy(army, unitId, n, RECRUIT_PREVIEW_SPEC.freshRecruitXp);
   if (g.turn === 0) g.hired = true;
   pushLog(g, `${n} ${def.name} stoßen zum Heer.`);
   return g;
@@ -9880,8 +9904,30 @@ function courtLevyText(name: string, levy: number): string {
   return `Hofhaltung von ${name}: −${levy} Gold (täglich ${Math.round(COURT_LEVY_SPEC.rate * 100)} % des Vorrats über ${COURT_LEVY_SPEC.freeGold}).`;
 }
 
-export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
+/** Aufschlag auf das Tagesgold durch Erntewoche und Steuererlass. Ein Minus wird nicht vergrößert. */
+export function goldBonusOf(g: Game, side: 0 | 1, gold: number): number {
+  const mul = (currentWeekEvent(g).id === "harvest" ? 1.25 : 1) + (g.players[side].decree === "tax" ? 0.2 : 0);
+  return gold >= 0 ? Math.round(gold * mul) - gold : 0;
+}
+
+export type IncomeSource =
+  | "mine" | "mine_bonus" | "tax" | "district" | "upkeep" | "works" | "silo" | "trade" | "estates" | "gear" | "province" | "spec" | "council" | "tech" | "army" | "war";
+
+/** Ein Posten im Kassenbuch. Alle Posten zusammen ergeben genau `incomeOf`. */
+export interface IncomeEntry {
+  res: ResKey;
+  n: number;
+  what: IncomeSource;
+  place?: string;
+}
+
+/** Tagesertrag vor Wochenereignis, Erlass und Hofhaltung. Mit `book` schreibt die Rechnung jeden Posten mit, damit die Reichsübersicht nie eine zweite Rechnung braucht. */
+export function incomeOf(g: Game, player: 0 | 1, book?: IncomeEntry[]): Record<ResKey, number> {
   const out = blankRes();
+  const add = (res: ResKey, n: number, what: IncomeSource, place?: string) => {
+    out[res] += n;
+    if (book && n !== 0) book.push({ res, n, what, ...(place ? { place } : {}) });
+  };
   const routes = g.supplyRoutes;
   for (const mine of g.mines) {
     if (mine.owner === player && !mine.lordHold) {
@@ -9896,8 +9942,8 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
         }
       }
       const { res, bonusGold } = supplyRouteMineYield(g, mine, route);
-      out[mine.resource] += res;
-      if (bonusGold > 0) out.gold += bonusGold;
+      add(mine.resource, res, "mine");
+      if (bonusGold > 0) add("gold", bonusGold, "mine_bonus");
     }
   }
   const isHarvest = seasonOfWeek(g.day).id === "harvest";
@@ -9907,62 +9953,64 @@ export function incomeOf(g: Game, player: 0 | 1): Record<ResKey, number> {
     const baseGold = 500 + (town.buildings.includes("market") ? 250 : 0);
     const harvestGold = isHarvest ? Math.round(baseGold * 1.15) : baseGold;
     const taxedGold = Math.round(harvestGold * sum.taxGoldMul);
-    out.gold += taxedGold + sum.slotGoldPerDay - sum.upkeepGoldPerDay;
+    add("gold", taxedGold, "tax", town.name);
+    add("gold", sum.slotGoldPerDay, "district", town.name);
+    add("gold", -sum.upkeepGoldPerDay, "upkeep", town.name);
     let woodTown = (isHarvest ? 1 : 0) + (town.buildings.includes("sawmill") ? 2 : 0);
     let oreTown = (town.buildings.includes("foundry") ? 2 : 0) + sum.slotOrePerDay;
     if (sum.edict === "foundry_quota") {
       if (woodTown > 0) woodTown += Math.max(1, Math.round(woodTown * 0.25));
       if (oreTown > 0) oreTown += Math.max(1, Math.round(oreTown * 0.25));
     }
-    out.wood += woodTown;
-    out.ore += oreTown;
-    out.crystal += sum.slotCrystalPerDay;
-    if (sum.slotGemsEvery3Days > 0 && g.day % 3 === 0) out.gems += sum.slotGemsEvery3Days;
+    add("wood", woodTown, "works", town.name);
+    add("ore", oreTown, "works", town.name);
+    add("crystal", sum.slotCrystalPerDay, "district", town.name);
+    if (sum.slotGemsEvery3Days > 0 && g.day % 3 === 0) add("gems", sum.slotGemsEvery3Days, "district", town.name);
     if (town.buildings.includes("silo")) {
-      out.gold += 300;
-      out.crystal += 1;
-      out.gems += 1;
+      add("gold", 300, "silo", town.name);
+      add("crystal", 1, "silo", town.name);
+      add("gems", 1, "silo", town.name);
     }
   }
-  out.gold += tradeRouteDailyNetGold(g, player);
+  add("gold", tradeRouteDailyNetGold(g, player), "trade");
   const hero = g.players[player].hero;
-  out.gold += rank(hero, "estates") * 200;
-  if (hero.worn?.relic === "ledger") out.gold += 300;
+  add("gold", rank(hero, "estates") * 200, "estates");
+  if (hero.worn?.relic === "ledger") add("gold", 300, "gear");
   if (hero.gearRunes) {
     for (const art of Object.values(hero.worn)) {
-      if (art && hero.gearRunes[art] === "greed") out.gold += 150;
+      if (art && hero.gearRunes[art] === "greed") add("gold", 150, "gear");
     }
   }
-  if (provinceControl(g, player).active) out.gold += 150;
-  if (g.players[player].hero.spec === "warlord") out.gold += 100;
+  if (provinceControl(g, player).active) add("gold", 150, "province");
+  if (g.players[player].hero.spec === "warlord") add("gold", 100, "spec");
   const council = g.players[player].council ?? [];
-  if (council.includes("realm1")) out.gold += 150;
+  if (council.includes("realm1")) add("gold", 150, "council");
   if (council.includes("realm3")) {
-    out.gold += 300;
-    out.crystal += 1;
+    add("gold", 300, "council");
+    add("crystal", 1, "council");
   }
   const techB = getTechBonuses(g, player);
   if (techB.townGoldBonusCap > 0) {
     const ownedTowns = g.towns.filter((t) => t.owner === player).length;
-    out.gold += Math.min(techB.townGoldBonusCap, ownedTowns * 150);
+    add("gold", Math.min(techB.townGoldBonusCap, ownedTowns * 150), "tech");
   }
   if (g.day >= 15) {
     const armyPow = power(hero.army);
-    if (armyPow > 120) out.gold -= Math.round((armyPow - 120) * 2.5);
+    if (armyPow > 120) add("gold", -Math.round((armyPow - 120) * 2.5), "army");
   }
   // M5: Laufender Reichs- & Heeresunterhalt ab Tag 16, steigt mit der Kriegsdauer.
   // Bremst den passiven Goldstau im späten Spiel, ohne die frühe Wirtschaft (Tag 1–15) zu verändern.
   if (g.day > 15) {
     const lateDays = g.day - 15;
     const realmLevy = 300 + lateDays * 16;
-    out.gold -= realmLevy;
+    add("gold", -realmLevy, "war");
   }
   if (techB.dailyMineBonus > 0) {
     const hasMine = g.mines.some((m) => m.owner === player && !m.lordHold) ||
       g.towns.some((t) => t.owner === player && (t.buildings.includes("sawmill") || t.buildings.includes("foundry")));
     if (hasMine) {
-      out.ore += techB.dailyMineBonus;
-      out.wood += techB.dailyMineBonus;
+      add("ore", techB.dailyMineBonus, "tech");
+      add("wood", techB.dailyMineBonus, "tech");
     }
   }
   return out;
@@ -11357,9 +11405,7 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
     return g;
   } else if (pick === "a") {
     res.gold -= 300;
-    const pack = hero.army.find((s) => s.unitId === "wolf");
-    if (pack) pack.count += 4;
-    else hero.army.push({ unitId: "wolf", count: 4 });
+    joinArmy(hero.army, "wolf", 4);
     pushLog(g, "Vier Wölfe stoßen gegen Gold dazu.");
   } else {
     hero.mp += 6;
@@ -11397,10 +11443,7 @@ export function endTurn(state: Game): Game {
   for (const side of [0, 1] as const) {
     const inc = incomeOf(g, side);
     const bag = g.players[side].resources;
-    let goldMul = weekEv.id === "harvest" ? 1.25 : 1;
-    if (g.players[side].decree === "tax") goldMul += 0.2;
-    const deltaGold = inc.gold >= 0 ? Math.round(inc.gold * goldMul) : inc.gold;
-    bag.gold += deltaGold;
+    bag.gold += inc.gold + goldBonusOf(g, side, inc.gold);
     const levy = courtLevy(bag.gold, g.day);
     if (levy > 0) {
       bag.gold -= levy;
@@ -13833,11 +13876,12 @@ export function campaignStats(g: Game, player: 0 | 1 = g.turn): CampaignStats {
 
 export const BRANCH_COST: Partial<Record<ResKey, number>> = { gold: 250, ore: 2, crystal: 1 };
 
-export function chooseUnitBranch(state: Game, unitId: UnitId, branch: UnitBranch): Game {
+export function chooseUnitBranch(state: Game, unitId: UnitId, branch: UnitBranch, at?: number): Game {
   if (state.mode !== "town" || state.focusTown == null) return state;
   const town0 = state.towns.find((t) => t.id === state.focusTown);
   if (!town0 || town0.owner !== state.turn || !nearTown(state, town0)) return state;
-  const st0 = state.players[state.turn].hero.army.find((s) => s.unitId === unitId && s.count > 0);
+  const army0 = state.players[state.turn].hero.army;
+  const st0 = army0[stackIndex(army0, unitId, at)];
   if (!st0) return noted(state, "Kein passender Haufen im Heer.");
   if (!st0.upgraded) return noted(state, "Erst auf Elite aufwerten, dann Fraktions-Pfad wählen.");
   if (st0.branch) return noted(state, "Dieser Haufen hat seinen Fraktions-Pfad bereits gewählt.");
@@ -13846,7 +13890,7 @@ export function chooseUnitBranch(state: Game, unitId: UnitId, branch: UnitBranch
   }
   const g = cloneGame(state);
   pay(g.players[g.turn].resources, BRANCH_COST);
-  const st = g.players[g.turn].hero.army.find((s) => s.unitId === unitId && s.count > 0)!;
+  const st = g.players[g.turn].hero.army[stackIndex(army0, unitId, at)];
   st.branch = branch;
   const def = UNIT_BRANCHES[unitId][branch];
   pushLog(g, `Fraktions-Pfad gewählt: ${def.name} (${def.blurb})`);
@@ -14000,7 +14044,7 @@ export function resolveMapEvent(state: Game, choiceIndex: number): Game {
   const p = g.players[g.turn];
   const h = p.hero;
   const r = p.resources;
-  const addArmy = (uid: UnitId, cnt: number) => { const st = h.army.find((s) => s.unitId === uid); if (st) st.count += cnt; else h.army.push({ unitId: uid, count: cnt }); };
+  const addArmy = (uid: UnitId, cnt: number) => joinArmy(h.army, uid, cnt);
   const pay = (k: ResKey, amt: number, msg: string) => (r[k] < amt ? noted(state, msg) : ((r[k] -= amt), null));
   const c0 = choiceIndex === 0;
   let blocked: Game | null = null;
@@ -14207,11 +14251,7 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number, forceWin?: 
   const p = g.players[side];
   const h = p.hero;
   const r = p.resources;
-  const addArmy = (uid: UnitId, cnt: number) => {
-    const st = h.army.find((s) => s.unitId === uid);
-    if (st) st.count += cnt;
-    else h.army.push({ unitId: uid, count: cnt });
-  };
+  const addArmy = (uid: UnitId, cnt: number) => joinArmy(h.army, uid, cnt);
   const goldCost = crisisEventCost(id, choiceIndex, g.day);
   if (goldCost > 0) {
     if (r.gold < goldCost) return noted(state, `Benötigt ${goldCost} Gold.`);
@@ -14311,9 +14351,7 @@ export function applyStory(state: Game, scene: string, pick: string, fx: StoryEf
   h.attack += fx.attack ?? 0;
   h.defense += fx.defense ?? 0;
   if (fx.units) {
-    const own = h.army.find((s) => s.unitId === fx.units!.id);
-    if (own) own.count += fx.units.count;
-    else h.army.push({ unitId: fx.units.id, count: fx.units.count });
+    joinArmy(h.army, fx.units.id, fx.units.count);
   }
   if (fx.order) shiftPlayerOrder(g, g.turn, fx.order);
   if (fx.guild) recordFactionMemory(g, "guild", fx.guild > 0 ? "trade_pact" : "high_tariff", fx.guild);
@@ -14457,11 +14495,7 @@ export function spendWarChest(state: Game, actionId: WarChestActionId): Game {
   p.resources.gold -= cost;
   p.warChestSpent = { ...(p.warChestSpent ?? {}), [actionId]: uses + 1 };
   if (actionId === "elite_garde") {
-    const add = (uid: UnitId, cnt: number) => {
-      const st = h.army.find((s) => s.unitId === uid);
-      if (st) st.count += cnt;
-      else h.army.push({ unitId: uid, count: cnt });
-    };
+    const add = (uid: UnitId, cnt: number) => joinArmy(h.army, uid, cnt);
     add("rider", 3);
     add("pike", 6);
     h.xp += 150;
@@ -17900,7 +17934,7 @@ export function tradeMarketGood(
 
 // ── Pass 16: Einheiten-Evolution & Reliquiar-Schmiede (Public Engine API) ──
 
-export function evolveUnitStack(state: Game, unitId: UnitId, evolutionId: EvolutionId): Game {
+export function evolveUnitStack(state: Game, unitId: UnitId, evolutionId: EvolutionId, at?: number): Game {
   if (state.mode !== "map" && state.mode !== "town") {
     return noted(state, "Einheiten-Evolution ist nur außerhalb des Kampfes möglich.");
   }
@@ -17909,7 +17943,7 @@ export function evolveUnitStack(state: Game, unitId: UnitId, evolutionId: Evolut
     return noted(state, "Ungültige Verzweigungs-Evolution für diesen Trupp.");
   }
   const army0 = state.players[state.turn].hero.army;
-  const idx = army0.findIndex((s) => s.unitId === unitId && s.count > 0);
+  const idx = stackIndex(army0, unitId, at);
   if (idx < 0) return noted(state, "Kein passender Haufen im Heer.");
   const st0 = army0[idx];
   if (st0.evolution) {

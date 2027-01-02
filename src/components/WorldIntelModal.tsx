@@ -2,17 +2,14 @@ import React, { memo, useState } from "react";
 import {
   AI_INTENT_LABELS_DE,
   CALDER_TECH_COUNTER_DE,
-  DIPLOMACY_STANCE_LABELS_DE,
   EXPEDITION_OATHS,
-  MEMORY_REASON_SPEC,
   SEAL_PHASE_LABELS_DE,
   SEVEN_SEALS_RIFT_SEAL_COST,
 } from "@/game/content";
+import { PowerCards } from "@/components/RealmOverview";
 import {
   encodeShareSeed,
   evaluateRouteSafety,
-  getFactionMemory,
-  getFactionTradeBonusPct,
   getLordIntent,
   getSevenSealsSummary,
   getTradeRoutes,
@@ -39,7 +36,6 @@ export const WorldIntelModal = memo(function WorldIntelModal({
   const lord = state.lord;
   const lordVisible = Boolean(lord?.alive && (inSight(state, lord.x, lord.y) || lord.stance !== "foe"));
   const lordIntent = lordVisible ? getLordIntent(state) : null;
-  const memories = Object.values(getFactionMemory(state));
   const ticker = getWorldTicker(state);
   const routes = getTradeRoutes(state, state.turn);
   const bosses = state.worldBoss ? [state.worldBoss] : [];
@@ -263,45 +259,7 @@ export const WorldIntelModal = memo(function WorldIntelModal({
           {/* Diplomatie-Gedächtnis */}
           <div className="km-eco-panel flex flex-col gap-2">
             <strong className="block text-xs text-gold">Dein Ruf bei den Mächten (−100 bis +100)</strong>
-            {memories.map((fm) => {
-              const bonus = getFactionTradeBonusPct(state, fm.factionId);
-              const pct = Math.max(0, Math.min(100, ((fm.attitude + 100) / 200) * 100));
-              return (
-                <div key={fm.factionId} className="rounded border border-gold-dim/25 bg-black/30 p-2">
-                  <div className="mb-1 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-parchment">{fm.name}</span>
-                    <span className="text-[12px] text-gold">
-                      {DIPLOMACY_STANCE_LABELS_DE[fm.stance].name} ({fm.attitude >= 0 ? `+${fm.attitude}` : fm.attitude}){fm.factionId !== "guild" ? "" : bonus ? ` · Ausrüstung bei Karawanen ${Math.abs(bonus)} % ${bonus > 0 ? "günstiger" : "teurer"}` : " · Karawanen zum üblichen Preis"}
-                    </span>
-                  </div>
-                  <div className="mb-1.5 h-1.5 w-full overflow-hidden rounded bg-white/10">
-                    <div
-                      className="h-full transition-all"
-                      style={{
-                        width: `${pct}%`,
-                        background: fm.attitude >= 25 ? "#22c55e" : fm.attitude <= -25 ? "#ef4444" : "#eab308",
-                      }}
-                    />
-                  </div>
-                  {fm.entries.length === 0 ? (
-                    <div className="text-[12px] text-muted">Noch keine prägenden Ereignisse verzeichnet.</div>
-                  ) : (
-                    <div className="flex flex-col gap-0.5 text-[12px]">
-                      {fm.entries.slice(0, 6).map((en, idx) => (
-                        <div key={`${en.reason}-${en.day}-${idx}`} className="flex items-center justify-between gap-2">
-                          <span className="truncate opacity-85">
-                            Tag {en.day}: {MEMORY_REASON_SPEC[en.reason]?.label ?? en.reason}
-                          </span>
-                          <span className={en.delta >= 0 ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>
-                            {en.delta >= 0 ? `+${en.delta}` : en.delta}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            <PowerCards state={state} />
           </div>
         </div>
 
