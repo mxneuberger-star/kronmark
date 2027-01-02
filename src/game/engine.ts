@@ -8988,7 +8988,7 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
   if (limit != null) lead0.mp = limit;
   if (toGarrison && canSplitUp(g)) {
     const m = town.guardMarch?.day === g.day ? town.guardMarch : null;
-    const pid = lead0.pid ?? 0;
+    const pid = lead0.troop ? -1 : (lead0.pid ?? 0); // Nummern aufgelöster Rotten werden neu vergeben, daher keine Ausnahme für sie.
     town.guardMarch = { day: g.day, mp: Math.min(lead0.mp, m?.mp ?? lead0.mp), pid: (m && m.pid !== pid) || moveN === army.reduce((n, s) => n + s.count, 0) ? -1 : pid };
   }
   st.count -= moveN;
@@ -10661,6 +10661,7 @@ function lordField(g: Game, lord: Lord, _stub: Hero) {
   for (let i = 0; i < monsters.length; i++) stopMask[monsters[i].y * w + monsters[i].x] = 0;
   stopMask[p0.y * w + p0.x] = 0;
   stopMask[p1.y * w + p1.x] = 0;
+  for (const o of g.players[0].reserve ?? []) stopMask[o.y * w + o.x] = 0;
 
   const dist = {
     has: (k: number) => k >= 0 && k < n && distArr[k] < INF,

@@ -149,6 +149,16 @@ export default function (check: Check) {
     }
     return { g, bad };
   };
+  const trace = (() => { // Heere einer anderen Partie dürfen Calders Wegsuche nicht beeinflussen.
+    const s = { ...fresh(3), event: null } as Game;
+    s.day = 17; s.monsters = []; s.players[0].hero.army = [{ unitId: "pike", count: 5 }];
+    const night = () => { const l = endTurn(structuredClone(s) as Game).lord!; return `${l.x},${l.y}`; };
+    const before = night(), l = s.lord!;
+    const wall = structuredClone(s) as Game;
+    wall.players[0].reserve = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map(([dx, dy], i) => ({ ...structuredClone(s.players[0].hero), pid: i + 1, troop: true, x: l.x + dx, y: l.y + dy, army: [{ unitId: "pike", count: 900 }] }));
+    endTurn(wall);
+    return { moved: before !== `${l.x},${l.y}`, before, after: night() }; })();
+  check("Calder: zieht gleich, egal welche Partie vorher lief", trace.moved && trace.before === trace.after, JSON.stringify(trace));
   const runs = [11, 12, 13].map(run);
   check("Heere: Dreißig Tage mit mehreren Heeren laufen sauber durch", runs.every((r) => !r.bad && (r.g.day > 25 || r.g.winner != null)), runs.map((r) => `${r.bad || "ok"} Tag ${r.g.day}`).join("; "));
   check("Heere: Gleicher Code, gleiche Züge, gleiches Ergebnis", plain(run(11).g) === plain(runs[0].g));
