@@ -1,4 +1,9 @@
 // Musik: gleiche Noten bei gleicher Nummer, spielbare Tonlagen, gemeinsames Motiv, jede Lage hat ihr Stück.
+import { existsSync } from "node:fs";
+import { inCave, smithLines } from "../../src/components/PendulumQuest";
+import { RUNE_SMITH } from "../../src/game/content";
+import { acceptPendulum, autoResolveCombat, fleeCombat, newGame, resolveEvent, startGame, tryMove, type Game } from "../../src/game/engine";
+import { SMITH_LINES, SONGS, songFor } from "../../src/game/ownAudio";
 import { composePhrase, MOTIF_DEGREES, MUSIC_TRACKS, soundMix, trackFor, type MusicScene } from "../../src/game/music";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
@@ -31,4 +36,25 @@ export default function musik(check: Check) {
   const base = { sound: true, music: true, hum: false, beat: false, title: false, arena: false };
   check("MUSIK früherer Klang ist wählbar, ab Werk aus und spielt nie gegen die Musik", cases.every((c) => { const m = soundMix(c); return !(m.music && (m.hum || m.beat)) && (c.sound || (!m.hum && !m.beat)) && (c.hum || c.beat || m.music === c.music); }) &&
     soundMix({ ...base, hum: true }).hum && soundMix({ ...base, beat: true, arena: true }).beat && soundMix({ ...base, hum: true, arena: true }).music && soundMix({ ...base, beat: true }).music);
+
+  const scenes = [songFor("world", false), songFor("town", false), songFor("combat", false), songFor("calder", false), songFor("combat", true), songFor("bunker", false), songFor(null, true), songFor("combat", false, { ...SONGS, schlacht: [] })];
+  check("TON Stück zur Lage: Land, Kampf, Höhle; ohne Datei spielt das Notenstück", scenes.join() === "land,land,schlacht,schlacht,tiefe,tiefe,,", scenes.join());
+  const files = [...Object.values(SONGS).flat().map((n) => `musik/${n}`), ...Object.keys(SMITH_LINES).map((n) => `stimme/${n}`)];
+  check("TON jede genannte Datei liegt im Spiel", files.length === 14 && files.every((f) => existsSync(`public/game/${f}.ogg`)));
+
+  // Der ganze Weg der Aufgabe, Spruch für Spruch.
+  const g0 = startGame(newGame(7, "off", 64, "kronmark", { gameMode: "solo" }));
+  const met: Game = { ...g0, activeMerchantId: g0.merchants!.find((m) => m.name === RUNE_SMITH.name)!.id };
+  const taken = acceptPendulum(met);
+  const road = structuredClone({ ...taken, activeMerchantId: null }) as Game;
+  road.players[0].hero.army = [{ unitId: "pike", count: 80 }];
+  road.players[0].hero.mp = 99;
+  const site = road.sites.find((s) => s.kind === "cave")!;
+  const inside = tryMove(road, site.x, site.y);
+  const fight = (pick: "a" | "b" | "c") => resolveEvent(inside, pick);
+  const won = autoResolveCombat(fight("a"));
+  const said = [smithLines(g0, met), smithLines(met, taken), smithLines(taken, road), smithLines(road, inside), smithLines(inside, fight("a")), smithLines(inside, fight("b")), smithLines(inside, fight("c")),
+    smithLines(fight("a"), fleeCombat(fight("a"))), smithLines(fight("a"), won), smithLines({ ...won, activeMerchantId: null }, { ...won, activeMerchantId: met.activeMerchantId }), smithLines(road, road)];
+  check("TON jeder Spruch kommt an seiner Stelle", JSON.stringify(said) === "[[1,2],[3],[],[4],[],[5],[6],[7],[8],[9],null]", JSON.stringify(said));
+  check("TON die Höhle klingt im Fenster und im Schattenkampf, sonst nicht", inCave(inside) && inCave(fight("a")) && !inCave(road) && !inCave(won));
 }

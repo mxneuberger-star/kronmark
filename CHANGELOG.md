@@ -1,4 +1,8 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Eigene Musik und die Stimme von Max dem Coolen
+- **Musik:** Zwei neue Stücke für Karte und Stadt, eines für Höhle und Bunker, eines für den Kampf. Sie laden erst beim Abspielen. Unter „Ton & Musik“ lässt sich mit „Neue Spielmusik“ auf die früheren Stücke umschalten.
+- **Stimme:** Max der Coole spricht beim Händler, in der Höhle und nach dem Kampf gegen den Schatten. Was nicht schon im Fenster steht, erscheint als Untertitel. Unter „Stimmen“ abschaltbar.
+- **Radikale Mitte:** Ist das Pendel dein, kannst du beim Händler nachfragen.
 ## 2027-01-02 — Fehlende Bilder
 - **Behoben:** Auf der echten Seite fehlten das Porträt von Max dem Coolen und seine Figur auf der Karte, dazu in hoher Grafikstufe die 3D-Figuren im Startbild. Sie laden wieder.
 ## 2027-01-02 — Testmodus

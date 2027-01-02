@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { PENDULUM, UNITS } from "@/game/content";
+import { useEffect, useRef, useState } from "react";
+import { PENDULUM, RUNE_SMITH, UNITS } from "@/game/content";
+import { SMITH_LINES, type SmithLine } from "@/game/ownAudio";
+import { saySmith } from "@/game/sound";
 import { marchDays } from "@/game/goal";
 import { autoResolvePreview, pendulumCave, pendulumOffering, pendulumQuest, pendulumShadow, resolveEvent, type EventPick, type Game } from "@/game/engine";
 
@@ -10,8 +12,59 @@ const wayText = (state: Game, at: { x: number; y: number }) => {
   return days <= 1 ? "höchstens ein Tagesritt" : `etwa ${days} Tage Ritt`;
 };
 
-/** Abschnitt im Händlerfenster: Predigt, Auftrag, Weg zur Höhle. */
-export function SmithQuest({ state, onAccept, onShow }: { state: Game; onAccept: () => void; onShow: Show }) {
+const atSmith = (g: Game) => g.activeMerchantId != null && g.merchants?.find((m) => m.id === g.activeMerchantId)?.name === RUNE_SMITH.name;
+const shadowFight = (g: Game) => g.mode === "combat" && g.combat?.kind === "monster" && g.monsters[g.combat.monsterIndex ?? -1]?.name === PENDULUM.foe;
+/** Die Höhle klingt anders: im Fenster mit den drei Plätzen und im Kampf gegen den Schatten. */
+export const inCave = (g: Game) => shadowFight(g) || (g.event != null && g.sites.find((s) => s.id === g.event)?.kind === "cave");
+
+/** Spruch in der Kopfzeile. Beim ersten Treffen immer die Begrüßung, danach je Tag ein anderer. */
+export const smithQuote = (g: Game) => RUNE_SMITH.quotes[pendulumQuest(g) ? g.day % RUNE_SMITH.quotes.length : 0];
+
+/** Was er sagt, wenn das Spiel von `was` nach `now` wechselt. Null: nichts Neues, leere Liste: Er schweigt. */
+export function smithLines(was: Game, now: Game): SmithLine[] | null {
+  const quest = pendulumQuest(now), pick = quest?.pick;
+  if (shadowFight(now)) return shadowFight(was) ? null : pick === "b" ? [5] : pick === "c" ? [6] : [];
+  if (shadowFight(was)) return quest?.done ? [8] : [7];
+  if (atSmith(now)) {
+    if (!atSmith(was)) return !quest ? [1, 2] : quest.done ? [9] : [];
+    return quest && !pendulumQuest(was) ? [3] : null;
+  }
+  if (inCave(now)) return inCave(was) ? null : [4];
+  return atSmith(was) || inCave(was) ? [] : null;
+}
+
+/** Spricht zum Spielgeschehen. Was nicht ohnehin in einem Fenster steht, erscheint als Untertitel. */
+export function SmithVoice({ state, on, volume }: { state: Game; on: boolean; volume: number }) {
+  const last = useRef(state);
+  const [caption, setCaption] = useState("");
+  useEffect(() => {
+    const was = last.current;
+    last.current = state;
+    // Geladener Stand, neue Partie oder Spielerwechsel: nichts nachsprechen.
+    const lines = was === state ? null : was.seed !== state.seed || was.turn !== state.turn ? [] : smithLines(was, state);
+    if (!lines) return;
+    saySmith(on ? lines : [], volume);
+    // Spruch 3 steht schon wörtlich im offenen Händlerfenster.
+    setCaption([5, 6, 7].includes(lines[0]) ? SMITH_LINES[lines[0]] : "");
+  }, [state, on, volume]);
+  useEffect(() => { if (!on) saySmith([], 0); }, [on]);
+  useEffect(() => () => saySmith([], 0), []);
+  useEffect(() => {
+    if (!caption) return;
+    const t = window.setTimeout(() => setCaption(""), 5500);
+    return () => window.clearTimeout(t);
+  }, [caption]);
+  if (!caption) return null;
+  return (
+    <p data-testid="smith-caption" aria-live="polite" className="pointer-events-none fixed top-24 left-1/2 z-[70] w-max max-w-[90vw] -translate-x-1/2 rounded border border-gold/60 bg-[#120c0e]/95 px-4 py-2 text-center text-sm text-parchment shadow-xl">
+      <strong className="text-gold">{RUNE_SMITH.name}:</strong> „{caption}“
+    </p>
+  );
+}
+
+/** Abschnitt im Händlerfenster: Predigt, Auftrag, Weg zur Höhle. Danach darf man nach der radikalen Mitte fragen. */
+export function SmithQuest({ state, onAccept, onShow, onAsk }: { state: Game; onAccept: () => void; onShow: Show; onAsk: () => void }) {
+  const [asked, setAsked] = useState(false);
   const quest = pendulumQuest(state);
   const cave = caveOf(state);
   return (
@@ -20,6 +73,13 @@ export function SmithQuest({ state, onAccept, onShow }: { state: Game; onAccept:
       <p className="mt-1 text-sm text-parchment">„{!quest ? PENDULUM.sermon : quest.done ? PENDULUM.done : PENDULUM.open}“</p>
       {!quest && <button data-testid="smith-accept" className="btn btn-primary mt-2" onClick={onAccept}>Auftrag annehmen</button>}
       {quest && !quest.done && cave && <button className="btn mt-2" onClick={() => onShow(cave.x, cave.y)}>Höhle zeigen ({wayText(state, cave)})</button>}
+      {quest?.done && (
+        <>
+          <p className="mt-2 text-sm text-parchment">„{SMITH_LINES[9]}“</p>
+          {asked && <p data-testid="smith-joke" className="mt-2 text-sm text-parchment">„{SMITH_LINES[10]}“</p>}
+          <button data-testid="smith-ask" className="btn mt-2" onClick={() => { setAsked(true); onAsk(); }}>{asked ? "Noch einmal fragen" : "Radikale Mitte?"}</button>
+        </>
+      )}
     </section>
   );
 }

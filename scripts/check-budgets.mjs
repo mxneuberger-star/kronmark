@@ -67,7 +67,12 @@ if (m.clientLazy3dChunkRawBytes) {
   check("clientLazy3dChunkRawBytes (lazy 3D chunks)", lazy3dRaw, m.clientLazy3dChunkRawBytes.limit);
 }
 
-const gameFiles = walk(join(root, "public/game"));
+// Musik lädt erst beim Abspielen und hat ihre eigene Grenze (Ja von Max, 2027-01-02, decisions.md).
+const isMusic = (f) => /[\\/]public[\\/]game[\\/]musik[\\/]/.test(f);
+const allGameFiles = walk(join(root, "public/game"));
+const musicBytes = allGameFiles.filter(isMusic).reduce((a, f) => a + statSync(f).size, 0);
+check("publicMusicTotalBytes", musicBytes, m.publicMusicTotalBytes.limit);
+const gameFiles = allGameFiles.filter((f) => !isMusic(f));
 const gameBytes = gameFiles.reduce((a, f) => a + statSync(f).size, 0);
 check("publicGameAssetsTotalBytes (" + gameFiles.length + " Dateien)", gameBytes, m.publicGameAssetsTotalBytes.limit);
 

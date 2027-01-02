@@ -43,6 +43,14 @@
       "perFileSoftCapBytes": 256000,
       "note": "Max-Entscheidung 2026-12-20 (Option 1): Asset-Budget auf 12 MiB (12.582.912 B) angehoben, Soft-Cap 250 KB/Datei, WebP-Standard für HD-Sprites & CC0-PBR."
     },
+    "publicMusicTotalBytes": {
+      "measured": 8376343,
+      "limit": 12000000,
+      "unit": "bytes",
+      "status": "measured",
+      "command": "du -sb public/game/musik",
+      "note": "Eigene Grenze für Musik, Ja von Max am 2027-01-02. Lädt erst beim Abspielen und zählt deshalb nicht zu publicGameAssetsTotalBytes."
+    },
     "saveSize256FreshBytes": {
       "measured": 121105,
       "limit": 133216,
