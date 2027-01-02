@@ -36,6 +36,7 @@ import {
   windSway,
   ART,
 } from "./worldArt";
+import { mainUnit } from "./marshal";
 import { isWorld, landMap } from "./worldMap";
 import { drawMapFx, trackMapFx } from "./mapFx";
 import { cartsByTile, drawCart, drawSupplyGround, drawSupplySigns } from "./supplyArt";
@@ -54,6 +55,7 @@ import {
   inSight,
   sightKey,
   type Game,
+  type Hero,
   type PathNode,
   labelRes,
   terrainAt,
@@ -272,6 +274,9 @@ function pickFigure(sx: number, sy: number, cam: { x: number; y: number }, game:
     const before = hit;
     test(t.x, t.y, T * 4.35, t.owner === 0 ? "/game/castle-medieval-red.webp" : "/game/castle-medieval-blue.webp", 1, -T * 0.18);
     if (hit !== before) hit = null;
+  }
+  for (const h of game.players[game.turn].reserve ?? []) {
+    if (near(h.x, h.y, T * 2.25) && !game.towns.some((t) => t.x === h.x && t.y === h.y)) test(h.x, h.y, T * (h.troop ? 1.5 : 2.25), h.troop ? `/game/${mainUnit(h)}.png` : "/game/hero-knight-red.webp");
   }
   for (let i = 0; i < game.players.length; i++) {
     const h = game.players[i].hero;
@@ -602,7 +607,11 @@ export function spotLabel(game: Game, x: number, y: number): { text: string; sid
     const who = side < 0 ? "frei" : side === 2 ? `besetzt von ${game.lord?.name ?? "Calder"}` : side === game.turn ? "gehört dir" : `gehört ${game.players[side].name}`;
     return { text: `${"resource" in held ? labelRes(held.resource).split(" ")[1] : held.name} · ${who}`, side };
   }
-  const text = game.monsters.find(here)?.name ?? (game.lord?.alive && here(game.lord) ? game.lord.name : null) ?? game.merchants?.find(here)?.name
+  const mine = game.players[game.turn].reserve?.find(here);
+  if (mine) return { text: `${mine.name} · noch ${mine.mp} Marsch`, side: game.turn };
+  // Was im Nebel steht, verrät auch das Schild nicht (P-68).
+  const live = inSight(game, x, y);
+  const text = (live ? game.monsters.find(here)?.name ?? (game.lord?.alive && here(game.lord) ? game.lord.name : null) : null) ?? game.merchants?.find(here)?.name
     ?? game.sites.find((o) => !o.used && here(o))?.title ?? (game.chests.some(here) ? "Truhe" : null);
   return text ? { text, side: -1 } : null;
 }
@@ -740,6 +749,22 @@ function siteIconSrc(kind: NonNullable<Game["sites"]>[number]["kind"]): string {
   if (kind === "shrine" || kind === "well") return "/game/flowers.png";
   if (kind === "cave") return "/game/figuren/hoehle.webp";
   return kind === "hermit" ? "/game/bush.png" : "/game/boulder.png";
+}
+
+/** So hoch sitzt die Fahne hinter der Rotte, damit sie über den Köpfen weht. */
+const partyPole = (h: Hero) => (mainUnit(h) === "rider" ? 1 : 0.8);
+
+/** Ein stehendes Heer: der Ritter des Helden in seinen Farben, beim Trupp seine stärkste Truppe. */
+function drawParty(ctx: CanvasRenderingContext2D, h: Hero, x: number, foot: number, flipX: number, breath: number, stepLift = 0): void {
+  const id = h.troop ? mainUnit(h) : "";
+  const img = sheet(h.troop ? `/game/${id}.png` : "/game/hero-knight-red.webp");
+  if (!img) return;
+  if (h.troop) blit(ctx, img, x, foot, th() * (id === "rider" ? 1.75 : 1.5), { flipX, breath, stepLift });
+  else {
+    // Gleicher Schlüssel wie beim geführten Helden, damit jedes Aussehen nur einmal gemalt wird.
+    const key = h.look ? `0|${h.look.cloak}${h.look.armor}${h.look.helm}` : "0";
+    blit(ctx, img, x, foot + 1, th() * 2.25, { flipX, breath, footAnchorY: 318 / 320, frame: gaitFrame(h.look ? dressKnight(img, key, h.look) : img, key, 0, 0) });
+  }
 }
 
 /** Höhe einer Stätte in Feldhöhen. */
@@ -920,6 +945,7 @@ function collectCovers(game: Game, idx: EntityIndex, cam: { x: number; y: number
   for (const a of npcActors) add(a.x, a.y, 2.9, 1e9);
   if (game.lord?.alive) add(game.lord.x, game.lord.y, 2.9);
   if (game.worldBoss?.alive) add(game.worldBoss.x, game.worldBoss.y, 4.6);
+  for (const h of game.players[game.turn].reserve ?? []) add(h.x, h.y, 2.9);
   for (let i = 0; i < game.players.length; i++) {
     const h = heroTracks.get(i === 0 ? "hero-0" : "hero-1") ?? game.players[i].hero;
     add(h.x, h.y, 2.9, 1e9);
@@ -1044,6 +1070,8 @@ interface EntityIndex {
   eventSiteMap: Map<number, NonNullable<Game["eventSites"]>[number]>;
   merchantMap: Map<number, NonNullable<Game["merchants"]>[number]>;
   scarMap: Map<number, NonNullable<Game["scars"]>[number]>;
+  /** Eigene Heere, die gerade nicht geführt werden. */
+  partyMap: Map<number, Hero>;
   clearing: Uint8Array;
 }
 
@@ -1081,7 +1109,10 @@ function getEntityIndex(game: Game): EntityIndex {
   for (const sc of game.scars ?? []) scarMap.set(sc.y * W + sc.x, sc);
   const merchantMap = new Map<number, NonNullable<Game["merchants"]>[number]>();
   for (const m of game.merchants ?? []) merchantMap.set(m.y * W + m.x, m);
+  const partyMap = new Map<number, Hero>();
+  for (const h of game.players[game.turn].reserve ?? []) if (!partyMap.get(h.y * W + h.x) || !h.troop) partyMap.set(h.y * W + h.x, h);
   const clearing = new Uint8Array(W * game.h);
+  for (const h of partyMap.values()) markClearing(game, clearing, h.x, h.y);
   for (const m of game.mines) {
     const s = inSight(game, m.x, m.y) ? mineShiftSide(game, m.x, m.y) : 0;
     markClearing(game, clearing, m.x + s, m.y - s);
@@ -1090,7 +1121,7 @@ function getEntityIndex(game: Game): EntityIndex {
   for (const ch of game.chests) if (inSight(game, ch.x, ch.y)) markClearing(game, clearing, ch.x, ch.y);
   if (game.sites) for (const s of game.sites) if (!s.used) markClearing(game, clearing, s.x, s.y);
   if (game.eventSites) for (const ev of game.eventSites) if (!ev.visited) markClearing(game, clearing, ev.x, ev.y);
-  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap, clearing };
+  const idx = { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap, partyMap, clearing };
   indexCache.set(game, idx);
   return idx;
 }
@@ -1116,6 +1147,7 @@ function prefersReducedMotion(): boolean {
 
 let heroTrackPreStepped = false;
 const heroTrackPreSteppedSide = [false, false];
+const heroTrackPid = [0, 0];
 const heroDrawTileX = [0, 0];
 const heroDrawTileY = [0, 0];
 let liftSampleGame: Game | null = null;
@@ -1134,7 +1166,11 @@ function smoothHeroPos(key: string, i: number, game: Game, _drawX: number, _draw
   let tr = heroTracks.get(key);
   const gameKey = `${game.seed}|${game.players.length}`;
   let reset = false;
-  if (!tr || heroTrackGameKey !== gameKey) {
+  // Führt der Spieler ein anderes Heer, steht die Figur sofort dort, statt über die Karte zu gleiten.
+  const pid = pl.hero.pid ?? 0;
+  const other = heroTrackPid[i] !== pid;
+  heroTrackPid[i] = pid;
+  if (!tr || other || heroTrackGameKey !== gameKey) {
     tr = createWalkTrack(pl.hero.x, pl.hero.y);
     heroTracks.set(key, tr);
     reset = true;
@@ -1714,7 +1750,7 @@ function renderWorldLayers(
   lastLerpTime = time;
 
   const entities = getEntityIndex(game);
-  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap } = entities;
+  const { townMap, mineMap, monsterMap, chestMap, siteMap, eventSiteMap, merchantMap, scarMap, partyMap } = entities;
   const still = prefersReducedMotion();
   const carts = worldLayer === "static" || game.mode === "title" ? null : cartsByTile(game, time, still);
   const groundAt = (x: number, y: number) => {
@@ -2158,6 +2194,15 @@ function renderWorldLayers(
             blit(ctx, mark, cx, foot, th() * 1.7, { breath });
           }
         }
+        const party = partyMap.get(tileKey);
+        if (party) {
+          const onTown = townMap.has(tileKey);
+          const px = cx - (onTown ? tw() * 0.24 : 0);
+          const pfoot = foot + (onTown ? th() * 0.78 : 0);
+          // Der Reiter trägt seinen Wimpel selbst, eine Rotte bekommt eine Fahne dahinter.
+          if (party.troop) drawBanner(ctx, px - tw() * 0.1, pfoot - th() * partyPole(party), game.turn, time);
+          drawParty(ctx, party, px, pfoot, 1, Math.sin(time / 560 + x) * 0.012);
+        }
         spotOn = false;
         // M5: Schleier fuer erkundete, aber nicht sichtbare Felder liegt jetzt im nahtlosen Nebel-Pass (keine Rauten-Kanten).
       }
@@ -2230,7 +2275,10 @@ function renderWorldLayers(
 
             const knightImg = sheet(i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp");
             const look = pl.hero.look;
-            if (knightImg) {
+            if (pl.hero.troop) {
+              drawBanner(ctx, hcx - tw() * 0.1, hfoot - th() * partyPole(pl.hero), i, time);
+              drawParty(ctx, pl.hero, hcx, hfoot, desiredFacing, pose.breath, isMoving && !reduced ? Math.abs(Math.sin(tr.strideDist * 3)) * 2.5 * zoom : 0);
+            } else if (knightImg) {
               // Beide Ritter-Sprites: unterste deckende Hufzeile bei 318/320; Schattenmitte liegt bei hfoot + 1.
               const knightH = th() * 2.25;
               // Gewähltes Aussehen steckt im Bild selbst, so macht es Schritt und Neigung mit.

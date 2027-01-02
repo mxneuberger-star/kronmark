@@ -1,6 +1,8 @@
 import { memo, useState } from "react";
 import { unitLabel, VETERAN_RANKS, type UnitId } from "@/game/content";
 import { power, type Game } from "@/game/engine";
+import { handBlock, neighbours, sendBlock } from "@/game/marshal";
+import { canSplitUp } from "@/game/parties";
 import { MAX_TROOPS, mergedTroop, mergeTargets, minPart, splitBlock, troopRank } from "@/game/troops";
 
 export interface ArmyPanelProps {
@@ -8,13 +10,16 @@ export interface ArmyPanelProps {
   unitSpriteSrc: (id: UnitId) => string;
   onSplit: (at: number, n: number) => void;
   onMerge: (from: number, into: number) => void;
+  onSend: (at: number, n: number) => void;
+  onHand: (pid: number, at: number, n: number) => void;
 }
 
 /** Das Heer als Liste: Trupp wählen, teilen, gleiche zusammenlegen. */
-export const ArmyPanel = memo(function ArmyPanel({ state, unitSpriteSrc, onSplit, onMerge }: ArmyPanelProps) {
+export const ArmyPanel = memo(function ArmyPanel({ state, unitSpriteSrc, onSplit, onMerge, onSend, onHand }: ArmyPanelProps) {
   const army = state.players[state.turn].hero.army;
   const [picked, setPicked] = useState(0);
   const [wish, setWish] = useState<number | null>(null);
+  const [away, setAway] = useState<number | null>(null);
   const at = Math.min(picked, army.length - 1);
   const troop = army[at];
   if (!troop) return <p className="p-4 text-sm text-muted">Dein Held führt gerade keine Truppen.</p>;
@@ -24,9 +29,17 @@ export const ArmyPanel = memo(function ArmyPanel({ state, unitSpriteSrc, onSplit
   const most = troop.count - least;
   const n = Math.max(least, Math.min(most, wish ?? Math.floor(troop.count / 2)));
   const targets = mergeTargets(state, at);
-  const choose = (i: number) => { setPicked(i); setWish(null); };
+  const choose = (i: number) => { setPicked(i); setWish(null); setAway(null); };
   const name = (i: number) => unitLabel(army[i].unitId, army[i].upgraded, army[i].branch);
   const step = (by: number) => setWish(Math.max(least, Math.min(most, n + by)));
+
+  const hero = state.players[state.turn].hero;
+  // Beim Helden bleibt mindestens ein Krieger.
+  const spare = Math.min(troop.count, army.reduce((sum, s) => sum + s.count, 0) - (hero.troop ? 0 : 1));
+  const near = neighbours(state);
+  const whole = hero.troop && army.length === 1 && !near.length;
+  const leaving = Math.max(1, Math.min(spare, away ?? (whole ? Math.ceil(spare / 2) : spare)));
+  const sendOff = sendBlock(state, at, leaving);
 
   return (
     <div data-testid="hero-panel-army" className="mt-2.5 grid min-h-0 flex-1 content-start gap-3 overflow-y-auto sm:grid-cols-[1fr_1.1fr]">
@@ -94,6 +107,33 @@ export const ArmyPanel = memo(function ArmyPanel({ state, unitSpriteSrc, onSplit
             </>
           )}
         </div>
+
+        {canSplitUp(state) && spare > 0 && (
+          <div className="rounded-sm border border-gold/25 bg-black/35 p-3">
+            <h3 className="font-serif text-sm font-bold text-gold">Losschicken{near.length ? " oder übergeben" : ""}</h3>
+            {spare > 1 && (
+              <label className="mt-1 flex items-center gap-3 text-[13px] text-parchment">
+                <input type="range" data-testid="army-send-range" aria-label="Wie viele Krieger gehen" min={1} max={spare} value={leaving} onChange={(e) => setAway(Number(e.target.value))} className="h-11 min-w-0 flex-1 accent-amber-400" />
+                <strong className="w-10 text-right text-xl tabular-nums">{leaving}</strong>
+              </label>
+            )}
+            <div className="mt-1 space-y-1.5">
+              {near.map((h) => {
+                const stop = handBlock(state, h.pid ?? 0, at, leaving);
+                return (
+                  <button key={h.pid ?? 0} type="button" data-testid={`army-hand-${h.pid ?? 0}`} disabled={stop != null} title={stop ?? undefined} onClick={() => { onHand(h.pid ?? 0, at, leaving); setAway(null); }} className="km-medieval-btn min-h-11 w-full px-3 py-1.5 text-[13px] text-amber-100 disabled:opacity-50">
+                    {stop ?? `${leaving} an ${h.name} übergeben`}
+                    {!stop && h.mp > hero.mp ? <span className="block text-[12px] text-amber-300">{h.name} kann danach heute noch {hero.mp} weit</span> : null}
+                  </button>
+                );
+              })}
+                <button type="button" data-testid="army-send" disabled={sendOff != null} onClick={() => { onSend(at, leaving); setAway(null); }} className="km-medieval-btn km-red min-h-11 w-full px-3 text-sm font-semibold text-amber-50 disabled:opacity-50">
+                  {sendOff ?? `${leaving} ohne Held losschicken`}
+                </button>
+            </div>
+            <p className="mt-1.5 text-[12px] text-muted">Eine Rotte ohne Held marschiert, kämpft und hält Minen und Städte. Zaubern, Orte betreten und Ausrüstung tragen kann nur ein Held.</p>
+          </div>
+        )}
 
         {targets.length > 0 && (
           <div className="rounded-sm border border-gold/25 bg-black/35 p-3">

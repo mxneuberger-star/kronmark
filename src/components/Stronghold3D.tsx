@@ -1,5 +1,9 @@
 import { heldCities, isWorld } from "@/game/worldMap";
 import { useEffect, useState } from "react";
+import { PartyBar } from "@/components/PartyBar";
+import { TavernPanel } from "@/components/TavernPanel";
+import { sendBlock } from "@/game/marshal";
+import { buildingsIn, canSplitUp } from "@/game/parties";
 import {
   ARTS,
   BUILDINGS,
@@ -36,6 +40,7 @@ import {
   type GearRuneId,
   type Player,
   type Town,
+  guardMarchLimit,
 } from "@/game/engine";
 const SH_ASSET_BASE = (((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ?? "/").replace(/\/?$/, "/");
 function shAsset(rel: string): string {
@@ -70,6 +75,7 @@ const CITADEL_HOTSPOTS: ReadonlyArray<{ id: BuildingId; left: string; top: strin
   { id: "sawmill", left: "11%", top: "64%" },
   { id: "market", left: "42%", top: "72%" },
   { id: "silo", left: "57%", top: "70%" },
+  { id: "tavern", left: "26%", top: "74%" },
 ];
 
 export type StrongholdAction =
@@ -83,10 +89,13 @@ export type StrongholdAction =
   | { type: "drill"; unitId: UnitId; at?: number }
   | { type: "upgrade"; unitId: UnitId; at?: number }
   | { type: "branch"; unitId: UnitId; branch: UnitBranch; at?: number }
-  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number }
+  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number; n?: number }
   | { type: "buyTownGear"; townId: number; artId: ArtId }
   | { type: "upgradeGear"; artId: ArtId }
   | { type: "sellGear"; artId: ArtId }
+  | { type: "party"; pid: number }
+  | { type: "hireHero"; townId: number; name: string }
+  | { type: "send"; at: number; n: number; garrison?: number }
   | { type: "enchantGear"; artId: ArtId; runeId: GearRuneId };
 
 export interface Stronghold3DProps {
@@ -103,7 +112,7 @@ export interface Stronghold3DProps {
   onQualityAutoDrop: (next: GfxQuality) => void;
 }
 
-type DockTab = "build" | "army" | "gear" | "garrison";
+type DockTab = "build" | "army" | "gear" | "garrison" | "tavern";
 
 function IconHammer() {
   return (
@@ -140,6 +149,13 @@ function IconShield() {
     </svg>
   );
 }
+function IconMug() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 8h11v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2ZM16 11h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2M4 8c0-3 3-4 4-3 1-3 6-2 6 1 2-1 3 0 3 2M9 12v5M12 12v5" />
+    </svg>
+  );
+}
 function IconBack() {
   return (
     <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -167,6 +183,7 @@ export default function Stronghold3D({
   const [hire, setHire] = useState<Record<string, number>>({ pike: 1, bow: 1, rider: 1 });
   const [dockOpen, setDockOpen] = useState(true);
   const mine = heldCities(state, state.turn);
+  const houses = buildingsIn(state);
   const away = isWorld(state) && !nearTown(state, town);
   const noTravel = away ? travelBlock(state, town.id) : null;
   const nextTown = mine.length > 1 ? mine[(mine.findIndex((t) => t.id === town.id) + 1) % mine.length] : null;
@@ -196,6 +213,7 @@ export default function Stronghold3D({
     !town.builtToday &&
     canPay(player.resources, activeBuilding.cost);
 
+  const marchLimit = (town.garrison ?? []).length ? guardMarchLimit(state, town, player.hero) : null;
   const garrisonCount = (town.garrison ?? []).reduce((a, s) => a + s.count, 0);
 
   return (
@@ -213,7 +231,7 @@ export default function Stronghold3D({
       {/* Interactive 2.5D HoMM Citadel Building Hotspots */}
       <div className="absolute inset-0 z-10 pr-0 lg:pr-[390px]">
         {CITADEL_HOTSPOTS.map((spot) => {
-          const b = BUILDINGS.find((x) => x.id === spot.id);
+          const b = houses.find((x) => x.id === spot.id);
           if (!b) return null;
           const owned = town.buildings.includes(b.id);
           const isSel = selectedId === b.id;
@@ -228,7 +246,7 @@ export default function Stronghold3D({
               onMouseLeave={() => setHoveredId(null)}
               onClick={() => {
                 setSelectedId(b.id);
-                setTab("build");
+                setTab(b.id === "tavern" && owned ? "tavern" : "build");
                 setDockOpen(true);
               }}
               className={`group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 transition-transform duration-150 hover:scale-105 ${
@@ -402,13 +420,15 @@ export default function Stronghold3D({
       {/* 3. COMPACT RIGHT-SIDE FLOATING COMMAND DOCK (332px) */}
       {dockOpen && (
         <aside className="fixed top-14 right-4 bottom-4 z-40 flex km-medieval-panel w-[332px] flex-col p-1.5">
-          <nav className="grid grid-cols-4 border-b border-amber-900/60 bg-black/30">
+          <PartyBar state={state} unitSpriteSrc={unitSpriteSrc} onSelect={(pid) => onDispatch({ type: "party", pid })} className="mb-1.5" />
+          <nav className="flex border-b border-amber-900/60 bg-black/30">
             {(
               [
                 { id: "build", label: "Bauen", Icon: IconHammer },
                 { id: "army", label: "Truppen", Icon: IconSword },
                 { id: "gear", label: "Schmiede", Icon: IconAnvil },
                 { id: "garrison", label: "Wache (" + garrisonCount + ")", Icon: IconShield },
+                ...(canSplitUp(state) ? [{ id: "tavern" as const, label: "Helden", Icon: IconMug }] : []),
               ] as const
             ).map(({ id, label, Icon }) => {
               const active = tab === id;
@@ -416,7 +436,7 @@ export default function Stronghold3D({
                 <button
                   key={id}
                   className={
-                    "flex flex-col items-center gap-0.5 border-b-2 py-2 text-[12px] font-medium tracking-wide transition " +
+                    "flex flex-1 flex-col items-center gap-0.5 border-b-2 py-2 text-[12px] font-medium tracking-wide transition " +
                     (active
                       ? "border-amber-400 bg-amber-500/12 text-amber-200"
                       : "border-transparent text-stone-400 hover:text-stone-200")
@@ -436,10 +456,10 @@ export default function Stronghold3D({
             {tab === "build" && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[12px] text-stone-400">
-                  <span>Gebäude ({town.buildings.length}/{BUILDINGS.length})</span>
+                  <span>Gebäude ({town.buildings.length}/{houses.length})</span>
                   <span>Gebäude auswählen</span>
                 </div>
-                {BUILDINGS.map((b) => {
+                {houses.map((b) => {
                   const owned = town.buildings.includes(b.id);
                   const ready = b.requires.every((r) => town.buildings.includes(r));
                   const affordable = canPay(player.resources, b.cost);
@@ -913,6 +933,8 @@ export default function Stronghold3D({
               </div>
             )}
 
+            {tab === "tavern" && <TavernPanel state={state} town={town} unitSpriteSrc={unitSpriteSrc} onHire={(name) => { onSfx("gold"); onDispatch({ type: "hireHero", townId: town.id, name }); }} />}
+
             {tab === "garrison" && (
               <div className="space-y-3">
                 <p className="text-xs text-stone-300">
@@ -923,25 +945,33 @@ export default function Stronghold3D({
                     Heer -&gt; Garnison
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {player.hero.army.map((st, at) => (
+                    {player.hero.army.map((st, at) => {
+                      // Beim Helden bleibt immer ein Krieger.
+                      const n = !player.hero.troop && player.hero.army.length <= 1 ? st.count - 1 : st.count;
+                      return (
                       <button
                         key={"to-" + at}
                         className="km-medieval-btn px-2 py-1 text-[12px] text-stone-200 disabled:opacity-40"
-                        disabled={player.hero.army.length <= 1 && st.count <= 1}
+                        disabled={n < 1}
+                        title={n < st.count ? "Ein Krieger muss beim Helden bleiben." : undefined}
                         onClick={() => {
                           onSfx("garrison");
-                          onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: true, at });
+                          onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: true, at, n });
                         }}
                       >
-                        {st.count} {unitLabel(st.unitId, st.upgraded)} -&gt;
+                        {n} {unitLabel(st.unitId, st.upgraded)} -&gt;
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
                 <div className="border border-amber-900/60 bg-black/30 p-2">
                   <p className="text-[12px] uppercase tracking-wider text-amber-300">
                     Garnison -&gt; Heer
                   </p>
+                  {marchLimit != null && (
+                    <p data-testid="garrison-tired" className="mt-1 text-[12px] text-amber-200">Die Wache ist heute schon marschiert. Holst du Krieger heraus, kommt dein Heer heute höchstens noch {marchLimit} MP weit.</p>
+                  )}
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {(town.garrison ?? []).length === 0 ? (
                       <span className="text-xs text-stone-400">Keine Truppen stationiert.</span>
@@ -961,6 +991,22 @@ export default function Stronghold3D({
                     )}
                   </div>
                 </div>
+                {canSplitUp(state) && garrisonCount > 0 && (
+                  <div className="border border-amber-900/60 bg-black/30 p-2">
+                    <p className="text-[12px] uppercase tracking-wider text-amber-300">Als Rotte losschicken</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {town.garrison!.map((st, at) => {
+                        const stop = sendBlock(state, at, st.count, town.id);
+                        return (
+                          <button key={"send-" + at} type="button" data-testid={`garrison-send-${at}`} disabled={stop != null} title={stop ?? undefined} className="km-medieval-btn px-2 py-1 text-[12px] text-amber-100 disabled:opacity-40" onClick={() => { onSfx("garrison"); onDispatch({ type: "send", at, n: st.count, garrison: town.id }); }}>
+                            {st.count} {unitLabel(st.unitId, st.upgraded)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-1 text-[12px] text-stone-400">Sie ziehen ohne Held und marschieren ab morgen.</p>
+                  </div>
+                )}
               </div>
             )}
           </div>

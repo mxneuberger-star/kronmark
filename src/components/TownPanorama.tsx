@@ -24,6 +24,7 @@ const BUILDING_TAB: Record<BuildingId, TownTabId> = {
   stable: "army",
   market: "gear",
   silo: "build",
+  tavern: "build",
 };
 
 const BUILDING_NAME: Record<BuildingId, string> = Object.fromEntries(

@@ -30,7 +30,10 @@ import {
   readStoredVoiceEnabled,
   shouldShowAct1Prologue,
 } from "@/game/act1Prologue";
+import { handOver, hireHero, nextParty, selectParty, sendTroop } from "@/game/marshal";
+import { chiefOf, rosterOf } from "@/game/parties";
 import { mergeTroops, splitTroop } from "@/game/troops";
+import { WorldOverview } from "@/components/WorldOverview";
 import { RunScore } from "@/components/RunScore";
 import { GameConfirm, type Question } from "@/components/GameConfirm";
 import { goalHint, marchDays, outlookAt } from "@/game/goal";
@@ -342,8 +345,12 @@ type Action =
   | { type: "upgrade"; unitId: UnitId; at?: number }
   | { type: "split"; at: number; n: number }
   | { type: "merge"; from: number; into: number }
+  | { type: "party"; pid: number }
+  | { type: "hireHero"; townId: number; name: string }
+  | { type: "send"; at: number; n: number; garrison?: number }
+  | { type: "hand"; pid: number; at: number; n: number }
   | { type: "spec"; spec: HeroSpec }
-  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number }
+  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number; n?: number }
   | { type: "branch"; unitId: UnitId; branch: UnitBranch; at?: number }
   | { type: "resolveMapEvent"; choice: number }
   | { type: "resolveCrisisEvent"; choice: number }
@@ -464,10 +471,21 @@ function reducer(state: Game, action: Action): Game {
       return splitTroop(state, action.at, action.n);
     case "merge":
       return mergeTroops(state, action.from, action.into);
+    case "party":
+      return selectParty(state, action.pid);
+    case "hireHero":
+      return hireHero(state, action.townId, action.name);
+    case "send": {
+      const next = sendTroop(state, action.at, action.n, action.garrison);
+      // Auf der Karte führt man den neuen Trupp gleich weiter.
+      return next === state || state.mode !== "map" ? next : selectParty(next, rosterOf(next.players[next.turn]).at(-1)!.pid!);
+    }
+    case "hand":
+      return handOver(state, action.pid, action.at, action.n);
     case "spec":
       return chooseHeroSpec(state, action.spec);
     case "garrison":
-      return transferGarrison(state, action.unitId, action.toGarrison, undefined, action.at);
+      return transferGarrison(state, action.unitId, action.toGarrison, action.n, action.at);
     case "branch":
       return chooseUnitBranch(state, action.unitId, action.branch, action.at);
     case "resolveMapEvent":
@@ -821,6 +839,7 @@ export function Kronmark() {
 
 
   const [showEco, setShowEco] = useState(false);
+  const [showOverview, setShowOverview] = useState(false);
   const [showReliquary, setShowReliquary] = useState(false);
   const [showHeroSheet, setShowHeroSheet] = useState(false);
   const [heroSheetTab, setHeroSheetTab] = useState<"tree" | "gear" | "army">("tree");
@@ -895,7 +914,7 @@ export function Kronmark() {
   };
   // Es ist immer nur ein Übersichtsfenster offen: das gewählte umschalten, alle anderen schließen.
   const togglePanel = (panel: typeof setShowEco) => {
-    for (const set of [setShowTechTree, setShowCouncil, setShowEco, setShowReliquary, setShowHeroSheet, setShowWorldIntel, setShowCampaign]) {
+    for (const set of [setShowTechTree, setShowCouncil, setShowEco, setShowReliquary, setShowHeroSheet, setShowWorldIntel, setShowCampaign, setShowOverview]) {
       set((v) => set === panel && !v);
     }
   };
@@ -916,7 +935,7 @@ export function Kronmark() {
   const restartCfg = (): { heroCfg: HeroConfig; heroCfgP2?: HeroConfig } => {
     const mode = getGameMode(state);
     const pick = (i: 0 | 1): HeroConfig => {
-      const h = state.players[i].hero;
+      const h = chiefOf(state.players[i]);
       // Startattribute: Entwurf dieser Sitzung, wenn er zum selben Helden gehoert; sonst aktuelle Werte (Engine begrenzt auf Startbudget, nie 0 Punkte).
       const d = i === 0 ? p1Draft : p2Draft;
       const sameHero = (d.name.trim() || h.name) === h.name && d.faction === h.faction && d.origin === h.origin && (h.classId == null || d.classId === h.classId);
@@ -1048,7 +1067,7 @@ export function Kronmark() {
   const [activeZoneId, setActiveZoneId] = useState<ZoneId>(DEFAULT_ZONE_ID);
   const focus3dTile = (x: number, y: number, follow = false) =>
     setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, follow }));
-  const prevHeroFocusRef = useRef<{ turn: number; x: number; y: number } | null>(null);
+  const prevHeroFocusRef = useRef<{ turn: number; pid: number; x: number; y: number } | null>(null);
   const [activeAnim, setActiveAnim] = useState<CombatAction | null>(null);
   const lastSeqRef = useRef<number>(0);
   const [closingCombat, setClosingCombat] = useState<{ battleId: string; combat: Combat } | null>(null);
@@ -1673,11 +1692,11 @@ export function Kronmark() {
     lookRef.current = false;
     const h = state.players[state.turn].hero;
     const prevFocus = prevHeroFocusRef.current;
-    prevHeroFocusRef.current = { turn: state.turn, x: h.x, y: h.y };
+    prevHeroFocusRef.current = { turn: state.turn, pid: h.pid ?? 0, x: h.x, y: h.y };
     // GB-83 A2: Nach einem Heldenzug folgt die Kamera der laufenden Figur (Totzone) statt sofort aufs Zielfeld zu springen.
-    const walked = prevFocus !== null && prevFocus.turn === state.turn && (prevFocus.x !== h.x || prevFocus.y !== h.y);
+    const walked = prevFocus !== null && prevFocus.turn === state.turn && prevFocus.pid === (h.pid ?? 0) && (prevFocus.x !== h.x || prevFocus.y !== h.y);
     focus3dTile(h.x, h.y, walked);
-  }, [state.turn, state.players[state.turn].hero.x, state.players[state.turn].hero.y]);
+  }, [state.turn, state.players[state.turn].hero.pid, state.players[state.turn].hero.x, state.players[state.turn].hero.y]);
 
   useEffect(() => {
     if (state.mode !== "combat" || !state.combat) {
@@ -1720,6 +1739,7 @@ export function Kronmark() {
   menuNavRef.current = { menuTab, creating };
   const modalStackRef = useRef({
     storyOpen: false,
+    showOverview: false,
     introOpen: false,
     prologueOpen: false,
     showSet: false,
@@ -1735,6 +1755,7 @@ export function Kronmark() {
     combatDrawerOpen: false,
   });
   modalStackRef.current = {
+    showOverview,
     storyOpen,
     introOpen,
     prologueOpen,
@@ -1819,6 +1840,7 @@ export function Kronmark() {
         if (m.showTechTree) { setShowTechTree(false); return; }
         if (m.showCouncil) { setShowCouncil(false); return; }
         if (m.showEco) { setShowEco(false); return; }
+        if (m.showOverview) { setShowOverview(false); return; }
         if (m.showHeroSheet) { setShowHeroSheet(false); return; }
         if (m.showReliquary) { setShowReliquary(false); return; }
         if (m.showWorldIntel) { setShowWorldIntel(false); return; }
@@ -1873,6 +1895,13 @@ export function Kronmark() {
         if (own && el) {
           focus3dTile(own.x, own.y);
         }
+      }
+      if (e.key === "m" || e.key === "M") {
+        if (stateRef.current.mode === "map") togglePanel(setShowOverview);
+      }
+      if (e.key === "n" || e.key === "N") {
+        const pid = nextParty(stateRef.current);
+        if (pid != null) dispatch({ type: "party", pid });
       }
       if (e.key === "Home") {
         lookRef.current = false;
@@ -1954,6 +1983,7 @@ export function Kronmark() {
                   !showMainMenu &&
                   !showCampaign &&
                   !showWorldIntel &&
+                  !showOverview &&
                   !showHeroSheet &&
                   !showReliquary &&
                   !showEco &&
@@ -1982,6 +2012,11 @@ export function Kronmark() {
                     } else {
                       say("Besetzt: Verlasse die Festung und zieh erneut hinein, um sie zu befreien.", 3200);
                     }
+                    return;
+                  }
+                  const other = clickedOwnTown ? undefined : cur.players[cur.turn].reserve?.find((h) => h.x === gx && h.y === gy);
+                  if (other) {
+                    dispatch({ type: "party", pid: other.pid ?? 0 });
                     return;
                   }
                   if (clickedOwnTown) {
@@ -2082,6 +2117,9 @@ export function Kronmark() {
                 setHeroSheetTab(tab);
                 togglePanel(setShowHeroSheet);
               }}
+              unitSpriteSrc={unitSpriteSrc}
+              onSelectParty={(pid) => { dispatch({ type: "party", pid }); const h = rosterOf(player).find((o) => (o.pid ?? 0) === pid); if (h) focus3dTile(h.x, h.y); }}
+              onOpenOverview={() => togglePanel(setShowOverview)}
               voiceOn={voiceOn}
               onToggleVoice={() => {
                 const next = nextVoiceToggle(voiceOn);
@@ -2490,6 +2528,17 @@ export function Kronmark() {
             unitSpriteSrc={unitSpriteSrc}
             onSplit={(at, n) => { sfx("garrison"); dispatch({ type: "split", at, n }); }}
             onMerge={(from, into) => { sfx("garrison"); dispatch({ type: "merge", from, into }); }}
+            onSend={(at, n) => { sfx("garrison"); dispatch({ type: "send", at, n }); if (state.mode === "map") setShowHeroSheet(false); }}
+            onHand={(pid, at, n) => { sfx("garrison"); dispatch({ type: "hand", pid, at, n }); }}
+          />
+        )}
+        {showOverview && state.mode === "map" && (
+          <WorldOverview
+            state={state}
+            unitSpriteSrc={unitSpriteSrc}
+            onClose={() => setShowOverview(false)}
+            onShow={(x, y) => { setShowOverview(false); focus3dTile(x, y); }}
+            onSelect={(pid) => { const h = rosterOf(player).find((o) => (o.pid ?? 0) === pid); dispatch({ type: "party", pid }); setShowOverview(false); if (h) focus3dTile(h.x, h.y); }}
           />
         )}
         {showReliquary && (state.mode === "map" || state.mode === "town") && (
@@ -3292,7 +3341,7 @@ export function Kronmark() {
           </Suspense>
         )}
         {aetherWhisper && (
-          <div className="pointer-events-auto fixed bottom-6 right-6 z-40 max-w-sm rounded border border-gold/80 bg-[#0d090e] p-3.5 shadow-[0_0_28px_rgba(212,162,76,0.35)]">
+          <div className="pointer-events-auto fixed right-6 bottom-24 z-40 max-w-sm rounded border border-gold/80 bg-[#0d090e] p-3.5 shadow-[0_0_28px_rgba(212,162,76,0.35)]">
             <div className="flex items-start justify-between gap-2">
               <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-gold">
                 Die Stimme aus dem Äther

@@ -31,6 +31,7 @@ Acht eigene Stücke (Startbild, Karte, Stadt, Kampf, Calder, Blutmond, Erzählun
 | `public/game/buildings/foundry.webp` | Gebäude-HD-Sprite (512×384, 33732 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
 | `public/game/buildings/silo.webp` | Gebäude-HD-Sprite (512×384, 39440 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
 | `public/game/buildings/spire.webp` | Gebäude-HD-Sprite (512×384, 24988 B) | Eigenproduktion / Projekt Kronmark (Welle 3A) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2026-12-20 | aktiv |
+| `public/game/buildings/tavern.webp` | Gebäude-HD-Sprite (512×384, 28054 B) | Eigenproduktion / Projekt Kronmark, aus `stable.webp` abgeleitet (Licht, Schild, Fässer) | Eigenproduktion / Projekt Kronmark | Projekt Kronmark | 2027-01-02 | aktiv |
 | `public/game/pbr/basalt_stone.webp` | PBR-Textur (1024×1024, 42554 B) | [Poly Haven — Dark Rock (1K Diffuse → WebP)](https://polyhaven.com/a/dark_rock) | CC0 1.0 | Poly Haven | 2026-12-20 | aktiv |
 | `public/game/pbr/weathered_metal.webp` | PBR-Textur (1024×1024, 148826 B) | [Poly Haven — Rusty Metal 02 (1K Diffuse → WebP)](https://polyhaven.com/a/rusty_metal_02) | CC0 1.0 | Poly Haven | 2026-12-20 | aktiv |
 | `public/game/pbr/ruined_cobble.webp` | PBR-Textur (1024×1024, 141874 B) | [Poly Haven — Cobblestone 02 (1K Diffuse → WebP)](https://polyhaven.com/a/cobblestone_02) | CC0 1.0 | Poly Haven | 2026-12-20 | aktiv |

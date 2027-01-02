@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { HeroPortrait } from "@/components/HeroPortrait";
+import { PartyBar, PartyFace } from "@/components/PartyBar";
 import {
   ArrowRight,
   CloudRain,
@@ -22,7 +23,7 @@ import {
   VolumeX,
   Wind,
 } from "lucide-react";
-import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
+import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey, type UnitId } from "@/game/content";
 import { calendar, courtLevyWarning, current, npcAlertsFor, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { realmLedger } from "@/game/realmLedger";
 import { OverworldMinimap } from "./OverworldMinimap";
@@ -66,6 +67,9 @@ export interface OverworldHudProps {
   onEndTurn: () => void;
   voiceOn: boolean;
   onToggleVoice: () => void;
+  unitSpriteSrc: (id: UnitId) => string;
+  onSelectParty: (pid: number) => void;
+  onOpenOverview: () => void;
 }
 
 export const OverworldHud = memo(function OverworldHud({
@@ -95,6 +99,9 @@ export const OverworldHud = memo(function OverworldHud({
   onEndTurn,
   voiceOn,
   onToggleVoice,
+  unitSpriteSrc,
+  onSelectParty,
+  onOpenOverview,
 }: OverworldHudProps) {
   const player = current(state);
   const hero = player.hero;
@@ -361,7 +368,10 @@ export const OverworldHud = memo(function OverworldHud({
             type="button"
             data-testid="hud-goal-ride"
             className="km-medieval-btn mt-1.5 ml-1.5 rounded px-2.5 py-1 font-semibold text-amber-200"
-            onClick={() => (hint.ride ? onRide : onMarch)(ride.x, ride.y)}
+            onClick={() => {
+              if (window.innerWidth < 640) setGoalOpen(false); // Auf dem Handy läge der Kasten sonst über dem Heer.
+              (hint.ride ? onRide : onMarch)(ride.x, ride.y);
+            }}
           >
             Hinreiten
           </button>
@@ -383,6 +393,7 @@ export const OverworldHud = memo(function OverworldHud({
         className="pointer-events-auto fixed bottom-3 left-3 flex items-end gap-2.5"
       >
         <div className="km-medieval-panel w-[300px] rounded-md p-2.5 text-parchment">
+          <PartyBar state={state} unitSpriteSrc={unitSpriteSrc} onSelect={onSelectParty} className="mb-2" />
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -392,7 +403,7 @@ export const OverworldHud = memo(function OverworldHud({
               className="group flex min-w-0 flex-1 items-center gap-2 rounded border border-transparent p-0.5 text-left transition hover:border-gold/45 hover:bg-gold/10"
             >
               <span className="km-medallion relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-amber-200 group-hover:border-amber-300">
-                <HeroPortrait look={hero.look} size={34} faction={hero.faction} crest={hero.crest} />
+                {hero.troop ? <PartyFace hero={hero} size={34} unitSpriteSrc={unitSpriteSrc} /> : <HeroPortrait look={hero.look} size={34} faction={hero.faction} crest={hero.crest} />}
                 {unspentHeroPoints > 0 && (
                   <span
                     data-testid="hud-hero-unspent-badge"
@@ -404,7 +415,7 @@ export const OverworldHud = memo(function OverworldHud({
               </span>
               <div className="min-w-0">
                 <p className="truncate font-serif text-sm font-semibold text-parchment group-hover:text-gold">{hero.name}</p>
-                <p className="whitespace-nowrap text-[12px] text-gold/90">Stufe {hero.level}<span className="pointer-coarse:hidden"> · Heldenbogen</span></p>
+                <p className="whitespace-nowrap text-[12px] text-gold/90">{hero.troop ? "Rotte ohne Held" : <>Stufe {hero.level}<span className="pointer-coarse:hidden"> · Heldenbogen</span></>}</p>
               </div>
             </button>
             <button type="button" data-testid="hud-army-btn" onClick={() => onOpenHeroSheet("army")} title="Truppen ansehen, teilen und zusammenlegen" className="km-medieval-btn shrink-0 rounded px-2 py-1 text-[12px] font-semibold text-amber-200">
@@ -448,7 +459,7 @@ export const OverworldHud = memo(function OverworldHud({
           </div>
         </div>
 
-        <OverworldMinimap state={state} onSelectTile={onMinimapSelect} />
+        <OverworldMinimap state={state} onSelectTile={onMinimapSelect} onOpenOverview={onOpenOverview} />
       </section>
 
       {/* ANCHOR 3: Compact Bottom-Right Dock (5 Action Buttons + End Turn) */}
