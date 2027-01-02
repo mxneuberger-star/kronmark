@@ -39,6 +39,7 @@ import {
   warChestPreview,
   type Game,
 } from "@/game/engine";
+import { RealmOverview } from "@/components/RealmOverview";
 import type { SoundKind } from "@/game/sound";
 
 interface RealmModalProps {
@@ -56,7 +57,7 @@ export const RealmModal = memo(function RealmModal({
   onReplaceGame,
   sfx,
 }: RealmModalProps) {
-  const [ecoTab, setEcoTab] = useState<"fortress" | "edicts" | "trade" | "market" | "warchest">("fortress");
+  const [ecoTab, setEcoTab] = useState<"overview" | "fortress" | "edicts" | "trade" | "market" | "warchest">("overview");
   const [ecoTownId, setEcoTownId] = useState<number | null>(null);
   const [ecoPickSlot, setEcoPickSlot] = useState<number | null>(null);
   const [routeTargetTownId, setRouteTargetTownId] = useState<number | null>(null);
@@ -100,10 +101,17 @@ export const RealmModal = memo(function RealmModal({
                   <div>
                     <h2 className="font-display text-lg text-gold">Reichsverwaltung &amp; Kontor-Handel</h2>
                     <p className="text-xs text-muted">
-                      6 Bauplätze je Festung (Stufe 1 bis 3), Provinz-Edikte, Steuern, Karawanenrouten und Regionalmarkt
+                      Einnahmen und Ausgaben, 6 Bauplätze je Festung (Stufe 1 bis 3), Provinz-Edikte, Steuern, Karawanenrouten und Regionalmarkt
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      data-testid="realm-tab-overview"
+                      className={`btn btn-tiny ${ecoTab === "overview" ? "btn-primary" : ""}`}
+                      onClick={() => { setEcoTab("overview"); }}
+                    >
+                      Übersicht
+                    </button>
                     <button
                       className={`btn btn-tiny ${ecoTab === "fortress" ? "btn-primary" : ""}`}
                       onClick={() => { setEcoTab("fortress"); }}
@@ -131,7 +139,7 @@ export const RealmModal = memo(function RealmModal({
                   </div>
                 </div>
 
-                {myTowns.length > 1 && (
+                {ecoTab !== "overview" && myTowns.length > 1 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {myTowns.map((t) => (
                       <button
@@ -145,7 +153,7 @@ export const RealmModal = memo(function RealmModal({
                   </div>
                 )}
 
-                {ecoTab === "warchest" ? (
+                {ecoTab === "overview" ? <RealmOverview state={state} /> : ecoTab === "warchest" ? (
                   <div className="mt-3 flex flex-col gap-3">
                     <div className="km-eco-panel flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div>

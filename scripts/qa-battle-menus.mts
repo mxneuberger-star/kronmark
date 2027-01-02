@@ -196,6 +196,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     await probe("Kronrat", "council-war1", "Fehlt: ");
     await p.keyboard.press("Escape");
     await p.getByRole("button", { name: "Reich", exact: true }).first().click();
+    await p.getByRole("button", { name: /Festung & Provinz/ }).click();
     await p.getByRole("button", { name: /errichten/ }).first().click();
     await probe("Reich", "chain-refinery", "Fehlt: ");
     await p.keyboard.press("Escape");
@@ -241,7 +242,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     if (g.campaign) g.campaign.completedActs = [1];
     const p = await open(g, "hud-hero-sheet-btn");
     const bad = /\bT[1-4]\b|\bSlots?\b|Cooldown|9×5|Grid|gedeckelt|additiv|Spread|refinery|cathedral|\bXP\b|Autosave|->|\d ?G\b|G\/T\b/;
-    const tabs: [string, string, string?][] = [["Forschung", "t"], ["Kronrat", "c"], ["Reich", "w"], ["Handel", "w", "Handel & Markt"], ["Kriegskasse", "w", "Kriegskasse"], ["Evolution", "e"], ["Reliquiar", "e", "Reliquiar-Schmiede"], ["Heldenbogen", "h"]];
+    const tabs: [string, string, string?][] = [["Forschung", "t"], ["Kronrat", "c"], ["Reich", "w"], ["Festung", "w", "Festung & Provinz"], ["Handel", "w", "Handel & Markt"], ["Kriegskasse", "w", "Kriegskasse"], ["Evolution", "e"], ["Reliquiar", "e", "Reliquiar-Schmiede"], ["Heldenbogen", "h"]];
     for (const [name, key, tab] of tabs) {
       await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       if (key === "t") await p.getByRole("button", { name: "Forschung" }).first().click(); else await p.keyboard.press(key);

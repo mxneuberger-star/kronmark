@@ -1,4 +1,5 @@
 import { Fragment, memo, useMemo, useState } from "react";
+import { ArmyPanel, type ArmyPanelProps } from "@/components/ArmyPanel";
 import { HeroLookFigure } from "@/components/CharacterCreatorOverlay";
 import { Award, Shield, Sparkles, Swords, X } from "lucide-react";
 import {
@@ -39,9 +40,11 @@ import {
 
 const PAPERDOLL_SLOTS: readonly SlotId[] = ["helm", "weapon", "shield", "armor", "boots", "relic"];
 
-export interface HeroSheetModalProps {
+type SheetTab = "tree" | "gear" | "army";
+
+export interface HeroSheetModalProps extends Omit<ArmyPanelProps, "state"> {
   state: Game;
-  initialTab?: "tree" | "gear";
+  initialTab?: SheetTab;
   onClose: () => void;
   onSpendAttr: (attr: HeroAttrId) => void;
   onSpendTalent: (skillId: SkillId) => void;
@@ -59,8 +62,11 @@ export const HeroSheetModal = memo(function HeroSheetModal({
   onUnlockKeystone,
   onEquipBagIndex,
   onUnequipSlot,
+  unitSpriteSrc,
+  onSplit,
+  onMerge,
 }: HeroSheetModalProps) {
-  const [tab, setTab] = useState<"tree" | "gear">(initialTab);
+  const [tab, setTab] = useState<SheetTab>(initialTab);
   const [hoverBagIdx, setHoverBagIdx] = useState<number | null>(null);
   const [hoverSlot, setHoverSlot] = useState<SlotId | null>(null);
 
@@ -159,6 +165,20 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                 <Shield className="h-3.5 w-3.5" />
                 <span>Ausrüstung ({Object.values(hero.worn).filter(Boolean).length}/6)</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "army"}
+                data-testid="hero-tab-army"
+                onClick={() => setTab("army")}
+                className={
+                  "flex items-center gap-1.5 rounded-xs px-3 py-1 text-xs font-bold uppercase tracking-wider transition " +
+                  (tab === "army" ? "bg-gold/22 text-gold" : "text-parchment/70 hover:text-parchment")
+                }
+              >
+                <Swords className="h-3.5 w-3.5" />
+                <span>Truppen ({hero.army.length})</span>
+              </button>
             </div>
 
             <button
@@ -172,6 +192,8 @@ export const HeroSheetModal = memo(function HeroSheetModal({
             </button>
           </div>
         </header>
+
+        {tab === "army" && <ArmyPanel state={state} unitSpriteSrc={unitSpriteSrc} onSplit={onSplit} onMerge={onMerge} />}
 
         {tab === "tree" && (
           <div data-testid="hero-panel-tree" className="mt-2.5 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
