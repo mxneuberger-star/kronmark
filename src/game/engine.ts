@@ -2934,8 +2934,10 @@ function wipeHero(g: Game, player: 0 | 1) {
   // Weltkarte: Verliert Nebelwehr die letzte Stadt, geht der Krieg weiter. Ihr Held setzt sich in der nächsten fest, die dir nicht gehört.
   if (!town && isWorld(g)) {
     town = near(g.towns.filter((t) => t.owner == null)) ?? near(g.towns.filter((t) => t.lordHold));
-    town.owner = player;
-    town.lordHold = false;
+    if (town) {
+      town.owner = player;
+      town.lordHold = false;
+    }
   }
   p.resources.gold = Math.max(0, p.resources.gold - 400);
   if (town) {

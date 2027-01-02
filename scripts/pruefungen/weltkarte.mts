@@ -64,8 +64,8 @@ export default function (check: Check) {
   for (let i = 0; i < 400 && idle.day < 30 && idle.winner == null; i++) {
     idle = idle.mode === "handoff" ? takeSeat(idle) : endTurn({ ...idle, event: null, offer: null, activeMapEvent: null, activeCrisisEvent: null, combat: null, mode: "map" });
   }
-  check("Weltkarte: Nebelwehr holt sich bis Tag 30 zwei Städte, die nächsten zuerst, freie Städte rüsten auf",
-    heldCities(idle, 1).map((t) => t.id).join() === "1,6,7" && power(idle.towns[2].garrison ?? []) > start && JSON.stringify(idle.towns[2].pool) === JSON.stringify(g.towns[2].pool),
+  check("Weltkarte: Nebelwehr holt sich bis Tag 30 zwei Städte, die nächsten zuerst, freie Städte rüsten auf, eingenommene häufen keine Rekruten an",
+    heldCities(idle, 1).map((t) => t.id).join() === "1,6,7" && power(idle.towns[2].garrison ?? []) > start && [2, 6].every((id) => JSON.stringify(idle.towns[id].pool) === JSON.stringify(g.towns[id].pool)),
     JSON.stringify({ day: idle.day, held: heldCities(idle, 1).map((t) => t.name), guard: [start, power(idle.towns[2].garrison ?? [])] }));
 
   // Reise zwischen eigenen Städten.
@@ -105,6 +105,9 @@ export default function (check: Check) {
   check("Weltkarte: Der geschlagene Held flieht in die nächste eigene Stadt, und wer sie nimmt, schlägt auch ihre Wache",
     next.id !== free[0].id && rich.players[1].hero.x === next.x && rich.players[1].hero.y === next.y && own.owner === 0 && !own.garrison?.length && (taken.players[1].hero.x !== next.x || taken.players[1].hero.y !== next.y),
     JSON.stringify({ to: [rich.players[1].hero.x, rich.players[1].hero.y], owner: own.owner, garrison: own.garrison }));
+
+  const last = fight(patch(g, (t) => (t.owner == null ? { owner: 0, garrison: [] } : {}), host, { seen: all }), seat);
+  check("Weltkarte: Wer alle anderen Städte hält und dann Nebelwehr schlägt, gewinnt", last.winner === 0 && last.mode === "victory", `${last.winner} ${last.mode}`);
 
   const occupied = patch(g, (t) => (t.id === 2 ? { owner: 1, lordHold: true, garrison: [] } : {}), camp, { seen: before.seen });
   const liberated = tryMove(occupied, city.x, city.y);
