@@ -1,5 +1,5 @@
 {
-  "stand": "2027-01-02 10:05",
+  "stand": "2027-01-02 10:45",
   "bereiche": [
     {
       "name": "Karte und Animationen",
@@ -53,6 +53,11 @@
           "t": "Karte mit den Pfeiltasten schieben, ferne Ziele mit einem Klick anreiten",
           "s": "fertig",
           "beleg": "Pull Request 52, geprüft und veröffentlicht"
+        },
+        {
+          "t": "Max der Coole: neues Aussehen und eine Höhle mit drei Wahlen",
+          "s": "fertig",
+          "beleg": "Pull Request 53, geprüft und veröffentlicht"
         }
       ]
     },
