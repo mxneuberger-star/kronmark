@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { PENDULUM, UNITS } from "@/game/content";
 import { marchDays } from "@/game/goal";
 import { autoResolvePreview, pendulumCave, pendulumOffering, pendulumQuest, pendulumShadow, resolveEvent, type EventPick, type Game } from "@/game/engine";
@@ -29,7 +29,22 @@ export function CaveChoices({ state, onPick }: { state: Game; onPick: (pick: Eve
   const army = state.players[state.turn].hero.army;
   const gift = pendulumOffering(army);
   // Probekampf wie im Lagebericht der Karte: genau diese Wahl, an einer Kopie durchgespielt.
-  const fights = useMemo(() => new Map((["a", "b", "c"] as const).map((pick) => [pick, autoResolvePreview(resolveEvent(state, pick))])), [state]);
+  // Einer nach dem anderen, erst nachdem das Fenster steht: Große Heere kosten je Kampf spürbar Zeit.
+  const [done, setDone] = useState<{ of: Game; list: [EventPick, ReturnType<typeof autoResolvePreview>][] }>({ of: state, list: [] });
+  useEffect(() => {
+    const list: [EventPick, ReturnType<typeof autoResolvePreview>][] = [];
+    let timer = 0;
+    const next = () => {
+      const pick = (["a", "b", "c"] as const)[list.length];
+      if (!pick) return;
+      list.push([pick, autoResolvePreview(resolveEvent(state, pick))]);
+      setDone({ of: state, list: [...list] });
+      timer = window.setTimeout(next, 30);
+    };
+    timer = window.setTimeout(next, 60);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+  const fights = new Map(done.of === state ? done.list : []);
   const rows: [EventPick, string, string][] = [
     ["a", "In die Mitte", "Beute: Das Pendel."],
     ["b", "Ans Feuer", `Der Schatten wird größer. Beute: Das Pendel und ${PENDULUM.lightGold} Gold.`],
@@ -41,6 +56,7 @@ export function CaveChoices({ state, onPick }: { state: Game; onPick: (pick: Eve
         <button key={pick} data-testid={`cave-${pick}`} disabled={pick === "c" && !gift} className="btn h-auto w-full py-2 text-left whitespace-normal" onClick={() => onPick(pick)}>
           <span className="block">{label}</span>
           <span className="block font-sans text-xs font-normal">{text} Gegner: {pendulumShadow(state, pick).map((s) => `${UNITS[s.unitId].name} ×${s.count}`).join(", ")}.</span>
+          {!fights.has(pick) && (pick !== "c" || gift) && <span className="block font-sans text-xs font-normal text-muted">Schnellkampf jetzt: wird geprüft</span>}
           {fights.get(pick) && <span className={`block font-sans text-xs font-normal ${fights.get(pick)?.victor === "player" ? "text-emerald-300" : "text-red-300"}`}>Schnellkampf jetzt: {fights.get(pick)?.summaryDe}</span>}
         </button>
       ))}
