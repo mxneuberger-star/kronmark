@@ -3,6 +3,9 @@
 Stand 2026-12-30. Vor jeder eigenen Suche hier nachsehen. Neue Zeile nur mit Urteil und Grund. Versionen und Lizenzen von Paketen stammen aus der npm-Registry.
 Zwei Bedingungen gelten immer: **Verkauf erlaubt** (das Spiel soll 1 € kosten) und **offenes Ablegen erlaubt** (dieses Repository ist öffentlich).
 
+## Vor jeder neuen Bibliothek
+KI-Modelle erfinden Paketnamen, und Angreifer melden solche Namen an. Deshalb vor `npm install`: `npm view <name> repository license time.modified maintainers`. Name genau wie in der offiziellen Anleitung, Quelltext verlinkt und gepflegt, Lizenz erfüllt beide Bedingungen oben. Ergebnis als Zeile in die Tabelle. Geht es mit wenigen eigenen Zeilen, keine Bibliothek.
+
 ## Bibliotheken
 | Paket | Lizenz | Urteil |
 |---|---|---|

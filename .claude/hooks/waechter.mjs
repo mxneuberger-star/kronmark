@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const RULES = /^src\/game\/(engine|content|goal|heroWalk)\.ts$|^src\/game\/(rpg|world)\//;
+const RULES = /^src\/game\/(engine|content|goal|heroWalk|battlefield|diplomacy|hex|marshal|parties|ties|troops|worldMap)\.ts$|^src\/game\/(rpg|world)\//;
 const PROTECTED = new Set(["src", "public", "scripts", "team", "docs", ".claude", ".github", ".git"]);
 
 /** Zerlegt eine Befehlszeile in einzelne Befehle mit Wörtern. Anführungszeichen, Heredoc-Texte und Kommentare zählen nicht als Befehl. */

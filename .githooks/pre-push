@@ -1,0 +1,16 @@
+#!/bin/sh
+# Letzte Sperre vor dem Hochladen, gilt für jedes Programm und jeden Agenten: kein Push auf main oder gh-pages, kein Löschen von Zweigen.
+# Eingeschaltet durch "npm ci" (prepare) oder "npm run wissen": git config core.hooksPath .githooks
+# scripts/publish-pages.mjs bleibt frei: Es lädt aus einer Arbeitskopie von gh-pages hoch, und dort gibt es diesen Ordner nicht.
+while read -r _ local_sha remote_ref _; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/gh-pages)
+      echo "Gesperrt: ${remote_ref#refs/heads/} ändert sich nur über einen Pull Request und scripts/publish-pages.mjs." >&2
+      exit 1 ;;
+  esac
+  case "$local_sha" in
+    *[!0]*) ;;
+    *) echo "Gesperrt: Zweige löschen ist endgültig und braucht das Ja von Max." >&2; exit 1 ;;
+  esac
+done
+exit 0
