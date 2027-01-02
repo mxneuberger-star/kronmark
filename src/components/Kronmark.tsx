@@ -3,7 +3,8 @@ import { heldCities, isWorld } from "@/game/worldMap";
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
-import { branchesOf, chooseBranch } from "@/game/townBranch";
+import { chooseBranch } from "@/game/townBranch";
+import { adoptCreed, setCourse, wayChoiceOpen } from "@/game/ways";
 import { realmLedger } from "@/game/realmLedger";
 import { endNpcShow, npcThreat, startNpcShow } from "@/game/npcShow";
 import { approachRoute, endHeroApproach, getHeroDisplayPos, rememberHeroWalk, startHeroApproach, walkDurationMs } from "@/game/heroWalk";
@@ -148,6 +149,7 @@ import {
   researchPreview,
   castSpell,
   chooseGrowth,
+  keepGrowth,
   closeTown,
   current,
   debugGrant,
@@ -305,6 +307,7 @@ import { gfxQualityToPreset, loadSavedQuality, presetToGfxQuality, saveQuality, 
 import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
 import { RealmModal } from "@/components/RealmModal";
+import { WaysModal, type WaysAction } from "@/components/WaysModal";
 import { CampaignModal } from "@/components/CampaignModal";
 import { firstSteps } from "@/game/firstSteps";
 import { CAMPAIGN_DAY1_HINT, shouldAutoOpenCampaign } from "@/components/campaignAutoOpen";
@@ -343,12 +346,12 @@ type Action =
   | { type: "title" }
   | { type: "boot"; heroCfg?: HeroConfig; heroCfgP2?: HeroConfig; stance?: Stance; size?: number; difficulty?: Difficulty }
   | { type: "startTech"; techId: TechId }
-  | { type: "cancelTech" }
   | { type: "combatMove"; x: number; y: number }
   | { type: "replace"; game: Game }
   | { type: "heroStance"; stance: HeroStance }
   | { type: "decree"; decree: CrownDecree }
-  | { type: "council"; techId: CouncilTechId }
+  | WaysAction
+  | { type: "growKeep" }
   | { type: "drill"; unitId: UnitId; at?: number }
   | { type: "upgrade"; unitId: UnitId; at?: number }
   | { type: "split"; at: number; n: number }
@@ -416,6 +419,12 @@ function reducer(state: Game, action: Action): Game {
       return trade(state, action.resource, action.dir);
     case "grow":
       return chooseGrowth(state, action.pick);
+    case "growKeep":
+      return keepGrowth(state);
+    case "course":
+      return setCourse(state, action.way);
+    case "creed":
+      return adoptCreed(state, action.way, action.pick);
     case "equip":
       return equipItem(state, action.index);
     case "unequip":
@@ -2101,7 +2110,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
               isFullscreen={isFullscreen}
               townActionable={state.towns.some((t) => t.owner === state.turn && !t.builtToday)}
               researchActionable={!getResearchState(state).active && getAvailableTechs(state).length > 0}
-              councilActionable={COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id))}
+              councilActionable={COUNCIL_TECHS.some((t) => canEnactCouncilTech(state, t.id)) || wayChoiceOpen(state)}
               questActionable={getCampaignState(state).pendingAct != null || state.quests.some((q) => !q.done)}
               campaignPendingAct={getCampaignState(state).pendingAct}
               onCenterHero={() => {
@@ -2186,7 +2195,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
             <div className="frame max-h-full w-full overflow-auto max-w-md p-6">
               <p className="text-xs tracking-[0.18em] text-gold uppercase">Stufe {player.hero.level}</p>
               <h2 className="mt-2 font-display text-3xl">{player.hero.name}</h2>
-              <p className="mt-2 text-sm text-muted">Drei Wege. Nur einer bleibt auf dieser Stufe.</p>
+              <p className="mt-2 text-sm text-muted">Ein Talent aus jedem Zweig. Nimm eines, oder heb den Punkt auf und wähl selbst im Talentbaum, auch Meisterfähigkeiten.</p>
               <div className="mt-4 grid gap-2">
                 {state.deals.map((id) => {
                   const def = SKILLS[id];
@@ -2198,6 +2207,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
                     </button>
                   );
                 })}
+                <button data-testid="grow-keep" className="btn" onClick={() => { dispatch({ type: "growKeep" }); setHeroSheetTab("tree"); setShowHeroSheet(true); }}>Punkt aufheben, Talentbaum öffnen</button>
               </div>
             </div>
           </div>
@@ -2604,191 +2614,14 @@ export function Kronmark({ test }: { test?: TestHook }) {
             sfx={sfx}
           />
         )}
-        {showTechTree && (state.mode === "map" || state.mode === "town") && (() => {
-          const rs = getResearchState(state);
-          const availSet = new Set(getAvailableTechs(state));
-          const rate = researchRateOf(state);
-          const partnerRs = isCoop(state) ? getResearchState(state, state.turn === 0 ? 1 : 0) : null;
-          const branches: TechBranch[] = ["economy", "warfare", "elemental"];
-          return (
-            <div role="dialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3">
-              <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto frame p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/40 pb-2.5">
-                  <div>
-                    <h2 className="font-display text-lg text-gold">Forschungsbaum & Hermetische Gnosis</h2>
-                    <p className="text-xs text-muted">
-                      Forschungsrate: <span className="text-sky-300 font-semibold">{rate}× / Tag</span> (Magierturm verdoppelt Tempo) · Abgeschlossen: {rs.completed.length}/{TECH_IDS.length}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {rs.active && (
-                      <button
-                        className="btn btn-tiny text-red-200"
-                        onClick={() => { dispatch({ type: "cancelTech" }); }}
-                      >
-                        ✕ {TECH_TREE[rs.active.id].name} abbrechen
-                      </button>
-                    )}
-                    <button className="btn btn-tiny" onClick={() => setShowTechTree(false)}>
-                      Schließen
-                    </button>
-                  </div>
-                </div>
-                {rs.active && (
-                  <div className="mt-2.5 rounded border border-sky-400/60 bg-sky-950/35 px-3 py-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sky-200">
-                        Aktive Forschung: {TECH_TREE[rs.active.id].name}
-                      </span>
-                      <span className="text-sky-300">Fertig an Tag {state.day + Math.ceil(rs.active.daysLeft / rate)}</span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded bg-black/60">
-                      <div
-                        className="h-full bg-sky-400 transition-all"
-                        style={{ width: `${Math.max(8, Math.round(((rs.active.totalDays - rs.active.daysLeft) / Math.max(1, rs.active.totalDays)) * 100))}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-                <div className="mt-3 grid gap-3 md:grid-cols-3">
-                  {branches.map((br) => {
-                    const items = TECH_IDS.map((id) => TECH_TREE[id]).filter((t) => t.branch === br).sort((a, b) => a.tier - b.tier);
-                    return (
-                      <div key={br} className="space-y-2 rounded border border-gold-dim/35 bg-black/45 p-2.5">
-                        <h3 className="border-b border-gold-dim/30 pb-1 font-display text-xs uppercase tracking-wider text-gold">
-                          {TECH_BRANCH_LABELS[br]}
-                        </h3>
-                        {items.map((t) => {
-                          const done = rs.completed.includes(t.id);
-                          const active = rs.active?.id === t.id;
-                          const avail = availSet.has(t.id);
-                          const partnerHas = partnerRs?.completed.includes(t.id) || partnerRs?.active?.id === t.id;
-                          const costStr = Object.entries(t.cost)
-                            .map(([k, v]) => `${v} ${RES_LABEL[k as ResKey] ?? k}`)
-                            .join(" · ");
-                          const pv = researchPreview(state, t.id);
-                          return (
-                            <div
-                              key={t.id}
-                              className={`rounded border p-2 text-xs transition ${
-                                done
-                                  ? "border-gold/80 bg-gold/15"
-                                  : active
-                                    ? "border-sky-400 bg-sky-950/45 shadow-[0_0_12px_rgba(56,189,248,0.25)]"
-                                    : avail
-                                      ? "border-gold-dim/65 bg-ink/85 hover:border-gold"
-                                      : "border-white/10 bg-black/40 opacity-55"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="font-semibold text-parchment">
-                                  Stufe {t.tier} · {t.name}
-                                </span>
-                                {done ? (
-                                  <span className="text-[12px] font-bold text-gold">Erforscht</span>
-                                ) : active ? (
-                                  <span className="text-[12px] font-bold text-sky-300">fertig an Tag {state.day + Math.ceil(rs.active!.daysLeft / rate)}</span>
-                                ) : (
-                                  <span className="text-[12px] text-muted">{pv?.estimatedTurns ?? t.days} {(pv?.estimatedTurns ?? t.days) === 1 ? "Tag" : "Tage"}</span>
-                                )}
-                              </div>
-                              <p className="mt-1 text-[12px] leading-snug text-parchment/85">{t.summary}</p>
-                              {branchesOf(t.id).length > 0 && <p className="mt-0.5 text-[12px] leading-snug text-emerald-300">Erlaubt den Ausbau {branchesOf(t.id).join(", ")}</p>}
-                              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[12px] text-muted">
-                                <span>{costStr}</span>
-                                {partnerHas && <span className="text-sky-300">Koop</span>}
-                              </div>
-                              {!done && !active && (
-                                <button
-                                  data-testid={"tech-" + t.id}
-                                  className={`btn km-why btn-tiny mt-1.5 w-full ${pv?.allowed ? "btn-primary" : ""}`}
-                                  disabled={!pv?.allowed}
-                                  onClick={() => { sfx("spec"); dispatch({ type: "startTech", techId: t.id }); }}
-                                >
-                                  {pv?.allowed ? "Forschen" : !avail ? `Benötigt: ${t.requires.map((r) => TECH_TREE[r].name).join(", ")}` : rs.active ? "Andere Forschung läuft" : missingText(player.resources, t.cost)}
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
-        {showCouncil && (state.mode === "map" || state.mode === "town") && (
-          <div role="dialog" aria-modal="true" className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 p-4">
-            <div className="frame max-h-[90vh] w-full max-w-3xl overflow-auto p-5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-2xl text-gold">3×3-Kronrat · {player.name}</h2>
-                  <p className="text-xs text-muted">
-                    Beschlossene Zweige: {(player.council ?? []).length}/{COUNCIL_TECHS.length} · Dauerhafte Reichsboni für Kristalle, Edelsteine, Holz &amp; Erz.
-                  </p>
-                </div>
-                <button className="btn btn-tiny" onClick={() => setShowCouncil(false)}>
-                  Schließen
-                </button>
-              </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                {(
-                  [
-                    ["war", "Krieg"],
-                    ["realm", "Reich"],
-                    ["arcane", "Arkana"],
-                  ] as const
-                ).map(([pillar, title]) => (
-                  <div key={pillar} className="grid gap-2 border border-gold-dim/50 p-3">
-                    <p className="font-display text-base text-gold">{title}</p>
-                    {COUNCIL_TECHS.filter((t) => t.pillar === pillar).map((tech) => {
-                      const owned = (player.council ?? []).includes(tech.id);
-                      const ready = canEnactCouncilTech(state, tech.id);
-                      const costText = Object.entries(tech.cost)
-                        .map(([k, v]) => `${v} ${RES_LABEL[k as keyof typeof RES_LABEL] ?? k}`)
-                        .join(" · ");
-                      return (
-                        <div
-                          key={tech.id}
-                          className={`grid gap-1 border p-2 text-xs ${
-                            owned
-                              ? "border-gold bg-gold/10"
-                              : ready
-                                ? "border-gold-dim/80 bg-ink/60"
-                                : "border-gold-dim/30 bg-ink/40 opacity-80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-semibold text-parchment">
-                              {tech.tier}. {tech.name}
-                            </span>
-                            {owned && <span className="text-[12px] font-semibold text-gold">Aktiv</span>}
-                          </div>
-                          <p className="text-[12px] text-muted">{tech.blurb}</p>
-                          <p className="text-[12px] text-gold-dim">Kosten: {costText}</p>
-                          {!owned && (
-                            <button
-                              data-testid={"council-" + tech.id}
-                              className={`btn km-why btn-tiny mt-1 ${ready ? "btn-primary" : ""}`}
-                              disabled={!ready}
-                              onClick={() => {
-                                sfx("build");
-                                dispatch({ type: "council", techId: tech.id });
-                              }}
-                            >
-                              {ready ? "Beschließen" : tech.requires && !(player.council ?? []).includes(tech.requires) ? "Zuerst: " + COUNCIL_TECHS.find((t) => t.id === tech.requires)?.name : missingText(player.resources, tech.cost)}
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+        {(showTechTree || showCouncil) && (state.mode === "map" || state.mode === "town") && (
+          <WaysModal
+            key={String(showCouncil)}
+            state={state}
+            start={showCouncil ? "council" : "tech"}
+            onClose={() => { setShowTechTree(false); setShowCouncil(false); }}
+            onDo={(sound, action) => { sfx(sound); dispatch(action); }}
+          />
         )}
         {showMainMenu && (
           <div

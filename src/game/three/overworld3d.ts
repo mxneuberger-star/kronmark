@@ -39,7 +39,7 @@ import {
 } from "three";
 import type { GfxQuality } from "../draw";
 import type { Game, Mine, Monster, Site, Terrain, Town } from "../engine";
-import { moveOf } from "../engine";
+import { dayMarch } from "../engine";
 import { applyNightSkyEnvironment } from "./arenaBuilder";
 import {
   createKronmarkRenderer,
@@ -2432,7 +2432,7 @@ export class Overworld3DEngine {
         gx: p.hero.x, gy: p.hero.y,
         unitId: p.hero.faction === "ironpact" ? "automaton" : "soldier",
         side: side as 0 | 1, title: p.hero.name,
-        subtitle: "St. " + String(p.hero.level) + " · " + String(p.hero.mp) + "/" + String(Math.max(p.hero.maxMp, moveOf(p.hero))) + " MP",
+        subtitle: "St. " + String(p.hero.level) + " · " + String(p.hero.mp) + "/" + String(Math.max(p.hero.maxMp, dayMarch(this.state, side as 0 | 1, p.hero))) + " MP",
         accent: side === 0 ? "#60a5fa" : "#f87171", isHero: true,
       });
     }

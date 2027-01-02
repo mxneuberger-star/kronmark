@@ -15122,8 +15122,8 @@ function decodeKmTexts(buf: Buffer): Buffer {
   }
   const hudSrcMp = readFileSync(join(process.cwd(), "src/components/OverworldHud.tsx"), "utf8");
   const o3dSrcMp = readFileSync(join(process.cwd(), "src/game/three/overworld3d.ts"), "utf8");
-  const hudShowsEff = hudSrcMp.includes("{hero.mp}/{mpCap} MP") && hudSrcMp.includes("const mpCap = Math.max(hero.maxMp, moveOf(hero));");
-  const o3dShowsEff = o3dSrcMp.includes('String(Math.max(p.hero.maxMp, moveOf(p.hero))) + " MP"');
+  const hudShowsEff = hudSrcMp.includes("{hero.mp}/{mpCap} MP") && hudSrcMp.includes("const mpCap = Math.max(hero.maxMp, dayMarch(state, state.turn, hero));");
+  const o3dShowsEff = o3dSrcMp.includes('String(Math.max(p.hero.maxMp, dayMarch(this.state, side as 0 | 1, p.hero))) + " MP"');
   // Alter Spielstand mit mp > maxMp (Praxistest-Held: commander, Fuehrung 3) muss unveraendert laden.
   const oldSave: any = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "solo", faction: "crown", origin: "warlord", classId: "commander", attrs: CLASS_ATTRS_MP.commander } as any));
   const rawOld = serializeSave(oldSave);

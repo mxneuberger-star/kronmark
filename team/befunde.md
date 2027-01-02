@@ -91,6 +91,8 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-88 | 2027-01-02 | tester-aufbau | S3 | Lesbarkeit | Die große Übersicht (Taste M) zeigt weder Minen noch Karawanenwege | PR 57 | herald | neu |
 | P-89 | 2027-01-02 | tester-aufbau | S3 | Frage | Calders Heer stand an Tag 12 mit 16, an Tag 16 mit 158 Mann im Krisenfenster. Ursache ungeklärt, Wochenmusterung vermutet | PR 57, Weltkarte Karte 3 | mechanicus | neu |
 | P-90 | 2027-01-02 | engine-smith | S3 | Fehler | Zwei Texte versprechen mehr, als gerechnet wird: „Schlacke-Schmiede“ senkt die Schmiedekosten nicht, „Eiserne Wacht“ gibt der Wache keine Verteidigung | `forgeDiscountPct` und `garrisonDefBonus` in `getTownEconomySummary` werden nirgends gelesen | mechanicus | neu |
+| P-91 | 2027-01-02 | auditor | S3 | Balance | Bis Tag 18 läuft Calder auch vor eine Stadt, deren Wache ihm klar überlegen ist. Die Durchmarsch-Stelle hat keinen eigenen Test | `tuneCalderActivity` in `engine.ts` zwingt ihn weiter | mechanicus | neu |
+| P-92 | 2027-01-02 | tester-aufbau | S3 | Bedienung | Bei 1366 px bricht die Kopfzeile ab fünfstelligem Gold um. Der Talentbaum ordnet Krieg, Arkana, Reich, das Fenster der Wege Krieg, Reich, Arkana. Mit vollen Vorräten gehen alle neun Beschlüsse an einem Tag | Spieltest PR 64 | herald, mechanicus | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).

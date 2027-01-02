@@ -24,7 +24,7 @@ import {
   Wind,
 } from "lucide-react";
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey, type UnitId } from "@/game/content";
-import { calendar, courtLevyWarning, current, npcAlertsFor, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
+import { calendar, courtLevyWarning, current, npcAlertsFor, dayMarch, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
 import { realmLedger } from "@/game/realmLedger";
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, zoneLockedDe, type ZoneId } from "@/game/world/zones";
@@ -114,8 +114,8 @@ export const OverworldHud = memo(function OverworldHud({
   const cal = calendar(state.day);
   const season = seasonOfWeek(state.day);
   const factionName = hero.faction ? PLAYABLE_FACTIONS[hero.faction]?.name ?? "Kronmark" : "Kronmark";
-  // NAS-1: Nenner = wirksamer Tagesmarsch (moveOf inkl. Fuehrung/Logistik/Stiefel), nie unter der Basis maxMp.
-  const mpCap = Math.max(hero.maxMp, moveOf(hero));
+  // NAS-1: Nenner = wirksamer Tagesmarsch (dayMarch inkl. Fuehrung/Logistik/Stiefel), nie unter der Basis maxMp.
+  const mpCap = Math.max(hero.maxMp, dayMarch(state, state.turn, hero));
   const mpPct = mpCap > 0 ? Math.max(0, Math.min(100, (hero.mp / mpCap) * 100)) : 0;
   const unspentHeroPoints = (hero.unspentAttrPoints ?? 0) + (hero.unspentTalentPoints ?? 0);
   const [stepsOff, setStepsOff] = useState(() => { try { return localStorage.getItem("kronmark-steps-off") === "1"; } catch { return false; } });

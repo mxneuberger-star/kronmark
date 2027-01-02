@@ -1,3 +1,4 @@
+import { keystoneEase } from "@/game/ways";
 import { Fragment, memo, useMemo, useState } from "react";
 import { ArmyPanel, type ArmyPanelProps } from "@/components/ArmyPanel";
 import { HeroLookFigure } from "@/components/CharacterCreatorOverlay";
@@ -258,6 +259,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               {TALENT_BRANCH_IDS.map((bid) => {
                 const branch = TALENT_TREE[bid];
                 const branchPts = getTalentBranchPoints(hero, bid);
+                const keyReq = TALENT_KEYSTONE_REQ_POINTS - keystoneEase(state.players[state.turn], bid);
                 const chosenInBranch = branch.keystones.find((k) => ownedKeystones.includes(k)) ?? null;
 
                 const renderNode = (sid: SkillId) => {
@@ -344,8 +346,8 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                     <div>
                       <div className="mb-1 flex items-center justify-between text-[12px] font-semibold uppercase tracking-widest">
                         <span className="text-amber-300">Stufe 3 · Meisterfähigkeit (1 aus 2)</span>
-                        <span className={branchPts >= TALENT_KEYSTONE_REQ_POINTS ? "text-emerald-300" : "text-amber-300/80"}>
-                          {Math.min(branchPts, TALENT_KEYSTONE_REQ_POINTS)}/{TALENT_KEYSTONE_REQ_POINTS} Pkt.
+                        <span className={branchPts >= keyReq ? "text-emerald-300" : "text-amber-300/80"}>
+                          {Math.min(branchPts, keyReq)}/{keyReq} Pkt.
                         </span>
                       </div>
                       <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-1">
@@ -353,7 +355,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                           const kdef = HERO_KEYSTONES[kid];
                           const owned = ownedKeystones.includes(kid);
                           const lockedBySibling = chosenInBranch !== null && chosenInBranch !== kid;
-                          const check = canUnlockKeystone(hero, kid);
+                          const check = canUnlockKeystone(hero, kid, state.players[state.turn]);
                           const cardCls = owned
                             ? "border-amber-300 bg-gold/22"
                             : lockedBySibling
@@ -385,7 +387,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
                                 <div className="mt-1 flex flex-wrap items-center justify-between text-[12px]">
                                   <span className="text-sky-300/85">{kdef.synergy}</span>
                                   <span className={owned ? "font-bold text-amber-300" : lockedBySibling ? "text-rose-400" : "text-muted"}>
-                                    {owned ? "AKTIV" : lockedBySibling ? "GESPERRT" : check.ok ? "WÄHLEN" : "4+ PKT"}
+                                    {owned ? "AKTIV" : lockedBySibling ? "GESPERRT" : check.ok ? "WÄHLEN" : keyReq + "+ PKT"}
                                   </span>
                                 </div>
                               </button>
