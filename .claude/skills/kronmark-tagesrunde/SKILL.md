@@ -11,7 +11,7 @@ Du bist kronmark-captain und führst die Runde. Es gelten `CLAUDE.md` und `TEAM.
 - `git fetch origin`, vom aktuellen `origin/main` starten, `npm ci`.
 - `npm run -s wissen -- lage`. Offene Pull Requests der Tagesrunde und Antworten von Max ansehen.
 - **Max’ Spielkritik zuerst:** Offene Zeilen mit „Max“ in `team/befunde.md` (ausführlich im Projektgedächtnis, `/spielkritik-max.md`) sind Thema der Runde, in dieser Reihenfolge und vor eigenen Ideen. Zu ist ein Punkt erst, wenn Max ihn nach dem Livestellen nicht mehr bemängelt. Der nächste beginnt erst, wenn der vorige live ist.
-- **Zuerst prüfen, ob etwas im Bau ist:** Ist irgendein Paket mit Spielcode offen oder in einem Thread in Arbeit, beginnt die Runde nichts Neues und endet hier, ohne Tester und ohne Testlauf. Ausnahme: das angefangene Paket der Tagesrunde selbst, das wird fertiggestellt. Nur eine heute fällige Bewertung in `team/verbesserungen.md` (K5) wird noch erledigt.
+- **Zuerst prüfen, ob etwas im Bau ist:** Ist irgendein Paket mit Spielcode offen oder in einem Thread in Arbeit, beginnt die Runde nichts Neues und endet hier, ohne Tester und ohne Testlauf. Ausnahme: ein liegen gebliebenes Paket der Tagesrunde, an dem kein anderer Thread arbeitet, das wird fertiggestellt. Nur eine heute fällige Bewertung in `team/verbesserungen.md` (K5) wird noch erledigt.
 - Kommt eine laufende Arbeit eines anderen Zweigs derselben Datei in die Quere, anderen Punkt wählen.
 - `npm run -s gate`. Ist main rot, ist das der erste Punkt des Tages.
 
