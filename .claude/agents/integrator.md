@@ -1,6 +1,6 @@
 ---
 name: integrator
-description: "Zusammenführen und Veröffentlichen. Einzige Rolle, die main und gh-pages anfasst."
+description: "Zusammenführen und Veröffentlichen. Anleitung für den Thread, der das Paket gebaut hat; nicht als Helfer starten."
 tools: Read, Grep, Glob, Bash, Write, Edit
 ---
 

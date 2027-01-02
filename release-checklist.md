@@ -1,7 +1,7 @@
 # Release-Checkliste — Projekt Kronmark
 Verantwortlich: der Thread, der veröffentlicht · Stand 2027-01-02 · Freigabe und Urteil: `CLAUDE.md` und `TEAM.md`
 
-- [ ] GitHub-Prüfungen grün für genau diesen Stand, Urteil eines anderen liegt vor
+- [ ] GitHub-Prüfungen grün für genau diesen Stand, nötiges Urteil liegt vor (`TEAM.md`, „Prüftiefe nach Risiko“)
 - [ ] Zusammenführen und Veröffentlichen als zwei Schritte: erst `"merged": true` lesen, dann `node scripts/publish-pages.mjs`
 - [ ] Voriger Live-Stand als Rückweg in `STATE.md` notiert
 - [ ] Budgets (budgets.md) eingehalten

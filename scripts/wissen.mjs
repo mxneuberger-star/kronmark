@@ -22,7 +22,7 @@ function funk() {
 const findings = () => read("team/befunde.md").split("\n").filter((l) => /^\| P-\d+/.test(l));
 
 if (mode === "lage") {
-  // Mit diesem Befehl beginnt jeder Agent. Der Wächter in .claude/ lädt nur, wenn die Sitzung im Projektordner startet, die Git-Sperre gilt immer.
+  // Mit diesem Befehl beginnt jeder Agent. Der Wächter in .claude/ lädt nur, wenn die Sitzung im Projektordner startet, die Git-Sperre in jedem Zweig, der .githooks enthält.
   try { execFileSync("git", ["config", "core.hooksPath", ".githooks"], { cwd: root, stdio: "ignore" }); } catch { console.log("ACHTUNG: Sperre .githooks/pre-push nicht aktiv, nichts hochladen.\n"); }
   const open = read("STATE.md").match(/## Offen\n([\s\S]*?)(?=\n---|\n## |$)/)?.[1].trim() ?? "nichts gefunden";
   console.log(`# Offen (STATE.md)\n${open}\n`);

@@ -28,7 +28,7 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 | Bibliotheken, Quellen, Lizenzen, Werkzeuge | kundschafter |
 | Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
-Zusammenführen und Veröffentlichen ist eine Aufgabe, kein eigener Helfer: Der Thread, der das Paket gebaut hat, macht es selbst nach `.claude/agents/integrator.md`, erst mit dem Urteil eines anderen und nur mit Freigabe von Max (ein Helfer sieht sie nicht und wird gesperrt, gemessen bei PR 57); für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Es arbeitet immer nur ein Helfer. Jede Datei hat zu jeder Zeit nur einen Zuständigen, auch über die Teams hinweg.
+Zusammenführen und Veröffentlichen ist eine Aufgabe, kein eigener Helfer: Der Thread, der das Paket gebaut hat, macht es selbst nach `.claude/agents/integrator.md`, erst mit dem nach der Tabelle „Prüftiefe nach Risiko“ nötigen Urteil und nur mit Freigabe von Max (ein Helfer sieht sie nicht und wird gesperrt, gemessen bei PR 57); für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Es arbeitet immer nur ein Helfer. Jede Datei hat zu jeder Zeit nur einen Zuständigen, auch über die Teams hinweg.
 `tester-handy` ist der Tester, wenn sich Bedienung oder Bildschirmaufbau geändert haben, und sonntags.
 
 ## Sparsam arbeiten
@@ -41,7 +41,7 @@ Gemessen am 2026-12-30: Jeder Helfer begann mit rund 75.000 Tokens Vorlauf, bevo
 - **Größere Pakete:** Zwei bis drei zusammengehörige Dinge in einen Pull Request, einmal prüfen, einmal live stellen. Spielstände und große Umbauten bleiben ein eigenes Paket. Nach kleinen Nachbesserungen prüft der Auditor nur den Unterschied.
 - **Ein voller Testlauf je Paket, und den macht GitHub.** Beim Arbeiten nur das Betroffene prüfen (`--nur=`), vor der Übergabe `npm run -s gate`. Ein grüner Lauf für denselben Stand gilt für alle, auch für den Prüfer. Neue Tests nur für echte Fehler und für Spielstände, Wirtschaft und Kampfregeln; bestehende werden nicht gestrichen. Lange Ausgaben mit `tail` oder `grep` kürzen.
 - **Immer nur ein Paket im Bau.** Das nächste beginnt erst, wenn das vorige live ist. `npm run -s tempo` zeigt Zahl, Dauer und Nacharbeit je Paket.
-- **Sammeln statt nachziehen:** Stoßen mehrere freigegebene Pakete aneinander, führt der integrator sie auf einem Sammelzweig zusammen. Der Auditor liest dort die von Hand gelösten Stellen und gibt genau diesen Stand frei, die Tester spielen einmal den gemeinsamen Stand.
+- **Sammeln statt nachziehen:** Stoßen mehrere freigegebene Pakete aneinander, führt ein Thread als Integrator sie auf einem Sammelzweig zusammen. Der Auditor liest dort die von Hand gelösten Stellen und gibt genau diesen Stand frei, die Tester spielen einmal den gemeinsamen Stand.
 - **Reihenfolge bei Knappheit:** Fertiges prüfen und ausliefern, dann S1, dann Neues.
 
 ## Kreislauf: spielen, auswerten, verbessern

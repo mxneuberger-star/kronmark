@@ -1,32 +1,22 @@
-// Gleicher Seed, gleiches Ergebnis: Keine Datei, aus der die Spielregeln bestehen, würfelt oder liest die Uhr.
-// Ausgangspunkt sind alle Dateien, die engine.ts lädt oder die selbst Regeln aus engine.ts benutzen und einen neuen Spielstand liefern.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { importsOf } from "../check-process.mjs";
+// Gleicher Seed, gleiches Ergebnis: Keine Datei in src/game würfelt oder liest die Uhr, außer reiner Darstellung und Ton.
+// Neue Dateien zählen von selbst mit. In SHOW gehört nur, was den Spielstand nie verändert.
+import { readdirSync, readFileSync } from "node:fs";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
-const GAME = resolve(dirname(fileURLToPath(import.meta.url)), "../../src/game");
+const GAME = new URL("../../src/game/", import.meta.url);
+const SHOW = /^(three\/|(combat25d|physics25d|draw|sound)\.ts$)/;
 /** Uhrzeit nur für Zeitstempel von Spielständen und die Messung der KI-Dauer, nie für eine Regel. */
-const CLOCK_OK = /aiT0|aiElapsed|SAVE_SAVED_AT_KEY|savedAt: Date\.now|const ts = typeof timestampMs|buildAutosaveMeta\(/;
+const CLOCK_OK = /const aiT0 =|const aiElapsed =|SAVE_SAVED_AT_KEY|savedAt: Date\.now|const ts = typeof timestampMs|buildAutosaveMeta\(/;
+const DICE = /\bMath\s*\[|\bMath\.random\b|\}\s*=\s*Math\b|\bgetRandomValues\b|\brandomUUID\b/;
+const CLOCK = /\bDate\.now\b|\bperformance\.now\b|\bnew Date\b(?!\s*\(\s*[^)\s])/;
 
 export default function (check: Check) {
-  const code = (f: string) => readFileSync(f, "utf8");
-  const files = new Set<string>();
-  const visit = (f: string) => {
-    if (files.has(f)) return;
-    files.add(f);
-    for (const t of importsOf(code(f))) if (t.startsWith(".")) {
-      const next = [`${resolve(dirname(f), t)}.ts`, resolve(dirname(f), t, "index.ts")].find((p) => existsSync(p));
-      if (next) visit(next);
-    }
-  };
-  visit(join(GAME, "engine.ts"));
-  for (const n of readdirSync(GAME)) if (n.endsWith(".ts") && /\bcloneGame\b/.test(code(join(GAME, n)))) visit(join(GAME, n));
-  const names = [...files].map((f) => relative(GAME, f));
-  const bad = [...files].flatMap((f) => code(f).split("\n").map((l, i) => ({ l: l.replace(/\/\/.*$/, "").replace(/^\s*\*.*$/, ""), i, f })))
-    .filter(({ l }) => /\bMath\.random\b/.test(l) || (/\bDate\.now\b|\bperformance\.now\b|\bnew Date\s*\(\s*\)/.test(l) && !CLOCK_OK.test(l)))
-    .map(({ l, i, f }) => `${relative(GAME, f)}:${i + 1} ${l.trim().slice(0, 60)}`);
-  check("Regeln: kein Zufall und keine Uhr in engine.ts und allen Regeldateien", bad.length === 0, bad.join("; "));
-  check("Regeln: auch neue Dateien mit Spielregeln werden auf Zufall geprüft", ["parties.ts", "marshal.ts", "worldMap.ts", "ties.ts", "diplomacy.ts"].every((n) => names.includes(n)), names.join(" "));
+  const files = (readdirSync(GAME, { recursive: true }) as string[]).filter((n) => /\.tsx?$/.test(n) && !SHOW.test(n));
+  const bad = files.flatMap((n) => readFileSync(new URL(n, GAME), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, "")).split("\n")
+    .map((l, i) => ({ l: l.replace(/(^|\s)\/\/.*$/, ""), at: `${n}:${i + 1}` })))
+    .filter(({ l }) => DICE.test(l) || (CLOCK.test(l) && !CLOCK_OK.test(l)))
+    .map(({ l, at }) => `${at} ${l.trim().slice(0, 60)}`);
+  const seen = ["engine.ts", "story.ts", "diplomacy.ts", "rpg/dialogueEngine.ts"].every((n) => files.includes(n));
+  check("Regeln: kein Zufall und keine Uhr in src/game außer in Darstellung und Ton", seen && bad.length === 0, `${files.length} Dateien; ${bad.join("; ")}`);
 }
