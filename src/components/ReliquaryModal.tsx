@@ -144,7 +144,7 @@ export const ReliquaryModal = memo(function ReliquaryModal({
                                         style={{ padding: "5px 7px", height: "auto" }}
                                         onClick={() => {
                                           sfx("evolve");
-                                          onReplaceGame(evolveUnitStack(state, s.unitId, eid as EvolutionId));
+                                          onReplaceGame(evolveUnitStack(state, s.unitId, eid as EvolutionId, hero.army.indexOf(s)));
                                         }}
                                       >
                                         <span className="font-semibold">Pfad {ed.path}: {ed.name}</span>

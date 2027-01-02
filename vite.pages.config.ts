@@ -37,6 +37,8 @@ export default defineConfig({
   plugins: [threeDietPlugin(), rewriteGameAssetPaths(), tailwindcss(), viteReact(), textExtractPlugin(), classDietPlugin(), blurbExtractPlugin()],
   build: {
     outDir: "dist-pages",
+    // Der Ersatz für sehr alte Browser kostet Platz, alle Zielgeräte laden Module selbst vor.
+    modulePreload: { polyfill: false },
     emptyOutDir: true,
     rollupOptions: {
       input: resolve(import.meta.dirname, "pages.html"),

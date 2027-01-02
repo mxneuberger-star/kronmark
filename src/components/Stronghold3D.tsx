@@ -75,10 +75,10 @@ export type StrongholdAction =
   | { type: "hire"; id: UnitId; count: number }
   | { type: "trade"; resource: (typeof MARKET_GOODS)[number]; dir: "buy" | "sell" }
   | { type: "forge"; stat: "attack" | "defense" }
-  | { type: "drill"; unitId: UnitId }
-  | { type: "upgrade"; unitId: UnitId }
-  | { type: "branch"; unitId: UnitId; branch: UnitBranch }
-  | { type: "garrison"; unitId: UnitId; toGarrison: boolean }
+  | { type: "drill"; unitId: UnitId; at?: number }
+  | { type: "upgrade"; unitId: UnitId; at?: number }
+  | { type: "branch"; unitId: UnitId; branch: UnitBranch; at?: number }
+  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number }
   | { type: "buyTownGear"; townId: number; artId: ArtId }
   | { type: "upgradeGear"; artId: ArtId }
   | { type: "sellGear"; artId: ArtId }
@@ -92,6 +92,7 @@ export interface Stronghold3DProps {
   gfxQuality: GfxQuality;
   reducedMotion: boolean;
   unitSpriteSrc: (id: UnitId) => string;
+  onOpenArmy: () => void;
   onDispatch: (action: StrongholdAction) => void;
   onSfx: (name: string) => void;
   onQualityAutoDrop: (next: GfxQuality) => void;
@@ -150,6 +151,7 @@ export default function Stronghold3D({
   gfxQuality,
   reducedMotion,
   unitSpriteSrc,
+  onOpenArmy,
   onDispatch,
   onSfx,
   onQualityAutoDrop: _onQualityAutoDrop,
@@ -647,53 +649,56 @@ export default function Stronghold3D({
                     <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">
                       Drill &amp; Elite-Aufwertung
                     </p>
+                    <button type="button" data-testid="town-army-btn" className="km-medieval-btn px-2.5 py-1 text-[12px] font-semibold text-amber-100" onClick={onOpenArmy}>
+                      Truppen teilen und zusammenlegen
+                    </button>
                     <div className="flex flex-wrap gap-1.5">
-                      {player.hero.army.map((st) => {
+                      {player.hero.army.map((st, at) => {
                         const v = st.vet ?? 0;
                         return (
                           <button
-                            key={"dr-" + st.unitId}
+                            key={"dr-" + at}
                             className="km-medieval-btn px-2 py-1 text-[12px] text-stone-200 disabled:opacity-40"
                             disabled={v >= 3 || !canPay(player.resources, { gold: 300, ore: 1 })}
                             onClick={() => {
                               onSfx("forge");
-                              onDispatch({ type: "drill", unitId: st.unitId });
+                              onDispatch({ type: "drill", unitId: st.unitId, at });
                             }}
                           >
-                            {unitLabel(st.unitId, st.upgraded)} {v < 3 ? "Rang " + (v + 1) : "Max"}
+                            {st.count} {unitLabel(st.unitId, st.upgraded)} {v < 3 ? "Rang " + (v + 1) : "Max"}
                           </button>
                         );
                       })}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {player.hero.army.map((st) => {
+                      {player.hero.army.map((st, at) => {
                         const cost = upgradeCost(st.unitId, st.count);
                         return (
                           <button
-                            key={"up-" + st.unitId}
+                            key={"up-" + at}
                             className="km-medieval-btn px-2 py-1 text-[12px] text-amber-200 disabled:opacity-40"
                             disabled={Boolean(st.upgraded) || !canPay(player.resources, cost)}
                             onClick={() => {
                               onSfx("upgrade");
-                              onDispatch({ type: "upgrade", unitId: st.unitId });
+                              onDispatch({ type: "upgrade", unitId: st.unitId, at });
                             }}
                           >
                             {st.upgraded
-                              ? unitLabel(st.unitId, true) + " (Elite)"
-                              : UNITS[st.unitId].name + " zur Elite (" + (cost.gold ?? 0) + " Gold)"}
+                              ? st.count + " " + unitLabel(st.unitId, true) + " (Elite)"
+                              : st.count + " " + UNITS[st.unitId].name + " zur Elite (" + (cost.gold ?? 0) + " Gold)"}
                           </button>
                         );
                       })}
                     </div>
                     {player.hero.army
-                      .filter((st) => st.upgraded && !st.branch)
-                      .map((st) => {
+                      .map((st, at) => {
+                        if (!st.upgraded || st.branch) return null;
                         const branches = UNIT_BRANCHES[st.unitId];
                         const canPayBr = canPay(player.resources, BRANCH_COST);
                         return (
-                          <div key={"br-" + st.unitId} className="border border-amber-400/25 p-1.5">
+                          <div key={"br-" + at} className="border border-amber-400/25 p-1.5">
                             <p className="text-[12px] text-amber-300">
-                              Überbaum: {UNITS[st.unitId].upgradedName}
+                              Überbaum: {st.count} {UNITS[st.unitId].upgradedName}
                             </p>
                             <div className="mt-1 grid grid-cols-2 gap-1">
                               {(["bulwark", "reaper"] as const).map((br) => (
@@ -703,7 +708,7 @@ export default function Stronghold3D({
                                   disabled={!canPayBr}
                                   onClick={() => {
                                     onSfx("upgrade");
-                                    onDispatch({ type: "branch", unitId: st.unitId, branch: br });
+                                    onDispatch({ type: "branch", unitId: st.unitId, branch: br, at });
                                   }}
                                 >
                                   {branches[br].name}
@@ -887,14 +892,14 @@ export default function Stronghold3D({
                     Heer -&gt; Garnison
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {player.hero.army.map((st) => (
+                    {player.hero.army.map((st, at) => (
                       <button
-                        key={"to-" + st.unitId}
+                        key={"to-" + at}
                         className="km-medieval-btn px-2 py-1 text-[12px] text-stone-200 disabled:opacity-40"
                         disabled={player.hero.army.length <= 1 && st.count <= 1}
                         onClick={() => {
                           onSfx("garrison");
-                          onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: true });
+                          onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: true, at });
                         }}
                       >
                         {st.count} {unitLabel(st.unitId, st.upgraded)} -&gt;
@@ -910,13 +915,13 @@ export default function Stronghold3D({
                     {(town.garrison ?? []).length === 0 ? (
                       <span className="text-xs text-stone-400">Keine Truppen stationiert.</span>
                     ) : (
-                      (town.garrison ?? []).map((st) => (
+                      (town.garrison ?? []).map((st, at) => (
                         <button
-                          key={"from-" + st.unitId}
+                          key={"from-" + at}
                           className="km-medieval-btn km-red px-2 py-1 text-[12px] text-amber-100"
                           onClick={() => {
                             onSfx("garrison");
-                            onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: false });
+                            onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: false, at });
                           }}
                         >
                           &lt;- {st.count} {unitLabel(st.unitId, st.upgraded)}
