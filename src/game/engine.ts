@@ -2827,6 +2827,8 @@ function advance(c: Combat, seed?: number, g?: Game) {
   c.order = orderOf(c.units);
   park();
   const first = activeUnit(c);
+  // Setzen alle Trupps wegen schlechter Moral aus, beginnt die nächste Runde. Sonst wäre niemand mehr am Zug.
+  if (!first && living(c, 0) && living(c, 1)) return advance(c, seed, g);
   if (first) pushCombatLog(c, `Runde ${c.round}: ${UNITS[first.unitId].name} (Initiative ${initiative(first)}).`);
 }
 
