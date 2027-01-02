@@ -2,7 +2,7 @@ import { cellIdx, deployRows, FIELD, fieldCols, fieldMove, fieldRows, inField, i
 import { buyerOf, canDeliver, CARAVAN_ORDER, caravanMines, caravanPrice, FRIENDLY, MAX_CARAVANS, rivalPact, shiftOthers, shiftTie, supplied, tickTies, tieOf, wordGiven, type CityTie, type EnvoyState } from "./ties";
 import { biomeAt, cityGuard, heldCities, isWorld, WORLD_CALDER_REST, WORLD_CITIES, WORLD_GOAL, WORLD_REVEAL, WORLD_RIVAL_DAY, WORLD_SIZE } from "./worldMap";
 import { canSplitUp, chiefOf, dropParty, lead, partiesOf } from "./parties";
-import { bindCrew, branchFx, crewNote, TOWN_BRANCHES } from "./townBranch";
+import { bindCrew, branchFx, crewNote, freeCrew, TOWN_BRANCHES } from "./townBranch";
 import { hexDirection, hexDistance, hexNeighbors, hexStep } from "./hex";
 import {
   ARTS,
@@ -661,6 +661,8 @@ export interface Town {
   crewUntil?: number;
   /** Gewählte Ausbauten, siehe townBranch.ts. */
   branches?: Partial<Record<BuildingId, 0 | 1>>;
+  /** Ausbau, an dem die Bauleute noch arbeiten. Er wirkt erst, wenn sie frei sind. */
+  growing?: BuildingId;
   pool: Partial<Record<UnitId, number>>;
   garrison?: Stack[];
   /** Wer heute Krieger in die Wache gab, und wie weit sie noch konnten. Nur bei mehreren Heeren. */
@@ -3281,8 +3283,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       if (!town || town.owner === me) return;
       if (clearGarrison) town.garrison = [];
       town.owner = me;
-      town.builtToday = false;
-      delete town.crewUntil;
+      freeCrew(town);
       pruneInvalidTradeRoutes(g);
       syncSupplyRoutes(g);
       pushLog(g, `${town.name} ${verb}.`);
@@ -7029,8 +7030,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
       return g;
     }
     town.owner = g.turn;
-    town.builtToday = false;
-    delete town.crewUntil;
+    freeCrew(town);
     pruneInvalidTradeRoutes(g);
     syncSupplyRoutes(g);
     pushLog(g, `${town.name} ist genommen.`);
@@ -11876,8 +11876,12 @@ export function endTurn(state: Game): Game {
     }
   }
   for (const town of g.towns) {
-    town.builtToday = g.day < (town.crewUntil ?? 0);
-    if (!town.builtToday) delete town.crewUntil;
+    if (g.day < (town.crewUntil ?? 0)) {
+      town.builtToday = true;
+      continue;
+    }
+    const grown = freeCrew(town);
+    if (grown) pushLog(g, `${town.name}: ${grown.name} ist fertig. ${grown.blurb}`);
   }
   tickTownEconomies(g);
   tickTradeRoutesAndMarket(g);
@@ -13616,6 +13620,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   }
   for (const t of g.towns ?? []) {
     if (t.crewUntil !== undefined && !Number.isFinite(t.crewUntil)) delete t.crewUntil;
+    if (t.crewUntil === undefined) delete t.growing;
     if (t.branches !== undefined) {
       if (!t.branches || typeof t.branches !== "object") delete t.branches;
       else for (const [k, v] of Object.entries(t.branches)) if (!TOWN_BRANCHES[k as BuildingId] || (v !== 0 && v !== 1)) delete t.branches[k as BuildingId];
@@ -18187,8 +18192,7 @@ export function dropBrokenTrade(g: Game): void {
 /** Eine freie Stadt schließt sich ohne Kampf an. */
 export function welcomeTown(g: Game, town: Town): void {
   town.owner = g.turn;
-  town.builtToday = false;
-  delete town.crewUntil;
+  freeCrew(town);
   dropBrokenTrade(g);
   openRegion(g, town, g.turn);
   checkWinner(g);

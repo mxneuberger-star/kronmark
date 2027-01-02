@@ -26,6 +26,7 @@ import {
   BRANCH_COST,
   canPay,
   effectiveBuildingCost,
+  missingText,
   FORGE_COST,
   GEAR_RUNE_IDS,
   GEAR_RUNES,
@@ -511,7 +512,7 @@ export default function Stronghold3D({
                         {b.id !== "hall" && (
                           <button
                             className={
-                              "km-medieval-btn px-2 py-0.5 text-[12px] font-semibold transition " +
+                              "km-medieval-btn km-why px-2 py-0.5 text-[12px] font-semibold transition " +
                               (canBuild
                                 ? "km-red text-amber-100"
                                 : "text-stone-400")
@@ -526,12 +527,12 @@ export default function Stronghold3D({
                             {owned
                               ? "Errichtet"
                               : !ready
-                                ? "Fehlt Vorbau"
+                                ? `Erst ${b.requires.filter((r) => !town.buildings.includes(r)).map((r) => BUILDINGS.find((h) => h.id === r)?.name).join(", ")}`
                                 : town.builtToday
                                   ? town.crewUntil ? `Ab Tag ${town.crewUntil}` : "Morgen"
                                   : affordable
                                     ? "Bauen"
-                                    : "Zu teuer"}
+                                    : missingText(player.resources, cost)}
                           </button>
                         )}
                       </div>

@@ -11,7 +11,7 @@ export function TownBranches({ state, town, id, onPick }: { state: Game; town: T
   if (done != null) {
     return (
       <p data-testid={`branch-done-${id}`} className="mt-1.5 border-t border-amber-900/60 pt-1.5 text-[12px] text-stone-300">
-        <strong className="text-amber-200">{pair[done].name}:</strong> {pair[done].blurb}
+        <strong className="text-amber-200">{pair[done].name}{town.growing === id ? `, im Bau bis Tag ${town.crewUntil}` : ""}:</strong> {pair[done].blurb}
       </p>
     );
   }

@@ -46,10 +46,11 @@ export const TOWN_BRANCHES: Partial<Record<BuildingId, readonly [TownBranch, Tow
 /** So lange sind die Bauleute mit einem Ausbau beschäftigt. */
 export const BRANCH_DAYS = 3;
 
-/** Summe aller gewählten Ausbauten einer Stadt. */
+/** Summe aller fertigen Ausbauten einer Stadt. */
 export function branchFx(town: Town | undefined): Required<BranchFx> {
   const sum: Required<BranchFx> = { growthPct: 0, recruitDiscountPct: 0, goldPerDay: 0, taxMul: 0, orderPerDay: 0, routes: 0, tradeYieldPct: 0, garrisonPct: 0, mana: 0, research: 0 };
   for (const [id, pick] of Object.entries(town?.branches ?? {}) as Array<[BuildingId, 0 | 1]>) {
+    if (id === town?.growing) continue;
     const fx = TOWN_BRANCHES[id]?.[pick]?.fx ?? {};
     for (const k of Object.keys(fx) as Array<keyof BranchFx>) sum[k] += fx[k] ?? 0;
   }
@@ -61,6 +62,15 @@ export function bindCrew(g: Game, town: Town, days: number): void {
   town.builtToday = true;
   if (days > 1) town.crewUntil = g.day + days;
   else delete town.crewUntil;
+}
+
+/** Die Bauleute sind frei. Gibt den Ausbau zurück, der damit fertig ist. */
+export function freeCrew(town: Town): TownBranch | null {
+  const id = town.growing, pick = id ? town.branches?.[id] : undefined;
+  town.builtToday = false;
+  delete town.crewUntil;
+  delete town.growing;
+  return id && pick != null ? TOWN_BRANCHES[id]?.[pick] ?? null : null;
 }
 
 /** Warum heute nicht gebaut werden kann, sonst null. */
@@ -90,7 +100,8 @@ export function chooseBranch(state: Game, id: BuildingId, pick: 0 | 1): Game {
   for (const [k, n] of Object.entries(def.cost) as Array<[ResKey, number]>) bag[k] -= n;
   town.branches = { ...town.branches, [id]: pick };
   bindCrew(g, town, BRANCH_DAYS);
-  pushLog(g, `${town.name}: ${BUILDINGS.find((b) => b.id === id)?.name} wird zum ${def.name}. ${def.blurb}`);
+  town.growing = id;
+  pushLog(g, `${town.name}: ${BUILDINGS.find((b) => b.id === id)?.name} wird zum ${def.name}, fertig an Tag ${town.crewUntil}.`);
   return g;
 }
 

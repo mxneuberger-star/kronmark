@@ -1,7 +1,7 @@
 // Stadtbau: Bauleute sind nach großen Bauten gebunden, Häuser wachsen in eine von zwei Richtungen.
 import { BUILDINGS, TECH_TREE, type BuildingId } from "../../src/game/content";
 import { build, buildPreview, deserializeSave, endTurn, getTownEconomySummary, incomeOf, newGame, openTown, recruitDiscountOf, researchRateOf, serializeSave, startGame, wallMulOf, type Game } from "../../src/game/engine";
-import { branchBlock, chooseBranch, TOWN_BRANCHES } from "../../src/game/townBranch";
+import { branchBlock, branchFx, chooseBranch, freeCrew, TOWN_BRANCHES } from "../../src/game/townBranch";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -40,7 +40,9 @@ export default function (check: Check) {
   const every = BUILDINGS.flatMap((b) => (TOWN_BRANCHES[b.id] ?? []).map((_, i) => [b.id, i as 0 | 1] as const));
   const all = (["war_drill", "war_flank", "eco_ledger", "eco_roads", "ele_oils", "ele_conduct"]);
   const wrong = every.filter(([id, i]) => {
-    const a = fresh(all), b = chooseBranch(a, id, i);
+    const a = fresh(all), b = structuredClone(chooseBranch(a, id, i)) as Game;
+    if (incomeOf(b, 0).gold !== incomeOf(a, 0).gold || researchRateOf(b) !== researchRateOf(a)) return true;
+    freeCrew(b.towns[0]);
     const s = getTownEconomySummary(a, a.towns[0].id), t = getTownEconomySummary(b, b.towns[0].id);
     const gold = incomeOf(b, 0).gold - incomeOf(a, 0).gold;
     const got = [t.growthPct - s.growthPct, recruitDiscountOf(b.towns[0]) - recruitDiscountOf(a.towns[0]), gold, t.maxTradeRoutes - s.maxTradeRoutes, t.tradeYieldPct - s.tradeYieldPct, Math.round(100 * (wallMulOf(b, b.towns[0]) / wallMulOf(a, a.towns[0]) - 1)), t.dailyOrderDelta - s.dailyOrderDelta, researchRateOf(b) - researchRateOf(a), t.manaRegenPerDay - s.manaRegenPerDay].join();
@@ -49,9 +51,14 @@ export default function (check: Check) {
   });
   check("Zweigpunkt: Alle acht Ausbauten wirken wie beschrieben", every.length === 8 && !wrong.length, wrong.join(" | "));
 
+  let wait = grown;
+  const seen: number[] = [];
+  for (let n = 0; n < 3; n++) { wait = night(wait); seen.push(branchFx(wait.towns[0]).growthPct); }
+  check("Zweigpunkt: Wirkt erst nach drei Tagen Bau und meldet sich dann", seen.join() === "0,0,20" && !wait.towns[0].builtToday && !!wait.chronicle?.some((l) => l.includes("Wehrdorf ist fertig")), seen.join());
+
   const back = deserializeSave(serializeSave(grown))!;
   const old = deserializeSave(serializeSave(fresh()))!;
   const bad = structuredClone(grown) as Game;
   bad.towns[0].branches = { barracks: 7, hall: 0 } as never;
-  check("Zweigpunkt: Spielstand behält die Wahl, alte Stände bleiben ohne, Unsinn fällt heraus", back.towns[0].branches?.barracks === 0 && back.towns[0].crewUntil === grown.towns[0].crewUntil && old.towns[0].branches === undefined && Object.keys(deserializeSave(serializeSave(bad))!.towns[0].branches ?? {}).length === 0);
+  check("Zweigpunkt: Spielstand behält die Wahl, alte Stände bleiben ohne, Unsinn fällt heraus", back.towns[0].branches?.barracks === 0 && back.towns[0].growing === "barracks" && back.towns[0].crewUntil === grown.towns[0].crewUntil && old.towns[0].branches === undefined && Object.keys(deserializeSave(serializeSave(bad))!.towns[0].branches ?? {}).length === 0);
 }

@@ -2,8 +2,8 @@
 ## 2027-01-02 — Gebäude mit Zweigpunkten
 - **Entscheiden:** Kaserne, Markt, Zitadelle und Magierturm wachsen in eine von zwei Richtungen: Wehrdorf oder Söldnerhof, Stapelhaus oder Fernkontor, Bollwerk oder Residenz, Sternwarte oder Quellhof. Die Wahl gilt endgültig für diese Stadt.
 - **Forschung schaltet frei:** Jeder Ausbau braucht eine Technik. Das Forschungsfenster nennt, was sie erlaubt.
-- **Bauzeit:** Große Bauten binden die Bauleute zwei bis vier Tage, ein Ausbau drei. Bis dahin kann die Stadt nichts Neues beginnen. Die Stadt zeigt, ab wann sie frei sind.
-- **Behoben:** Die Bastion stärkt die Stadtwache jetzt wirklich, wenn Calder angreift. Die Preise im Baufenster zeigen den Rabatt aus der Forschung.
+- **Bauzeit:** Große Bauten binden die Bauleute zwei bis vier Tage. Ein Ausbau dauert drei Tage und wirkt erst danach. Solange kann die Stadt nichts Neues beginnen; sie zeigt, ab wann die Bauleute frei sind.
+- **Behoben:** Die Bastion stärkt die Stadtwache jetzt wirklich, wenn Calder angreift. Im Baufenster stehen der Preis mit Rabatt und was für einen Bau fehlt. Die Forschung nennt die wirklichen Tage, auch mit Magierturm.
 ## 2027-01-02 — Eigene Musik und die Stimme von Max dem Coolen
 - **Musik:** Zwei neue Stücke für Karte und Stadt, eines für Höhle und Bunker, eines für den Kampf. Sie laden erst beim Abspielen. Unter „Ton & Musik“ lässt sich mit „Neue Spielmusik“ auf die früheren Stücke umschalten.
 - **Stimme:** Max der Coole spricht beim Händler, in der Höhle und nach dem Kampf gegen den Schatten. Was nicht schon im Fenster steht, erscheint als Untertitel. Unter „Stimmen“ abschaltbar.

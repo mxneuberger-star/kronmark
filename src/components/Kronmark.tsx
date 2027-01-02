@@ -2630,7 +2630,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
                       </button>
                     )}
                     <button className="btn btn-tiny" onClick={() => setShowTechTree(false)}>
-                      Schließen [T]
+                      Schließen
                     </button>
                   </div>
                 </div>
@@ -2640,7 +2640,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
                       <span className="font-semibold text-sky-200">
                         Aktive Forschung: {TECH_TREE[rs.active.id].name}
                       </span>
-                      <span className="text-sky-300">Noch {rs.active.daysLeft} / {rs.active.totalDays} Tage</span>
+                      <span className="text-sky-300">Fertig an Tag {state.day + Math.ceil(rs.active.daysLeft / rate)}</span>
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded bg-black/60">
                       <div
@@ -2687,9 +2687,9 @@ export function Kronmark({ test }: { test?: TestHook }) {
                                 {done ? (
                                   <span className="text-[12px] font-bold text-gold">Erforscht</span>
                                 ) : active ? (
-                                  <span className="text-[12px] font-bold text-sky-300">noch {rs.active!.daysLeft} {rs.active!.daysLeft === 1 ? "Tag" : "Tage"}</span>
+                                  <span className="text-[12px] font-bold text-sky-300">fertig an Tag {state.day + Math.ceil(rs.active!.daysLeft / rate)}</span>
                                 ) : (
-                                  <span className="text-[12px] text-muted">{t.days} {t.days === 1 ? "Tag" : "Tage"}</span>
+                                  <span className="text-[12px] text-muted">{pv?.estimatedTurns ?? t.days} {(pv?.estimatedTurns ?? t.days) === 1 ? "Tag" : "Tage"}</span>
                                 )}
                               </div>
                               <p className="mt-1 text-[12px] leading-snug text-parchment/85">{t.summary}</p>
