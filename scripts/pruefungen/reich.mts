@@ -24,8 +24,7 @@ export default function (check: Check) {
       if (book.income.some((r) => RES_KEYS.some((k) => (r.amount[k] ?? 0) < 0)) || book.costs.some((r) => RES_KEYS.some((k) => (r.amount[k] ?? 0) > 0))) wrong.push(`Tag ${g.day}: falsche Spalte`);
       for (const r of [...book.income, ...book.costs]) seen.add(r.label);
       costs += book.costs.length;
-      const { event: _, offer: __, activeMapEvent: ___, activeCrisisEvent: ____, ...calm } = g;
-      const next = endTurn({ ...calm, event: null, offer: null } as unknown as Game);
+      const next = endTurn({ ...g, event: null, offer: null, activeMapEvent: undefined, activeCrisisEvent: undefined } as unknown as Game);
       if (next.day !== g.day + 1) break;
       days++;
       // Nach der Abrechnung kann auf der Karte noch etwas geschehen, deshalb zählen die Tage ohne Abweichung.

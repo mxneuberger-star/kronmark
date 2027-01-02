@@ -122,7 +122,8 @@ const REASONS_SHOWN = 4;
 
 function calderNow(g: Game): string {
   const lord = g.lord;
-  if (!lord?.alive) return "Aus dem Spiel, er bedroht dich nicht mehr";
+  if (!lord) return "Führt in dieser Partie kein Heer ins Feld";
+  if (!lord.alive) return "Aus dem Spiel, er bedroht dich nicht mehr";
   if (g.coop) return "Im Krieg mit euch beiden";
   if (lord.stance === (g.turn === 0 ? "red" : "blue")) return "Kämpft auf deiner Seite";
   if (g.turn === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay) return `Waffenstillstand bis Tag ${g.truceUntilDay}`;
@@ -141,7 +142,7 @@ export function powerViews(g: Game): PowerView[] {
   return Object.values(getFactionMemory(g)).map((fm) => {
     const bonus = getFactionTradeBonusPct(g, "guild");
     const [now, effect] =
-      fm.factionId === "calder" ? [calderNow(g), fm.attitude <= -50 ? "Er greift deinen Helden eher an als andere Ziele." : "Ab −50 greift er deinen Helden eher an als andere Ziele."]
+      fm.factionId === "calder" ? [calderNow(g), !g.lord?.alive ? "Die Zahl selbst ändert nichts an Preisen oder Kämpfen." : fm.attitude <= -50 ? "Er greift deinen Helden eher an als andere Ziele." : "Ab −50 greift er deinen Helden eher an als andere Ziele."]
       : fm.factionId === "rival" ? [rivalNow(g), "Die Zahl selbst ändert nichts an Preisen oder Kämpfen."]
       : fm.factionId === "guild" ? [bonus ? `Ausrüstung bei Karawanen ${Math.abs(bonus)} % ${bonus > 0 ? "günstiger" : "teurer"}` : "Karawanen verkaufen zum üblichen Preis", "Ab +25 wird Ausrüstung bei Karawanen 10 % günstiger, ab −15 teurer."]
       : ["Kein Bündnis, kein Streit", "Die Zahl selbst ändert nichts an Preisen oder Kämpfen."];

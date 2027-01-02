@@ -1,6 +1,7 @@
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
+import { realmLedger } from "@/game/realmLedger";
 import { endNpcShow, npcThreat, startNpcShow } from "@/game/npcShow";
 import { approachRoute, endHeroApproach, getHeroDisplayPos, rememberHeroWalk, startHeroApproach, walkDurationMs } from "@/game/heroWalk";
 const COMBAT_ANIM_SETTLED_EVENT = "kronmark-combat-anim-settled";
@@ -148,7 +149,6 @@ import {
   findPath,
   fleeCombat,
   gearLines,
-  incomeOf,
   initiative,
   MAP_SIZES,
   MAP_W,
@@ -1921,7 +1921,7 @@ export function Kronmark() {
 
 
   const player = current(state);
-  const income = incomeOf(state, state.turn);
+  const income = realmLedger(state, state.turn).net;
   const town = state.towns.find((t) => t.id === state.focusTown) ?? null;
   const tone = state.turn === 0 ? "text-crimson" : "text-azure";
 

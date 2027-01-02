@@ -23,7 +23,8 @@ import {
   Wind,
 } from "lucide-react";
 import { PLAYABLE_FACTIONS, RES_KEYS, RES_LABEL, type ResKey } from "@/game/content";
-import { calendar, courtLevyWarning, current, npcAlertsFor, incomeOf, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
+import { calendar, courtLevyWarning, current, npcAlertsFor, moveOf, seasonOfWeek, type Game, type HeroStance } from "@/game/engine";
+import { realmLedger } from "@/game/realmLedger";
 import { OverworldMinimap } from "./OverworldMinimap";
 import { ZONES, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { goalHint } from "@/game/goal";
@@ -97,7 +98,8 @@ export const OverworldHud = memo(function OverworldHud({
 }: OverworldHudProps) {
   const player = current(state);
   const hero = player.hero;
-  const income = incomeOf(state, state.turn);
+  // Dieselbe Rechnung wie in der Reichsübersicht: was der nächste Morgen wirklich bringt.
+  const income = useMemo(() => realmLedger(state, state.turn).net, [state]);
   const levyDe = useMemo(() => courtLevyWarning(state), [state]);
   const alerts = useMemo(() => npcAlertsFor(state, state.turn), [state]);
   const [alertsClosed, setAlertsClosed] = useState("");
@@ -402,7 +404,7 @@ export const OverworldHud = memo(function OverworldHud({
               </span>
               <div className="min-w-0">
                 <p className="truncate font-serif text-sm font-semibold text-parchment group-hover:text-gold">{hero.name}</p>
-                <p className="whitespace-nowrap text-[12px] text-gold/90">Stufe {hero.level} · Heldenbogen</p>
+                <p className="whitespace-nowrap text-[12px] text-gold/90">Stufe {hero.level}<span className="pointer-coarse:hidden"> · Heldenbogen</span></p>
               </div>
             </button>
             <button type="button" data-testid="hud-army-btn" onClick={() => onOpenHeroSheet("army")} title="Truppen ansehen, teilen und zusammenlegen" className="km-medieval-btn shrink-0 rounded px-2 py-1 text-[12px] font-semibold text-amber-200">
