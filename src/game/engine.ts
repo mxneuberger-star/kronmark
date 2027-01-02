@@ -1,5 +1,6 @@
 import { cellIdx, deployRows, FIELD, fieldCols, fieldMove, fieldRows, inField, isLongShot, placeObstacles, WIDE_FIELD } from "./battlefield";
 import { biomeAt, cityGuard, heldCities, isWorld, WORLD_CALDER_REST, WORLD_CITIES, WORLD_GOAL, WORLD_REVEAL, WORLD_RIVAL_DAY, WORLD_SIZE } from "./worldMap";
+import { canSplitUp, chiefOf, dropParty, lead, partiesOf } from "./parties";
 import { hexDirection, hexDistance, hexNeighbors, hexStep } from "./hex";
 import {
   ARTS,
@@ -660,6 +661,10 @@ export interface Town {
 }
 
 export interface Hero {
+  /** Nummer des Heeres, 0 oder nichts ist der Bannerherr. */
+  pid?: number;
+  /** Trupp ohne Held: kämpft, hält Minen und Städte, sammelt aber keine Erfahrung und öffnet keine Orte. */
+  troop?: boolean;
   name: string;
   x: number;
   y: number;
@@ -705,7 +710,12 @@ export interface Hero {
 export interface Player {
   name: string;
   resources: Record<ResKey, number>;
+  /** Das Heer, das gerade geführt wird. */
   hero: Hero;
+  /** Weitere eigene Heere auf der Karte, siehe parties.ts. */
+  reserve?: Hero[];
+  /** Geschlagene Helden, die in der Gaststätte wieder anzuheuern sind. */
+  wounded?: Hero[];
   decree?: CrownDecree;
   decreeWeek?: number;
   exploredTier?: number;
@@ -1055,7 +1065,7 @@ export interface ExpeditionChronicleEntry {
   hotseat?: true;
 }
 
-function cloneGame(state: Game): Game {
+export function cloneGame(state: Game): Game {
   const { terrain, seen, ...rest } = state;
   const g = structuredClone(rest) as Game;
   g.terrain = terrain;
@@ -1104,7 +1114,7 @@ export function otherIndex(i: 0 | 1): 0 | 1 {
   return i === 0 ? 1 : 0;
 }
 
-function pushLog(g: Game, line: string) {
+export function pushLog(g: Game, line: string) {
   g.log = [line, ...g.log].slice(0, 12);
   g.chronicle = [`Tag ${g.day}: ${line}`, ...(g.chronicle ?? [])].slice(0, 60);
   g.note = line;
@@ -1222,18 +1232,23 @@ function mineAt(g: Game, x: number, y: number) {
 function heroAt(g: Game, x: number, y: number, not?: 0 | 1) {
   for (const i of [0, 1] as const) {
     if (i === not) continue;
-    const h = g.players[i].hero;
-    if (h.x === x && h.y === y) return i;
+    if (partiesOf(g.players[i]).some((h) => h.x === x && h.y === y)) return i;
   }
   return null;
 }
 
-function blocked(g: Game, x: number, y: number, dest: { x: number; y: number }, mover: 0 | 1) {
+/** Ein eigenes, gerade nicht geführtes Heer versperrt das Feld. In eigenen Städten ist Platz für alle. */
+function ownPartyAt(g: Game, x: number, y: number, side: 0 | 1): boolean {
+  return !!g.players[side].reserve?.some((h) => h.x === x && h.y === y) && !g.towns.some((t) => t.x === x && t.y === y && t.owner === side && !t.lordHold);
+}
+
+export function blocked(g: Game, x: number, y: number, dest: { x: number; y: number }, mover: 0 | 1) {
   if (!inMap(x, y, g.w, g.h)) return true;
   if (g.seen && !g.seen[mover][idx(x, y, g.w)]) return true;
   if (stepPrice(terrainAt(g, x, y), g.players[mover].hero) == null) return true;
   const isDest = x === dest.x && y === dest.y;
   if (monsterAt(g, x, y) >= 0 && !isDest) return true;
+  if (ownPartyAt(g, x, y, mover)) return true;
   const hid = heroAt(g, x, y, mover);
   if (hid != null && (g.coop || !isDest)) return true;
   const town = townAt(g, x, y);
@@ -1268,6 +1283,7 @@ function spread(g: Game, goal: { x: number; y: number } | null, mpCapOverride?: 
   for (const m of g.monsters) cellMask[m.y * w + m.x] = 1;
   const other = g.players[mover === 0 ? 1 : 0].hero;
   cellMask[other.y * w + other.x] = g.coop ? 2 : 1;
+  for (const o of g.players[mover].reserve ?? []) if (ownPartyAt(g, o.x, o.y, mover)) cellMask[o.y * w + o.x] = 2;
   for (const t of g.towns) {
     if (t.lordHold) cellMask[t.y * w + t.x] = 1;
     else if (t.owner !== mover) cellMask[t.y * w + t.x] = g.coop ? 2 : 1;
@@ -1500,7 +1516,7 @@ export function diagnoseTileReach(state: Game, x: number, y: number): TileReachD
   }
   const dest = { x, y };
   if (blocked(state, x, y, dest, state.turn)) {
-    return { reachable: false, reason: "blocked", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: "Blockiert (Verbündeter)" };
+    return { reachable: false, reason: "blocked", mpNeeded: 0, mpLeft, daysNeeded: 0, labelDe: ownPartyAt(state, x, y, state.turn) ? "Hier steht ein eigenes Heer" : "Blockiert (Verbündeter)" };
   }
   const path = findPath(state, x, y);
   if (path && path.length > 0) {
@@ -1680,6 +1696,25 @@ function fillTroops(troops: Stack[], n: number, xp?: number): void {
     if (s.count === was[i] || !(s.xp || s.rank || xp)) return;
     Object.assign(s, mergeStackXp(was[i], s.xp ?? 0, s.count - was[i], xp));
   });
+}
+
+/** Legt `n` Krieger aus dem Trupp `st` in ein anderes Heer: zu gleichen dazu, sonst als eigener Trupp mit allem, was er gelernt hat. */
+export function addTroop(dst: Stack[], st: Stack, n: number): void {
+  const match = dst.filter((s) => sameTroop(s, st));
+  if (match.length) {
+    fillTroops(match, n, st.xp ?? 0);
+  } else {
+    dst.push({
+      unitId: st.unitId,
+      count: n,
+      ...(st.vet ? { vet: st.vet } : {}),
+      ...(st.upgraded ? { upgraded: true } : {}),
+      ...(st.branch ? { branch: st.branch } : {}),
+      ...(st.xp ? { xp: st.xp } : {}),
+      ...(st.rank ? { rank: st.rank } : {}),
+      ...(st.evolution ? { evolution: st.evolution } : {}),
+    });
+  }
 }
 
 /** Neue Krieger stoßen zum Heer, aus der Festung oder durch ein Ereignis. */
@@ -1863,7 +1898,7 @@ export function checkExplorationMilestones(g: Game, player: 0 | 1): void {
     p.resources.gold += ms.gold;
     p.resources.crystal += ms.crystals;
     p.resources.gems += ms.gems;
-    p.hero.xp += ms.xp;
+    chiefOf(p).xp += ms.xp;
     tier += 1;
     p.exploredTier = tier;
     pushLog(g, `Entdecker-Meilenstein (${ms.pct} %): ${ms.title} (+${ms.gold} Gold, +${ms.xp} EP).`);
@@ -2643,9 +2678,10 @@ function xpNeed(level: number) {
   return 40 * level;
 }
 
-function tryLevel(g: Game) {
+export function tryLevel(g: Game) {
   if (g.winner != null || g.offer != null) return;
   const h = g.players[g.turn].hero;
+  if (h.troop) return;
   const need = xpNeed(h.level);
   if (h.xp < need) return;
   h.xp -= need;
@@ -2926,8 +2962,19 @@ function ownTown(g: Game, player: 0 | 1) {
   return g.towns.find((t) => t.owner === player) ?? null;
 }
 
+/** Ein angeheuerter Held oder ein Trupp ist geschlagen. Helden kommen davon und warten in der Gaststätte, ein Trupp ist verloren. */
+function loseParty(g: Game, p: Player, h: Hero): void {
+  dropParty(p, h);
+  if (!h.troop) p.wounded = [...(p.wounded ?? []), { ...h, mp: 0, army: [{ unitId: "pike", count: 6 }] }];
+  pushLog(g, h.troop ? `${h.name}: aufgerieben, niemand kehrt zurück.` : `${h.name} entkommt verwundet und ist in jeder Gaststätte wieder anzuheuern.`);
+}
+
 function wipeHero(g: Game, player: 0 | 1) {
   const p = g.players[player];
+  if (p.hero.pid) {
+    loseParty(g, p, p.hero);
+    return;
+  }
   // Mit mehreren Städten flieht er in die nächste, die noch hält.
   const near = (list: Town[]) => list.sort((a, b) => manhattan(p.hero, a) - manhattan(p.hero, b))[0];
   let town = near(heldCities(g, player)) ?? ownTown(g, player);
@@ -3257,10 +3304,10 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       wipeHero(g, foe);
       pushLog(g, `${g.players[foe].hero.name} weicht.`);
     }
-    const xpGain = myH.traits?.includes("scholar") ? Math.round(c.prize * 1.2) : c.prize;
+    const xpGain = myH.troop ? 0 : myH.traits?.includes("scholar") ? Math.round(c.prize * 1.2) : c.prize;
     myH.xp += xpGain;
     if (myH.doctrine === "blood_mercenary") addLootGold(120, "Blut-Söldner: +120 Gold Beute nach dem Sieg.");
-    pushLog(g, `${myH.name} gewinnt ${xpGain} Erfahrung.`);
+    if (xpGain) pushLog(g, `${myH.name} gewinnt ${xpGain} Erfahrung.`);
     if (myH.traits?.includes("raider") && c.prize > 0) {
       const bonusGold = Math.max(50, Math.round(c.prize * 0.25) * 4);
       addLootGold(bonusGold, `Plünderer-Beute: +${bonusGold} Gold.`);
@@ -3305,13 +3352,15 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     const survivingLordArmy = armyOf(c.units, 1);
     g.lord.army = survivingLordArmy.length > 0 ? survivingLordArmy : [{ unitId: "pike", count: 1 }];
     if (result === "lose") {
-      if (g.solo && !g.coop) g.lord.reprieveUntil = g.day + 3;
+      // Ein geopferter Trupp kauft keine Schonzeit.
+      if (g.solo && !g.coop && !g.players[me].hero.troop) g.lord.reprieveUntil = g.day + 3;
       pushLog(g, `${g.lord.name} wirft ${g.players[me].hero.name} zurück.`);
     }
   }
   // LOK-FAIL Batch 2: Verlorene oder geflohene Solo-Verteidigung gegen Calder an/neben einer eigenen Festung laesst diese fallen.
   const soloLordLoss = (result === "lose" || result === "flee") && c.kind === "lord" && !!g.solo && !g.coop && me === 0 && !!g.lord?.alive;
-  const defendedAt = { x: g.players[me].hero.x, y: g.players[me].hero.y };
+  const loser = g.players[me].hero;
+  const defendedAt = { x: loser.x, y: loser.y };
   let afterPlayerArmy: Stack[] = [];
   if (result === "lose") {
     wipeHero(g, me);
@@ -3346,7 +3395,8 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     ...(result === "lose" && c.lastAction ? { finalAction: { ...c.lastAction } } : {}),
   };
   if (soloLordLoss && g.winner == null) {
-    const fallen = g.towns.find((tw) => tw.owner === 0 && !tw.lordHold && manhattan(defendedAt, tw) <= 1);
+    // Steht noch ein eigenes Heer an der Stadt, hält sie.
+    const fallen = g.towns.find((tw) => tw.owner === 0 && !tw.lordHold && manhattan(defendedAt, tw) <= 1 && !partiesOf(g.players[0]).some((h) => h.pid !== loser.pid && manhattan(h, tw) <= 1 && h.army.some((st) => st.count > 0)));
     if (fallen && g.lord) {
       fallen.garrison = [];
       fallen.lordHold = true;
@@ -6379,8 +6429,8 @@ export function maxManaOf(h: Hero): number {
   return computeHeroDerivedStats(h).maxMana;
 }
 
-function refillMana(g: Game, player: 0 | 1) {
-  const h = g.players[player].hero;
+function refillMana(g: Game, player: 0 | 1, h: Hero = g.players[player].hero) {
+  if (h.troop) return;
   const hasSpire = g.towns.some((t) => t.owner === player && t.buildings.includes("spire"));
   if (hasSpire && (!h.spells || h.spells.length < SPELL_IDS.length)) {
     h.spells = [...SPELL_IDS];
@@ -6963,13 +7013,13 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     reveal(g, g.turn);
     return g;
   }
-  const evSite = g.eventSites?.find((ev) => !ev.visited && ev.x === dest.x && ev.y === dest.y);
+  const evSite = !hero.troop && g.eventSites?.find((ev) => !ev.visited && ev.x === dest.x && ev.y === dest.y);
   if (evSite) {
     evSite.visited = true;
     g.activeMapEvent = evSite.eventId;
     pushLog(g, `Unterwegs-Ereignis: ${MAP_EVENTS[evSite.eventId].title}.`);
   }
-  const wand = g.merchants?.find((m) => merchantOpen(m) && m.x === dest.x && m.y === dest.y);
+  const wand = !hero.troop && g.merchants?.find((m) => merchantOpen(m) && m.x === dest.x && m.y === dest.y);
   if (wand) {
     g.activeMerchantId = wand.id;
     pushLog(g, `Wandernder Händler: ${wand.name} bietet Ausrüstung an.`);
@@ -6991,7 +7041,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     }
     if (chest.art) {
       if (takeArt(g, chest.art)) g.chests.splice(ci, 1);
-      else g.note = `Beutel voll. ${ARTS[chest.art].name} bleibt in der Truhe.`;
+      else g.note = `${hero.troop ? "Nur ein Held kann es tragen." : "Beutel voll."} ${ARTS[chest.art].name} bleibt in der Truhe.`;
     } else g.chests.splice(ci, 1);
   }
   if (town && town.owner === g.turn) {
@@ -7008,6 +7058,10 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
 function openSite(g: Game, x: number, y: number) {
   const site = g.sites.find((s) => !s.used && s.x === x && s.y === y);
   if (!site) return;
+  if (g.players[g.turn].hero.troop) {
+    g.note = NEEDS_HERO_NOTE;
+    return;
+  }
   if (site.kind === "cave" && site !== pendulumCave(g)) {
     g.note = "Hier brennt kein Feuer für dich. Diese Höhle wartet auf einen anderen.";
     return;
@@ -7487,7 +7541,10 @@ function hasUnseenInRadius(seen: boolean[], w: number, h: number, cx: number, cy
 }
 
 export function heroSight(g: Game, player: 0 | 1) {
-  const h = g.players[player].hero;
+  return partySight(g, g.players[player].hero);
+}
+
+function partySight(g: Game, h: Hero) {
   let radius = terrainAt(g, h.x, h.y) === "forest" ? 3 : 5;
   radius += computeHeroDerivedStats(h).sightBonus;
   return radius;
@@ -7571,12 +7628,15 @@ export function reveal(g: Game, player: 0 | 1) {
   const h = g.players[player].hero;
   const hSight = heroSight(g, player);
   const own = g.towns.filter((t) => t.owner === player);
+  const others = g.players[player].reserve ?? [];
   const dirty =
     hasUnseenInRadius(cur, g.w, g.h, h.x, h.y, hSight) ||
+    others.some((o) => hasUnseenInRadius(cur, g.w, g.h, o.x, o.y, partySight(g, o))) ||
     own.some((town) => hasUnseenInRadius(cur, g.w, g.h, town.x, town.y, townSight(town)));
   if (!dirty) return;
   const copy = cur.slice();
   paintSight(copy, g.w, g.h, h.x, h.y, hSight);
+  for (const o of others) paintSight(copy, g.w, g.h, o.x, o.y, partySight(g, o));
   for (const town of own) paintSight(copy, g.w, g.h, town.x, town.y, townSight(town));
   g.seen = player === 0 ? [copy, g.seen[1]] : [g.seen[0], copy];
 }
@@ -7593,8 +7653,7 @@ export function inSight(g: Game, x: number, y: number) {
 function inSightOf(g: Game, x: number, y: number, viewer: 0 | 1) {
   const sides: readonly (0 | 1)[] = g.coop ? [0, 1] : [viewer];
   for (const side of sides) {
-    const h = g.players[side].hero;
-    if (Math.max(Math.abs(x - h.x), Math.abs(y - h.y)) <= heroSight(g, side)) return true;
+    for (const h of partiesOf(g.players[side])) if (Math.max(Math.abs(x - h.x), Math.abs(y - h.y)) <= partySight(g, h)) return true;
     for (const town of g.towns) {
       if (town.owner === side && Math.max(Math.abs(x - town.x), Math.abs(y - town.y)) <= townSight(town)) return true;
     }
@@ -7606,8 +7665,7 @@ function inSightOf(g: Game, x: number, y: number, viewer: 0 | 1) {
 export function sightKey(g: Game): string {
   const sides: readonly (0 | 1)[] = g.coop ? [0, 1] : [g.turn];
   return sides.map((side) => {
-    const h = g.players[side].hero;
-    return `${side}:${h.x},${h.y},${heroSight(g, side)}${g.towns.filter((t) => t.owner === side).map((t) => `|${t.x},${t.y},${townSight(t)}`).join("")}`;
+    return `${side}:${partiesOf(g.players[side]).map((h) => `${h.x},${h.y},${partySight(g, h)}`).join("/")}${g.towns.filter((t) => t.owner === side).map((t) => `|${t.x},${t.y},${townSight(t)}`).join("")}`;
   }).join(";");
 }
 
@@ -7619,7 +7677,10 @@ export function labelRes(r: ResKey) {
   return "eine Edelsteingrube";
 }
 
+const NEEDS_HERO_NOTE = "Ein Trupp ohne Held lässt diesen Ort unberührt. Schick einen Helden.";
+
 function takeArt(g: Game, art: ArtId) {
+  if (g.players[g.turn].hero.troop) return false;
   const bag = g.players[g.turn].hero.bag;
   if (bag.length >= BAG_MAX) return false;
   bag.push(art);
@@ -7645,7 +7706,7 @@ function grantTrophy(g: Game, name: string, x: number, y: number): ArtId | null 
   if (takeArt(g, art)) return art;
   if (!g.chests.some((c) => c.x === x && c.y === y)) {
     g.chests.push({ x, y, gold: 0, art });
-    g.note = `Beutel voll. ${ARTS[art].name} bleibt liegen.`;
+    g.note = `${g.players[g.turn].hero.troop ? "Nur ein Held kann es tragen." : "Beutel voll."} ${ARTS[art].name} bleibt liegen.`;
   }
   return art;
 }
@@ -8152,7 +8213,7 @@ export function build(state: Game, id: BuildingId): Game {
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn) return state;
   // GB-91: Bauen in jeder eigenen Stadt, unabhaengig von der Heldenposition.
-  if (town.buildings.includes(id)) return state;
+  if (town.buildings.includes(id) || (id === "tavern" && !canSplitUp(g))) return state;
   if (town.builtToday) {
     g.note = "Heute steht schon ein Bau.";
     return g;
@@ -8175,8 +8236,9 @@ export function build(state: Game, id: BuildingId): Game {
     town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + growthOf(town, def.recruits);
   }
   if (id === "spire") {
-    g.players[g.turn].hero.attack += BUILD_PREVIEW_SPEC.spireHeroAttackBonus;
-    refillMana(g, g.turn);
+    const chief = chiefOf(g.players[g.turn]);
+    chief.attack += BUILD_PREVIEW_SPEC.spireHeroAttackBonus;
+    refillMana(g, g.turn, chief);
   }
   if (id === "watch") { reveal(g, g.turn); checkExplorationMilestones(g, g.turn); }
   if (id === "sawmill" || id === "foundry" || id === "silo" || id === "market" || id === "citadel" || id === "watch") {
@@ -8253,16 +8315,17 @@ export function enactCouncilTech(state: Game, techId: CouncilTechId): Game {
   const p = g.players[g.turn];
   pay(p.resources, def.cost);
   p.council = [...(p.council ?? []), techId];
-  if (techId === "war1") p.hero.attack += 1;
+  const chief = chiefOf(p);
+  if (techId === "war1") chief.attack += 1;
   else if (techId === "war2") {
-    p.hero.attack += 1;
-    p.hero.defense += 1;
+    chief.attack += 1;
+    chief.defense += 1;
   } else if (techId === "realm2") {
-    p.hero.maxMp += 2;
-    p.hero.mp += 2;
+    chief.maxMp += 2;
+    chief.mp += 2;
   } else if (techId === "arcane1") {
-    p.hero.maxMana = (p.hero.maxMana ?? 0) + 4;
-    p.hero.mana = (p.hero.mana ?? 0) + 4;
+    chief.maxMana = (chief.maxMana ?? 0) + 4;
+    chief.mana = (chief.mana ?? 0) + 4;
   }
   pushLog(g, `Kronrat beschließt ${def.name}: ${def.blurb}`);
   return g;
@@ -8306,6 +8369,7 @@ export function forgeEmpower(state: Game, stat: ForgeEmpowerStat): Game {
   const town = g.towns.find((t) => t.id === g.focusTown);
   if (!town || town.owner !== g.turn || !nearTown(g, town)) return state;
   const hero = g.players[g.turn].hero;
+  if (hero.troop) return state;
   if (hero.spent.includes(FORGE_PREVIEW_SPEC.spentKey)) {
     g.note = FORGE_USED_NOTE;
     return g;
@@ -8327,7 +8391,7 @@ export function forgeEmpower(state: Game, stat: ForgeEmpowerStat): Game {
 export function forgePreview(state: Game, stat: ForgeEmpowerStat): ForgePreviewResult | null {
   if (state.mode !== "town" || state.focusTown == null || state.winner != null) return null;
   const town = state.towns.find((t) => t.id === state.focusTown);
-  if (!town || town.owner !== state.turn || !nearTown(state, town)) return null;
+  if (!town || town.owner !== state.turn || !nearTown(state, town) || state.players[state.turn].hero.troop) return null;
 
   const side = state.turn;
   const hero = state.players[side].hero;
@@ -8900,27 +8964,15 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
   if (idx < 0) return noted(state, GARRISON_NO_STACK_NOTE);
   const st = src[idx];
   const moveN = Math.max(GARRISON_PREVIEW_SPEC.minTransferCount, Math.min(count ?? st.count, st.count));
-  if (toGarrison) {
+  if (toGarrison && !g.players[g.turn].hero.troop) {
     const remainingTotal = army.reduce((sum, s) => sum + s.count, 0) - moveN;
     if (remainingTotal < GARRISON_PREVIEW_SPEC.minHeroArmyWarriors) return noted(state, GARRISON_LAST_WARRIOR_NOTE);
   }
   st.count -= moveN;
-  const match = dst.filter((s) => sameTroop(s, st));
-  if (match.length) {
-    fillTroops(match, moveN, st.xp ?? 0);
-  } else {
-    dst.push({
-      unitId,
-      count: moveN,
-      ...(st.vet ? { vet: st.vet } : {}),
-      ...(st.upgraded ? { upgraded: true } : {}),
-      ...(st.branch ? { branch: st.branch } : {}),
-      ...(st.xp ? { xp: st.xp } : {}),
-      ...(st.rank ? { rank: st.rank } : {}),
-      ...(st.evolution ? { evolution: st.evolution } : {}),
-    });
-  }
+  addTroop(dst, st, moveN);
   if (st.count <= 0) src.splice(idx, 1);
+  // Zieht der letzte Mann eines Trupps ins Tor, gibt es ihn auf der Karte nicht mehr.
+  if (army.length === 0) dropParty(g.players[g.turn], g.players[g.turn].hero);
   pushLog(g, `${moveN}× ${unitLabel(unitId, st.upgraded)} ${toGarrison ? "in die Stadt-Garnison verlegt" : "ins Heer übernommen"}.`);
   return g;
 }
@@ -8992,7 +9044,7 @@ export function garrisonPreview(
   const requestedCount = count ?? st.count;
   const moveN = Math.max(GARRISON_PREVIEW_SPEC.minTransferCount, Math.min(requestedCount, st.count));
   const maxTransferable = toGarrison
-    ? Math.max(0, Math.min(st.count, heroTotalUnitsBefore - GARRISON_PREVIEW_SPEC.minHeroArmyWarriors))
+    ? Math.max(0, Math.min(st.count, heroTotalUnitsBefore - (hero.troop ? 0 : GARRISON_PREVIEW_SPEC.minHeroArmyWarriors)))
     : st.count;
   const matchBefore = smallest(dstBefore.filter((s) => sameTroop(s, st)));
   const destStackCountBefore = matchBefore?.count ?? 0;
@@ -9000,7 +9052,7 @@ export function garrisonPreview(
     ? (matchBefore.rank ?? rankForXp(matchBefore.xp ?? 0))
     : null;
 
-  if (toGarrison && heroTotalUnitsBefore - moveN < GARRISON_PREVIEW_SPEC.minHeroArmyWarriors) {
+  if (toGarrison && !hero.troop && heroTotalUnitsBefore - moveN < GARRISON_PREVIEW_SPEC.minHeroArmyWarriors) {
     return {
       allowed: false,
       status: "last_hero_warrior",
@@ -9038,7 +9090,7 @@ export function garrisonPreview(
 
   const after = transferGarrison(state, unitId, toGarrison, count, at);
   const townAfter = after.towns.find((t) => t.id === town.id)!;
-  const armyAfter = after.players[side].hero.army;
+  const armyAfter = partiesOf(after.players[side]).find((h) => h.pid === hero.pid)?.army ?? [];
   const garrisonAfter = townAfter.garrison ?? [];
   const dstAfter = toGarrison ? garrisonAfter : armyAfter;
   const matchAfter = dstAfter[matchBefore ? dstBefore.indexOf(matchBefore) : dstAfter.length - 1];
@@ -10090,16 +10142,19 @@ export function incomeOf(g: Game, player: 0 | 1, book?: IncomeEntry[]): Record<R
     }
   }
   add("gold", tradeRouteDailyNetGold(g, player), "trade");
-  const hero = g.players[player].hero;
-  add("gold", rank(hero, "estates") * 200, "estates");
-  if (hero.worn?.relic === "ledger") add("gold", 300, "gear");
-  if (hero.gearRunes) {
-    for (const art of Object.values(hero.worn)) {
-      if (art && hero.gearRunes[art] === "greed") add("gold", 150, "gear");
+  // Jeder eigene Held trägt bei, ganz gleich, welcher gerade geführt wird.
+  const heroes = partiesOf(g.players[player]);
+  for (const hero of heroes) {
+    add("gold", rank(hero, "estates") * 200, "estates");
+    if (hero.worn?.relic === "ledger") add("gold", 300, "gear");
+    if (hero.gearRunes) {
+      for (const art of Object.values(hero.worn)) {
+        if (art && hero.gearRunes[art] === "greed") add("gold", 150, "gear");
+      }
     }
   }
   if (provinceControl(g, player).active) add("gold", 150, "province");
-  if (g.players[player].hero.spec === "warlord") add("gold", 100, "spec");
+  for (const hero of heroes) if (hero.spec === "warlord") add("gold", 100, "spec");
   const council = g.players[player].council ?? [];
   if (council.includes("realm1")) add("gold", 150, "council");
   if (council.includes("realm3")) {
@@ -10112,7 +10167,7 @@ export function incomeOf(g: Game, player: 0 | 1, book?: IncomeEntry[]): Record<R
     add("gold", Math.min(techB.townGoldBonusCap, ownedTowns * 150), "tech");
   }
   if (g.day >= 15) {
-    const armyPow = power(hero.army);
+    const armyPow = heroes.reduce((n, h) => n + power(h.army), 0);
     if (armyPow > 120) add("gold", -Math.round((armyPow - 120) * 2.5), "army");
   }
   // M5: Laufender Reichs- & Heeresunterhalt ab Tag 16, steigt mit der Kriegsdauer.
@@ -10466,6 +10521,7 @@ function lordField(g: Game, lord: Lord, _stub: Hero) {
   for (let i = 0; i < monsters.length; i++) stopMask[monsters[i].y * w + monsters[i].x] = 1;
   stopMask[p0.y * w + p0.x] = 1;
   stopMask[p1.y * w + p1.x] = 1;
+  for (const o of g.players[0].reserve ?? []) stopMask[o.y * w + o.x] = 1;
 
   const maxCost = Math.min(200, Math.max(90, Math.floor((w + h) * 0.6)));
   distArr[start] = 0;
@@ -10791,7 +10847,7 @@ export function npcMovesFor(g: Game, side: 0 | 1): NpcMove[] {
 function npcBlockedCells(g: Game): Set<number> {
   const cells = new Set<number>();
   for (const t of g.towns) cells.add(t.y * g.w + t.x);
-  for (const p of g.players) cells.add(p.hero.y * g.w + p.hero.x);
+  for (const p of g.players) for (const h of partiesOf(p)) cells.add(h.y * g.w + h.x);
   for (const m of g.monsters) cells.add(m.y * g.w + m.x);
   for (const m of g.merchants ?? []) cells.add(m.y * g.w + m.x);
   if (g.lord?.alive) cells.add(g.lord.y * g.w + g.lord.x);
@@ -10929,7 +10985,7 @@ function stepRaids(g: Game): void {
       // Ein Rudel zählt zu der Seite, deren Festung seinem Ziel am nächsten liegt; im Solo und Koop gibt es nur eine.
       const running = g.monsters.filter((m) => m.raid && (sides.length === 1 || nearestTownOwner(g, m.raid) === side)).length;
       if (running >= rule.raids) continue;
-      const limit = Math.max(power(g.players[side].hero.army), g.coop ? power(g.players[1].hero.army) : 0) * NPC_TURN_SPEC.raidMaxPowerShare;
+      const limit = Math.max(...partiesOf(g.players[side]).map((h) => power(h.army)), g.coop ? power(g.players[1].hero.army) : 0) * NPC_TURN_SPEC.raidMaxPowerShare;
       const packs = g.monsters.filter((m) => !m.raid && m.rebelTownId == null && power(m.army) <= limit);
       const options: { pack: Monster; mine: Mine; d: number }[] = [];
       for (const mine of g.mines) {
@@ -10964,7 +11020,7 @@ function stepRaids(g: Game): void {
     const owner = mine?.owner ?? null;
     if (!mine || owner == null || mine.lordHold || mineGuarded(g, mine)) raid.back = true;
     // Ein überlegener Held in der Nähe hat Vorrang: Dann flieht das Rudel (evaluateRoamerBehavior).
-    if (g.players.some((p) => manhattan(p.hero, m) <= 5 && power(p.hero.army) >= power(m.army) * 1.4)) continue;
+    if (g.players.some((p) => partiesOf(p).some((h) => manhattan(h, m) <= 5 && power(h.army) >= power(m.army) * 1.4))) continue;
     if (g.dayMoves?.some((d) => d.effect?.type === "flee" && d.effect.x === m.x && d.effect.y === m.y)) continue;
     const goal = raid.back ? raid.home : raid;
     const from = { x: m.x, y: m.y };
@@ -10978,7 +11034,7 @@ function stepRaids(g: Game): void {
     m.y = end.y;
     blocked.add(m.y * g.w + m.x);
     const move: NpcMove = { kind: "roamer", name: m.name, path: [from, ...steps] };
-    if (!raid.back && mine && owner != null && manhattan(m, mine) <= 1 && !mineHeldByHero(g, mine)) {
+    if (!raid.back && mine && owner != null && manhattan(m, mine) <= 1 && !mineHeldByHero(g, mine, m)) {
       mine.owner = null;
       raid.back = true;
       syncSupplyRoutes(g);
@@ -10993,9 +11049,9 @@ function stepRaids(g: Game): void {
   }
 }
 
-/** Ein Held mit Truppen, der auf der eigenen Mine steht, hält sie gegen Streifzüge. */
-function mineHeldByHero(g: Game, mine: Mine): boolean {
-  return g.players.some((p, i) => (g.coop || i === mine.owner) && p.hero.x === mine.x && p.hero.y === mine.y && p.hero.army.some((s) => s.count > 0));
+/** Ein Held mit Truppen auf der eigenen Mine hält sie gegen Streifzüge, ein Trupp ohne Held nur, wenn er halb so stark ist wie das Rudel. */
+function mineHeldByHero(g: Game, mine: Mine, raider: Monster): boolean {
+  return g.players.some((p, i) => (g.coop || i === mine.owner) && partiesOf(p).some((h) => h.x === mine.x && h.y === mine.y && (h.troop ? power(h.army) * 2 >= power(raider.army) : h.army.some((s) => s.count > 0))));
 }
 
 const LOSSES = new Set<NpcEffectType>(["captureTown", "captureMine", "raidRoute"]);
@@ -11010,13 +11066,20 @@ export function npcAlertsFor(g: Game, side: 0 | 1): Array<{ x: number; y: number
     if (at?.owner === m.side && !at.lordHold) continue;
     out.push({ x: e.x, y: e.y, textDe: e.textDe });
   }
+  // P-83: Calder zieht gegen eine eigene Stadt. Die Warnung nennt auch, wer sie hält.
+  const lord = g.lord;
+  const prey = lord?.alive && !sparesCities(g, lord) && lord.aiState?.intent === "siege" ? g.towns.find((t) => lord.aiState!.targetId === `town:${t.id}` && !t.lordHold && (t.owner === side || (g.coop && t.owner != null))) : undefined;
+  if (lord && prey && manhattan(lord, prey) <= lord.maxMp * 2) {
+    const men = (prey.garrison ?? []).reduce((n, s) => n + s.count, 0);
+    out.push({ x: prey.x, y: prey.y, textDe: `${lord.name} zieht gegen ${prey.name}. ${men ? `Die Wache zählt ${men}` : "Dort steht keine Wache"}. Schick ein Heer oder leg Truppen in die Garnison.` });
+  }
   for (const m of g.monsters) {
     if (!m.raid || m.raid.back) continue;
     const mine = mineAt(g, m.raid.x, m.raid.y);
     if (!mine || mine.owner == null || mine.lordHold || (!g.coop && mine.owner !== side) || mineGuarded(g, mine)) continue;
     const nights = Math.max(1, Math.ceil((manhattan(m, mine) - 1) / NPC_TURN_SPEC.raidSteps));
     const when = nights === 1 ? "schon in der nächsten Nacht" : `frühestens in ${nights} Nächten`;
-    out.push({ x: mine.x, y: mine.y, textDe: `${m.name} auf Streifzug gegen ${labelRes(mine.resource)} bei (${mine.x},${mine.y}), Überfall ${when}. Ein Held auf der Mine hält sie.` });
+    out.push({ x: mine.x, y: mine.y, textDe: `${m.name} auf Streifzug gegen ${labelRes(mine.resource)} bei (${mine.x},${mine.y}), Überfall ${when}. ${canSplitUp(g) ? "Ein Held oder ein starker Trupp" : "Ein Held"} auf der Mine hält sie.` });
   }
   return out;
 }
@@ -11041,7 +11104,7 @@ function stepOutriders(g: Game): void {
   for (const m of g.mines) {
     if (m.owner != null || m.lordHold || manhattan(m, town) > NPC_TURN_SPEC.outriderRange) continue;
     if (g.towns.some((t) => t.owner === 0 && manhattan(t, m) <= manhattan(town, m))) continue;
-    if (manhattan(g.players[0].hero, m) <= 1 || g.monsters.some((c) => manhattan(c, m) <= 1)) continue;
+    if (partiesOf(g.players[0]).some((h) => manhattan(h, m) <= 1) || g.monsters.some((c) => manhattan(c, m) <= 1)) continue;
     if (!mine || manhattan(m, town) < manhattan(mine, town)) mine = m;
   }
   if (!mine) return;
@@ -11057,6 +11120,28 @@ function stepOutriders(g: Game): void {
     effect: { type: "captureMine", x: mine.x, y: mine.y, textDe: `Ein Trupp aus ${town.name} besetzt ${labelRes(mine.resource)}.` },
     side: 1,
   });
+}
+
+/** Trupps, die Calder so weit unterlegen sind, hält er nicht für eine Schlacht an: Er reitet über sie hinweg. */
+const OVERRUN_RATIO = 3;
+
+/** Calder misst sich mit dem Heer, das ihm im Weg steht: dem stärksten an seiner Seite oder an der Stadt, die er bedrängt, sonst dem nächsten. */
+function faceLord(g: Game, lord: Lord): void {
+  const p = g.players[0];
+  if (!p.reserve?.length) return;
+  const towns = g.towns.filter((t) => t.owner === 0 && !t.lordHold && manhattan(t, lord) <= 1);
+  const inReach = (h: Hero) => manhattan(h, lord) <= 1 || towns.some((t) => manhattan(h, t) <= 1);
+  if (lord.stance !== "red" && g.day >= CALDER_CONTACT_OPEN_DAY && g.day > (lord.reprieveUntil ?? 0) && !(g.truceUntilDay != null && g.day <= g.truceUntilDay)) {
+    for (const h of partiesOf(p)) {
+      if (!h.troop || manhattan(h, lord) > 1 || power(h.army) * OVERRUN_RATIO >= power(lord.army)) continue;
+      const textDe = `${lord.name} reitet ${h.name} nieder.`;
+      recordMove(g, { kind: "lord", id: "lord", name: lord.name, path: [{ x: lord.x, y: lord.y }], effect: { type: "attack", x: h.x, y: h.y, textDe }, side: 0 });
+      pushLog(g, textDe);
+      loseParty(g, p, h);
+    }
+  }
+  const near = partiesOf(p).sort((a, b) => Number(inReach(b)) - Number(inReach(a)) || (inReach(a) ? power(b.army) - power(a.army) : manhattan(a, lord) - manhattan(b, lord)) || (a.pid ?? 0) - (b.pid ?? 0))[0];
+  lead(p, near.pid ?? 0);
 }
 
 function actLord(g: Game, clash: [boolean]): number {
@@ -11393,8 +11478,7 @@ function actLord(g: Game, clash: [boolean]): number {
       const heroDefending = g.players.some(
         (pl, pi) =>
           (pi === siegeTown.owner || g.coop) &&
-          pl.hero.army.some((st) => st.count > 0) &&
-          manhattan(pl.hero, siegeTown) <= 1,
+          partiesOf(pl).some((h) => h.army.some((st) => st.count > 0) && manhattan(h, siegeTown) <= 1),
       );
       const coopDoubleCapBlocked = Boolean(g.coop && g.coopCapitalCountdown != null);
       if (!townTruce && !earlySiegeBlocked && !heroDefending && !coopDoubleCapBlocked) {
@@ -11749,7 +11833,7 @@ export function endTurn(state: Game): Game {
     const p = g.players[side];
     const roadDecree = p.decree === "roads" ? 2 : 0;
     const roadTech = getTechBonuses(g, side).worldMp;
-    p.hero.mp = moveOf(p.hero) + (weekEv.id === "march" ? 2 : 0) + roadDecree + roadTech;
+    for (const h of partiesOf(p)) h.mp = moveOf(h) + (weekEv.id === "march" ? 2 : 0) + roadDecree + roadTech;
     tickPlayerResearch(g, side);
     if (g.day % 4 === 0 && g.towns.some((t) => t.owner === side && t.economy?.edict === "nigredo_harvest")) {
       const rs = p.research;
@@ -11763,22 +11847,24 @@ export function endTurn(state: Game): Game {
         }
       }
     }
-    p.hero.spent = [];
-    p.hero.trail = false;
-    let cathedralMana = 0;
-    for (const t of g.towns) {
-      if (t.owner !== side) continue;
-      if (Math.abs(t.x - p.hero.x) + Math.abs(t.y - p.hero.y) <= 6) {
-        cathedralMana += getTownEconomySummary(g, t.id).manaRegenPerDay;
+    for (const h of partiesOf(p)) {
+      h.spent = [];
+      h.trail = false;
+      let cathedralMana = 0;
+      for (const t of g.towns) {
+        if (t.owner !== side) continue;
+        if (Math.abs(t.x - h.x) + Math.abs(t.y - h.y) <= 6) {
+          cathedralMana += getTownEconomySummary(g, t.id).manaRegenPerDay;
+        }
       }
-    }
-    const manaRegen = (p.hero.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0) + cathedralMana + computeHeroDerivedStats(p.hero).manaRegen;
-    if (manaRegen > 0) {
-      const cap = maxManaOf(p.hero);
-      if (cap > 0) p.hero.mana = Math.min(cap, (p.hero.mana ?? 0) + manaRegen);
-    }
-    if (g.towns.some((t) => t.owner === side && Math.abs(t.x - p.hero.x) + Math.abs(t.y - p.hero.y) <= 1)) {
-      refillMana(g, side);
+      const manaRegen = (h.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0) + cathedralMana + computeHeroDerivedStats(h).manaRegen;
+      if (manaRegen > 0) {
+        const cap = maxManaOf(h);
+        if (cap > 0) h.mana = Math.min(cap, (h.mana ?? 0) + manaRegen);
+      }
+      if (g.towns.some((t) => t.owner === side && Math.abs(t.x - h.x) + Math.abs(t.y - h.y) <= 1)) {
+        refillMana(g, side, h);
+      }
     }
   }
   const aiT0 = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -11789,8 +11875,13 @@ export function endTurn(state: Game): Game {
     stepWorldWeek(g);
   }
   const clash: [boolean] = [false];
+  const me = g.players[0];
+  // Nach der Nacht führt der Spieler wieder, wen er zuletzt führte. Ein Trupp ohne Held tritt ab, Ereignisse brauchen einen Helden.
+  const led = me.hero.troop ? 0 : (me.hero.pid ?? 0);
+  if (g.lord?.alive) faceLord(g, g.lord);
   const fieldsComputed = actLord(g, clash);
   const engage = clash[0] && !g.activeCrisisEvent && !g.activeMapEvent;
+  if (!engage) lead(me, led);
   syncCoopCapitalCountdown(g, true);
   const roamersMoved = evaluateRoamerBehavior(g);
   stepRaids(g);
@@ -12135,6 +12226,8 @@ export function endTurnPreview(state: Game): EndTurnPreviewResult | null {
         : `Noch ${remainingMp} Marschpunkte ungenutzt.`,
     );
   }
+  const idle = (state.players[state.turn].reserve ?? []).filter((h) => h.mp >= moveOf(h) && !h.troop).map((h) => h.name);
+  if (idle.length) warningsDe.push(`Heute noch nicht gezogen: ${idle.join(", ")}.`);
   if (activePlayer.bankruptcyTriggered) {
     warningsDe.push(
       `Schatzkammer erschöpft: Unterhalt unbezahlt (−${END_TURN_PREVIEW_SPEC.bankruptcyOrderPenalty} Ordnung, Bau-Stopp).`,
@@ -13396,7 +13489,13 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     g.story = { picks: Object.fromEntries(picks), lastDay: Number.isFinite(g.story?.lastDay) ? Math.max(0, Math.min(g.day, g.story!.lastDay)) : 0 };
   }
   for (const p of g.players) {
-    const h = p.hero;
+    for (const key of ["reserve", "wounded"] as const) {
+      if (p[key] === undefined) continue;
+      const list = (Array.isArray(p[key]) ? p[key]! : []).filter((h) => h && Array.isArray(h.army) && Number.isFinite(h.x) && Number.isFinite(h.y)).slice(0, 12);
+      if (list.length) p[key] = list;
+      else delete p[key];
+    }
+    for (const h of [...partiesOf(p), ...(p.wounded ?? [])]) {
     h.xp ??= 0; h.mana ??= 0; h.maxMana ??= 0; h.level ??= 1; h.trail ??= false;
     h.spells ||= []; h.skills ||= {}; h.bag ||= []; h.worn ||= {}; h.spent ||= [];
     h.attrs = normalizeHeroAttributes(h.attrs);
@@ -13411,6 +13510,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       // Pass 5c: nur Alt-Zauberbuecher vor den Tag-1-Startzaubern nachruesten.
       const book = h.spells;
       if (!book.includes("shatter") && HERO_BASE_START_SPELLS.some((s, i) => book[i] !== s)) h.spells = [...book, "shatter"];
+    }
     }
     if (p.research) {
       if (!Array.isArray(p.research.completed)) p.research.completed = [];
@@ -13693,7 +13793,7 @@ export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
     return noted(state, "Kein aktiver Waffenstillstand zum Brechen vorhanden.");
   }
   g.truceUntilDay = undefined;
-  p.hero.xp += 150;
+  chiefOf(p).xp += 150;
   g.lord!.mp += 2;
   recordFactionMemory(g, "calder", "treaty_broken");
   pushCalderReaction(g, "truce_broken", g.lord ? { x: g.lord.x, y: g.lord.y } : null);
@@ -14770,7 +14870,7 @@ export function spendWarChest(state: Game, actionId: WarChestActionId): Game {
   }
   const g = cloneGame(state);
   const p = g.players[side];
-  const h = p.hero;
+  const h = p.hero.troop ? chiefOf(p) : p.hero;
   p.resources.gold -= cost;
   p.warChestSpent = { ...(p.warChestSpent ?? {}), [actionId]: uses + 1 };
   if (actionId === "elite_garde") {
@@ -15108,6 +15208,7 @@ export function bagLimitOf(g: Game, player: 0 | 1): number {
 }
 
 function grantGearToHero(h: Hero, artId: ArtId, maxBag = BAG_MAX): boolean {
+  if (h.troop) return false;
   const slot = ARTS[artId].slot;
   if (!h.worn[slot]) {
     h.worn[slot] = artId;
@@ -17219,8 +17320,8 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
   if (hasExpeditionOath(g, "iron_tithe") && upkeepGoldPerDay > 0) {
     upkeepGoldPerDay = Math.round(upkeepGoldPerDay * 1.3);
   }
-  const ownerHero = town && (town.owner === 0 || town.owner === 1) ? g.players[town.owner]?.hero : null;
-  const hasWarCommissar = Boolean(ownerHero?.keystones?.includes("war_commissar"));
+  const owner = town && (town.owner === 0 || town.owner === 1) ? g.players[town.owner] : null;
+  const hasWarCommissar = Boolean(owner && partiesOf(owner).some((h) => h.keystones?.includes("war_commissar")));
   if (hasWarCommissar && upkeepGoldPerDay > 0) {
     upkeepGoldPerDay = Math.round(upkeepGoldPerDay * 0.85);
   }
@@ -17788,7 +17889,7 @@ function findRebelSpawnTile(g: Game, town: Town): { x: number; y: number } | nul
     g.mines.some((m) => m.x === x && m.y === y) ||
     g.chests.some((c) => c.x === x && c.y === y) ||
     g.sites.some((s) => s.x === x && s.y === y) ||
-    g.players.some((p) => p.hero.x === x && p.hero.y === y) ||
+    heroAt(g, x, y) != null ||
     (g.lord?.alive && g.lord.x === x && g.lord.y === y);
 
   const isWalkableFree = (x: number, y: number) => {
@@ -18797,8 +18898,7 @@ export function evaluateCommanderIntent(
     const guardedByStrongerHero = g.players.some(
       (pl, pi) =>
         (pi === town.owner || g.coop) &&
-        manhattan(pl.hero, town) <= 1 &&
-        power(pl.hero.army) >= myPower * 0.95,
+        partiesOf(pl).some((h) => manhattan(h, town) <= 1 && power(h.army) >= myPower * 0.95),
     );
     if (guardedByStrongerHero) continue;
     const truceActive = town.owner === 0 && g.truceUntilDay != null && g.day <= g.truceUntilDay;
@@ -19020,7 +19120,7 @@ export function evaluateRoamerBehavior(g: Game): number {
   if (!g.monsters.length) return 0;
   const occupied = new Set<number>();
   for (const t of g.towns) occupied.add(t.y * g.w + t.x);
-  for (const p of g.players) occupied.add(p.hero.y * g.w + p.hero.x);
+  for (const p of g.players) for (const h of partiesOf(p)) occupied.add(h.y * g.w + h.x);
   if (g.lord?.alive) occupied.add(g.lord.y * g.w + g.lord.x);
   for (const m of g.monsters) occupied.add(m.y * g.w + m.x);
 
@@ -19035,8 +19135,8 @@ export function evaluateRoamerBehavior(g: Game): number {
   for (let i = 0; i < g.monsters.length; i++) {
     const m = g.monsters[i];
     let minD = 999;
-    for (const p of g.players) {
-      const d = Math.abs(m.x - p.hero.x) + Math.abs(m.y - p.hero.y);
+    for (const p of g.players) for (const h of partiesOf(p)) {
+      const d = Math.abs(m.x - h.x) + Math.abs(m.y - h.y);
       if (d < minD) minD = d;
     }
     if (minD <= 6) activeIndices.push({ idx: i, dist: minD });
@@ -19050,11 +19150,11 @@ export function evaluateRoamerBehavior(g: Game): number {
     const mPow = Math.max(1, power(m.army));
     let nearestHero: Hero | null = null;
     let nearestDist = 999;
-    for (const p of g.players) {
-      const d = Math.abs(m.x - p.hero.x) + Math.abs(m.y - p.hero.y);
+    for (const p of g.players) for (const h of partiesOf(p)) {
+      const d = Math.abs(m.x - h.x) + Math.abs(m.y - h.y);
       if (d < nearestDist) {
         nearestDist = d;
-        nearestHero = p.hero;
+        nearestHero = h;
       }
     }
     if (!nearestHero) continue;
@@ -19926,9 +20026,10 @@ export function chooseCampaignBranch(state: Game, actId: CampaignActId, choiceId
     if (p.research?.active) {
       p.research.active.daysLeft = Math.max(1, p.research.active.daysLeft - 2);
     } else {
-      p.hero.xp = (p.hero.xp ?? 0) + 250;
-      p.hero.maxMana = (p.hero.maxMana ?? 0) + 10;
-      p.hero.mana = Math.min(p.hero.maxMana, (p.hero.mana ?? 0) + 10);
+      const h = chiefOf(p);
+      h.xp = (h.xp ?? 0) + 250;
+      h.maxMana = (h.maxMana ?? 0) + 10;
+      h.mana = Math.min(h.maxMana, (h.mana ?? 0) + 10);
     }
     recordFactionMemory(g, "order", "shared_defense", 18);
     recordFactionMemory(g, "guild", "trade_pact", 15);
@@ -19966,8 +20067,9 @@ export function chooseCampaignBranch(state: Game, actId: CampaignActId, choiceId
         g.sevenSeals.resolvedDay = g.day;
       }
     }
-    p.hero.attack += 1;
-    p.hero.xp = (p.hero.xp ?? 0) + 300;
+    const h = chiefOf(p);
+    h.attack += 1;
+    h.xp = (h.xp ?? 0) + 300;
     recordFactionMemory(g, "order", "common_enemy", 20);
   } else if (actId === 3 && choiceId === "archon_tribute") {
     p.resources.gold += 400;

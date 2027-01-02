@@ -13,7 +13,8 @@ export type BuildingId =
   | "spire"
   | "sawmill"
   | "foundry"
-  | "silo";
+  | "silo"
+  | "tavern";
 
 export type FactionId = "crown" | "wild";
 
@@ -275,6 +276,13 @@ export const BUILDINGS: BuildingDef[] = [
     blurb: "Der Bannerherr schlägt härter (+2 Angriff) und erhält das Zauberbuch (12 Punkte).",
     cost: { gold: 2000, ore: 5, crystal: 2 },
     requires: ["watch"],
+  },
+  {
+    id: "tavern",
+    name: "Gaststätte",
+    blurb: "Hier heuerst du weitere Helden an. Geschlagene Helden warten hier auf ihre Rückkehr.",
+    cost: { gold: 600, wood: 5 },
+    requires: ["hall"],
   },
 ];
 
