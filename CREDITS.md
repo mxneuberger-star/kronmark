@@ -110,3 +110,8 @@ All 12 animated unit and hero spritesheets in `public/game/sheets/*.webp` (`idle
 ## Runenschmied
 
 - `public/game/figuren/runenschmied.webp`, `public/game/figuren/runenschmied-portrait.webp` und `public/game/figuren/hoehle.webp` — eigens für Kronmark erstellt (Projekt-Eigentum).
+
+## Musik und Stimme (2027-01-02)
+
+- `public/game/musik/{land-1,land-2,tiefe-1,schlacht-1}.ogg` (Ogg Opus, 64 kbit/s, zusammen 15 Minuten) — eigene Stücke von Max, mit Suno im Pro-Abo erstellt (2027-01-02). Laut Suno gehören im Abo erstellte Stücke dem Abonnenten und dürfen kommerziell genutzt werden. Projekt-Eigentum, keine Weitergabe unter freier Lizenz.
+- `public/game/stimme/{1..10}.ogg` (Ogg Opus, mono) — eigens für Kronmark eingesprochen (Projekt-Eigentum). Keine künstliche Stimme, nicht zum Nachbilden der Stimme freigegeben.

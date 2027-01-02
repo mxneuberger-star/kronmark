@@ -1,5 +1,6 @@
 import type { MusicTrack } from "./music";
 import { nowPlaying, playTrack } from "./musicPlayer";
+import { holdLines, nowSong, playSong, songFor, speakLines, type SmithLine } from "./ownAudio";
 
 export interface SoundSettings {
   enabled: boolean;
@@ -1079,7 +1080,7 @@ export function setAmbient(enabled: boolean, volume = 0.25, mode: "normal" | "bl
 }
 
 // ── Musik: läuft erst nach der ersten Eingabe, schweigt im verdeckten Fenster und weicht der Erzählerstimme ──
-let music: { track: MusicTrack | null; volume: number } = { track: null, volume: 0 };
+let music: { track: MusicTrack | null; volume: number; songs: boolean; cave: boolean } = { track: null, volume: 0, songs: false, cave: false };
 let musicWired = false;
 let narrating = false;
 
@@ -1089,18 +1090,28 @@ function applyMusic(): void {
   if (!want && !ctx) return;
   const audio = getAudioContext();
   if (!audio) return;
-  playTrack(audio, getBus(audio, "amb"), want, music.volume * (narrating ? 0.35 : 1));
+  const song = music.songs ? songFor(want, music.cave) : null, level = music.volume * (narrating ? 0.35 : 1);
+  // Lässt sich eine Datei nicht abspielen, übernimmt das gespielte Notenstück.
+  playSong(audio, getBus(audio, "amb"), song, level, applyMusic);
+  playTrack(audio, getBus(audio, "amb"), song ? null : want, level);
   // Für Prüfungen und Fehlersuche ablesbar, was gerade spielt.
-  document.documentElement.dataset.music = nowPlaying() ?? "";
+  document.documentElement.dataset.music = (song ? want : nowPlaying()) ?? "";
+  document.documentElement.dataset.song = nowSong() ?? "";
 }
 
-export function setMusic(track: MusicTrack | null, volume = 0.6): void {
+/** Sprüche von Max dem Coolen. Die Musik weicht ihnen wie der Erzählerstimme. */
+export function saySmith(lines: readonly SmithLine[], volume: number): void {
+  if (lines.length) stopNarration();
+  speakLines(lines, volume, (talking) => { narrating = talking; applyMusic(); });
+}
+
+export function setMusic(track: MusicTrack | null, volume = 0.6, songs = false, cave = false): void {
   if (typeof window === "undefined") return;
-  music = { track: volume > 0 ? track : null, volume };
+  music = { track: volume > 0 ? track : null, volume, songs, cave };
   if (!musicWired) {
     musicWired = true;
     for (const ev of ["pointerup", "keydown"]) window.addEventListener(ev, applyMusic, { once: true });
-    document.addEventListener("visibilitychange", applyMusic);
+    document.addEventListener("visibilitychange", () => { holdLines(document.hidden); applyMusic(); });
   }
   applyMusic();
 }

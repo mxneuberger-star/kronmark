@@ -50,7 +50,7 @@ import { HeroSheetModal } from "@/components/HeroSheetModal";
 import { DEFAULT_ZONE_ID, ZONE_BY_ID, zoneLockedDe, type ZoneId } from "@/game/world/zones";
 import { Coins, Crown, Droplets, Flame, Gem, Landmark, Mountain, Play, Settings, Shield, Skull, SlidersHorizontal, Sparkles, Swords, Trees, X, Zap } from "lucide-react";
 import { soundMix, trackFor } from "@/game/music";
-import { playSound, PSY_SPELL_SOUND, setAmbient, setBattleZone, setMusic, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
+import { playSound, PSY_SPELL_SOUND, saySmith, setAmbient, setBattleZone, setMusic, SOUND_KINDS, speakNarration, stopNarration, type SoundKind, type VoiceLineId } from "@/game/sound";
 
 function spellSfxOf(sid: SpellId): SoundKind {
   return (
@@ -299,7 +299,7 @@ import {
 import { supplyAt, supplyNote } from "@/game/supplyArt";
 import { setShowGrid, type GfxQuality, type MapLens } from "@/game/draw";
 import { artifactIconSrc } from "@/game/artifactIcons";
-import { CaveChoices, SmithQuest } from "@/components/PendulumQuest";
+import { CaveChoices, inCave, smithQuote, SmithQuest, SmithVoice } from "@/components/PendulumQuest";
 import { gfxQualityToPreset, loadSavedQuality, presetToGfxQuality, saveQuality, type QualityPreset } from "@/game/three/quality";
 import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
@@ -689,6 +689,11 @@ function propSfxOf(kind: CombatPropKind): SoundKind {
 }
 
 /** An/Aus-Schalter der Einstellungen. */
+/** Schon beim Start ablesen, sonst lädt eine abgeschaltete Datei, bevor die Einstellungen greifen. */
+function storedOff(key: "songsOn" | "smithOn"): boolean {
+  try { return (JSON.parse(localStorage.getItem("kronmark-ui") ?? "{}") as Record<string, unknown>)[key] === false; } catch { return false; }
+}
+
 function OnOff({ on, set, ...rest }: { on: boolean; set: (next: boolean) => void; "data-testid"?: string }) {
   return (
     <button {...rest} aria-pressed={on} className={`btn ${on ? "btn-primary" : ""}`} onClick={() => set(!on)}>
@@ -1058,6 +1063,9 @@ export function Kronmark({ test }: { test?: TestHook }) {
   const [combatSfx, setCombatSfx] = useState(true);
   const [musicOn, setMusicOn] = useState(true);
   const [musicVolume, setMusicVolume] = useState(0.6);
+  // Aufgenommene Stücke und Sprüche. Aus: die früheren Notenstücke, kein Spruch.
+  const [songsOn, setSongsOn] = useState(() => !storedOff("songsOn"));
+  const [smithOn, setSmithOn] = useState(() => !storedOff("smithOn"));
   // Früherer Klang, auf Wunsch statt der Musik.
   const [ambientOn, setAmbientOn] = useState(false);
   const [classicBeat, setClassicBeat] = useState(false);
@@ -1402,10 +1410,11 @@ export function Kronmark({ test }: { test?: TestHook }) {
     bloodmoon: state.mode !== "title" && currentWeekEvent(state).id === "bloodmoon",
     calder: state.combat?.kind === "lord",
   });
+  const cave = inCave(state);
   const arena = introOpen ? "intro" : state.mode === "combat" ? (state.combat?.arenaMod ?? null) : null;
   const bloodmoon = state.mode !== "title" && currentWeekEvent(state).id === "bloodmoon";
   const mix = soundMix({ sound: soundOn, music: musicOn, hum: ambientOn, beat: classicBeat, title: state.mode === "title" || showMainMenu, arena: arena != null });
-  useEffect(() => { setMusic(mix.music ? musicTrack : null, musicVolume); }, [mix.music, musicTrack, musicVolume]);
+  useEffect(() => { setMusic(mix.music ? musicTrack : null, musicVolume, songsOn, cave); }, [mix.music, musicTrack, musicVolume, songsOn, cave]);
   useEffect(() => {
     setAmbient(mix.hum, Math.min(0.45, volume * 0.45), state.mode === "combat" ? "combat" : bloodmoon ? "bloodmoon" : "normal");
     return () => setAmbient(false);
@@ -1549,14 +1558,14 @@ export function Kronmark({ test }: { test?: TestHook }) {
       try {
         localStorage.setItem(
           "kronmark-ui",
-          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voicePicked: true, voiceVolume, voiceRate }),
+          JSON.stringify({ zoom, ui: uiScale, alpha: panelAlpha, soundOn, musicOn, musicVolume, songsOn, smithOn, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voicePicked: true, voiceVolume, voiceRate }),
         );
       } catch {
         /* ignore quota errors */
       }
     }, 220);
     return () => window.clearTimeout(id);
-  }, [zoom, uiScale, panelAlpha, soundOn, musicOn, musicVolume, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
+  }, [zoom, uiScale, panelAlpha, soundOn, musicOn, musicVolume, songsOn, smithOn, ambientOn, classicBeat, volume, uiSfx, combatSfx, smoothAnim, yieldLens, showGrid, edgeScroll, largeText, voiceOn, voiceVolume, voiceRate]);
 
   // P1.1: Kampagnen-Chronik einmalig pro neuem Akt automatisch öffnen, sobald die Karte frei ist
   useEffect(() => {
@@ -3093,6 +3102,10 @@ export function Kronmark({ test }: { test?: TestHook }) {
                     <input data-testid="opt-music-volume" type="range" min={0} max={1} step={0.05} value={musicVolume} onChange={(e) => setMusicVolume(Number(e.target.value))} />
                   </label>
                   <div className="flex items-center justify-between gap-3">
+                    <span>Neue Spielmusik<small className="block text-sm text-muted">Aus: überall die früheren Stücke</small></span>
+                    <OnOff data-testid="opt-songs" on={songsOn} set={setSongsOn} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
                     <span>Früheres Hintergrundbrummen<small className="block text-sm text-muted">Statt der Musik auf Karte und in der Stadt</small></span>
                     <OnOff data-testid="opt-hum" on={ambientOn} set={setAmbientOn} />
                   </div>
@@ -3132,6 +3145,10 @@ export function Kronmark({ test }: { test?: TestHook }) {
                     >
                       {voiceOn ? "An" : "Aus"}
                     </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Max der Coole spricht<small className="block text-sm text-muted">Beim Händler und in der Höhle der zwei Feuer</small></span>
+                    <OnOff data-testid="opt-smith" on={smithOn} set={setSmithOn} />
                   </div>
                   <label className="flex items-center justify-between gap-3">
                     <span>Stimmen-Lautstärke ({Math.round(voiceVolume * 100)}%)</span>
@@ -3249,6 +3266,8 @@ export function Kronmark({ test }: { test?: TestHook }) {
                       setSoundOn(true);
                       setMusicOn(true);
                       setMusicVolume(0.6);
+                      setSongsOn(true);
+                      setSmithOn(true);
                       setAmbientOn(false);
                       setClassicBeat(false);
                       setVolume(0.7);
@@ -3516,6 +3535,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
             </div>
           </div>
         )}
+        <SmithVoice state={state} on={smithOn} volume={voiceVolume} />
         {state.activeMerchantId && (() => {
           const merch = state.merchants?.find((m) => m.id === state.activeMerchantId);
           if (!merch) return null;
@@ -3535,14 +3555,14 @@ export function Kronmark({ test }: { test?: TestHook }) {
                     <div>
                       <p className="text-xs uppercase tracking-[0.2em] text-gold">{smith ? "Wandernder Runenschmied" : "Wandernde Karawane"} · {discountDe(merch.discountPct)}</p>
                       <h2 className="mt-1 font-display text-2xl text-parchment">{merch.name}</h2>
-                      {smith && <p data-testid="smith-quote" className="mt-2 text-sm italic text-parchment">„{RUNE_SMITH.quotes[state.day % RUNE_SMITH.quotes.length]}“</p>}
+                      {smith && <p data-testid="smith-quote" className="mt-2 text-sm italic text-parchment">„{smithQuote(state)}“</p>}
                     </div>
                   </div>
                   <button className="btn btn-tiny shrink-0" onClick={() => dispatch({ type: "closeMerchant" })}>
                     Weiterziehen
                   </button>
                 </div>
-                {smith && <SmithQuest state={state} onAccept={() => dispatch({ type: "acceptPendulum" })} onShow={(x, y) => { dispatch({ type: "closeMerchant" }); setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true })); }} />}
+                {smith && <SmithQuest state={state} onAsk={() => { if (smithOn) saySmith([10], voiceVolume); }} onAccept={() => dispatch({ type: "acceptPendulum" })} onShow={(x, y) => { dispatch({ type: "closeMerchant" }); setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true })); }} />}
                 <p className="mt-2 text-xs text-muted">
                   Dein Gold: <strong className="text-gold">{player.resources.gold}</strong> · Holz: {player.resources.wood} · Erz: {player.resources.ore}
                 </p>

@@ -55,3 +55,4 @@ Folgende Werte sind im Headless-Lauf ohne Browser-Rendering und GPU-Context nich
 
 ## Grafik-Offensive Welle 3A (2026-12-20)
 - **`publicGameAssetsTotalBytes`** gem. Max-Freigabe (Option 1) von 5 MiB auf **12 MiB (12.582.912 B)** angehoben; Soft-Cap **250 KB pro Datei** (WebP-Standard). Gemessener Stand nach Welle 3A: **5.894.721 B** (96 Dateien, 46.8 %).
+- **`publicMusicTotalBytes`** (neu, Ja von Max am 2027-01-02): Musik unter `public/game/musik/` hat eine eigene Grenze von **12 MB (12.000.000 B)**, weil sie erst beim Abspielen lädt. Sie zählt nicht zu `publicGameAssetsTotalBytes`, dessen Grenze unverändert bleibt.
