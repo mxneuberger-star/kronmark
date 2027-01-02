@@ -655,6 +655,8 @@ export interface Town {
   builtToday: boolean;
   pool: Partial<Record<UnitId, number>>;
   garrison?: Stack[];
+  /** Wer heute Krieger in die Wache gab, und wie weit sie noch konnten. Nur bei mehreren Heeren. */
+  guardMarch?: { day: number; mp: number; pid: number };
   soldGear?: ArtId[];
   economy?: TownEconomy;
   lordHold?: boolean;
@@ -3352,8 +3354,8 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     const survivingLordArmy = armyOf(c.units, 1);
     g.lord.army = survivingLordArmy.length > 0 ? survivingLordArmy : [{ unitId: "pike", count: 1 }];
     if (result === "lose") {
-      // Ein geopferter Trupp kauft keine Schonzeit.
-      if (g.solo && !g.coop && !g.players[me].hero.troop) g.lord.reprieveUntil = g.day + 3;
+      // Nur die Niederlage des Bannerherrn bringt Schonzeit, kein geopferter Trupp und kein Angeheuerter.
+      if (g.solo && !g.coop && !g.players[me].hero.pid) g.lord.reprieveUntil = g.day + 3;
       pushLog(g, `${g.lord.name} wirft ${g.players[me].hero.name} zurück.`);
     }
   }
@@ -7544,10 +7546,13 @@ export function heroSight(g: Game, player: 0 | 1) {
   return partySight(g, g.players[player].hero);
 }
 
+/** Obergrenze für partySight: 5 Felder, höchstens 3 durch Spähkunst, 3 durch Ausrüstung, mit Reserve. */
+const SIGHT_MAX = 16;
+
 function partySight(g: Game, h: Hero) {
-  let radius = terrainAt(g, h.x, h.y) === "forest" ? 3 : 5;
-  radius += computeHeroDerivedStats(h).sightBonus;
-  return radius;
+  const radius = terrainAt(g, h.x, h.y) === "forest" ? 3 : 5;
+  // Eine Rotte hat weder Fertigkeiten noch Ausrüstung.
+  return h.troop ? radius : radius + computeHeroDerivedStats(h).sightBonus;
 }
 
 function townSight(town: Town) {
@@ -7653,7 +7658,11 @@ export function inSight(g: Game, x: number, y: number) {
 function inSightOf(g: Game, x: number, y: number, viewer: 0 | 1) {
   const sides: readonly (0 | 1)[] = g.coop ? [0, 1] : [viewer];
   for (const side of sides) {
-    for (const h of partiesOf(g.players[side])) if (Math.max(Math.abs(x - h.x), Math.abs(y - h.y)) <= partySight(g, h)) return true;
+    for (const h of partiesOf(g.players[side])) {
+      // Läuft je Bild für hunderte Felder: erst der billige Abstand, weiter als SIGHT_MAX sieht kein Heer.
+      const d = Math.max(Math.abs(x - h.x), Math.abs(y - h.y));
+      if (d <= SIGHT_MAX && d <= partySight(g, h)) return true;
+    }
     for (const town of g.towns) {
       if (town.owner === side && Math.max(Math.abs(x - town.x), Math.abs(y - town.y)) <= townSight(town)) return true;
     }
@@ -8948,6 +8957,12 @@ export interface GarrisonPreviewResult {
 }
 
 const GARRISON_NO_STACK_NOTE = "Kein passender Haufen vorhanden.";
+/** So weit kann ein Heer heute höchstens noch ziehen, wenn es aus dieser Wache Krieger holt. null = keine Grenze. */
+export function guardMarchLimit(g: Game, town: Town, hero: Hero): number | null {
+  const m = town.guardMarch;
+  return m && m.day === g.day && m.pid !== (hero.pid ?? 0) && m.mp < hero.mp ? m.mp : null;
+}
+
 const GARRISON_LAST_WARRIOR_NOTE = "Mindestens 1 Krieger muss beim Helden bleiben.";
 
 export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolean, count?: number, at?: number): Game {
@@ -8967,6 +8982,14 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
   if (toGarrison && !g.players[g.turn].hero.troop) {
     const remainingTotal = army.reduce((sum, s) => sum + s.count, 0) - moveN;
     if (remainingTotal < GARRISON_PREVIEW_SPEC.minHeroArmyWarriors) return noted(state, GARRISON_LAST_WARRIOR_NOTE);
+  }
+  const lead0 = g.players[g.turn].hero;
+  const limit = toGarrison ? null : guardMarchLimit(g, town, lead0);
+  if (limit != null) lead0.mp = limit;
+  if (toGarrison && canSplitUp(g)) {
+    const m = town.guardMarch?.day === g.day ? town.guardMarch : null;
+    const pid = lead0.pid ?? 0;
+    town.guardMarch = { day: g.day, mp: Math.min(lead0.mp, m?.mp ?? lead0.mp), pid: (m && m.pid !== pid) || moveN === army.reduce((n, s) => n + s.count, 0) ? -1 : pid };
   }
   st.count -= moveN;
   addTroop(dst, st, moveN);
@@ -13492,7 +13515,18 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     for (const key of ["reserve", "wounded"] as const) {
       if (p[key] === undefined) continue;
       const list = (Array.isArray(p[key]) ? p[key]! : []).filter((h) => h && Array.isArray(h.army) && Number.isFinite(h.x) && Number.isFinite(h.y)).slice(0, 12);
-      if (list.length) p[key] = list;
+      const pids = new Set([p.hero.pid ?? 0]);
+      const home = g.towns?.find((t) => t.owner === g.players.indexOf(p)) ?? p.hero;
+      for (const h of list) {
+        h.army = h.army.filter((s) => s && UNITS[s.unitId] && Number.isFinite(s.count) && s.count >= 1);
+        if (!inMap(h.x, h.y, g.w, g.h)) Object.assign(h, { x: home.x, y: home.y });
+        if (key === "reserve") {
+          if (pids.has(h.pid ?? 0)) h.pid = Math.max(0, ...pids, ...list.map((o) => o.pid ?? 0)) + 1;
+          pids.add(h.pid ?? 0);
+        }
+      }
+      const kept = key === "reserve" ? list.filter((h) => h.army.length) : list;
+      if (kept.length) p[key] = kept;
       else delete p[key];
     }
     for (const h of [...partiesOf(p), ...(p.wounded ?? [])]) {
@@ -19672,7 +19706,7 @@ export function sealPleromaRift(state: Game, riftId: string): Game {
   rift.sealedBy = g.turn;
   rift.sealedDay = g.day;
   p.resources.gold += 200;
-  p.hero.xp += 180;
+  if (!p.hero.troop) p.hero.xp += 180;
   recomputeSealCrisisMetrics(g, ss);
   if (ss.phase === "sealed") {
     p.resources.gold += 600;
@@ -19685,7 +19719,7 @@ export function sealPleromaRift(state: Game, riftId: string): Game {
     });
     pushLog(g, `Endkrise gemeistert: Die Sieben Siegel des Demiurgen sind versiegelt (+600 Gold, +4 Kristall)!`);
   } else {
-    pushLog(g, `Pleroma-Riss in ${rift.sectorLabel} versiegelt (+200 Gold, +180 EP).`);
+    pushLog(g, `Pleroma-Riss in ${rift.sectorLabel} versiegelt (+200 Gold${p.hero.troop ? "" : ", +180 EP"}).`);
   }
   return g;
 }

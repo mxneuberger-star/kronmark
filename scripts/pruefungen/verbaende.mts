@@ -1,7 +1,7 @@
 // Mehrere Heere: Gaststätte, Trupps ohne Held, Übergabe, Calder, Minen, Einkommen, Spielstand.
 import { readFileSync } from "node:fs";
 import {
-  autoResolveCombat, build, deserializeSave, endTurn, incomeOf, inSight, newGame, openTown, power, serializeSave, startGame, tryMove, transferGarrison, type Game, type Hero, type Stack,
+  autoResolveCombat, build, deserializeSave, endTurn, incomeOf, guardMarchLimit, inSight, moveOf, newGame, openTown, power, serializeSave, startGame, tryMove, transferGarrison, type Game, type Hero, type Stack,
 } from "../../src/game/engine";
 import { candidates, handOver, hireHero, MAX_HEROES, MAX_ROTTEN, nextParty, RETURN_GOLD, selectParty, sendBlock, sendTroop } from "../../src/game/marshal";
 import { chiefOf, partiesOf, rosterOf } from "../../src/game/parties";
@@ -41,7 +41,7 @@ export default function (check: Check) {
   const walked = go(chosen, 3);
   const back = selectParty(walked, 0);
   check("Heere: Jedes Heer hat seinen eigenen Marsch", chosen.players[0].hero.name === second!.name && walked.players[0].hero.mp < second!.mp && back.players[0].hero.mp === map.players[0].hero.mp && back.players[0].hero.x === map.players[0].hero.x && nextParty(back) === second!.pid, `${walked.note}`);
-  check("Heere: Beide sehen etwas, und am Morgen marschieren alle wieder", (() => { const m = endTurn(walked); const r = rosterOf(m.players[0]); return r.every((h) => h.mp > 0 && inSight(m, h.x, h.y)); })());
+  check("Heere: Beide sehen etwas, und am Morgen marschieren alle wieder", (() => { const m = endTurn(walked); const r = rosterOf(m.players[0]); return r.every((h) => h.mp >= moveOf(h) && inSight(m, h.x, h.y)); })());
   check("Heere: Einnahmen hängen nicht davon ab, wer gerade geführt wird", (() => { const a = structuredClone(back) as Game; a.players[0].hero.skills.estates = 2; const b = selectParty(a, second!.pid!); return JSON.stringify(incomeOf(a, 0)) === JSON.stringify(incomeOf(b, 0)) && incomeOf(a, 0).gold === incomeOf(back, 0).gold + 400; })());
 
   // Trupps ohne Held: kein Krieger entsteht oder verschwindet.
@@ -60,6 +60,16 @@ export default function (check: Check) {
   const relay = (() => { // Ein ausgeruhter Trupp darf müde Krieger nicht weitertragen.
     const g = structuredClone(out) as Game; g.players[0].hero.mp = 0; return handOver(g, o!.pid!, 0, 5).players[0].reserve!.find((h) => h.troop)!.mp; })();
   check("Trupp: Müde Krieger machen auch das andere Heer müde", relay === 0, String(relay));
+  const viaGuard = (() => { // Derselbe Trick auf dem Umweg über die Stadtwache.
+    const g = structuredClone(openTown(selectParty(hired, 0), 0)) as Game;
+    g.players[0].hero.army = [{ unitId: "pike", count: 20 }]; g.players[0].hero.mp = 0;
+    const stored = transferGarrison(g, "pike", true, 10), other = openTown(selectParty({ ...stored, mode: "map" } as Game, second!.pid!), 0);
+    const shown = guardMarchLimit(other, other.towns[0], other.players[0].hero), fetched = transferGarrison(other, "pike", false, 10);
+    const own = transferGarrison(stored, "pike", false, 10), next = { ...other, day: other.day + 1 } as Game;
+    return { ok: shown === 0 && fetched.players[0].hero.mp === 0 && other.players[0].hero.mp > 0 && own.players[0].hero.mp === 0 && guardMarchLimit(next, next.towns[0], next.players[0].hero) === null, mp: fetched.players[0].hero.mp }; })();
+  check("Trupp: Auch über die Stadtwache bleiben müde Krieger müde, bis zum nächsten Tag", viaGuard.ok, String(viaGuard.mp));
+  const mended = (() => { const g = structuredClone(hired) as Game; const r = g.players[0].reserve![0]; Object.assign(r, { x: 9999, pid: 0 }); r.army.push({ unitId: "bow", count: -5 }); return deserializeSave(serializeSave(g))!.players[0]; })();
+  check("Spielstand: Kaputte Angaben eines Heeres werden beim Laden repariert", mended.reserve?.length === 1 && mended.reserve[0].x < 200 && !!mended.reserve[0].pid && mended.reserve[0].army.every((s) => s.count > 0), JSON.stringify(mended.reserve?.map((h) => [h.x, h.pid, h.army])));
   const guard = (() => { const g = openTown(selectParty(sent, rotte.pid!), 0); return transferGarrison(g, "bow", true); })();
   check("Trupp: kann ganz in die Stadtwache gehen und aus ihr wieder ausziehen", heads(guard.towns[0].garrison) === 12 && !partiesOf(guard.players[0]).some((h) => h.troop) && all(guard) === all(sent) && (() => { const g = sendTroop(guard, 0, 12, 0); const r = g.players[0].reserve!.find((h) => h.troop); return !!r && r.mp === 0 && all(g) === all(guard) && !g.towns[0].garrison!.length; })());
   check("Trupp: Zwei eigene Heere stehen nie auf demselben Feld im Freien", (() => { const g = tryMove(out, o!.x, o!.y); return g.players[0].hero.x !== o!.x || g.players[0].hero.y !== o!.y; })());

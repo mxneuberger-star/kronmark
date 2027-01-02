@@ -368,7 +368,10 @@ export const OverworldHud = memo(function OverworldHud({
             type="button"
             data-testid="hud-goal-ride"
             className="km-medieval-btn mt-1.5 ml-1.5 rounded px-2.5 py-1 font-semibold text-amber-200"
-            onClick={() => (hint.ride ? onRide : onMarch)(ride.x, ride.y)}
+            onClick={() => {
+              if (window.innerWidth < 640) setGoalOpen(false); // Auf dem Handy läge der Kasten sonst über dem Heer.
+              (hint.ride ? onRide : onMarch)(ride.x, ride.y);
+            }}
           >
             Hinreiten
           </button>

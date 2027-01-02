@@ -350,7 +350,7 @@ type Action =
   | { type: "send"; at: number; n: number; garrison?: number }
   | { type: "hand"; pid: number; at: number; n: number }
   | { type: "spec"; spec: HeroSpec }
-  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number }
+  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number; n?: number }
   | { type: "branch"; unitId: UnitId; branch: UnitBranch; at?: number }
   | { type: "resolveMapEvent"; choice: number }
   | { type: "resolveCrisisEvent"; choice: number }
@@ -485,7 +485,7 @@ function reducer(state: Game, action: Action): Game {
     case "spec":
       return chooseHeroSpec(state, action.spec);
     case "garrison":
-      return transferGarrison(state, action.unitId, action.toGarrison, undefined, action.at);
+      return transferGarrison(state, action.unitId, action.toGarrison, action.n, action.at);
     case "branch":
       return chooseUnitBranch(state, action.unitId, action.branch, action.at);
     case "resolveMapEvent":

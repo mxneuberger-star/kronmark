@@ -84,6 +84,8 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-81 | 2027-01-02 | tester-aufbau | S3 | Lesbarkeit | Weltkarte: Auf der kleinen Übersicht sind Städte namenlose Punkte, auf 160×160 fehlt die Orientierung. Eine große Übersicht fehlt | Übersichtskarte | nächste Etappe Weltkarte | behoben mit mehreren Heeren |
 | P-82 | 2027-01-02 | tester-aufbau | S3 | Spielgefühl | Weltkarte: Gold häuft sich nach der ersten Eroberung (Tag 19: 13.969), nur Erz und ein Bau am Tag zwingen zur Wahl | Weltkarte, Code 3 | nächste Etappe Weltkarte | teilweise: Helden und Rotten kosten Gold |
 | P-83 | 2027-01-02 | tester-aufbau | S3 | Spielgefühl | Weltkarte: Calder nahm eine unbewachte Stadt zurück, ohne dass vorher eine Warnung zu sehen war | Eschenfurt, Tag 19, Wache 0 | nächste Etappe Weltkarte | behoben mit mehreren Heeren |
+| P-84 | 2027-01-02 | tester-aufbau | S2 | Lesbarkeit | Stehen vier Heere an einer Stadt, bilden ihre Figuren ein Knäuel, eine Rotte verschwindet hinter den Reitern. Leiste und Taste N helfen | PR 55, Bild 54-vier | nächstes Kartenpaket | offen |
+| P-85 | 2027-01-02 | tester-aufbau | S3 | Texte | Geöffnete Truhe heißt „750 Gold · leer“, Obelisk und Reliquien-Kutsche nennen beim Zeigen weder Namen noch Zweck | PR 55, Bilder h_t, h_o | nächstes Kartenpaket | offen |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).

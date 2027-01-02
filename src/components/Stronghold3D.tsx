@@ -40,6 +40,7 @@ import {
   type GearRuneId,
   type Player,
   type Town,
+  guardMarchLimit,
 } from "@/game/engine";
 const SH_ASSET_BASE = (((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ?? "/").replace(/\/?$/, "/");
 function shAsset(rel: string): string {
@@ -88,7 +89,7 @@ export type StrongholdAction =
   | { type: "drill"; unitId: UnitId; at?: number }
   | { type: "upgrade"; unitId: UnitId; at?: number }
   | { type: "branch"; unitId: UnitId; branch: UnitBranch; at?: number }
-  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number }
+  | { type: "garrison"; unitId: UnitId; toGarrison: boolean; at?: number; n?: number }
   | { type: "buyTownGear"; townId: number; artId: ArtId }
   | { type: "upgradeGear"; artId: ArtId }
   | { type: "sellGear"; artId: ArtId }
@@ -212,6 +213,7 @@ export default function Stronghold3D({
     !town.builtToday &&
     canPay(player.resources, activeBuilding.cost);
 
+  const marchLimit = (town.garrison ?? []).length ? guardMarchLimit(state, town, player.hero) : null;
   const garrisonCount = (town.garrison ?? []).reduce((a, s) => a + s.count, 0);
 
   return (
@@ -943,25 +945,33 @@ export default function Stronghold3D({
                     Heer -&gt; Garnison
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {player.hero.army.map((st, at) => (
+                    {player.hero.army.map((st, at) => {
+                      // Beim Helden bleibt immer ein Krieger.
+                      const n = !player.hero.troop && player.hero.army.length <= 1 ? st.count - 1 : st.count;
+                      return (
                       <button
                         key={"to-" + at}
                         className="km-medieval-btn px-2 py-1 text-[12px] text-stone-200 disabled:opacity-40"
-                        disabled={!player.hero.troop && player.hero.army.length <= 1 && st.count <= 1}
+                        disabled={n < 1}
+                        title={n < st.count ? "Ein Krieger muss beim Helden bleiben." : undefined}
                         onClick={() => {
                           onSfx("garrison");
-                          onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: true, at });
+                          onDispatch({ type: "garrison", unitId: st.unitId, toGarrison: true, at, n });
                         }}
                       >
-                        {st.count} {unitLabel(st.unitId, st.upgraded)} -&gt;
+                        {n} {unitLabel(st.unitId, st.upgraded)} -&gt;
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
                 <div className="border border-amber-900/60 bg-black/30 p-2">
                   <p className="text-[12px] uppercase tracking-wider text-amber-300">
                     Garnison -&gt; Heer
                   </p>
+                  {marchLimit != null && (
+                    <p data-testid="garrison-tired" className="mt-1 text-[12px] text-amber-200">Die Wache ist heute schon marschiert. Holst du Krieger heraus, kommt dein Heer heute höchstens noch {marchLimit} MP weit.</p>
+                  )}
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {(town.garrison ?? []).length === 0 ? (
                       <span className="text-xs text-stone-400">Keine Truppen stationiert.</span>

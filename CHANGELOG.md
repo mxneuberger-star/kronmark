@@ -2,9 +2,9 @@
 ## 2027-01-02 — Mehrere Helden, Rotten ohne Held und große Übersicht
 - **Gaststätte:** Neuer Bau (600 Gold, 5 Holz), nur wenn du allein spielst. Dort heuerst du bis zu drei weitere Helden an, je 1500, 2500 und 4000 Gold. Jede Woche sitzen andere da. Ein geschlagener Held ist nicht verloren, er kommt für 1000 Gold mit Stufe und Ausrüstung zurück.
 - **Rotten:** Unter „Heer“ und in der Stadtwache schickst du Truppen ohne Held los, bis zu vier Rotten. Sie marschieren, kämpfen, besetzen Minen und bewachen Städte. Zaubern, Orte betreten und Ausrüstung tragen kann nur ein Held.
-- **Übergeben:** Stehen zwei Heere nebeneinander, reichst du Truppen hinüber. Müde Krieger machen auch das andere Heer müde.
+- **Übergeben:** Stehen zwei Heere nebeneinander, reichst du Truppen hinüber. Müde Krieger machen auch das andere Heer müde, auch auf dem Umweg über die Stadtwache.
 - **Umschalten:** Leiste über dem Helden, Klick auf die Figur oder Taste N. Jedes Heer hat seinen eigenen Marsch, alle decken Land auf.
-- **Calder:** Er sucht sich das stärkste Heer in seiner Nähe. Sehr kleine Rotten reitet er nieder, und ein Opfer kauft keine Schonzeit mehr. Die Späher warnen, wenn er auf eine deiner Städte zieht.
+- **Calder:** Er sucht sich das stärkste Heer in seiner Nähe. Sehr kleine Rotten reitet er nieder, und nur eine Niederlage des Bannerherrn bringt noch Schonzeit. Die Späher warnen, wenn er auf eine deiner Städte zieht.
 - **Übersicht:** Taste M oder der Knopf unter der kleinen Karte zeigt die ganze Welt mit Städtenamen, allen Heeren und Stadtwachen.
 - **Kleineres:** Die „Stimme aus dem Äther“ verdeckt „Zug beenden“ nicht mehr. Namensschilder verraten keine Gegner im Nebel.
 ## 2027-01-02 — Max der Coole: neues Aussehen und Höhle der zwei Feuer

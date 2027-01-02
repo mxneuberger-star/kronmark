@@ -147,7 +147,7 @@ export const OverworldMinimap = memo(function OverworldMinimap({
         className="block h-[112px] w-[112px] cursor-pointer rounded-sm"
       />
       <button type="button" data-testid="open-overview" onClick={onOpenOverview} title="Große Karte mit allen Städten und Heeren (M)" className="km-medieval-btn mt-1 w-full rounded py-0.5 text-[12px] font-semibold text-amber-200">
-        Übersicht
+        Große Karte
       </button>
     </div>
   );
