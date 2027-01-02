@@ -1,5 +1,7 @@
 # Changelog — Projekt Kronmark
-## 2027-01-02 — Großes Schlachtfeld (nicht veröffentlicht)
+## 2027-01-02 — Kampf bleibt nicht mehr stehen (P-67)
+- **Kampf:** Setzten zu Rundenbeginn alle Trupps wegen schlechter Moral aus, kam niemand mehr an den Zug. Jetzt beginnt die nächste Runde.
+## 2027-01-02 — Großes Schlachtfeld
 - **Feld:** Kämpfe finden auf 15×11 statt 9×5 Sechsecken statt, immer ganz im Bild. Die Trupps stehen über die ganze Höhe verteilt. Laufende Kämpfe aus alten Spielständen behalten ihre Größe.
 - **Hindernisse:** Felsen, umgestürzte Stämme, Mauerreste und Grabsteine versperren den Weg, je nach Gelände andere. Schüsse und Zauber halten sie nicht auf.
 - **Laufweite und Fernschuss:** Trupps laufen ein Drittel weiter: schnelle sind in Runde 1 oder 2 am Gegner, langsame in Runde 3. Schüsse über mehr als zehn Felder machen halben Schaden, die Vorschau sagt es vorher.

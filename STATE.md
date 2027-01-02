@@ -1,15 +1,14 @@
 # STATE — Projekt Kronmark
-Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-01 · Zusammenarbeit: siehe `TEAM.md`
+Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-02 · Zusammenarbeit: siehe `TEAM.md`
 
 ## Aktueller Stand
-- **Live:** `main` `66cf49d` mit Pull Request 1 bis 36 (ohne 15 und 31, deren Inhalt kam über Sammelzweige), veröffentlicht am 2027-01-01 als `gh-pages` `ccef9a7`.
-- **Auf `main`, ohne Wirkung im Spiel:** Pull Request 37 und 39 (Zusammenarbeit mit Team Grok), 38 (doppelte Dateien aufgeräumt), 40 (Befunde, Änderungsliste).
-- **In Arbeit:** Zweig `claude/kampf-15x11` (größeres Schlachtfeld mit Hindernissen), Zwischenstand ohne Pull Request.
+- **Live:** `main` `2c70429` mit Pull Request 1 bis 46 (15 und 31 über Sammelzweige, 38 und 41 über 40, 43 nicht enthalten), veröffentlicht am 2027-01-02 als `gh-pages` `cd320e1`.
+- **Als Nächstes:** Paket „Orte und Flaggen“ für die Karte, danach Verteidigen, Kampfleiste und Aufstellung.
 - **Karte:** scrollt, reitet und zoomt ohne lange Hänger (44), auf Max' PC noch nicht nachgemessen.
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
 - **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
-- **Rückweg:** voriger Live-Stand `gh-pages` `8cac926`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
+- **Rückweg:** voriger Live-Stand `gh-pages` `b9e2408` (vor dem großen Schlachtfeld). Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
 | Ziel | Ist beim vernünftigen Aufbau |
@@ -37,7 +36,7 @@ Gegenprobe auf 10 frischen Seeds, Nebelwehr T40: Normal 8/10 Siege, 13 % Verlust
 **Lager (P-02, P-10):** Seit der Aufstellung in mehreren Haufen gewinnen die Bot-Spieler auf Normal 43 bis 59 % ihrer Kämpfe ohne Verlust (vorher 78 bis 85 %), Median 2 Runden. Nebelwehr T40 danach: Normal 4/5 und auf frischen Seeds 8/10, Eisern 3/5 und 6/10. Offen: 14 Piken, 8 Bogen und Blitz verlieren auf Normal im Median weiter nichts.
 
 **Züge der Figuren:** Händler, Streifzüge und Trupps aus Nebelwehr ändern die Schwierigkeit nur im Rahmen der Streuung. Nebelwehr T40 mit Haufen → mit Zügen: Normal 4/5 → 4/5 und frisch 8/10 → 8/10, Eisern 3/5 → 4/5 und frisch 6/10 → 6/10 (Verlust 24 → 51 %), Entspannt 5/5 und frisch 9/10 unverändert. Tageswechsel auf 256×256: Median 3,6 ms statt 2,3 ohne Händler. Eine passive Partie verliert bis Tag 40 im Schnitt 3 bis 4 Minen, jede mit eigener Warnung. Neue Prüfungen durch acht gezielte Eingriffe in die Engine gegengeprüft.
-**Großes Schlachtfeld (Zweig claude/kampf-15x11):** 15×11 Felder, Hindernisse, keine Fässer, Säulen und Pylone mehr. Siege gegen Nebelwehr T14/20/30/40 auf 10 frischen Seeds: Normal 9/8/9/8, Eisern 7/5/4/2 (Werte und Gründe in `decisions.md`). Calder-Schlacht im Median 5 Runden, Bot-Spieler auf denselben Seeds vorher und nachher gleichauf. Bildrate messen: `scripts/measure-combat-fps.mts`.
+**Großes Schlachtfeld (Pull Request 42):** 15×11 Felder, Hindernisse, keine Fässer, Säulen und Pylone mehr. Siege gegen Nebelwehr T14/20/30/40 auf 10 frischen Seeds: Normal 9/8/9/8, Eisern 7/5/4/2 (Werte und Gründe in `decisions.md`). Calder-Schlacht im Median 5 Runden, Bot-Spieler auf denselben Seeds vorher und nachher gleichauf. Bildrate messen: `scripts/measure-combat-fps.mts`.
 
 **Hinlaufen (P-25):** Siege gegen Nebelwehr T14/20/30/40 auf 10 frischen Seeds, vorher → nachher: Normal 9/8/7/8 → 8/8/7/7, Eisern 6/7/7/6 → 7/6/6/5. 14 Piken ohne Blitz gegen ein Lager: Normal 3 → 4 Runden, 28 → 50 % Verlust; Eisern 4 → 5 Runden, 42 → 72 %. Siege der Bots ohne Verlust auf Normal 62/54/55 → 44/26/34 %. Median aller Bot-Kämpfe weiter 2 Runden: Die Lager sind noch zu schwach, das ist der nächste Schritt.
 
