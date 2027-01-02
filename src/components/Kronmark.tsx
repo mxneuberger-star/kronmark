@@ -3,6 +3,7 @@ import { heldCities, isWorld } from "@/game/worldMap";
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
+import { branchesOf, chooseBranch } from "@/game/townBranch";
 import { realmLedger } from "@/game/realmLedger";
 import { endNpcShow, npcThreat, startNpcShow } from "@/game/npcShow";
 import { approachRoute, endHeroApproach, getHeroDisplayPos, rememberHeroWalk, startHeroApproach, walkDurationMs } from "@/game/heroWalk";
@@ -319,6 +320,7 @@ type Action =
   | { type: "travel"; townId: number }
   | { type: "leave" }
   | { type: "build"; id: BuildingId }
+  | { type: "townBranch"; id: BuildingId; pick: 0 | 1 }
   | { type: "hire"; id: UnitId; count: number }
   | { type: "trade"; resource: (typeof MARKET_GOODS)[number]; dir: "buy" | "sell" }
   | { type: "grow"; pick: SkillId }
@@ -406,6 +408,8 @@ function reducer(state: Game, action: Action): Game {
       return closeTown(state);
     case "build":
       return build(state, action.id);
+    case "townBranch":
+      return chooseBranch(state, action.id, action.pick);
     case "hire":
       return recruit(state, action.id, action.count);
     case "trade":
@@ -2626,7 +2630,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
                       </button>
                     )}
                     <button className="btn btn-tiny" onClick={() => setShowTechTree(false)}>
-                      Schließen [T]
+                      Schließen
                     </button>
                   </div>
                 </div>
@@ -2636,7 +2640,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
                       <span className="font-semibold text-sky-200">
                         Aktive Forschung: {TECH_TREE[rs.active.id].name}
                       </span>
-                      <span className="text-sky-300">Noch {rs.active.daysLeft} / {rs.active.totalDays} Tage</span>
+                      <span className="text-sky-300">Fertig an Tag {state.day + Math.ceil(rs.active.daysLeft / rate)}</span>
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded bg-black/60">
                       <div
@@ -2683,12 +2687,13 @@ export function Kronmark({ test }: { test?: TestHook }) {
                                 {done ? (
                                   <span className="text-[12px] font-bold text-gold">Erforscht</span>
                                 ) : active ? (
-                                  <span className="text-[12px] font-bold text-sky-300">noch {rs.active!.daysLeft} {rs.active!.daysLeft === 1 ? "Tag" : "Tage"}</span>
+                                  <span className="text-[12px] font-bold text-sky-300">fertig an Tag {state.day + Math.ceil(rs.active!.daysLeft / rate)}</span>
                                 ) : (
-                                  <span className="text-[12px] text-muted">{t.days} {t.days === 1 ? "Tag" : "Tage"}</span>
+                                  <span className="text-[12px] text-muted">{pv?.estimatedTurns ?? t.days} {(pv?.estimatedTurns ?? t.days) === 1 ? "Tag" : "Tage"}</span>
                                 )}
                               </div>
                               <p className="mt-1 text-[12px] leading-snug text-parchment/85">{t.summary}</p>
+                              {branchesOf(t.id).length > 0 && <p className="mt-0.5 text-[12px] leading-snug text-emerald-300">Erlaubt den Ausbau {branchesOf(t.id).join(", ")}</p>}
                               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[12px] text-muted">
                                 <span>{costStr}</span>
                                 {partnerHas && <span className="text-sky-300">Koop</span>}

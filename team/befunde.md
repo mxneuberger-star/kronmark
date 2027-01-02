@@ -90,6 +90,7 @@ Status: `neu`, `gewählt`, `behoben` (wartet auf Nachspielen), `zu` (Tester hat 
 | P-87 | 2027-01-02 | tester-aufbau | S2 | Eindruck | Versorgungswagen wirken flach neben der gemalten Landschaft und stehen innerhalb eines Tages still | PR 57 | pixel-smith | neu |
 | P-88 | 2027-01-02 | tester-aufbau | S3 | Lesbarkeit | Die große Übersicht (Taste M) zeigt weder Minen noch Karawanenwege | PR 57 | herald | neu |
 | P-89 | 2027-01-02 | tester-aufbau | S3 | Frage | Calders Heer stand an Tag 12 mit 16, an Tag 16 mit 158 Mann im Krisenfenster. Ursache ungeklärt, Wochenmusterung vermutet | PR 57, Weltkarte Karte 3 | mechanicus | neu |
+| P-90 | 2027-01-02 | engine-smith | S3 | Fehler | Zwei Texte versprechen mehr, als gerechnet wird: „Schlacke-Schmiede“ senkt die Schmiedekosten nicht, „Eiserne Wacht“ gibt der Wache keine Verteidigung | `forgeDiscountPct` und `garrisonDefBonus` in `getTownEconomySummary` werden nirgends gelesen | mechanicus | neu |
 
 Gelobt, so lassen: Zeigen auf der Karte nennt Weg, Ziel und Marschkosten, ein Klick genügt (playtester, 2026-12-30).
 Gelobt, so lassen: Die Schussvorschau nennt Schaden, Tote, Gegenschlag und Deckung und stimmt mit dem Ergebnis überein; gesperrte Knöpfe nennen ihren Grund (tester-taktiker, 2026-12-30).

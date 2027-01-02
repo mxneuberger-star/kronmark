@@ -104,7 +104,7 @@ export function firstSteps(g: Game): FirstStep | null {
   return {
     done, total, title: "Beende den Zug", button: "end",
     how: town.builtToday
-      ? `${town.name} hat heute schon gebaut. Morgen geht es weiter, bis dahin lohnt sich Erkunden.`
+      ? `${town.crewUntil ? `In ${town.name} haben die Bauleute bis Tag ${town.crewUntil} zu tun. Dann` : `${town.name} hat heute schon gebaut. Morgen`} geht es weiter, bis dahin lohnt sich Erkunden.`
       : "Heute ist für den nächsten Schritt nichts mehr zu tun. Morgen kommt neues Einkommen, bis dahin lohnt sich Erkunden.",
   };
 }

@@ -41,6 +41,8 @@ export interface BuildingDef {
   cost: Partial<Record<ResKey, number>>;
   requires: BuildingId[];
   recruits?: UnitId;
+  /** So viele Tage sind die Bauleute gebunden, ohne Angabe einer. */
+  days?: number;
 }
 
 export const UNITS: Record<UnitId, UnitDef> = {
@@ -224,6 +226,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: "Schießstand",
     blurb: "Hebt Langbogen aus.",
     cost: { gold: 1800, wood: 5, ore: 5 },
+    days: 2,
     requires: ["watch"],
     recruits: "bow",
   },
@@ -232,6 +235,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: "Stall",
     blurb: "Hebt Rittmeister aus.",
     cost: { gold: 2500, wood: 10, ore: 5 },
+    days: 3,
     requires: ["barracks"],
     recruits: "rider",
   },
@@ -247,6 +251,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: "Zitadelle",
     blurb: "Anderthalb Wochenwuchs in jedem Haus, das schon steht.",
     cost: { gold: 2000, wood: 8, ore: 8 },
+    days: 4,
     requires: ["hall"],
   },
   {
@@ -268,6 +273,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: "Rohstoffsilo",
     blurb: "Bringt täglich +300 Gold, +1 Kristall und +1 Edelstein.",
     cost: { gold: 1800, wood: 6, ore: 6 },
+    days: 3,
     requires: ["market"],
   },
   {
@@ -275,6 +281,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: "Magierturm",
     blurb: "Der Bannerherr schlägt härter (+2 Angriff) und erhält das Zauberbuch (12 Punkte).",
     cost: { gold: 2000, ore: 5, crystal: 2 },
+    days: 3,
     requires: ["watch"],
   },
   {

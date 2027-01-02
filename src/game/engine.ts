@@ -2,6 +2,7 @@ import { cellIdx, deployRows, FIELD, fieldCols, fieldMove, fieldRows, inField, i
 import { buyerOf, canDeliver, CARAVAN_ORDER, caravanMines, caravanPrice, FRIENDLY, MAX_CARAVANS, rivalPact, shiftOthers, shiftTie, supplied, tickTies, tieOf, wordGiven, type CityTie, type EnvoyState } from "./ties";
 import { biomeAt, cityGuard, heldCities, isWorld, WORLD_CALDER_REST, WORLD_CITIES, WORLD_GOAL, WORLD_REVEAL, WORLD_RIVAL_DAY, WORLD_SIZE } from "./worldMap";
 import { canSplitUp, chiefOf, dropParty, lead, partiesOf } from "./parties";
+import { bindCrew, branchFx, crewNote, freeCrew, loseCrew, TOWN_BRANCHES } from "./townBranch";
 import { hexDirection, hexDistance, hexNeighbors, hexStep } from "./hex";
 import {
   ARTS,
@@ -656,6 +657,12 @@ export interface Town {
   owner: 0 | 1 | null;
   buildings: BuildingId[];
   builtToday: boolean;
+  /** Erster Tag, an dem die Bauleute nach einem großen Bau wieder frei sind. */
+  crewUntil?: number;
+  /** Gewählte Ausbauten, siehe townBranch.ts. */
+  branches?: Partial<Record<BuildingId, 0 | 1>>;
+  /** Ausbau, an dem die Bauleute noch arbeiten. Er wirkt erst, wenn sie frei sind. */
+  growing?: BuildingId;
   pool: Partial<Record<UnitId, number>>;
   garrison?: Stack[];
   /** Wer heute Krieger in die Wache gab, und wie weit sie noch konnten. Nur bei mehreren Heeren. */
@@ -3276,7 +3283,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       if (!town || town.owner === me) return;
       if (clearGarrison) town.garrison = [];
       town.owner = me;
-      town.builtToday = false;
+      loseCrew(town);
       pruneInvalidTradeRoutes(g);
       syncSupplyRoutes(g);
       pushLog(g, `${town.name} ${verb}.`);
@@ -7023,7 +7030,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
       return g;
     }
     town.owner = g.turn;
-    town.builtToday = false;
+    loseCrew(town);
     pruneInvalidTradeRoutes(g);
     syncSupplyRoutes(g);
     pushLog(g, `${town.name} ist genommen.`);
@@ -8047,7 +8054,7 @@ export function buildPreview(state: Game, id: BuildingId): BuildPreviewResult | 
     reasonDe = "Steht bereits.";
   } else if (town.builtToday) {
     status = "built_today";
-    reasonDe = "Heute steht schon ein Bau.";
+    reasonDe = crewNote(state, town);
   } else if (missingRequires.length > 0) {
     status = "missing_requires";
     reasonDe = "Dafür fehlt ein Vorgängerbau.";
@@ -8242,7 +8249,7 @@ export function build(state: Game, id: BuildingId): Game {
   // GB-91: Bauen in jeder eigenen Stadt, unabhaengig von der Heldenposition.
   if (town.buildings.includes(id) || (id === "tavern" && !canSplitUp(g))) return state;
   if (town.builtToday) {
-    g.note = "Heute steht schon ein Bau.";
+    g.note = crewNote(g, town)!;
     return g;
   }
   const def = buildingById(id);
@@ -8258,7 +8265,7 @@ export function build(state: Game, id: BuildingId): Game {
   }
   pay(res, effCost);
   town.buildings.push(id);
-  town.builtToday = true;
+  bindCrew(g, town, def.days ?? 1);
   if (def.recruits) {
     town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + growthOf(town, def.recruits);
   }
@@ -8271,7 +8278,7 @@ export function build(state: Game, id: BuildingId): Game {
   if (id === "sawmill" || id === "foundry" || id === "silo" || id === "market" || id === "citadel" || id === "watch") {
     if (g.supplyRoutes?.length) syncSupplyRoutes(g);
   }
-  pushLog(g, `${town.name}: ${def.name} steht.`);
+  pushLog(g, `${town.name}: ${def.name} steht.${town.crewUntil ? ` Die Bauleute haben dort bis Tag ${town.crewUntil} zu tun.` : ""}`);
   return g;
 }
 
@@ -9241,9 +9248,9 @@ export interface RecruitPreviewResult {
   summaryDe: string;
 }
 
-/** Rekrutierungsrabatt der Stadt in Prozent (Edikt Industrie-Schmiede). */
+/** Rekrutierungsrabatt der Stadt in Prozent (Edikt Industrie-Schmiede, Söldnerhof). */
 export function recruitDiscountOf(town: Town | undefined): number {
-  return PROVINCE_EDICTS[town?.economy?.edict ?? "none"]?.recruitDiscountPct ?? 0;
+  return (PROVINCE_EDICTS[town?.economy?.edict ?? "none"]?.recruitDiscountPct ?? 0) + branchFx(town).recruitDiscountPct;
 }
 
 /** Single Source of Truth für Rekrutierungskosten einer Einheit (genutzt von recruit, maxAffordableRecruitCount und recruitPreview). Rabatt gilt auf die Gesamtsumme, mindestens 1 je Rohstoff. */
@@ -10199,7 +10206,7 @@ export function incomeOf(g: Game, player: 0 | 1, book?: IncomeEntry[]): Record<R
     add("gold", taxedGold, "tax", town.name);
     add("gold", sum.slotGoldPerDay, "district", town.name);
     add("gold", -sum.upkeepGoldPerDay, "upkeep", town.name);
-    let woodTown = (isHarvest ? 1 : 0) + (town.buildings.includes("sawmill") ? 2 : 0);
+    let woodTown = (isHarvest ? 1 : 0) + (town.buildings.includes("sawmill") ? 2 : 0) + branchFx(town).wood;
     let oreTown = (town.buildings.includes("foundry") ? 2 : 0) + sum.slotOrePerDay;
     if (sum.edict === "foundry_quota") {
       if (woodTown > 0) woodTown += Math.max(1, Math.round(woodTown * 0.25));
@@ -11454,7 +11461,7 @@ function actLord(g: Game, clash: [boolean]): number {
         if (townTruce) break;
         if (!g.coop && g.day < CALDER_CONTACT_OPEN_DAY && stepTown.owner === 0) break;
         const defenders = (stepTown.garrison ?? []).filter((st) => st.count > 0);
-        const wallMul = stepTown.buildings.length >= 2 ? 1.15 : 1;
+        const wallMul = wallMulOf(g, stepTown);
         const garPow = power(defenders) * wallMul;
         const lordPow = Math.max(1, power(lord.army));
         if (lordPow < garPow) break;
@@ -11558,7 +11565,7 @@ function actLord(g: Game, clash: [boolean]): number {
       const coopDoubleCapBlocked = Boolean(g.coop && g.coopCapitalCountdown != null);
       if (!townTruce && !earlySiegeBlocked && !heroDefending && !coopDoubleCapBlocked) {
         const defenders = (siegeTown.garrison ?? []).filter((st) => st.count > 0);
-        const wallMul = siegeTown.buildings.length >= 2 ? 1.15 : 1;
+        const wallMul = wallMulOf(g, siegeTown);
         const garPow = Math.max(20, power(defenders)) * wallMul;
         const lordPow = Math.max(1, power(lord.army));
         if (lordPow >= garPow) {
@@ -11868,7 +11875,14 @@ export function endTurn(state: Game): Game {
       }
     }
   }
-  for (const town of g.towns) town.builtToday = false;
+  for (const town of g.towns) {
+    if (g.day < (town.crewUntil ?? 0)) {
+      town.builtToday = true;
+      continue;
+    }
+    const grown = freeCrew(town);
+    if (grown) pushLog(g, `${town.name}: ${grown.name} ist fertig. ${grown.blurb}`);
+  }
   tickTownEconomies(g);
   tickTradeRoutesAndMarket(g);
   stepSupplyRoutes(g);
@@ -13605,6 +13619,12 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     }
   }
   for (const t of g.towns ?? []) {
+    if (t.crewUntil !== undefined && !Number.isFinite(t.crewUntil)) delete t.crewUntil;
+    if (t.crewUntil === undefined) delete t.growing;
+    if (t.branches !== undefined) {
+      if (!t.branches || typeof t.branches !== "object") delete t.branches;
+      else for (const [k, v] of Object.entries(t.branches)) if (!TOWN_BRANCHES[k as BuildingId] || (v !== 0 && v !== 1)) delete t.branches[k as BuildingId];
+    }
     if (t.economy) {
       const e = ensureTownEconomy(t);
       if (!TAX_LEVEL_IDS.includes(e.tax)) e.tax = "normal";
@@ -15402,6 +15422,14 @@ export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): 
   return g;
 }
 
+/** Zuschlag der Wache durch Bastion und Bollwerk. */
+const guardMulOf = (g: Game, town: Town) => 1 + getTownEconomySummary(g, town.id).garrisonStrengthPct / 100;
+
+/** Wie viel stärker die Wache samt Mauern zählt, wenn Calder angreift. */
+export function wallMulOf(g: Game, town: Town): number {
+  return (town.buildings.length >= 2 ? 1.15 : 1) * guardMulOf(g, town);
+}
+
 /** Schmiedekosten der nächsten Stufe samt Rabatten; Knopf und Schmiede nutzen dieselben Zahlen. Null auf Maximalstufe. */
 export function gearUpgradeCost(state: Game, artId: ArtId): { gold: number; ore: number; crystal: number } | null {
   const h0 = state.players[state.turn].hero;
@@ -16158,7 +16186,8 @@ export function researchRateOf(g: Game, player: 0 | 1 = g.turn): number {
   const hasMages = g.towns.some(
     (t) => t.owner === player && t.buildings.includes(RESEARCH_PREVIEW_SPEC.spireBuilding),
   );
-  return hasMages ? RESEARCH_PREVIEW_SPEC.spireDailyRate : RESEARCH_PREVIEW_SPEC.baseDailyRate;
+  const lens = g.towns.some((t) => t.owner === player && !t.lordHold && branchFx(t).research > 0) ? 1 : 0;
+  return (hasMages ? RESEARCH_PREVIEW_SPEC.spireDailyRate : RESEARCH_PREVIEW_SPEC.baseDailyRate) + lens;
 }
 
 export function getAvailableTechs(g: Game, player: 0 | 1 = g.turn): TechId[] {
@@ -17385,18 +17414,19 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
   const taxDef = TAX_TIERS[eco.tax] ?? TAX_TIERS.normal;
   const edictDef = PROVINCE_EDICTS[eco.edict] ?? PROVINCE_EDICTS.none;
 
-  let slotGoldPerDay = 0;
-  let slotOrePerDay = 0;
+  const grown = branchFx(town);
+  let slotGoldPerDay = grown.goldPerDay;
+  let slotOrePerDay = grown.ore;
   let slotCrystalPerDay = edictDef.crystalPerDay;
   let slotGemsEvery3Days = 0;
   let upkeepGoldPerDay = edictDef.upkeepGold;
-  let slotOrderPerDay = 0;
+  let slotOrderPerDay = grown.orderPerDay;
   let forgeDiscountPct = 0;
   let extraTradeRoutes = 0;
-  let manaRegenPerDay = 0;
-  let garrisonStrengthPct = 0;
+  let manaRegenPerDay = grown.mana;
+  let garrisonStrengthPct = grown.garrisonPct;
   let raidReductionPct = 0;
-  let tradeYieldPct = edictDef.tradeYieldPct;
+  let tradeYieldPct = edictDef.tradeYieldPct + grown.tradeYieldPct;
   let marketSpreadReductionPct = 0;
   let activeBuildSlot: number | null = null;
 
@@ -17439,9 +17469,9 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
   const orderGrowthPct = orderBand === "stable" ? 10 : orderBand === "unrest" ? -15 : orderBand === "revolt" ? -20 : 0;
   const orderTradePct = orderBand === "stable" ? 5 : 0;
 
-  const taxGoldMul = Math.max(0.2, Math.round((taxDef.goldMul + orderTaxDelta + edictDef.taxGoldMulDelta) * 100) / 100);
+  const taxGoldMul = Math.max(0.2, Math.round((taxDef.goldMul + orderTaxDelta + edictDef.taxGoldMulDelta + grown.taxMul) * 100) / 100);
   const dailyOrderDelta = taxDef.orderPerDay + edictDef.orderPerDay + slotOrderPerDay + (town && supplied(g, town) ? CARAVAN_ORDER : 0);
-  const growthPct = taxDef.growthPct + edictDef.growthPct + orderGrowthPct;
+  const growthPct = taxDef.growthPct + edictDef.growthPct + orderGrowthPct + grown.growthPct;
   const maxTradeRoutes = Math.min(MAX_ROUTES_PER_TOWN, 1 + extraTradeRoutes);
 
   return {
@@ -17462,7 +17492,7 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
     slotGemsEvery3Days,
     upkeepGoldPerDay,
     forgeDiscountPct,
-    recruitDiscountPct: edictDef.recruitDiscountPct,
+    recruitDiscountPct: recruitDiscountOf(town),
     extraTradeRoutes,
     maxTradeRoutes,
     manaRegenPerDay,
@@ -18165,7 +18195,7 @@ export function dropBrokenTrade(g: Game): void {
 /** Eine freie Stadt schließt sich ohne Kampf an. */
 export function welcomeTown(g: Game, town: Town): void {
   town.owner = g.turn;
-  town.builtToday = false;
+  loseCrew(town);
   dropBrokenTrade(g);
   openRegion(g, town, g.turn);
   checkWinner(g);
@@ -19042,7 +19072,8 @@ export function evaluateCommanderIntent(
     if (truceActive) continue;
     const mDist = manhattan(lord, town);
     if (mDist > 26 && field?.dist.get(town.y * g.w + town.x) == null) continue;
-    const garPow = Math.max(20, power(town.garrison ?? []));
+    // Mit demselben Zuschlag wie beim Sturm, sonst stünde er tatenlos vor einer Stadt, die er nicht nehmen kann.
+    const garPow = Math.max(20, power(town.garrison ?? [])) * guardMulOf(g, town);
     const ratio = myPower / garPow;
     if (ratio < 1.15) continue;
     const order = town.economy?.order ?? 25;
@@ -20271,4 +20302,4 @@ export {
   type ExpeditionOathDef,
 } from "./content";
 
-export const ENGINE_BLURB_ROOTS: readonly unknown[] = [DIFFICULTIES, HERO_SPECS, HERO_STANCES, CROWN_DECREES, COUNCIL_TECHS, CALDER_BOSS_SPEC, WAR_CHEST_ACTIONS, MAP_EVENTS, CRISIS_EVENTS, TRADE_PREVIEW_SPEC];
+export const ENGINE_BLURB_ROOTS: readonly unknown[] = [DIFFICULTIES, HERO_SPECS, HERO_STANCES, CROWN_DECREES, COUNCIL_TECHS, CALDER_BOSS_SPEC, WAR_CHEST_ACTIONS, MAP_EVENTS, CRISIS_EVENTS, TRADE_PREVIEW_SPEC, TOWN_BRANCHES];

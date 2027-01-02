@@ -1,5 +1,5 @@
 {
-  "stand": "2027-01-02 10:45",
+  "stand": "2027-01-02 19:42",
   "bereiche": [
     {
       "name": "Karte und Animationen",
@@ -198,6 +198,11 @@
           "t": "Eigene Musik, Folgen von Entscheidungen vorher sehen, Vorlesestimme ab Werk aus",
           "s": "fertig",
           "beleg": "Pull Requests 18 und 28, veröffentlicht"
+        },
+        {
+          "t": "Deine eigene Musik auf Karte, in der Höhle und im Kampf, dazu deine zehn Sprüche für Max den Coolen",
+          "s": "fertig",
+          "beleg": "Pull Request 62, veröffentlicht"
         },
         {
           "t": "Eine Partie ist von Tag 1 bis zum Sieg spielbar, wenn man dem Zielkasten folgt",
