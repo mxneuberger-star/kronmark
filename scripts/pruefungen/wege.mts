@@ -1,6 +1,6 @@
 // Drei Wege: Kurs des Kronrats, Forschung, Talente und Grundsätze greifen ineinander.
 import { HERO_KEYSTONES, SKILLS, TECH_TREE } from "../../src/game/content";
-import { aiStrike, attackTarget, autoResolveCombat, canUnlockKeystone, chooseGrowth, deserializeSave, endTurn, getTownEconomySummary, incomeOf, keepGrowth, newGame, preview, researchPreview, serializeSave, spendTalentPoint, startGame, startResearch, tryLevel, tryMove, unlockKeystone, type Combatant, type Game } from "../../src/game/engine";
+import { aiStrike, attackTarget, autoResolveCombat, canUnlockKeystone, chooseGrowth, dayMarch, deserializeSave, endTurn, getTownEconomySummary, incomeOf, keepGrowth, moveOf, newGame, preview, researchPreview, serializeSave, spendTalentPoint, startGame, startResearch, tryLevel, tryMove, unlockKeystone, type Combatant, type Game } from "../../src/game/engine";
 import { chooseBranch, freeCrew } from "../../src/game/townBranch";
 import { adoptCreed, creedBlock, CREEDS, setCourse, WAY_IDS, wayChoiceOpen } from "../../src/game/ways";
 
@@ -50,10 +50,17 @@ export default function (check: Check) {
 
   // Grundsätze: Bedingungen, Preis, endgültig, höchstens zwei.
   const all = { completed: Object.keys(TECH_TREE).filter((id) => TECH_TREE[id as never]["tier"] <= 2), active: null };
-  const ripe = (way: "war" | "realm" | "arcane") => fresh({ research: all, council: [way + "1", way + "2"], course: way, courseWeek: 1 });
+  const learned = { war: { offense: 2 }, realm: { estates: 2 }, arcane: { archery: 2 } };
+  const ripe = (way: "war" | "realm" | "arcane") => {
+    const g = fresh({ research: all, council: [way + "1", way + "2"], course: way, courseWeek: 1 });
+    g.players[0].hero.skills = learned[way] as never;
+    return g;
+  };
   const lacks = (["research", "council", "course"] as const).every((k) => { const g = ripe("war"); delete g.players[0][k]; return !!creedBlock(g, "war", 0) && adoptCreed(g, "war", 0) === g; });
+  const dull = ripe("war");
+  dull.players[0].hero.skills = { estates: 2 } as never;
   const one = adoptCreed(ripe("war"), "war", 0);
-  check("Wege: Ein Grundsatz braucht Techniken, Beschlüsse und Kurs, kostet und ist endgültig", lacks && one.players[0].creeds?.war === 0 && one.players[0].resources.gold === 18800 && adoptCreed(one, "war", 1) === one);
+  check("Wege: Ein Grundsatz braucht Techniken, Beschlüsse, Kurs und einen kundigen Helden, kostet und ist endgültig", lacks && !!creedBlock(dull, "war", 0) && one.players[0].creeds?.war === 0 && one.players[0].resources.gold === 18800 && adoptCreed(one, "war", 1) === one);
   const third = ripe("arcane");
   third.players[0].creeds = { war: 0, realm: 1 };
   check("Wege: Höchstens zwei Grundsätze im Reich", adoptCreed(third, "arcane", 0) === third);
@@ -113,6 +120,7 @@ export default function (check: Check) {
   const mate = duo.towns.find((t) => t.owner === 1)!;
   mate.buildings = [...new Set([...mate.buildings, "market" as const])];
   const before = [incomeOf(duo, 0).gold, incomeOf(duo, 1).gold];
+  duo.players[1].hero.skills = { logistics: 2 } as never;
   duo = adoptCreed(setCourse(duo, "realm"), "realm", 0);
   duo = chooseBranch({ ...duo, mode: "town", focusTown: mate.id }, "market", 0);
   const mine = duo.towns.find((t) => t.owner === 1)!;
@@ -148,6 +156,13 @@ export default function (check: Check) {
   const old7 = troops(none[2]), new7 = troops(heer[2]);
   check("Wege im Koop: Königsstraßen und Weltenquell gelten für beide Heere des zweiten Spielers, nicht für den Partner", road[1] === plus(none[1], 2, 0) && well[1] === plus(none[1], 0, 4) && road[0] === none[0] && well[0] === none[0] && none[1].includes("+"), `${none[1]} | ${road[1]} | ${well[1]}`);
   check("Wege im Koop: Volksheer bringt jeder Truppe mehr, auch den Reitern", Object.keys(old7).length >= 2 && Object.keys(old7).every((u) => new7[u] >= Math.max(old7[u] + 1, Math.floor(old7[u] * 1.1))), `${none[2]} ${heer[2]}`);
+
+  // Die Anzeige „Marsch heute“ rechnet wie der Morgen: Erlass, Forschung und Grundsatz zählen mit.
+  const full2 = ripe("realm");
+  Object.assign(full2.players[0], { creeds: { realm: 1 }, decree: "roads" });
+  Object.assign(full2.players[0].hero, { x: 1, y: 1 });
+  const dawn = endTurn(full2), lead = dawn.players[0].hero;
+  check("Wege: Der angezeigte Tagesmarsch ist der vom Morgen", lead.mp === dayMarch(dawn, 0, lead) && lead.mp >= moveOf(lead) + 6, `${lead.mp} gegen ${dayMarch(dawn, 0, lead)}`);
 
   // Zwei Spieler gegeneinander: Der Sturmangriff hängt am Schlagenden.
   const duel = (creeds: object, whose: 0 | 1, turn: 0 | 1) => {

@@ -2252,6 +2252,12 @@ export function moveOf(h: Hero) {
   return computeHeroDerivedStats(h).march;
 }
 
+/** Marschpunkte, mit denen dieses Heer in den Tag geht: eigener Marsch, Woche, Erlass, Forschung und Grundsatz. */
+export function dayMarch(g: Game, side: 0 | 1, h: Hero): number {
+  const p = g.players[side];
+  return moveOf(h) + (currentWeekEvent(g).id === "march" ? 2 : 0) + (p.decree === "roads" ? 2 : 0) + getTechBonuses(g, side).worldMp + (hasCreed(p, "realm", 1) ? CREED_FX.march : 0);
+}
+
 function igniteStack(u: Combatant, rounds: number): boolean {
   if (u.count <= 0 || u.unitId === "automaton") return false;
   u.burning = Math.max(u.burning ?? 0, rounds);
@@ -11945,9 +11951,7 @@ export function endTurn(state: Game): Game {
   }
   for (const side of [0, 1] as const) {
     const p = g.players[side];
-    const roadDecree = p.decree === "roads" ? 2 : 0;
-    const roadTech = getTechBonuses(g, side).worldMp;
-    for (const h of partiesOf(p)) h.mp = moveOf(h) + (weekEv.id === "march" ? 2 : 0) + roadDecree + roadTech + (hasCreed(p, "realm", 1) ? CREED_FX.march : 0);
+    for (const h of partiesOf(p)) h.mp = dayMarch(g, side, h);
     tickPlayerResearch(g, side);
     if (g.day % 4 === 0 && g.towns.some((t) => t.owner === side && t.economy?.edict === "nigredo_harvest")) {
       const rs = p.research;

@@ -98,6 +98,8 @@ export function creedBlock(g: Game, way: CouncilPillar, pick: 0 | 1): string | n
   const techs = techsIn(p, way), deeds = decreesIn(p, way);
   if (techs < WAY_NEED) return `Techniken ${WAYS[way].name}: ${techs} von ${WAY_NEED}`;
   if (deeds < WAY_NEED) return `Beschlüsse ${WAYS[way].name}: ${deeds} von ${WAY_NEED}`;
+  const sage = scholarIn(p, way).points;
+  if (sage < WAY_NEED) return `Held mit Talenten ${WAYS[way].name}: ${sage} von ${WAY_NEED}`;
   if (p.course !== way) return `Erst Kurs ${WAYS[way].name} setzen`;
   const cost = CREEDS[way][pick].cost;
   return canPay(p.resources, cost) ? null : missingText(p.resources, cost);

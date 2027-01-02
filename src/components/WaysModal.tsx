@@ -20,6 +20,7 @@ export function WaysModal({ state, start, onClose, onDo }: { state: Game; start:
   const rs = getResearchState(state);
   const open = getAvailableTechs(state);
   const rate = researchRateOf(state);
+  const mate = state.players[state.turn === 0 ? 1 : 0];
   const partner = isCoop(state) ? getResearchState(state, state.turn === 0 ? 1 : 0) : null;
   const council = player.council ?? [];
   const doneDay = rs.active ? state.day + Math.ceil(rs.active.daysLeft / rate) : 0;
@@ -52,7 +53,7 @@ export function WaysModal({ state, start, onClose, onDo }: { state: Game; start:
       done ? "Erforscht" : active ? `fertig an Tag ${doneDay}` : `${days} ${days === 1 ? "Tag" : "Tage"}`,
       done || active || !pv?.wayDe.length ? [t.summary] : [t.summary, pv.wayDe.join(" · ")],
       houses.length ? `Erlaubt den Ausbau ${houses.join(", ")}` : "",
-      [done ? "" : costDe(t.cost), partner?.completed.includes(id) || partner?.active?.id === id ? "Koop" : ""].filter(Boolean).join(" · "),
+      [done ? "" : costDe(t.cost), partner?.completed.includes(id) ? (done || active ? "Koop" : "Koop: Partner kennt es, −1 Tag Arbeit") : partner?.active?.id === id ? "Koop: Partner forscht daran" : ""].filter(Boolean).join(" · "),
       done || active ? null : {
         id: "tech-" + id,
         label: pv?.allowed ? "Forschen" : !open.includes(id) ? `Benötigt: ${t.requires.map((r) => TECH_TREE[r].name).join(", ")}` : rs.active ? "Andere Forschung läuft" : missingText(player.resources, t.cost) ?? "",
@@ -72,7 +73,7 @@ export function WaysModal({ state, start, onClose, onDo }: { state: Game; start:
                 ? `Forschungsrate: ${rate}× / Tag (Magierturm verdoppelt Tempo) · Abgeschlossen: ${rs.completed.length}/${TECH_IDS.length}`
                 : tab === "council"
                   ? `Beschlossene Zweige: ${council.length}/${COUNCIL_TECHS.length} · Dauerhafte Reichsboni`
-                  : `Je Weg einer von zweien, endgültig. ${Object.keys(player.creeds ?? {}).length}/${MAX_CREEDS} gewählt`}
+                  : `Je Weg einer von zweien, höchstens ${MAX_CREEDS} im Reich, endgültig. Gewählt: ${Object.keys(player.creeds ?? {}).length}`}
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -102,15 +103,16 @@ export function WaysModal({ state, start, onClose, onDo }: { state: Game; start:
               [course, "Kurs: diese Forschung −1 Tag Arbeit, andere +1"],
               [sage.points >= WAY_NEED, `Held mit ${WAY_NEED} Talenten (${Math.min(sage.points, WAY_NEED)}/${WAY_NEED}): −1 Tag Arbeit`],
               [techs >= WAY_NEED, `${WAY_NEED} Techniken (${Math.min(techs, WAY_NEED)}/${WAY_NEED}): Meisterfähigkeit ab ${TALENT_KEYSTONE_REQ_POINTS - KEYSTONE_EASE} statt ${TALENT_KEYSTONE_REQ_POINTS} Punkten`],
-              [player.creeds?.[way] != null, `Dazu ${WAY_NEED} Beschlüsse (${Math.min(deeds, WAY_NEED)}/${WAY_NEED}): Grundsatz`],
+              [player.creeds?.[way] != null, `Alles drei und ${WAY_NEED} Beschlüsse (${Math.min(deeds, WAY_NEED)}/${WAY_NEED}): Grundsatz`],
             ];
             return (
               <div key={way} className={`space-y-1.5 rounded border p-2 ${course ? "border-gold bg-gold/5" : "border-gold-dim/35 bg-black/45"}`}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-display text-base text-gold">{WAYS[way].name}</h3>
-                  <button data-testid={"course-" + way} className={`btn km-why btn-tiny ${no ? "" : "btn-primary"}`} disabled={!!no} onClick={() => onDo("decree", { type: "course", way })}>{no ?? "Kurs setzen"}</button>
+                  <button data-testid={"course-" + way} className={`btn km-why btn-tiny ${no ? "" : "btn-primary"}`} disabled={!!no} onClick={() => onDo("decree", { type: "course", way })}>{no ?? `Kurs setzen, fest bis Tag ${Math.ceil(state.day / 7) * 7}`}</button>
                 </div>
                 <ul className="border-b border-gold-dim/30 pb-1.5 text-[12px] leading-snug">
+                  {partner && mate.course === way && <li className="text-sky-300">{mate.name} hat diesen Kurs</li>}
                   {links.map(([on, text]) => <li key={text} className={on ? "text-emerald-300" : "text-muted"}>{on ? "✓" : "○"} {text}</li>)}
                 </ul>
                 {tab === "tech" && TECH_IDS.filter((id) => TECH_TREE[id].branch === WAYS[way].tech).sort((a, b) => TECH_TREE[a].tier - TECH_TREE[b].tier).map(techCard)}
