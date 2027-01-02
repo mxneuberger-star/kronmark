@@ -7677,7 +7677,7 @@ export function labelRes(r: ResKey) {
   return "eine Edelsteingrube";
 }
 
-const NEEDS_HERO_NOTE = "Ein Trupp ohne Held lässt diesen Ort unberührt. Schick einen Helden.";
+const NEEDS_HERO_NOTE = "Eine Rotte ohne Held lässt diesen Ort unberührt. Schick einen Helden.";
 
 function takeArt(g: Game, art: ArtId) {
   if (g.players[g.turn].hero.troop) return false;
@@ -11079,7 +11079,7 @@ export function npcAlertsFor(g: Game, side: 0 | 1): Array<{ x: number; y: number
     if (!mine || mine.owner == null || mine.lordHold || (!g.coop && mine.owner !== side) || mineGuarded(g, mine)) continue;
     const nights = Math.max(1, Math.ceil((manhattan(m, mine) - 1) / NPC_TURN_SPEC.raidSteps));
     const when = nights === 1 ? "schon in der nächsten Nacht" : `frühestens in ${nights} Nächten`;
-    out.push({ x: mine.x, y: mine.y, textDe: `${m.name} auf Streifzug gegen ${labelRes(mine.resource)} bei (${mine.x},${mine.y}), Überfall ${when}. ${canSplitUp(g) ? "Ein Held oder ein starker Trupp" : "Ein Held"} auf der Mine hält sie.` });
+    out.push({ x: mine.x, y: mine.y, textDe: `${m.name} auf Streifzug gegen ${labelRes(mine.resource)} bei (${mine.x},${mine.y}), Überfall ${when}. ${canSplitUp(g) ? "Ein Held oder eine starke Rotte" : "Ein Held"} auf der Mine hält sie.` });
   }
   return out;
 }

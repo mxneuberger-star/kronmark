@@ -751,6 +751,9 @@ function siteIconSrc(kind: NonNullable<Game["sites"]>[number]["kind"]): string {
   return kind === "hermit" ? "/game/bush.png" : "/game/boulder.png";
 }
 
+/** So hoch sitzt die Fahne hinter der Rotte, damit sie über den Köpfen weht. */
+const partyPole = (h: Hero) => (mainUnit(h) === "rider" ? 1 : 0.8);
+
 /** Ein stehendes Heer: der Ritter des Helden in seinen Farben, beim Trupp seine stärkste Truppe. */
 function drawParty(ctx: CanvasRenderingContext2D, h: Hero, x: number, foot: number, flipX: number, breath: number, stepLift = 0): void {
   const id = h.troop ? mainUnit(h) : "";
@@ -2196,8 +2199,9 @@ function renderWorldLayers(
           const onTown = townMap.has(tileKey);
           const px = cx - (onTown ? tw() * 0.24 : 0);
           const pfoot = foot + (onTown ? th() * 0.78 : 0);
+          // Der Reiter trägt seinen Wimpel selbst, eine Rotte bekommt eine Fahne dahinter.
+          if (party.troop) drawBanner(ctx, px - tw() * 0.1, pfoot - th() * partyPole(party), game.turn, time);
           drawParty(ctx, party, px, pfoot, 1, Math.sin(time / 560 + x) * 0.012);
-          drawBanner(ctx, px - tw() * 0.2, pfoot - th() * 0.1, game.turn, time);
         }
         spotOn = false;
         // M5: Schleier fuer erkundete, aber nicht sichtbare Felder liegt jetzt im nahtlosen Nebel-Pass (keine Rauten-Kanten).
@@ -2272,8 +2276,8 @@ function renderWorldLayers(
             const knightImg = sheet(i === 0 ? "/game/hero-knight-red.webp" : "/game/hero-knight-blue.webp");
             const look = pl.hero.look;
             if (pl.hero.troop) {
+              drawBanner(ctx, hcx - tw() * 0.1, hfoot - th() * partyPole(pl.hero), i, time);
               drawParty(ctx, pl.hero, hcx, hfoot, desiredFacing, pose.breath, isMoving && !reduced ? Math.abs(Math.sin(tr.strideDist * 3)) * 2.5 * zoom : 0);
-              drawBanner(ctx, hcx - tw() * 0.2, hfoot - th() * 0.1, i, time);
             } else if (knightImg) {
               // Beide Ritter-Sprites: unterste deckende Hufzeile bei 318/320; Schattenmitte liegt bei hfoot + 1.
               const knightH = th() * 2.25;

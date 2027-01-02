@@ -36,8 +36,9 @@ export const ArmyPanel = memo(function ArmyPanel({ state, unitSpriteSrc, onSplit
   const hero = state.players[state.turn].hero;
   // Beim Helden bleibt mindestens ein Krieger.
   const spare = Math.min(troop.count, army.reduce((sum, s) => sum + s.count, 0) - (hero.troop ? 0 : 1));
-  const leaving = Math.max(1, Math.min(spare, away ?? spare));
   const near = neighbours(state);
+  const whole = hero.troop && army.length === 1 && !near.length;
+  const leaving = Math.max(1, Math.min(spare, away ?? (whole ? Math.ceil(spare / 2) : spare)));
   const sendOff = sendBlock(state, at, leaving);
 
   return (
@@ -126,13 +127,11 @@ export const ArmyPanel = memo(function ArmyPanel({ state, unitSpriteSrc, onSplit
                   </button>
                 );
               })}
-              {!hero.troop || army.length > 1 || leaving < troop.count ? (
                 <button type="button" data-testid="army-send" disabled={sendOff != null} onClick={() => { onSend(at, leaving); setAway(null); }} className="km-medieval-btn km-red min-h-11 w-full px-3 text-sm font-semibold text-amber-50 disabled:opacity-50">
                   {sendOff ?? `${leaving} ohne Held losschicken`}
                 </button>
-              ) : null}
             </div>
-            <p className="mt-1.5 text-[12px] text-muted">Ein Trupp ohne Held marschiert, kämpft und hält Minen und Städte. Zaubern, Orte betreten und Ausrüstung tragen kann nur ein Held.</p>
+            <p className="mt-1.5 text-[12px] text-muted">Eine Rotte ohne Held marschiert, kämpft und hält Minen und Städte. Zaubern, Orte betreten und Ausrüstung tragen kann nur ein Held.</p>
           </div>
         )}
 

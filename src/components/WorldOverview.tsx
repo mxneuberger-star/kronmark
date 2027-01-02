@@ -38,19 +38,20 @@ export function WorldOverview({ state, unitSpriteSrc, onClose, onShow, onSelect 
         <div className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)]">
           <div className="relative mx-auto aspect-square w-[min(calc(100vh-110px),calc(100vw-48px),640px)]">
             <canvas ref={ref} width={SIZE} height={SIZE} onClick={click} title="Klicken, um dorthin zu schauen" className="block size-full cursor-pointer rounded-sm border border-gold/40" />
-            {state.towns.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                data-testid={`overview-town-${t.id}`}
-                title={`${t.name}, ${owner(t)}`}
-                onClick={() => onShow(t.x, t.y)}
-                style={{ ...at(t), transform: `translate(${t.x < state.w * 0.2 ? "-12px" : t.x > state.w * 0.8 ? "calc(-100% + 12px)" : "-50%"}, ${t.y > state.h * 0.9 ? "calc(-100% - 7px)" : "7px"})`, borderColor: SIDE_COLORS[sideOf(t)] ?? "#cbb98c" }}
-                className="absolute whitespace-nowrap rounded-sm border-b-2 bg-[#120c0e]/90 px-1.5 py-0.5 font-serif text-[13px] font-semibold text-parchment hover:text-gold"
-              >
-                {t.name}
-              </button>
-            ))}
+            {state.towns.map((t) => {
+              // Rücken zwei Namen zusammen, steht einer über seiner Stadt.
+              const above = t.y > state.h * 0.9 || state.towns.some((o) => o.id < t.id && Math.abs(o.x - t.x) < state.w * 0.25 && Math.abs(o.y - t.y) < state.h * 0.08);
+              return (
+                <span
+                  key={t.id}
+                  data-testid={`overview-town-${t.id}`}
+                  style={{ ...at(t), transform: `translate(${t.x < state.w * 0.2 ? "-12px" : t.x > state.w * 0.8 ? "calc(-100% + 12px)" : "-50%"}, ${above ? "calc(-100% - 7px)" : "7px"})`, borderColor: SIDE_COLORS[sideOf(t)] ?? "#cbb98c" }}
+                  className="pointer-events-none absolute z-10 whitespace-nowrap rounded-sm border-b-2 bg-[#120c0e]/90 px-1 font-serif text-[12px] font-semibold text-parchment sm:text-[13px]"
+                >
+                  {t.name}
+                </span>
+              );
+            })}
             {all.filter((h) => !partyTown(state, h)).map((h) => (
               <button
                 key={h.pid ?? 0}
@@ -58,9 +59,9 @@ export function WorldOverview({ state, unitSpriteSrc, onClose, onShow, onSelect 
                 title={h.name}
                 onClick={() => onSelect(h.pid ?? 0)}
                 style={at(h)}
-                className={"absolute flex size-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 bg-[#120c0e]/90 " + (h === now ? "border-amber-300" : "border-[#e8863c]")}
+                className={"absolute flex size-7 min-h-0! min-w-0! -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 bg-[#120c0e]/90 " + (h === now ? "border-amber-300" : "border-[#e8863c]")}
               >
-                <PartyFace hero={h} size={26} unitSpriteSrc={unitSpriteSrc} />
+                <PartyFace hero={h} size={22} unitSpriteSrc={unitSpriteSrc} />
               </button>
             ))}
           </div>

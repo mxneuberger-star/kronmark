@@ -22,6 +22,20 @@ export function paintWorld(ctx: CanvasRenderingContext2D, state: Game, size: num
   const h = state.h;
   const lands = isWorld(state) ? landMap(state) : null;
 
+  // Groß gezeichnet wirkt einzelner Wald wie ein Karomuster: dort zählt, wie dicht er ringsum steht.
+  const woods = new Map<number, number>();
+  const wood = (i: number) => {
+    const known = woods.get(i);
+    if (known !== undefined) return known;
+    let n = 0, all = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const t = state.terrain[i + dy * w + dx];
+      if (t === "forest" || t === "grass") { all++; if (t === "forest") n++; }
+    }
+    woods.set(i, n / Math.max(1, all));
+    return n / Math.max(1, all);
+  };
+
   for (let py = 0; py < size; py++) {
     const gy = Math.min(h - 1, Math.floor((py / size) * h));
     for (let px = 0; px < size; px++) {
@@ -45,6 +59,10 @@ export function paintWorld(ctx: CanvasRenderingContext2D, state: Game, size: num
         r = 188; g = 162; b = 112;
       } else {
         r = 96; g = 138; b = 78;
+      }
+      if (size > SIZE && (t === "forest" || t === "grass")) {
+        const k = wood(idx);
+        r = 96 - 44 * k; g = 138 - 42 * k; b = 78 - 20 * k;
       }
       const tint = lands && LAND_RGB[lands[idx]];
       if (tint) {

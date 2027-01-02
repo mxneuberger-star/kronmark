@@ -983,7 +983,7 @@ export default function Stronghold3D({
                 </div>
                 {canSplitUp(state) && garrisonCount > 0 && (
                   <div className="border border-amber-900/60 bg-black/30 p-2">
-                    <p className="text-[12px] uppercase tracking-wider text-amber-300">Als Trupp losschicken</p>
+                    <p className="text-[12px] uppercase tracking-wider text-amber-300">Als Rotte losschicken</p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {town.garrison!.map((st, at) => {
                         const stop = sendBlock(state, at, st.count, town.id);

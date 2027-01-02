@@ -128,7 +128,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               {hero.epithet ? <span className="ml-1.5 text-sm font-normal text-gold/85">{hero.epithet}</span> : null}
             </h2>
             <p className="text-[12px] text-muted">
-              {hero.troop ? "Trupp ohne Held" : <>Stufe {hero.level} · {facName}
+              {hero.troop ? "Rotte ohne Held" : <>Stufe {hero.level} · {facName}
               {clsDef ? " · " + clsDef.name : ""} · Meisterfähigkeiten {ownedKeystones.length}/{MAX_HERO_KEYSTONES}</>}
             </p>
           </div>

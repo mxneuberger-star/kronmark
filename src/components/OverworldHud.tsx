@@ -411,7 +411,7 @@ export const OverworldHud = memo(function OverworldHud({
               </span>
               <div className="min-w-0">
                 <p className="truncate font-serif text-sm font-semibold text-parchment group-hover:text-gold">{hero.name}</p>
-                <p className="whitespace-nowrap text-[12px] text-gold/90">{hero.troop ? "Trupp ohne Held" : <>Stufe {hero.level}<span className="pointer-coarse:hidden"> · Heldenbogen</span></>}</p>
+                <p className="whitespace-nowrap text-[12px] text-gold/90">{hero.troop ? "Rotte ohne Held" : <>Stufe {hero.level}<span className="pointer-coarse:hidden"> · Heldenbogen</span></>}</p>
               </div>
             </button>
             <button type="button" data-testid="hud-army-btn" onClick={() => onOpenHeroSheet("army")} title="Truppen ansehen, teilen und zusammenlegen" className="km-medieval-btn shrink-0 rounded px-2 py-1 text-[12px] font-semibold text-amber-200">

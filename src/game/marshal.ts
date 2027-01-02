@@ -22,7 +22,7 @@ const HEROES: ReadonlyArray<readonly [string, HeroClassId]> = [
   ["Veit Krähenfuß", "marshal"], ["Almut Eisenhand", "commander"], ["Jost Nebelreiter", "ranger"], ["Severin Kalk", "arcanist"], ["Brida Totenau", "commander"],
 ];
 const LOOKS: Record<HeroClassId, HeroLook> = {
-  commander: { armor: "#5b6068", cloak: "#6b2a1e", helm: "vollhelm" },
+  commander: { armor: "#5b6068", cloak: "#9a6a22", helm: "vollhelm" },
   arcanist: { armor: "#3c3a52", cloak: "#4a2f6b", helm: "kapuze" },
   ranger: { armor: "#4a4436", cloak: "#2f4a32", helm: "kapuze" },
   marshal: { armor: "#6d5b3a", cloak: "#27405e", helm: "ohne" },
@@ -139,11 +139,11 @@ export function sendBlock(g: Game, at: number, n: number, garrison?: number): st
   const town = garrison == null ? undefined : g.towns.find((t) => t.id === garrison && t.owner === g.turn && !t.lordHold);
   const src = garrison == null ? h.army : (town?.garrison ?? []);
   if (!src[at] || !Number.isInteger(n) || n < 1 || n > src[at].count) return "So viele Krieger stehen hier nicht.";
-  if (partiesOf(g.players[g.turn]).filter((o) => o.troop).length >= MAX_ROTTEN) return `Mehr als ${MAX_ROTTEN} Trupps ohne Held sind nicht zu führen.`;
+  if (partiesOf(g.players[g.turn]).filter((o) => o.troop).length >= MAX_ROTTEN) return `Mehr als ${MAX_ROTTEN} Rotten sind nicht zu führen.`;
   if (garrison != null) return null;
-  if (heads(h.army) - n < 1) return h.troop ? "Der ganze Trupp zieht schon selbst." : "Ein Krieger muss beim Helden bleiben.";
+  if (heads(h.army) - n < 1) return h.troop ? "Die ganze Rotte zieht schon selbst." : "Ein Krieger muss beim Helden bleiben.";
   if (!ownTown(g, h) && h.mp < STEP_OUT) return "Heute zu wenig Marsch übrig. In der Stadt geht es immer.";
-  return musterAt(g) ? null : "Ringsum ist kein Platz für einen Trupp.";
+  return musterAt(g) ? null : "Ringsum ist kein Platz für eine Rotte.";
 }
 
 /** Schickt `n` Krieger ohne Held los. Aus dem Heer behalten sie dessen Restmarsch, aus der Garnison ziehen sie morgen. */
