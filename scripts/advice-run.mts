@@ -25,7 +25,7 @@ function fight(g: E.Game): E.Game {
   return g.mode === "combat" ? E.autoResolveCombat(g) : g;
 }
 
-/** Ein Spieler, der genau tut, was der Zielkasten sagt, und Kämpfe dem Schnellkampf überlässt. */
+/** Ein Spieler, der genau tut, was der Zielkasten sagt, und je Kampf einen Blitz wirft, den Rest spielt der Schnellkampf. */
 export function playByAdvice(seed: number, grade: E.Difficulty, days: number): AdviceRun {
   let g = E.startGame(E.newGame(seed, "foe", 84, grade, { gameMode: "solo" }));
   const run: AdviceRun = { end: "offen", day: 1, stuck: [], steps: {}, log: [] };

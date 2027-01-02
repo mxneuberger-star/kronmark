@@ -48,7 +48,7 @@ export function marchDays(g: Game, to: { x: number; y: number }): number {
   return Math.ceil(((Math.abs(h.x - to.x) + Math.abs(h.y - to.y)) * 1.5) / Math.max(1, moveOf(h)));
 }
 
-// Die Probeschlacht hängt nur an den Heeren und am Helden, nicht an jedem Schritt: einmal rechnen reicht.
+// Die Probeschlacht hängt an Tag, Heeren, Held und Minen, nicht an jedem Schritt: einmal rechnen reicht.
 let storm = { key: "", ready: false };
 /** Schlägt dieses Heer die Verteidiger, auch mit dem Nachschub, der bis zur Ankunft noch kommt? */
 function canStorm(g: Game, town: Game["towns"][number]): boolean {
@@ -57,8 +57,13 @@ function canStorm(g: Game, town: Game["towns"][number]): boolean {
   const musters = Math.floor((g.day + days - 1) / 7) - Math.floor((g.day - 1) / 7);
   const ratio = power([...foe.army, ...(town.garrison ?? [])]) / Math.max(1, power(h.army));
   if (ratio > STORM_MAX_RATIO) return false;
-  const key = JSON.stringify([g.seed, h.army, h.attack, h.defense, h.level, h.worn, h.skills, h.bag.length, foe.army, town.garrison, musters]);
-  if (storm.key !== key) storm = { key, ready: stormOutlook(g, town, 1 + STORM_WEEK_GROWTH * musters)?.victor === "player" };
+  const key = JSON.stringify([g.seed, g.day, g.mines.map((m) => [m.owner, m.lordHold]), g.lord?.army, h.army, h.attack, h.defense, h.level, h.worn, h.skills, h.bag.length, foe.army, town.garrison, musters]);
+  if (storm.key !== key) {
+    const outlook = stormOutlook(g, town, 1 + STORM_WEEK_GROWTH * musters);
+    // Bei offenem Ereignis oder Aufstieg gibt es keine Aussicht. Das heißt nicht „zu schwach“ und darf nicht hängen bleiben.
+    if (!outlook) return false;
+    storm = { key, ready: outlook.victor === "player" };
+  }
   return storm.ready;
 }
 
@@ -114,7 +119,7 @@ function nextStep(g: Game): GoalHint {
   if (lord && duel && duel.victor === "player") return { goal, step: `Stelle ${lord.name} zur Schlacht (${threatWord(lord.army, h.army, duel)}), bevor er deine Festung angreift`, at: { x: lord.x, y: lord.y }, march: { x: lord.x, y: lord.y } };
   // Jede weitere Mine trägt das Heer: Mit einer allein wächst Nebelwehr schneller als der Spieler.
   const nextMine = (): GoalHint | null => {
-    const mine = nearestByMarch(g, g.mines.filter((m) => (m.owner !== me || m.lordHold) && explored(g, m.x, m.y)));
+    const mine = nearestByMarch(g, g.mines.filter((m) => (m.lordHold || m.owner == null || (!g.coop && m.owner !== me)) && explored(g, m.x, m.y)));
     const ride = mine && marchStep(g, mine.x, mine.y);
     if (!mine || !ride || (ride.x === h.x && ride.y === h.y)) return null;
     return { goal, step: `Besetze eine weitere Mine (${RES_LABEL[mine.resource]}), sie bringt jeden Tag ${mine.yield} ${RES_LABEL[mine.resource]}`, at: { x: mine.x, y: mine.y }, ride };
@@ -143,21 +148,26 @@ function nextStep(g: Game): GoalHint {
       }
       if (pv?.allowed) return { goal, step: `Baue in ${town.name} „${name}“, ${why}`, at };
     }
-    // Bauen geht auch aus der Ferne und kostet keinen Marsch, also vor dem Ritt.
-    const next = BUILD_ORDER.find((id) => canBuild(id)?.allowed);
-    if (next) return { goal, step: `Baue in ${town.name} „${canBuild(next)?.buildingName}“, heute ist noch ein Bau möglich`, at };
-    const gain = BUILDINGS.flatMap((b) => {
-      const pool = b.recruits && townCanRecruitUnit(town, b.recruits) ? Math.floor(town.pool[b.recruits] ?? 0) : 0;
-      let n = pool;
-      while (n > 0 && !canPay(g.players[me].resources, effectiveRecruitCost(b.recruits!, n, recruitDiscountOf(town)))) n--;
+    /** Macht der Rekruten, die nach Abzug von `spent` noch zu bezahlen sind, je Truppe. */
+    const recruits = (spent: Partial<Record<ResKey, number>> = {}) => BUILDINGS.flatMap((b) => {
+      const purse = { ...g.players[me].resources };
+      for (const [k, v] of Object.entries(spent) as Array<[ResKey, number]>) purse[k] -= v;
+      let n = b.recruits && townCanRecruitUnit(town, b.recruits) ? Math.floor(town.pool[b.recruits] ?? 0) : 0;
+      while (n > 0 && !canPay(purse, effectiveRecruitCost(b.recruits!, n, recruitDiscountOf(town)))) n--;
       return n > 0 ? [power([{ unitId: b.recruits!, count: n }])] : [];
     });
+    const worth = (list: number[]) => Math.max(0, ...list) >= power(h.army) * RIDE_HOME_GAIN;
+    const gain = recruits();
+    // Bauen geht auch aus der Ferne und kostet keinen Marsch, also vor dem Ritt. Es darf aber nicht das Gold für lohnende Rekruten
+    // wegnehmen: Sonst bricht der Held den Rückweg ab, sobald gebaut ist (P-35).
+    const next = BUILD_ORDER.find((id) => { const pv = canBuild(id); return pv?.allowed && (!worth(gain) || worth(recruits(pv.effectiveCost))); });
+    if (next) return { goal, step: `Baue in ${town.name} „${canBuild(next)?.buildingName}“, heute ist noch ein Bau möglich`, at };
     if (gain.length && nearTown(g, town)) return { goal, step: `Wirb in ${town.name} neue Truppen an`, at };
     // Liegt Gold herum, macht eine Aufwertung das Heer stärker, ohne auf die nächste Woche zu warten.
     const raw = g.day > UPGRADE_AFTER_DAY && nearTown(g, town) && h.army.find((s) => !s.upgraded && s.count > 0 && BUILDINGS.some((b) => b.recruits === s.unitId && town.buildings.includes(b.id)) && canPay(g.players[me].resources, upgradeCost(s.unitId, s.count)));
     if (raw) return { goal, step: `Werte in ${town.name} „${UNITS[raw.unitId].name}“ zur Elite auf (Stadt, „Truppen“), das macht dein Heer stärker`, at };
     // Für eine Handvoll Rekruten lohnt kein Rückweg: sonst pendelt der Held zwischen Stadt und Karte (P-35).
-    const ride = Math.max(0, ...gain) >= power(h.army) * RIDE_HOME_GAIN ? marchStep(g, town.x, town.y) : null;
+    const ride = worth(gain) ? marchStep(g, town.x, town.y) : null;
     if (ride) {
       return ride.x === h.x && ride.y === h.y
         ? { goal, step: `Beende den Zug. Morgen reitest du weiter nach ${town.name}, dort warten neue Truppen`, at }

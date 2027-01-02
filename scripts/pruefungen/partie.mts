@@ -30,6 +30,24 @@ export default function (check: Check) {
   stormOutlook(strong, rival, 2); approachStep(strong, rival.x, rival.y);
   check("Partie: Probesturm und Wegsuche ändern den Spielstand nicht", JSON.stringify(strong) === before);
 
+  // Bei offenem Aufstieg gibt es keine Probeschlacht. Das darf den Rat danach nicht verfälschen.
+  const fresh = host(210);
+  goalHint({ ...fresh, offer: 2 } as Game);
+  check("Partie: Ein offener Aufstieg lässt keinen falschen Sturmrat zurück", goalHint(fresh).step.includes("Zieh gegen Nebelwehr"), goalHint(fresh).step);
+
+  const calm = (g: Game, patch: Partial<Game["towns"][number]>, gold: number, x = hero.x) => ({
+    ...g, turn: 0, mode: "map", day: 9, monsters: [], campaign: { ...getCampaignState(g), pendingAct: null },
+    seen: g.seen.map((v) => v.map(() => true)), towns: g.towns.map((t) => (t.id === home.id ? { ...t, pool: {}, ...patch } : t)),
+    players: [{ ...g.players[0], resources: { gold, wood: 60, ore: 60, crystal: 0, gem: 0 }, hero: { ...g.players[0].hero, x, army: [{ unitId: "pike", count: 10 }] } }, g.players[1]],
+  }) as unknown as Game;
+  const shared = calm(coop, { buildings: ["hall", "watch", "barracks"], builtToday: true }, 0);
+  const partner = { ...shared, mines: shared.mines.map((m, i) => ({ ...m, owner: i === 0 ? 0 : 1, lordHold: false })) } as Game;
+  check("Partie: Im Koop rät der Zielkasten nicht zu Minen des Partners", !goalHint(partner).step.startsWith("Besetze") && goalHint({ ...partner, mines: partner.mines.map((m, i) => (i ? { ...m, owner: null } : m)) } as Game).step.startsWith("Besetze"), goalHint(partner).step);
+
+  // P-35: Reicht das Gold nur für Rekruten oder einen Bau, gehen die Rekruten vor, sonst bricht der Held den Heimweg wieder ab.
+  const afar = (gold: number) => { const g = calm(solo, { buildings: ["hall", "watch", "barracks"], builtToday: false, pool: { pike: 10 } }, gold, home.x + 12); return goalHint({ ...g, mines: g.mines.map((m) => ({ ...m, owner: 0 })) } as Game).step; };
+  check("Partie: Ein Bau nimmt nicht das Gold für lohnende Rekruten weg", afar(540).startsWith("Reite nach Dornwacht zurück") && afar(9000).startsWith("Baue in Dornwacht"), JSON.stringify([afar(540), afar(9000)]));
+
   // Nebelwehr liegt am Anfang im Nebel: „Hinreiten“ muss trotzdem jeden Tag ein Stück näher führen.
   const quiet = { ...strong, monsters: [], lord: null, questPois: [] } as unknown as Game;
   const gap = (g: Game) => Math.abs(g.players[0].hero.x - rival.x) + Math.abs(g.players[0].hero.y - rival.y);
