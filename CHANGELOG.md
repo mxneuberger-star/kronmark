@@ -1,4 +1,11 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Drei Wege: Forschung, Talente und Kronrat als ein System
+- **Ein Fenster:** Forschung, Beschlüsse und Grundsätze stehen nach Krieg, Reich und Arkana geordnet nebeneinander. Jede Spalte zeigt, was dort schon ineinandergreift.
+- **Kurs:** Der Kronrat setzt einen Kurs, einmal je Woche wechselbar. Passende Forschung braucht einen Tag Arbeit weniger, andere einen mehr. Ein Held mit zwei Talenten auf dem Weg spart noch einen.
+- **Meisterfähigkeiten:** Zwei Techniken auf einem Weg öffnen sie ab drei statt vier Talentpunkten.
+- **Grundsätze:** Mit zwei Techniken, zwei Beschlüssen und passendem Kurs wählst du einen von zweien, endgültig, höchstens zwei im Reich: Sturmangriff oder Volksheer, Kronschatz oder Königsstraßen, Kriegsschule oder Weltenquell.
+- **Stufenaufstieg:** Das Fenster bietet aus jedem Zweig ein Talent. Den Punkt kannst du aufheben und im Talentbaum selbst setzen.
+- **Koop:** Jeder Spieler hat eigenen Kurs, eigene Grundsätze und eigene Ausbauten.
 ## 2027-01-02 — Gebäude mit Zweigpunkten
 - **Entscheiden:** Kaserne, Markt, Zitadelle und Magierturm wachsen in eine von zwei Richtungen: Wehrdorf oder Söldnerhof, Stapelhaus oder Fernkontor, Bollwerk oder Residenz, Sternwarte oder Quellhof. Die Wahl gilt endgültig für diese Stadt.
 - **Forschung schaltet frei:** Jeder Ausbau braucht eine Technik. Das Forschungsfenster nennt, was sie erlaubt.

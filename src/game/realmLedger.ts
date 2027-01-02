@@ -43,6 +43,7 @@ const NAMES: Record<Source, [label: string, why?: string]> = {
   province: ["Herrschaft über die Minen", "du hältst genug Minen der Mark"],
   spec: [`Spezialisierung „${HERO_SPECS.warlord.name}“`],
   council: ["Kronrat"],
+  creed: ["Kronschatz", "Grundsatz deines Reichs"],
   tech: ["Forschung"],
   week: ["Erntewoche und Steuererlass"],
   upkeep: ["Unterhalt der Bauplätze"],

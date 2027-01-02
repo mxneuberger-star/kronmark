@@ -3,6 +3,7 @@ import { buyerOf, canDeliver, CARAVAN_ORDER, caravanMines, caravanPrice, FRIENDL
 import { biomeAt, cityGuard, heldCities, isWorld, WORLD_CALDER_REST, WORLD_CITIES, WORLD_GOAL, WORLD_REVEAL, WORLD_RIVAL_DAY, WORLD_SIZE } from "./worldMap";
 import { canSplitUp, chiefOf, dropParty, lead, partiesOf } from "./parties";
 import { bindCrew, branchFx, crewNote, freeCrew, loseCrew, TOWN_BRANCHES } from "./townBranch";
+import { cleanWays, CREED_FX, CREEDS, hasCreed, keystoneEase, talentsOf, treasuryGold, wayDays } from "./ways";
 import { hexDirection, hexDistance, hexNeighbors, hexStep } from "./hex";
 import {
   ARTS,
@@ -109,6 +110,7 @@ import {
   HERO_KEYSTONE_IDS,
   HERO_KEYSTONES,
   MAX_HERO_KEYSTONES,
+  TALENT_BRANCH_IDS,
   TALENT_TIER2_REQ_POINTS,
   TALENT_KEYSTONE_REQ_POINTS,
   TALENT_TREE,
@@ -732,6 +734,11 @@ export interface Player {
   decreeWeek?: number;
   exploredTier?: number;
   council?: CouncilTechId[];
+  /** Kurs des Kronrats und die Woche, in der er gesetzt wurde, siehe ways.ts. */
+  course?: CouncilPillar;
+  courseWeek?: number;
+  /** Endgültige Grundsätze: je Weg die erste oder zweite Wahl. */
+  creeds?: Partial<Record<CouncilPillar, 0 | 1>>;
   research?: ResearchState;
   warChestSpent?: Partial<Record<WarChestActionId, number>>;
 }
@@ -1584,7 +1591,7 @@ export function canPay(res: Record<ResKey, number>, cost: Partial<Record<ResKey,
   return true;
 }
 
-function pay(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>) {
+export function pay(res: Record<ResKey, number>, cost: Partial<Record<ResKey, number>>) {
   for (const k of Object.keys(cost) as ResKey[]) res[k] -= cost[k] ?? 0;
 }
 
@@ -2557,6 +2564,7 @@ function blow(g: Game, att: Combatant, def: Combatant, atkBonus: number, defBonu
     }
     if (att.guard) heroPct += BRACE_SPEC.retaliationBonus + 0.1 * rank(owner, "shieldwall");
     if (A.ranged && owner.keystones?.includes("kill_zone")) heroPct += 0.15;
+    if (att.unitId === "rider" && !opts?.isRetaliation && hasCreed(g.players[playerIdxForSide(g, att.side)!], "war", 0)) heroPct += CREED_FX.chargePct;
   }
   if (att.blessed) heroPct += 0.25;
   if (att.vet) heroPct += DRILL_PREVIEW_SPEC.damageBonusPerRank * Math.min(DRILL_PREVIEW_SPEC.maxVet, att.vet);
@@ -2715,14 +2723,24 @@ export function tryLevel(g: Game) {
   g.note = `${h.name} erreicht Stufe ${h.level} (+1 Attributpunkt, +1 Talentpunkt).`;
 }
 
+/** Aus jedem Talentzweig ein Vorschlag. Die zweite Reihe kommt erst mit genug Punkten im Zweig, wie im Talentbaum. */
 function dealFor(g: Game): SkillId[] {
   const h = g.players[g.turn].hero;
-  const pool = SKILL_IDS.filter((id) => (h.skills?.[id] ?? 0) < SKILLS[id].max);
-  if (pool.length <= 3) return [...pool];
-  const start = (h.level + g.seed + g.turn * 4) % pool.length;
-  const out: SkillId[] = [];
-  for (let i = 0; out.length < 3 && i < pool.length; i++) out.push(pool[(start + i) % pool.length]);
-  return out;
+  return TALENT_BRANCH_IDS.flatMap((branch) => {
+    const deep = getTalentBranchPoints(h, branch) >= TALENT_TIER2_REQ_POINTS;
+    const pool = talentsOf(branch).filter((id) => rank(h, id) < SKILLS[id].max && (deep || SKILLS[id].tier !== 2));
+    return pool.length ? [pool[(h.level + g.seed + g.turn * 4) % pool.length]] : [];
+  });
+}
+
+/** Punkt aufheben: Das Stufenfenster schließt, der Talentpunkt bleibt für den Talentbaum. */
+export function keepGrowth(state: Game): Game {
+  if (state.offer == null || state.offer !== state.turn) return state;
+  const g = cloneGame(state);
+  g.offer = null;
+  g.deals = [];
+  tryLevel(g);
+  return g;
 }
 
 export function chooseGrowth(state: Game, pick: SkillId): Game {
@@ -2774,10 +2792,12 @@ export function canUnlockTalent(
 export function canUnlockKeystone(
   h: Hero,
   keystoneId: HeroKeystoneId,
+  /** Reich des Helden: Genug Forschung auf demselben Weg senkt die nötigen Punkte. */
+  realm?: Player,
 ): { ok: boolean; reason?: string; requiredBranchPts: number; currentBranchPts: number } {
   const def = HERO_KEYSTONES[keystoneId];
   const currentBranchPts = getTalentBranchPoints(h, def.branch);
-  const req = TALENT_KEYSTONE_REQ_POINTS;
+  const req = TALENT_KEYSTONE_REQ_POINTS - (realm ? keystoneEase(realm, def.branch) : 0);
   const owned = h.keystones ?? [];
   if (owned.includes(keystoneId)) {
     return { ok: false, reason: "Bereits freigeschaltet.", requiredBranchPts: req, currentBranchPts };
@@ -2848,7 +2868,7 @@ export const unlockTalent = spendTalentPoint;
 export function unlockKeystone(state: Game, keystoneId: HeroKeystoneId): Game {
   if (state.mode === "title" || state.mode === "victory" || state.mode === "handoff") return state;
   const h0 = state.players[state.turn].hero;
-  const check = canUnlockKeystone(h0, keystoneId);
+  const check = canUnlockKeystone(h0, keystoneId, state.players[state.turn]);
   if (!check.ok) return state;
   const g = cloneGame(state);
   const h = g.players[g.turn].hero;
@@ -3319,7 +3339,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       wipeHero(g, foe);
       pushLog(g, `${g.players[foe].hero.name} weicht.`);
     }
-    const xpGain = myH.troop ? 0 : myH.traits?.includes("scholar") ? Math.round(c.prize * 1.2) : c.prize;
+    const xpGain = myH.troop ? 0 : Math.round(c.prize * ((myH.traits?.includes("scholar") ? 1.2 : 1) + (hasCreed(g.players[g.turn], "arcane", 0) ? CREED_FX.xpPct : 0)));
     myH.xp += xpGain;
     if (myH.doctrine === "blood_mercenary") addLootGold(120, "Blut-Söldner: +120 Gold Beute nach dem Sieg.");
     if (xpGain) pushLog(g, `${myH.name} gewinnt ${xpGain} Erfahrung.`);
@@ -10159,7 +10179,7 @@ export function goldBonusOf(g: Game, side: 0 | 1, gold: number): number {
 }
 
 export type IncomeSource =
-  | "mine" | "mine_bonus" | "tax" | "district" | "upkeep" | "works" | "silo" | "trade" | "caravan" | "estates" | "gear" | "province" | "spec" | "council" | "tech" | "army" | "war";
+  | "mine" | "mine_bonus" | "tax" | "district" | "upkeep" | "works" | "silo" | "trade" | "caravan" | "estates" | "gear" | "province" | "spec" | "council" | "creed" | "tech" | "army" | "war";
 
 /** Ein Posten im Kassenbuch. Alle Posten zusammen ergeben genau `incomeOf`. */
 export interface IncomeEntry {
@@ -10242,6 +10262,8 @@ export function incomeOf(g: Game, player: 0 | 1, book?: IncomeEntry[]): Record<R
     add("gold", 300, "council");
     add("crystal", 1, "council");
   }
+  const treasury = treasuryGold(g.players[player]);
+  if (treasury) add("gold", treasury, "creed");
   const techB = getTechBonuses(g, player);
   if (techB.townGoldBonusCap > 0) {
     const ownedTowns = g.towns.filter((t) => t.owner === player).length;
@@ -11923,7 +11945,7 @@ export function endTurn(state: Game): Game {
     const p = g.players[side];
     const roadDecree = p.decree === "roads" ? 2 : 0;
     const roadTech = getTechBonuses(g, side).worldMp;
-    for (const h of partiesOf(p)) h.mp = moveOf(h) + (weekEv.id === "march" ? 2 : 0) + roadDecree + roadTech;
+    for (const h of partiesOf(p)) h.mp = moveOf(h) + (weekEv.id === "march" ? 2 : 0) + roadDecree + roadTech + (hasCreed(p, "realm", 1) ? CREED_FX.march : 0);
     tickPlayerResearch(g, side);
     if (g.day % 4 === 0 && g.towns.some((t) => t.owner === side && t.economy?.edict === "nigredo_harvest")) {
       const rs = p.research;
@@ -11947,7 +11969,7 @@ export function endTurn(state: Game): Game {
           cathedralMana += getTownEconomySummary(g, t.id).manaRegenPerDay;
         }
       }
-      const manaRegen = (h.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0) + cathedralMana + computeHeroDerivedStats(h).manaRegen;
+      const manaRegen = (h.marchStance === "camp" ? 3 : 0) + (p.council?.includes("arcane2") ? 2 : 0) + (hasCreed(p, "arcane", 1) ? CREED_FX.mana : 0) + cathedralMana + computeHeroDerivedStats(h).manaRegen;
       if (manaRegen > 0) {
         const cap = maxManaOf(h);
         if (cap > 0) h.mana = Math.min(cap, (h.mana ?? 0) + manaRegen);
@@ -13613,6 +13635,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
       if (!book.includes("shatter") && HERO_BASE_START_SPELLS.some((s, i) => book[i] !== s)) h.spells = [...book, "shatter"];
     }
     }
+    cleanWays(p);
     if (p.research) {
       if (!Array.isArray(p.research.completed)) p.research.completed = [];
       p.research.active ??= null;
@@ -16148,6 +16171,8 @@ export interface ResearchPreviewResult {
   activeTechName: string | null;
   baseDays: number;
   coopDiscountDays: number;
+  /** Was Kurs und Helden an der Dauer ändern, in Worten. */
+  wayDe: string[];
   totalDays: number;
   dailyRate: number;
   estimatedTurns: number;
@@ -16274,9 +16299,8 @@ export function startResearch(state: Game, techId: TechId): Game {
 
   // Koop-Wissensaustausch: -1 Tag (mind. 1), falls Partner diese Tech bereits hat (kein Doppel-Stacking)
   const partnerDone = g.coop && getResearchState(g, otherIndex(g.turn)).completed.includes(techId);
-  const totalDays = partnerDone
-    ? Math.max(RESEARCH_PREVIEW_SPEC.minResearchDays, def.days - RESEARCH_PREVIEW_SPEC.coopDiscountDays)
-    : def.days;
+  const way = wayDays(p, techId);
+  const totalDays = Math.max(RESEARCH_PREVIEW_SPEC.minResearchDays, way.days - (partnerDone ? RESEARCH_PREVIEW_SPEC.coopDiscountDays : 0));
 
   const cur = getResearchState(g, g.turn);
   p.research = {
@@ -16285,7 +16309,7 @@ export function startResearch(state: Game, techId: TechId): Game {
   };
   pushLog(
     g,
-    "Forschung gestartet: " + def.name + " (" + totalDays + " " + (totalDays === 1 ? "Tag" : "Tage") + (partnerDone ? ", Koop-Wissensaustausch" : "") + ").",
+    "Forschung gestartet: " + def.name + " (" + totalDays + " " + (totalDays === 1 ? "Tag" : "Tage") + [...way.why, ...(partnerDone ? ["Koop-Wissensaustausch"] : [])].map((w) => ", " + w).join("") + ").",
   );
   return g;
 }
@@ -16312,10 +16336,9 @@ export function researchPreview(state: Game, techId: TechId): ResearchPreviewRes
   const activeTechName = activeTechId ? TECH_TREE[activeTechId].name : null;
 
   const partnerDone = Boolean(state.coop && getResearchState(state, otherIndex(side)).completed.includes(techId));
-  const totalDays = partnerDone
-    ? Math.max(RESEARCH_PREVIEW_SPEC.minResearchDays, def.days - RESEARCH_PREVIEW_SPEC.coopDiscountDays)
-    : def.days;
-  const coopDiscountDays = Math.max(0, def.days - totalDays);
+  const way = wayDays(state.players[side], techId);
+  const totalDays = Math.max(RESEARCH_PREVIEW_SPEC.minResearchDays, way.days - (partnerDone ? RESEARCH_PREVIEW_SPEC.coopDiscountDays : 0));
+  const coopDiscountDays = way.days - totalDays;
   const dailyRate = researchRateOf(state, side);
   const estimatedTurns = Math.ceil(totalDays / dailyRate);
   const completionDay = state.day + estimatedTurns;
@@ -16343,6 +16366,7 @@ export function researchPreview(state: Game, techId: TechId): ResearchPreviewRes
     activeTechName,
     baseDays: def.days,
     coopDiscountDays,
+    wayDe: way.why,
     totalDays,
     dailyRate,
     estimatedTurns,
@@ -16399,6 +16423,7 @@ export function researchPreview(state: Game, techId: TechId): ResearchPreviewRes
     activeTechName: null,
     baseDays: def.days,
     coopDiscountDays,
+    wayDe: way.why,
     totalDays: simTotalDays,
     dailyRate,
     estimatedTurns: simEstimatedTurns,
@@ -17471,7 +17496,7 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
 
   const taxGoldMul = Math.max(0.2, Math.round((taxDef.goldMul + orderTaxDelta + edictDef.taxGoldMulDelta + grown.taxMul) * 100) / 100);
   const dailyOrderDelta = taxDef.orderPerDay + edictDef.orderPerDay + slotOrderPerDay + (town && supplied(g, town) ? CARAVAN_ORDER : 0);
-  const growthPct = taxDef.growthPct + edictDef.growthPct + orderGrowthPct + grown.growthPct;
+  const growthPct = taxDef.growthPct + edictDef.growthPct + orderGrowthPct + grown.growthPct + (town?.owner != null && hasCreed(g.players[town.owner], "war", 1) ? CREED_FX.growthPct : 0);
   const maxTradeRoutes = Math.min(MAX_ROUTES_PER_TOWN, 1 + extraTradeRoutes);
 
   return {
@@ -20302,4 +20327,4 @@ export {
   type ExpeditionOathDef,
 } from "./content";
 
-export const ENGINE_BLURB_ROOTS: readonly unknown[] = [DIFFICULTIES, HERO_SPECS, HERO_STANCES, CROWN_DECREES, COUNCIL_TECHS, CALDER_BOSS_SPEC, WAR_CHEST_ACTIONS, MAP_EVENTS, CRISIS_EVENTS, TRADE_PREVIEW_SPEC, TOWN_BRANCHES];
+export const ENGINE_BLURB_ROOTS: readonly unknown[] = [DIFFICULTIES, HERO_SPECS, HERO_STANCES, CROWN_DECREES, COUNCIL_TECHS, CALDER_BOSS_SPEC, WAR_CHEST_ACTIONS, MAP_EVENTS, CRISIS_EVENTS, TRADE_PREVIEW_SPEC, TOWN_BRANCHES, CREEDS];

@@ -27,7 +27,12 @@ import {
   autoChoosePlayerAction,
   build,
   castSpell,
+  canEnactCouncilTech,
   chooseGrowth,
+  COUNCIL_TECHS,
+  enactCouncilTech,
+  TECH_TREE,
+  type CouncilPillar,
   closeTown,
   dismissCombatSummary,
   effectiveBuildingCost,
@@ -61,6 +66,7 @@ import {
   type Game,
   type Stack,
 } from "../src/game/engine.ts";
+import { adoptCreed, setCourse, WAYS } from "../src/game/ways";
 import { ARTS, BUILDINGS, MARKET, UNITS, type BuildingId, type ExpeditionOathId, type ResKey, type SkillId } from "../src/game/content.ts";
 
 /** Vorgabe sind die fuenf festen Seeds; --seeds=1,2,5 fuer Gegenproben. */
@@ -80,6 +86,8 @@ const SIZE = argSize ? Number(argSize.slice(7)) : MAP_W;
 const DIFF = (process.argv.find((a) => a.startsWith("--difficulty="))?.slice(13) ?? "kronmark") as "relaxed" | "kronmark" | "iron";
 /** Schwüre: --oaths=burning_march,iron_tithe,archon_silence */
 const OATHS = (process.argv.find((a) => a.startsWith("--oaths="))?.slice(8).split(",") ?? []) as ExpeditionOathId[];
+/** `--weg=war|realm|arcane`: Der Bot setzt diesen Kurs, beschließt und erforscht zuerst dort und nimmt einen Grundsatz (`--weg=war1` den zweiten). */
+const WEG = process.argv.find((a) => a.startsWith("--weg="))?.slice(6);
 const LOG = process.argv.includes("--log");
 const TRACE = process.argv.includes("--trace");
 
@@ -353,7 +361,14 @@ function townPhase(g0: Game, run: Run): Game {
     }
   }
   if (g.towns[0].buildings.includes("market") && g.towns[0].buildings.includes("barracks")) {
-    const tech = getAvailableTechs(g, 0)[0];
+    const way = WEG?.replace(/\d$/, "") as CouncilPillar | undefined;
+    if (way) {
+      g = setCourse(g, way);
+      for (const t of COUNCIL_TECHS) if (t.pillar === way && canEnactCouncilTech(g, t.id)) g = enactCouncilTech(g, t.id);
+      g = adoptCreed(g, way, WEG!.endsWith("1") ? 1 : 0);
+    }
+    const techs = getAvailableTechs(g, 0);
+    const tech = techs.find((id) => way && TECH_TREE[id].branch === WAYS[way].tech) ?? techs[0];
     if (tech && !me(g).research?.active) g = startResearch(g, tech);
     g = startSlotBuild(g, 0, 0, "tithe");
     g = startSlotBuild(g, 0, 1, "bastion");

@@ -2,21 +2,23 @@
 Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-02 · Zusammenarbeit: siehe `TEAM.md`
 
 ## Aktueller Stand
-- **Live:** `main` mit Pull Request 1 bis 62 (15 und 31 über Sammelzweige, 38 und 41 über 40), veröffentlicht am 2027-01-02, Spitze von `origin/gh-pages`.
+- **Live:** `main` mit Pull Request 1 bis 64 (15 und 31 über Sammelzweige, 38 und 41 über 40), veröffentlicht am 2027-01-02, Spitze von `origin/gh-pages`.
 - **Weltkarte:** erste Etappe als eigene Kartenwahl, nur solo: 160×160, vier Landschaften, sechs freie Städte, Sieg mit 5 Städten samt Nebelwehr (54). Code: `src/game/worldMap.ts`, Messung `scripts/advice-run.mts --world`.
 - **Mehrere Heere (nur solo, 55):** Gaststätte mit bis zu vier Helden, bis zu vier Rotten ohne Held, Übergabe, große Übersicht (Taste M). `player.hero` ist das geführte Heer, die übrigen stehen in `player.reserve`. Code: `src/game/parties.ts`, `src/game/marshal.ts`, Prüfung `scripts/pruefungen/verbaende.mts`.
 - **Reich und Heer:** Truppen lassen sich teilen und zusammenlegen, unter Reich zeigt die Übersicht Einnahmen, Ausgaben und die Haltung jeder Macht mit Gründen (51).
 - **Handel und Diplomatie (57):** Karawanen ab der Mine in eigene und verbündete Städte, Boten, Verträge und Ansehen bei freien Städten, Tribut an Calder, Karawanen unter Reich, „Handel & Markt“, der Rest unter Diplomatie (nur solo). Code: `src/game/ties.ts`, `src/game/diplomacy.ts`, Prüfung `scripts/pruefungen/handel.mts`.
 - **Aufnahme (59):** „Partie aufnehmen“ beim Feldzugstart und im Hauptmenü, Knopf „Notiz“ (Taste B). Code: `src/lib/recorder/`, `src/components/GameRecorder.tsx`. Schickt Max eine Datei: `python3 scripts/aufnahme-lesen.py datei.zip` macht daraus Text und Bildbögen.
 - **Testmodus:** Link `?test`, siehe `docs/testmodus.md`. Tester springen damit direkt an die Stelle.
-- **Platz:** rund 491.000 von 495.000 Byte, Musik getrennt 8,4 von 12 MB. Zuletzt frei geworden durch ungenutzte Teile von Three.js (`scripts/three-diet-plugin.mjs`), davor durch die Texttabelle.
-- **Als Nächstes:** Forschung, Talentbäume und Stadtrat, Befunde P-84 bis P-89 (Reihenfolge legt die Koordination fest).
+- **Stadt und Wege (63, 64):** Gebäude mit Zweigpunkten und gebundenen Bauleuten (`src/game/townBranch.ts`), Kurs, Forschung, Talente und Grundsätze greifen ineinander (`src/game/ways.ts`), auch im Koop. Entwurf: `docs/entwurf-wege.md`.
+- **Koop-Regel (Max, 2027-01-02):** Alles, was solo geht, soll auch im Koop gehen. Nachzuholen: Weltkarte, mehrere Heere, Diplomatie.
+- **Platz:** rund 494.000 von 495.000 Byte, Musik getrennt 8,4 von 12 MB. Zuletzt frei geworden durch ungenutzte Teile von Three.js (`scripts/three-diet-plugin.mjs`), davor durch die Texttabelle.
+- **Als Nächstes:** lebendige Fraktionen, dann Kampf; Befunde P-84 bis P-91 (Reihenfolge legt die Koordination fest).
 - **Karte:** ohne Rückholungen von der Grafikkarte (48), auf Max’ PC mit demselben Eingriff rund 60 Bilder je Sekunde gemessen. Pfeiltasten schieben die Karte, Umschalt+Pfeil bewegt den Helden, ein Klick auf ein fernes Ziel reitet los (52).
 - **Max der Coole:** neues Aussehen, Nebenaufgabe „Das Pendel“ mit Höhle und drei Wahlen (53). Eigene Musik und zehn eingesprochene Sprüche (62), Code: `src/game/ownAudio.ts`, `src/components/PendulumQuest.tsx`, Prüfung `scripts/pruefungen/musik.mts`. Ein neues Stück: Datei nach `public/game/musik/`, Name in `SONGS` eintragen.
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
 - **Nicht geprüft:** Klang und Lautstärke der neuen Musik nach Gehör, Aufnahme auf echtem Android und mit Grafikkarte, Bildrate auf dem Lenovo V15 (auch Weltkarte), Weltkarte auf Eisern, Sieg mit mehreren Heeren im Browser, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
-- **Rückweg:** voriger Live-Stand `gh-pages` `a1b3145`, vor dem großen Schlachtfeld `b9e2408`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
+- **Rückweg:** voriger Live-Stand `gh-pages` `a438949` (ohne die drei Wege), davor `275cb52`, vor dem großen Schlachtfeld `b9e2408`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
 | Ziel | Ist beim vernünftigen Aufbau |
