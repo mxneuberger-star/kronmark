@@ -1736,8 +1736,8 @@ export function Kronmark() {
   };
 
   useEffect(() => {
-    // Pfeiltaste, die zuletzt mit Umschalt die Kamera schwenkte: Ihre Wiederholung darf nach dem Loslassen von Umschalt nicht marschieren.
-    let panArrow: string | null = null;
+    // Pfeiltasten schwenken die Kamera (Overworld3D), Umschalt+Pfeil marschiert. Eine Taste, die als Schwenk begann, marschiert auch mit später gedrücktem Umschalt nicht.
+    let marchKey = "";
     const onKey = (e: KeyboardEvent) => {
       const stK = stateRef.current;
       // Paket B1/B2: Eine Taste gehört dem Textfeld, dem offenen Fenster oder der Karte, nie mehreren zugleich.
@@ -1893,9 +1893,8 @@ export function Kronmark() {
       }
       const dir =
         e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : e.key === "ArrowDown" ? [0, 1] : null;
-      if (dir && e.shiftKey) panArrow = e.key;
-      else if (dir && !e.repeat) panArrow = null;
-      if (!dir || e.shiftKey || e.key === panArrow || stateRef.current.mode !== "map") return;
+      if (dir && !e.repeat) marchKey = e.shiftKey ? e.key : "";
+      if (!dir || !e.shiftKey || e.key !== marchKey || stateRef.current.mode !== "map") return;
       const h = stateRef.current.players[stateRef.current.turn].hero;
       dispatch({ type: "move", x: h.x + dir[0], y: h.y + dir[1] });
     };
@@ -3124,7 +3123,7 @@ export function Kronmark() {
                     <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / eine Ebene zurück</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Ertragsanzeige ein- oder ausschalten</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">C</span><span>Kronrat öffnen / schließen</span></li>
-                    <li className="flex justify-between gap-2"><span className="text-parchment">Pfeiltasten</span><span>Held marschiert; mit Umschalt schwenkt nur die Kamera</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Pfeiltasten</span><span>Karte bewegen; mit Umschalt marschiert der Held</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pos1 / T</span><span>Kamera auf Held bzw. eigene Stadt zentrieren</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Enter</span><span>Tag beenden</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">+ / − / 0</span><span>Rein-, Rauszoomen oder 100 %-Ansicht</span></li>

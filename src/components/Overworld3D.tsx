@@ -469,8 +469,8 @@ const Overworld3D = memo(function Overworld3D({
         return;
       }
       // M5: W öffnet die Reichsverwaltung, D die Weltlage — beide schwenken die Kamera nicht mehr.
-      // B3: Pfeiltasten marschieren (Kronmark.tsx), Umschalt+Pfeil schwenkt nur die Kamera.
-      if (k === "a" || k === "s" || (e.shiftKey && k.startsWith("arrow"))) {
+      // Pfeiltasten schwenken die Kamera, Umschalt+Pfeil marschiert (Kronmark.tsx). Nur der frische Druck zählt, nicht die Wiederholung nach einem Marsch.
+      if (k === "a" || k === "s" || (!e.shiftKey && !e.repeat && k.startsWith("arrow"))) {
         keysRef.current.add(k);
       }
     };
