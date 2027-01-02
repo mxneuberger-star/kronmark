@@ -567,16 +567,21 @@ function contour(img: HTMLImageElement, color: string, h: number): HTMLCanvasEle
   c.width = Math.ceil(w) + 16;
   c.height = step + 16;
   const g = c.getContext("2d")!;
+  // Erst einmal verkleinern: 33-mal das große Vorbild zu skalieren wäre beim Scrollen als Hänger spürbar.
+  const small = document.createElement("canvas");
+  small.width = Math.ceil(w);
+  small.height = step;
+  small.getContext("2d")!.drawImage(img, 0, 0, w, step);
   for (const [rad, alpha] of [[7, 0.06], [2.2, 1]]) {
     g.globalAlpha = alpha;
-    for (let a = 0; a < 16; a++) g.drawImage(img, 8 + Math.cos((a * Math.PI) / 8) * rad, 8 + Math.sin((a * Math.PI) / 8) * rad, w, step);
+    for (let a = 0; a < 16; a++) g.drawImage(small, 8 + Math.cos((a * Math.PI) / 8) * rad, 8 + Math.sin((a * Math.PI) / 8) * rad);
   }
   g.globalAlpha = 1;
   g.globalCompositeOperation = "source-in";
   g.fillStyle = color;
   g.fillRect(0, 0, c.width, c.height);
   g.globalCompositeOperation = "destination-out";
-  g.drawImage(img, 8, 8, w, step);
+  g.drawImage(small, 8, 8);
   known.set(key, c);
   return c;
 }
