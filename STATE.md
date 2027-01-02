@@ -5,6 +5,7 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-01 · Zusammenarbeit:
 - **Live:** `main` `66cf49d` mit Pull Request 1 bis 36 (ohne 15 und 31, deren Inhalt kam über Sammelzweige), veröffentlicht am 2027-01-01 als `gh-pages` `ccef9a7`.
 - **Auf `main`, ohne Wirkung im Spiel:** Pull Request 37 und 39 (Zusammenarbeit mit Team Grok), 38 (doppelte Dateien aufgeräumt), 40 (Befunde, Änderungsliste).
 - **In Arbeit:** Zweig `claude/kampf-15x11` (größeres Schlachtfeld mit Hindernissen), Zwischenstand ohne Pull Request.
+- **Karte:** scrollt, reitet und zoomt ohne lange Hänger (44), auf Max' PC noch nicht nachgemessen.
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
 - **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
