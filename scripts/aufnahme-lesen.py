@@ -63,7 +63,7 @@ for (view, video), rs in sorted(rate.items()):
 hear = None
 for n in json.load(open(os.path.join(out, "notizen.json"), encoding="utf-8")):
     near = [r["fps"] for r in rows if "fps" in r and "view" in r and n["t"] - 15000 <= r["t"] <= n["end"] + 5000]
-    print(f"\nNotiz {n['n']} · {clock(n['t'])} · Tag {n['day']} · {n['view']} · Bilder/s {near}")
+    print(f"\nNotiz {n['n']} · {clock(n['t'])} · Tag {n['day']} · {n['view']}{' · ' + n['link'] if n.get('link') else ''} · Bilder/s {near}")
     if n.get("text"):
         print("  geschrieben:", n["text"])
     voice = inside(n["voice"]) if n.get("voice") else None

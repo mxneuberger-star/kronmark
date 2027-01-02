@@ -78,7 +78,7 @@ function Panel({ state, spec, onLive, onStart, onClose }: { state: Game; spec: T
   const copy = () => navigator.clipboard.writeText(link).then(() => setCopied("Link kopiert."), () => setCopied("Kopieren geht hier nicht. Markier den Link und kopier ihn selbst."));
   const live = (key: LiveKey, label: string) => <Num key={key} label={label} value={liveValue(state, key)} onSet={(n) => onLive(withLive(state, key, n))} />;
   return (
-    <div className="fixed inset-0 z-[120] grid place-items-center bg-black/70 p-2">
+    <div className="fixed inset-0 z-[122] grid place-items-center bg-black/70 p-2">
       <div
         ref={box} role="dialog" aria-modal="true" aria-label="Testmodus" data-testid="test-panel" tabIndex={-1}
         className="frame grid max-h-full w-full max-w-3xl gap-4 overflow-auto p-4 text-[14px] text-parchment"
@@ -158,10 +158,7 @@ function Bar({ state, replace }: { state: Game; replace: (g: Game) => void }) {
   const start = (s: TestSpec) => { note(s); replace(buildTest(s)); setOpen(false); };
   return (
     <>
-      <div data-testid="test-bar" className="km-test">
-        <button type="button" data-testid="test-open" className="km-plaque km-plaque-primary" title="Ort wählen und Werte ändern" onClick={() => setOpen(true)}>Testmodus</button>
-        <button type="button" data-testid="test-again" className="km-plaque" title="Denselben Test von vorn" aria-label="Test von vorn" onClick={() => start(spec)}>↻</button>
-      </div>
+      {!open && <button type="button" data-testid="test-open" className="km-test km-plaque km-plaque-primary" title="Ort wählen und Werte ändern" onClick={() => setOpen(true)}>Testmodus</button>}
       {open && <Panel state={state} spec={spec} onLive={(g, values) => { if (values) note({ ...spec, values }); replace(g); }} onStart={start} onClose={() => setOpen(false)} />}
     </>
   );

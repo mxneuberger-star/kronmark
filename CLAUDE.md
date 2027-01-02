@@ -45,6 +45,8 @@ Aktuelle Anweisung von Max, dann diese Datei, dann `TEAM.md`, dann alles andere.
 | `npm run -s playtest -- --write` | nach Änderungen an Regeln, schreibt `playtest-report.md` |
 | `npx tsx scripts/measure-balance.mts` | vor und nach jeder Wertänderung, eine Stellschraube je Lauf |
 
+Direkt in Schlacht, Stadt oder Ereignis springen statt hinzuspielen: Link `?test`, siehe `docs/testmodus.md`. Gib Testern den fertigen Link.
+
 Spiel starten: `npx vite build --config vite.pages.config.ts`, dann `npx vite preview --config vite.pages.config.ts --port 4179` und `http://localhost:4179/kronmark/pages.html`. Sichtbares immer selbst im Browser ansehen, bei 1366×768 und 1920×1080. `public/game/km-texts.bin` entsteht bei jedem Build und wird nicht eingecheckt. Git lehnt Pushes auf main und gh-pages ab, sobald `npm ci` oder `npm run -s wissen -- lage` einmal lief und der Zweig `.githooks/pre-push` enthält (alle ab PR 58). Das schützt vor Versehen; verboten bleibt es überall. Ein Wächter (`.claude/hooks/waechter.mjs`) meldet zusätzlich neue Fehler sofort nach dem Bearbeiten, aber nur, wenn die Sitzung im Projektordner gestartet wurde. Grund lesen und beheben, nie umgehen. Neue Regelprüfungen als eigene Datei in `scripts/pruefungen/`, nicht ans Ende von `verify-kronmark.mts`.
 
 ## Abschluss
