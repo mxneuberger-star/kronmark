@@ -242,8 +242,8 @@ function pickFigure(sx: number, sy: number, cam: { x: number; y: number }, game:
     if (c.art) test(c.x, c.y, T * 0.68, artifactIconSrc(c.art), 1, T * 0.38);
   }
   for (const s of game.sites ?? []) {
-    if (s.used || !near(s.x, s.y, T)) continue;
-    test(s.x, s.y, T * 0.9, siteIconSrc(s.kind));
+    if (s.used || !near(s.x, s.y, T * 1.7)) continue;
+    test(s.x, s.y, T * siteTall(s.kind), siteIconSrc(s.kind));
   }
   for (const ev of game.eventSites ?? []) {
     if (ev.visited || !near(ev.x, ev.y, T)) continue;
@@ -733,8 +733,12 @@ function blit(
 function siteIconSrc(kind: NonNullable<Game["sites"]>[number]["kind"]): string {
   if (kind === "watchtower" || kind === "wonder") return "/game/peak.png";
   if (kind === "shrine" || kind === "well") return "/game/flowers.png";
+  if (kind === "cave") return "/game/figuren/hoehle.webp";
   return kind === "hermit" ? "/game/bush.png" : "/game/boulder.png";
 }
+
+/** Höhe einer Stätte in Feldhöhen. */
+const siteTall = (kind: NonNullable<Game["sites"]>[number]["kind"]) => (kind === "cave" ? 1.7 : 0.9);
 
 function beastSheetId(army: Game["monsters"][number]["army"]): string {
   // Staerkster Stapel der Gruppe bestimmt das Kartenbild.
@@ -885,7 +889,8 @@ function drawNpcActor(ctx: CanvasRenderingContext2D, game: Game, a: NpcActor, ca
   if (!img) return;
   const gait = a.walking ? time / 95 : 0;
   blit(ctx, img, p.x, foot, h, {
-    flipX: a.dir < 0 ? -1 : 1,
+    // Der Runenschmied trägt ein Banner mit Schrift: gespiegelt stünde sie verkehrt herum.
+    flipX: a.dir < 0 && src !== RUNE_SMITH.figure ? -1 : 1,
     // Nur ein Wippen: Bei höheren Sprüngen löst sich die Figur sichtbar von ihrem Schatten. Wagen rollen.
     stepLift: a.walking && src !== "/game/merchant-caravan.png" ? Math.abs(Math.sin(gait)) * 1.3 * zoom : 0,
     sway: a.walking ? Math.sin(gait) * 0.05 : 0,
@@ -2040,7 +2045,7 @@ function renderWorldLayers(
             ctx.fill();
           }
           const icon = sheet(siteIconSrc(site.kind));
-          if (icon) blit(ctx, icon, cx, foot, th() * 0.9);
+          if (icon) blit(ctx, icon, cx, foot, th() * siteTall(site.kind));
         }
         const evSite = eventSiteMap.get(tileKey);
         if (evSite) {

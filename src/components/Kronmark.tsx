@@ -166,6 +166,8 @@ import {
   reachable,
   recruit,
   resolveEvent,
+  acceptPendulum,
+  type EventPick,
   SAVE_SLOTS,
   deleteSaveSlot,
   exportSaveFileJson,
@@ -286,6 +288,7 @@ import {
 import { supplyAt, supplyNote } from "@/game/supplyArt";
 import { setShowGrid, type GfxQuality, type MapLens } from "@/game/draw";
 import { artifactIconSrc } from "@/game/artifactIcons";
+import { CaveChoices, SmithQuest } from "@/components/PendulumQuest";
 import { gfxQualityToPreset, loadSavedQuality, presetToGfxQuality, saveQuality, type QualityPreset } from "@/game/three/quality";
 import { WorldIntelModal } from "@/components/WorldIntelModal";
 import { ReliquaryModal } from "@/components/ReliquaryModal";
@@ -351,7 +354,8 @@ type Action =
   | { type: "coopTransfer"; transfer: Partial<Record<ResKey, number>> }
   | { type: "prop"; propId: string }
   | { type: "fresh"; seed: number; play?: boolean; stance?: Stance; size?: number; difficulty?: Difficulty; heroCfg?: HeroConfig; heroCfgP2?: HeroConfig }
-  | { type: "event"; pick: "a" | "b" | "leave" }
+  | { type: "event"; pick: EventPick | "leave" }
+  | { type: "acceptPendulum" }
   | { type: "dismissSummary" }
   | { type: "story"; scene: string; choice: string }
   | { type: "bunker"; outcome: string };
@@ -508,6 +512,8 @@ function reducer(state: Game, action: Action): Game {
       return dismissCombatSummary(state);
     case "event":
       return resolveEvent(state, action.pick);
+    case "acceptPendulum":
+      return acceptPendulum(state);
     default:
       return state;
   }
@@ -2094,8 +2100,8 @@ export function Kronmark() {
           </>
         ) : null}
         {!storyOpen && state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
-          <div role="dialog" aria-modal="true" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
-            <div className="frame w-full max-w-md p-6">
+          <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/75 p-4">
+            <div className="frame max-h-full w-full overflow-auto max-w-md p-6">
               <p className="text-xs tracking-[0.18em] text-gold uppercase">Stufe {player.hero.level}</p>
               <h2 className="mt-2 font-display text-3xl">{player.hero.name}</h2>
               <p className="mt-2 text-sm text-muted">Drei Wege. Nur einer bleibt auf dieser Stufe.</p>
@@ -2115,8 +2121,8 @@ export function Kronmark() {
           </div>
         )}
         {state.event && state.mode !== "combat" && state.mode !== "handoff" && state.mode !== "title" && (
-          <div role="dialog" aria-modal="true" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
-            <div className="frame w-full max-w-md p-6">
+          <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/75 p-4">
+            <div className="frame max-h-full w-full overflow-auto max-w-md p-6">
               {(() => {
                 const site = state.sites.find((s) => s.id === state.event);
                 if (!site) return null;
@@ -2161,6 +2167,7 @@ export function Kronmark() {
                           <button className="btn" onClick={() => { sfx("gold"); dispatch({ type: "event", pick: "b" }); }}>Schatz bergen (+600 Gold, +2 Kristall, +2 Edelsteine, +45 EP)</button>
                         </>
                       )}
+                      {site.kind === "cave" && <CaveChoices state={state} onPick={(pick) => dispatch({ type: "event", pick })} />}
                       <button className="btn" onClick={() => dispatch({ type: "event", pick: "leave" })}>Weitergehen</button>
                     </div>
                   </>
@@ -2446,6 +2453,7 @@ export function Kronmark() {
           <CampaignModal
             state={state}
             onClose={() => setShowCampaign(false)}
+            onShow={(x, y) => { setShowCampaign(false); setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true })); }}
             onReplaceGame={(game) => dispatch({ type: "replace", game })}
             sfx={sfx}
             onChoiceSealed={() => sfxStinger("sealClose", "decree")}
@@ -3424,8 +3432,8 @@ export function Kronmark() {
           return (
             <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
               <div className="frame max-h-full w-full max-w-xl overflow-auto p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-col-reverse items-end justify-between gap-3 sm:flex-row sm:items-start">
+                  <div className="flex w-full items-center gap-3">
                     <img
                       src={smith ? RUNE_SMITH.portrait : "/game/merchant-caravan.png"}
                       alt={merch.name}
@@ -3437,10 +3445,11 @@ export function Kronmark() {
                       {smith && <p data-testid="smith-quote" className="mt-2 text-sm italic text-parchment">„{RUNE_SMITH.quotes[state.day % RUNE_SMITH.quotes.length]}“</p>}
                     </div>
                   </div>
-                  <button className="btn btn-tiny" onClick={() => dispatch({ type: "closeMerchant" })}>
+                  <button className="btn btn-tiny shrink-0" onClick={() => dispatch({ type: "closeMerchant" })}>
                     Weiterziehen
                   </button>
                 </div>
+                {smith && <SmithQuest state={state} onAccept={() => dispatch({ type: "acceptPendulum" })} onShow={(x, y) => { dispatch({ type: "closeMerchant" }); setFocus3dTarget((prev) => ({ x, y, seq: (prev?.seq ?? 0) + 1, mark: true })); }} />}
                 <p className="mt-2 text-xs text-muted">
                   Dein Gold: <strong className="text-gold">{player.resources.gold}</strong> · Holz: {player.resources.wood} · Erz: {player.resources.ore}
                 </p>

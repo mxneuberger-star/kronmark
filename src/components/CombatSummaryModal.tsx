@@ -1,5 +1,6 @@
 import { memo, useEffect } from "react";
 import type { CombatSummary } from "@/game/engine";
+import { ARTS, PENDULUM } from "@/game/content";
 
 interface CombatSummaryModalProps {
   summary: CombatSummary;
@@ -133,6 +134,12 @@ export const CombatSummaryModal = memo(function CombatSummaryModal({
               {lootEntries.join(" · ") || "Diese Gegner trugen nichts bei sich."}
             </p>
           </div>
+        )}
+
+        {summary.victor === "player" && summary.enemyName === PENDULUM.foe && (
+          <p data-testid="pendulum-won" className="mt-3 rounded border border-gold/30 bg-black/40 px-3 py-2.5 text-sm text-parchment">
+            <strong className="text-gold">Auftrag erfüllt: {PENDULUM.quest}.</strong> {ARTS.pendulum.blurb}
+          </p>
         )}
 
         {summary.orderGain && (

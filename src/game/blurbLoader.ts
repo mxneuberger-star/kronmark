@@ -49,6 +49,9 @@ export function __kmT(index: number): string {
   return typeof t === "string" ? t : "";
 }
 
+/** Zeichnung eines Symbols aus der Tabelle. Fehlt sie, bleibt das Symbol leer, das Spiel läuft weiter. */
+export const __kmIcon = (index: number): never[] => JSON.parse(__kmT(index) || "[]");
+
 async function loadKmTexts(): Promise<void> {
   if (typeof window === "undefined" || typeof fetch !== "function") return;
   try {
