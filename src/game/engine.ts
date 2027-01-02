@@ -25,6 +25,7 @@ import {
   ARENA_MODIFIERS,
   ARENA_MOD_IDS,
   MERCHANT_BUNDLES,
+  PENDULUM,
   RUNE_SMITH,
   PLAYABLE_FACTIONS,
   type GearRuneId,
@@ -469,7 +470,7 @@ export interface Site {
   id: string;
   x: number;
   y: number;
-  kind: "shrine" | "hermit" | "camp" | "watchtower" | "well" | "wonder";
+  kind: "shrine" | "hermit" | "camp" | "watchtower" | "well" | "wonder" | "cave";
   title: string;
   text: string;
   used: boolean;
@@ -480,7 +481,11 @@ export interface Quest {
   title: string;
   text: string;
   done: boolean;
+  /** Platz in der Höhle, solange der Kampf läuft und danach. */
+  pick?: EventPick;
 }
+
+export type EventPick = "a" | "b" | "c";
 
 export interface Mine {
   x: number;
@@ -2080,6 +2085,12 @@ export function computeHeroDerivedStats(h: Hero): HeroDerivedStats {
   if (h.marchStance === "camp") defense += 1;
   defense += relBonus.defense;
   if (h.spec === "warlord") defense += 1;
+  if (worn.relic === "pendulum") {
+    const gap = attack - defense;
+    const lift = (gap === 0 ? 2 : 3) + itemBonus("pendulum");
+    if (gap <= 0) attack += lift;
+    if (gap >= 0) defense += lift;
+  }
 
   const baseMana = h.maxMana ?? 0;
   const hasManaPool = baseMana > 0 || attrs.knowledge > 0 || worn.armor === "ash_cloak";
@@ -3280,6 +3291,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
     pushLog(g, `${g.players[me].hero.name} bricht den Kampf ab.`);
   }
   const afterEnemyArmy = armyOf(c.units, 1);
+  if (c.kind === "monster" && c.monsterIndex != null && g.monsters[c.monsterIndex]?.name === PENDULUM.foe) closeCave(g, c.monsterIndex);
   g.combat = null;
   g.mode = "map";
   g.lastCombatSummary = {
@@ -6914,7 +6926,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     g.activeMapEvent = evSite.eventId;
     pushLog(g, `Unterwegs-Ereignis: ${MAP_EVENTS[evSite.eventId].title}.`);
   }
-  const wand = g.merchants?.find((m) => m.stock.length > 0 && m.x === dest.x && m.y === dest.y);
+  const wand = g.merchants?.find((m) => merchantOpen(m) && m.x === dest.x && m.y === dest.y);
   if (wand) {
     g.activeMerchantId = wand.id;
     pushLog(g, `Wandernder Händler: ${wand.name} bietet Ausrüstung an.`);
@@ -7549,6 +7561,7 @@ function trophyOf(name: string, x: number): ArtId | null {
   if (name.includes("Oger")) return Math.abs(x) % 2 === 0 ? "mace" : "runeplate";
   if (name.includes("Wegelager")) return Math.abs(x) % 2 === 0 ? "ledger" : "storm_banner";
   if (name.includes("Strauch")) return "helm";
+  if (name === PENDULUM.foe) return "pendulum";
   return null;
 }
 
@@ -11313,7 +11326,104 @@ function actLord(g: Game, clash: [boolean]): number {
   return 1;
 }
 
+/** Max der Coole empfängt auch mit leerem Karren: Bei ihm gibt es mehr als Ware. */
+export function merchantOpen(m: WanderingMerchant): boolean {
+  return m.stock.length > 0 || m.name === RUNE_SMITH.name;
+}
+
+export const pendulumQuest = (g: Game): Quest | undefined => g.quests?.find((q) => q.id === "pendulum");
+
+/** Nimmt die Aufgabe an: Die Höhle entsteht einen kurzen Ritt entfernt, der Weg dorthin wird aufgedeckt. */
+export function acceptPendulum(state: Game): Game {
+  const smith = state.merchants?.find((m) => m.id === state.activeMerchantId && m.name === RUNE_SMITH.name);
+  if (state.mode !== "map" || !smith || pendulumQuest(state)) return state;
+  const g = cloneGame(state);
+  const hero = g.players[g.turn].hero;
+  const taken = new Set<number>();
+  for (const o of [...g.towns, ...g.monsters, ...g.mines, ...g.chests, ...g.sites, ...(g.eventSites ?? []), ...(g.merchants ?? []), ...(g.sevenSeals?.activeRifts ?? []), ...g.players.map((p) => p.hero), ...(g.lord?.alive ? [g.lord] : [])]) taken.add(idx(o.x, o.y, g.w));
+  const start = idx(hero.x, hero.y, g.w);
+  const from = new Map<number, { back: number; d: number }>([[start, { back: -1, d: 0 }]]);
+  const free: number[] = [];
+  // Die Karte wächst beim Durchlaufen: Breitensuche über begehbare, unbesetzte Felder.
+  for (const [cell, { d }] of from) {
+    if (d >= 7) free.push(cell);
+    if (d >= 11) continue;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const x = (cell % g.w) + dx, y = Math.floor(cell / g.w) + dy, next = idx(x, y, g.w);
+      if (x < 1 || y < 1 || x >= g.w - 1 || y >= g.h - 1 || from.has(next) || taken.has(next) || stepPrice(terrainAt(g, x, y), hero) == null) continue;
+      from.set(next, { back: cell, d: d + 1 });
+    }
+  }
+  const spots = free.length ? free : [...from.keys()].slice(1);
+  if (!spots.length) return noted(state, "Hier ist kein Weg frei. Sprich ihn an einem offenen Ort noch einmal an.");
+  const spot = spots[(g.seed + g.day) % spots.length];
+  for (let c = spot; c >= 0; c = from.get(c)!.back) paintSightFor(g, g.turn, c % g.w, Math.floor(c / g.w), c === spot ? 3 : 1);
+  g.sites.push({ id: "pendulum", x: spot % g.w, y: Math.floor(spot / g.w), kind: "cave", title: PENDULUM.cave, text: PENDULUM.text, used: false });
+  g.quests.push({ id: "pendulum", title: PENDULUM.quest, text: `${RUNE_SMITH.name} schickt dich in die ${PENDULUM.cave}.`, done: false });
+  pushLog(g, `Auftrag von ${RUNE_SMITH.name}: Die ${PENDULUM.cave} ist auf der Karte eingezeichnet.`);
+  return g;
+}
+
+/** Was das Dunkel verlangt: ein Fünftel des größten Haufens. Null, wenn das Heer dafür zu klein ist. */
+export function pendulumOffering(army: Stack[]): { at: number; count: number } | null {
+  const at = army.reduce((best, s, i) => (s.count > army[best].count ? i : best), 0);
+  const count = Math.max(1, Math.floor((army[at]?.count ?? 0) * PENDULUM.offering));
+  return army[at]?.count > count ? { at, count } : null;
+}
+
+/** Das Heer des Schattens, genau so, wie es danach im Kampf steht. */
+export function pendulumShadow(g: Game, pick: EventPick): Stack[] {
+  const army = g.players[g.turn].hero.army.filter((s) => s.count > 0);
+  const least = (PENDULUM.minPower + PENDULUM.minPowerPerDay * g.day) * PENDULUM.share[pick];
+  const share = Math.max(PENDULUM.share[pick], least / Math.max(1, power(army)));
+  return army.map((s) => ({ unitId: s.unitId, count: Math.max(1, Math.round(s.count * share)) }));
+}
+
+function enterCave(g: Game, site: Site, pick: EventPick): Game {
+  const hero = g.players[g.turn].hero;
+  const quest = pendulumQuest(g);
+  const shadow = pendulumShadow(g, pick);
+  if (!quest || !shadow.length) return g;
+  if (pick === "c") {
+    const gift = pendulumOffering(hero.army);
+    if (!gift) {
+      g.note = "Dein Heer ist zu klein für ein Opfer.";
+      return g;
+    }
+    hero.army[gift.at].count -= gift.count;
+    pushLog(g, `Das Dunkel behält ${gift.count} ${UNITS[hero.army[gift.at].unitId].name}.`);
+  }
+  quest.pick = pick;
+  site.used = true;
+  g.event = null;
+  g.note = "";
+  const side = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([dx, dy]) => ({ x: site.x + dx, y: site.y + dy })).find((p) => !blocked(g, p.x, p.y, { x: -1, y: -1 }, g.turn)) ?? site;
+  hero.x = side.x;
+  hero.y = side.y;
+  g.monsters.push({ x: site.x, y: site.y, name: PENDULUM.foe, army: shadow });
+  beginCombat(g, "monster", shadow, g.monsters.length - 1, site.x, site.y, side.x, side.y);
+  pushLog(g, `${PENDULUM.foe} löst sich von der Wand.`);
+  return g;
+}
+
+/** Niederlage oder Rückzug: Der Schatten verschwindet, die Höhle bleibt offen. */
+function closeCave(g: Game, at: number) {
+  g.monsters.splice(at, 1);
+  const site = g.sites.find((s) => s.kind === "cave");
+  if (site) site.used = false;
+  delete pendulumQuest(g)?.pick;
+}
+
 function settleQuests(g: Game) {
+  const p = pendulumQuest(g);
+  if (p?.pick && !p.done && !g.combat) {
+    p.done = true;
+    if (p.pick === "b") {
+      g.players[g.turn].resources.gold += PENDULUM.lightGold;
+      pushLog(g, `Im Licht lag Gold: +${PENDULUM.lightGold} Gold.`);
+    }
+    pushLog(g, "Das Pendel steht still, für eine Weile.");
+  }
   const q = g.quests?.find((item) => item.id === "wyrm" && !item.done);
   if (!q) return;
   if (g.monsters.some((m) => /wyrm/i.test(m.name) || m.army.some((s) => s.unitId === "wyrm"))) return;
@@ -11322,7 +11432,7 @@ function settleQuests(g: Game) {
   pushLog(g, "Der Eremit hält Wort. 800 Gold für den Wyrm.");
 }
 
-export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
+export function resolveEvent(state: Game, pick: EventPick | "leave"): Game {
   if (!state.event || state.mode === "combat") return state;
   const g = cloneGame(state);
   const site = g.sites.find((s) => s.id === g.event);
@@ -11337,6 +11447,7 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
   }
   const hero = g.players[g.turn].hero;
   const res = g.players[g.turn].resources;
+  if (site.kind === "cave") return enterCave(g, site, pick);
   if (site.kind === "shrine") {
     if (pick === "a") {
       res.gold += 500;
@@ -12448,7 +12559,8 @@ export function newGame(
   const merchants: WanderingMerchant[] = [];
   {
     const mNames = ["Asche-Karawane", "Gildenkrämer Varek", "Eisenhändler Orin", "Reliquien-Kutsche", "Schmiedezug der Mark"];
-    const allArts = Object.keys(ARTS) as ArtId[];
+    // Das Pendel gibt es nur in der Höhle. Ohne diese Ausnahme hätten außerdem alle Karten-Codes neue Händlerware.
+    const allArts = (Object.keys(ARTS) as ArtId[]).filter((id) => id !== "pendulum");
     const mCount = Math.max(2, Math.min(10, Math.round(w / 24)));
     for (let i = 0; i < mCount; i++) {
       const p = spotNear(terrain, w, h, red, blue, 4, Math.max(10, Math.floor(w * 0.45)), occupied, i % 2 === 0);
@@ -14911,7 +15023,7 @@ export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): 
   if (!grantGearToHero(p.hero, artId, bagLimitOf(g, g.turn))) return noted(state, "Rucksack ist voll.");
   p.resources.gold -= price;
   m.stock = m.stock.filter((id) => id !== artId);
-  if (m.stock.length === 0 && g.activeMerchantId === merchantId) g.activeMerchantId = null;
+  if (!merchantOpen(m) && g.activeMerchantId === merchantId) g.activeMerchantId = null;
   pushLog(g, `${p.hero.name} kauft ${ARTS[artId].name} von ${m.name} (-${price} Gold).`);
   recordFactionMemory(g, "guild", "caravan_trade");
   return g;

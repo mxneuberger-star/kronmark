@@ -9,11 +9,13 @@ import {
   type Game,
 } from "@/game/engine";
 import { goalHint } from "@/game/goal";
+import { SideQuests } from "@/components/PendulumQuest";
 import { LORE_CATEGORIES, LORE_CODEX } from "@/game/content";
 
 interface CampaignModalProps {
   state: Game;
   onClose: () => void;
+  onShow: (x: number, y: number) => void;
   onReplaceGame: (game: Game) => void;
   sfx: (kind: SoundKind) => void;
   onChoiceSealed?: () => void;
@@ -30,6 +32,7 @@ const ACT_ROMAN: Record<CampaignActId, string> = { 1: "I", 2: "II", 3: "III" };
 export const CampaignModal = memo(function CampaignModal({
   state,
   onClose,
+  onShow,
   onReplaceGame,
   sfx,
   onChoiceSealed,
@@ -121,6 +124,7 @@ export const CampaignModal = memo(function CampaignModal({
         {!loreOpen && (
         <>
         <p data-testid="campaign-goal" className="mt-3 text-sm font-semibold text-gold">Dein Ziel: {goalHint(state).goal}.</p>
+        <SideQuests state={state} onShow={onShow} />
         {/* 3-Akt-Fortschrittsleiste */}
         <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
           {CAMPAIGN_CHAPTERS_DE.map((ch) => {

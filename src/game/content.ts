@@ -573,7 +573,8 @@ export type ArtId =
   | "banner"
   | "clover"
   | "ring"
-  | "storm_banner";
+  | "storm_banner"
+  | "pendulum";
 
 export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string; setId?: GearSetId; sourceTag?: string }> = {
   sword: { name: "Klinge", slot: "weapon", blurb: "+2 Angriff. Passiv.", sourceTag: "Schmiede" },
@@ -590,6 +591,7 @@ export const ARTS: Record<ArtId, { name: string; slot: SlotId; blurb: string; se
   banner: { name: "Pikenbanner", slot: "relic", blurb: "Piken +25%. Mit Angriff +10% dazu. Einmal Ansturm.", sourceTag: "Ruine" },
   clover: { name: "Schicksals-Siegel", slot: "relic", blurb: "Ein Rang Fügung. Erzwingt beim nächsten Hieb einen kritischen Treffer.", sourceTag: "Beute" },
   ring: { name: "Runenring", slot: "relic", blurb: "+1 Angriff und +4 Max-Mana (mit Zauberbuch). Passiv.", setId: "ash_circle", sourceTag: "Schmiede" },
+  pendulum: { name: "Das Pendel", slot: "relic", blurb: "Hebt den schwächeren Wert deines Helden, Angriff oder Verteidigung, um 3. Sind beide gleich, steigen beide um 2.", sourceTag: "Höhle der zwei Feuer" },
   storm_banner: { name: "Sturmbanner", slot: "relic", blurb: "+2 Initiative für alle eigenen Haufen in Runde 1.", sourceTag: "Ruine" },
 };
 
@@ -1097,6 +1099,7 @@ export const GEAR_PRICES: Record<ArtId, number> = {
   clover: 750,
   ring: 900,
   storm_banner: 950,
+  pendulum: 1600,
 };
 
 export const GEAR_UPGRADE_COSTS: ReadonlyArray<{ gold: number; ore: number; crystal: number }> = [
@@ -1173,7 +1176,33 @@ export const RUNE_SMITH = {
     "Der Hammer ist unverkäuflich. Der Rest nicht.",
     "Heiß ist hier nur die Esse.",
     "Wenn der Wyrm brüllt, nick einfach. Das macht ihn unsicher.",
+    "Dualität ist ein Irrtum. Gut und Böse sind zwei Seiten einer Münze.",
+    "Man kann sich in seinem Schatten verlieren und in seinem Spiegel. Halte die Balance.",
+    "Schlechte Ideen brauchen Opfer.",
+    "Wer die Geschichte kontrolliert, kontrolliert die Realität.",
+    "Ich predige die radikale Mitte. Das ist ein Witz. Die Mitte kann nicht radikal sein.",
+    "Ursache und Wirkung sind das Gleiche. Nur der Preis kommt später.",
+    "Alte Geschichten klingen nach, weil sie Wahrheit spiegeln.",
   ],
+} as const;
+
+/** Nebenaufgabe des Runenschmieds: eine Höhle, das eigene Heer als Schatten, das Pendel als Lohn. */
+export const PENDULUM = {
+  quest: "Das Pendel",
+  foe: "Dein Schatten",
+  cave: "Höhle der zwei Feuer",
+  sermon: "Dualität ist ein Irrtum. Kommt das Pendel dem Licht zu nah, wirft es einen größeren Schatten. Ist es zu weit weg, wird der Schatten tiefer. Leben kann man nur in der Mitte. In der Höhle der zwei Feuer schwingt so ein Pendel. Bring es zur Ruhe, dann gehört es dir.",
+  open: "Die Höhle ist auf deiner Karte eingezeichnet. Vergiss nicht: Was dort auf dich wartet, kennst du besser als jeder andere.",
+  done: "Du hast das Pendel. Es ist eine Sonate ohne Anfang und Ende. Sie ist einfach, für eine Weile.",
+  text: "Zwei Feuer brennen in der Kammer, dazwischen schwingt ein Pendel. An der Wand hebt dein eigener Schatten die Waffe und führt dein Heer gegen dich. Wo stellst du dich hin?",
+  lightGold: 800,
+  /** Stärke des Schattens als Anteil am eigenen Heer. */
+  share: { a: 0.65, b: 0.95, c: 0.45 },
+  /** So stark ist der Schatten mindestens: Grundwert und Zuwachs je Tag. */
+  minPower: 60,
+  minPowerPerDay: 6,
+  /** Opfer im Dunkeln: Anteil des größten Haufens. */
+  offering: 0.2,
 } as const;
 
 // ── Pass 13b: BG3 / Divinity-Umgebung — Zerstörbare Arena-Objekte & Elementar-Flächen ──

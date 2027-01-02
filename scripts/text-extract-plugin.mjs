@@ -36,6 +36,8 @@ function isUiText(v) {
   if (typeof v !== "string") return false;
   if (v.length < 4) return false;
   if (CLASSY.test(v)) return false;
+  // Eingebettete SVG-Bilder wandern mit in die Texttabelle, das entlastet das Spielpaket.
+  if (v.startsWith("data:image/svg+xml,")) return true;
   if (/^(#|\/|https?:|data:|\.\/)/.test(v)) return false;
   if (/[{}=]|=>/.test(v)) return false;
   if (!/[A-Za-zÄÖÜäöüß]/.test(v)) return false;

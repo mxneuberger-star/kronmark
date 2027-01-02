@@ -1,4 +1,5 @@
 import {
+  merchantOpen,
   explored,
   findPath,
   inMap,
@@ -164,7 +165,7 @@ export function classifyTileIntent(state: Game, tileX: number, tileY: number): T
   if (live && state.chests.some((c) => c.x === x && c.y === y)) return "enter";
   if (state.sites?.some((s) => s.x === x && s.y === y)) return "enter";
   if (state.eventSites?.some((e) => !e.visited && e.x === x && e.y === y)) return "enter";
-  if (state.merchants?.some((m) => m.stock.length > 0 && m.x === x && m.y === y)) return "enter";
+  if (state.merchants?.some((m) => merchantOpen(m) && m.x === x && m.y === y)) return "enter";
   if (state.sevenSeals?.activeRifts.some((r) => r.x === x && r.y === y)) return "enter";
 
   return "walk";
