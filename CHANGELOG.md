@@ -1,4 +1,12 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Großes Schlachtfeld (nicht veröffentlicht)
+- **Feld:** Kämpfe finden auf 15×11 statt 9×5 Sechsecken statt, immer ganz im Bild. Die Trupps stehen über die ganze Höhe verteilt. Laufende Kämpfe aus alten Spielständen behalten ihre Größe.
+- **Hindernisse:** Felsen, umgestürzte Stämme, Mauerreste und Grabsteine versperren den Weg, je nach Gelände andere. Schüsse und Zauber halten sie nicht auf.
+- **Laufweite und Fernschuss:** Trupps laufen ein Drittel weiter: schnelle sind in Runde 1 oder 2 am Gegner, langsame in Runde 3. Schüsse über mehr als zehn Felder machen halben Schaden, die Vorschau sagt es vorher.
+- **Anzeige:** Die Reichweite ist eine zusammenhängende Fläche. Schilder zeigen nur Anzahl und Lebensbalken, der Name erscheint beim Zeigen und für den Trupp am Zug. Die farbigen Ringe unter den Figuren sind weg.
+- **Entfernt:** Fässer, Säulen und Pylone stehen in neuen Kämpfen nicht mehr. Raffinerie und Schwur „Brennende Mark“ legen stattdessen Öllachen auf die Gegnerseite, die große Kathedrale segnet mit +1 Angriff und Verteidigung. „Archonten-Spulen“ geben jedem Blitz +10 %, „Pleroma-Katalysator“ dem ersten Blitz im Kampf +20 % und 2 Mana zurück, der Eisen-Kataphrakt rammt Festungstore mit +50 %.
+- **Schwierigkeit:** Nebelwehr rüstet 15 % langsamer auf, das Verhältnis der Grade bleibt. Gegen Fürst Calder gilt „zähes Ringen“ jetzt mit −45 % und −57 % statt −55 % und −65 %, weil der Anmarsch schon Zeit kostet.
+- **Flüssiger:** Hintergrund, Randabdunklung und Reichweite werden im Kampf einmal gemalt statt in jedem Bild.
 ## 2027-01-02 — Karte läuft flüssiger (P-55)
 - **Karte:** Scrollen, Reiten und Zoomen ohne lange Aussetzer, Aussehen unverändert. Gemessen ohne Grafikkarte bei 1366×768 auf „Leicht“: Scrollen 26–35 → 39–47 Bilder je Sekunde, Ritt 38 → 49, Zoom 7 → 22, längstes Bild beim Zoomen 467 → 83 ms. Auf Max’ PC noch nicht gemessen.
 ## 2026-12-30 — Der Held reitet rund und ohne Stottern
