@@ -137,8 +137,8 @@ export function regionsFor(key: string, terrain: readonly Terrain[], w: number, 
 const noiseCache = new Map<string, HTMLCanvasElement>();
 /** Farbe mit weich verrauschter Deckkraft, 256×256, kachelbar. */
 /**
- * Fertige Vorlagen liegen im Hauptspeicher: Der Kartengrund wird dort gemalt,
- * und jedes Zuruecklesen aus der Grafikkarte haelt das Bild rund 8 ms an (gemessen auf der Radeon 610M).
+ * Flaechen, aus denen Pixel gelesen werden, liegen im Hauptspeicher: Jedes Zuruecklesen aus der Grafikkarte
+ * haelt das Bild rund 8 ms an (gemessen auf der Radeon 610M). Fuer Muster gilt das Gegenteil, siehe `tileSource`.
  */
 export const ART: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 export function noiseTile(rgb: Rgb): HTMLCanvasElement {
@@ -181,12 +181,32 @@ export function noiseTile(rgb: Rgb): HTMLCanvasElement {
 }
 
 const patterns = new WeakMap<CanvasRenderingContext2D, Map<CanvasImageSource, CanvasPattern | null>>();
+type TileImage = HTMLImageElement | HTMLCanvasElement;
+const tileArt = new WeakMap<TileImage, TileImage>();
+/**
+ * Vorlage fuer Muster, die auf der Grafikkarte liegt. Ein Muster aus einem Bild oder einer Flaeche im Hauptspeicher
+ * zwingt Chrome, das ganze Ziel auf dem Prozessor zu malen und es dafuer jedes Mal von der Grafikkarte zurueckzuholen.
+ * Deshalb hier nie `ART` verwenden und nie Pixel auslesen (qa-overworld 3l).
+ */
+function tileSource(img: TileImage): TileImage {
+  let hit = tileArt.get(img);
+  if (!hit) {
+    const c = document.createElement("canvas");
+    c.width = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
+    c.height = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
+    const g = c.getContext("2d");
+    g?.drawImage(img, 0, 0);
+    tileArt.set(img, (hit = g ? c : img));
+  }
+  return hit;
+}
+
 /** Kachelmuster mit Massstab und Versatz im aktuellen Koordinatensystem. */
-export function tilePattern(ctx: CanvasRenderingContext2D, img: CanvasImageSource, scale: number, dx = 0, dy = 0): CanvasPattern | null {
+export function tilePattern(ctx: CanvasRenderingContext2D, img: TileImage, scale: number, dx = 0, dy = 0): CanvasPattern | null {
   let per = patterns.get(ctx);
   if (!per) patterns.set(ctx, (per = new Map()));
   let p = per.get(img);
-  if (p === undefined) per.set(img, (p = ctx.createPattern(img, "repeat")));
+  if (p === undefined) per.set(img, (p = ctx.createPattern(tileSource(img), "repeat")));
   if (p && typeof DOMMatrix !== "undefined") p.setTransform(new DOMMatrix([scale, 0, 0, scale, dx, dy]));
   return p;
 }
@@ -318,10 +338,10 @@ function softLayer(ctx: CanvasRenderingContext2D, region: Region, rgb: Rgb, widt
 }
 
 export interface GroundTextures {
-  base: CanvasImageSource | null;
-  sand: CanvasImageSource | null;
-  water: CanvasImageSource | null;
-  rock: CanvasImageSource | null;
+  base: TileImage | null;
+  sand: TileImage | null;
+  water: TileImage | null;
+  rock: TileImage | null;
 }
 
 /** Malt den kompletten Boden. ctx steht in Welteinheiten auf Landhöhe; (x0, y0, w, h) ist der sichtbare Ausschnitt. */
@@ -342,7 +362,7 @@ export function paintGround(
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
   };
-  const tex1 = (img: CanvasImageSource | null, s: number) => (img ? tilePattern(ctx, img, s) : null);
+  const tex1 = (img: TileImage | null, s: number) => (img ? tilePattern(ctx, img, s) : null);
   flood(tex1(tex.base, 0.75) ?? "#3f5e33");
   for (const [op, rgb, a] of look.grade) flood(`rgb(${rgb})`, a, op);
   // Grossflächige Licht- und Schattenflecken brechen die Wiederholung der Wiesentextur.
