@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
-import { getCampaignState, CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, type CombatSummary, type Game } from "../src/game/engine";
+import { marchStep, getCampaignState, CRISIS_EVENTS, deserializeSave, newGame, serializeSave, startGame, type CombatSummary, type Game } from "../src/game/engine";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -94,7 +94,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
 
   await press("h");
   await sheet(page).waitFor();
-  for (const k of ["ArrowRight", "ArrowRight", "ArrowDown"]) await press(k);
+  for (const k of ["ArrowRight", "ArrowRight", "ArrowDown", "Shift+ArrowRight", "Shift+ArrowDown"]) await press(k);
   const afterArrows = await read(page);
   check(`${tag} Heldenbogen offen: Pfeiltasten bewegen den Helden nicht`, afterArrows.pos === start.pos && afterArrows.mode === "map", JSON.stringify([start, afterArrows]));
 
@@ -118,8 +118,8 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
 
   const before = await read(page);
   let moved = false;
-  for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await press(k); if ((await read(page)).pos !== before.pos) { moved = true; break; } }
-  check(`${tag} Auf der Karte bewegen Pfeiltasten den Helden weiterhin`, moved);
+  for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await press("Shift+" + k); if ((await read(page)).pos !== before.pos) { moved = true; break; } }
+  check(`${tag} Auf der Karte bewegt Umschalt+Pfeil den Helden`, moved);
   // Knopf nach Mausklick noch fokussiert: Enter beendet genau den Tag und öffnet nicht erneut das Fenster.
   await page.getByTestId("hud-hero-sheet-btn").click();
   await sheet(page).waitFor();
@@ -189,22 +189,48 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   check(`${tag} Koop-Übergabe mit anstehender Krise: Enter übernimmt den Zug`, (await read(pCo)).mode === "map");
   await pCo.close();
 
-  // B3: Umschalt+Pfeil bewegt den Helden nicht.
+  // B3: Ein Pfeil bewegt nur die Karte, Umschalt+Pfeil den Helden.
   const p4 = await open(baseGame());
   const b3 = await read(p4);
-  for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft"]) await p4.keyboard.press("Shift+" + k);
-  check(`${tag} Umschalt+Pfeil schwenkt nur die Kamera`, (await read(p4)).pos === b3.pos);
-  // Umschalt vor dem Pfeil losgelassen: Die weiter gehaltene Taste (Wiederholung) darf den Helden nicht loslaufen lassen.
-  await p4.keyboard.down("Shift");
+  const cam = () => p4.evaluate("window.__kronmarkOverworld3d.getStats().camera") as Promise<{ x: number; y: number }>;
+  for (const [k, axis, sign] of [["ArrowRight", "x", -1], ["ArrowDown", "y", -1], ["ArrowLeft", "x", 1], ["ArrowUp", "y", 1]] as const) {
+    const c0 = await cam();
+    await p4.keyboard.press(k, { delay: 300 });
+    const c1 = await cam();
+    check(`${tag} ${k} schiebt die Karte`, (c1[axis] - c0[axis]) * sign > 30, JSON.stringify([c0, c1]));
+  }
+  check(`${tag} Pfeiltasten bewegen den Helden nicht`, (await read(p4)).pos === b3.pos);
+  // Umschalt erst während des Schwenks gedrückt: Die Wiederholung der gehaltenen Taste darf den Helden nicht loslaufen lassen.
   await p4.keyboard.down("ArrowRight");
-  await p4.keyboard.up("Shift");
+  await p4.keyboard.down("Shift");
   for (let i = 0; i < 4; i++) await p4.keyboard.down("ArrowRight");
+  await p4.keyboard.up("Shift");
+  check(`${tag} Umschalt während des Schwenks: Held bleibt stehen`, (await read(p4)).pos === b3.pos, (await read(p4)).pos);
+  // Fenster verliert den Fokus, das Loslassen kommt nie an: Die Karte darf nicht weiterlaufen.
+  await p4.evaluate(() => window.dispatchEvent(new Event("blur")));
+  const still = await cam();
+  await p4.waitForTimeout(400);
+  check(`${tag} Fensterwechsel stoppt die Karte`, JSON.stringify(await cam()) === JSON.stringify(still));
   await p4.keyboard.up("ArrowRight");
-  check(`${tag} Umschalt vor dem Pfeil losgelassen: Held bleibt stehen`, (await read(p4)).pos === b3.pos, (await read(p4)).pos);
   let marched = false;
-  for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await p4.keyboard.press(k); if ((await read(p4)).pos !== b3.pos) { marched = true; break; } }
-  check(`${tag} Neuer Pfeildruck nach dem Schwenk bewegt den Helden wieder`, marched);
+  for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await p4.keyboard.press("Shift+" + k); if ((await read(p4)).pos !== b3.pos) { marched = true; break; } }
+  check(`${tag} Umschalt+Pfeil bewegt den Helden`, marched);
   await p4.close();
+
+  // Klick auf ein fernes Feld: Der Held reitet genau bis zum heutigen Halt auf dem gezeigten Weg, statt stehen zu bleiben.
+  const rideGame = baseGame();
+  const rider = rideGame.players[0].hero;
+  rider.mp = 4;
+  const goal = rideGame.terrain.map((_, i) => ({ x: i % rideGame.w, y: Math.floor(i / rideGame.w) }))
+    .find((q) => ["grass", "forest"].includes(rideGame.terrain[q.y * rideGame.w + q.x]) && Math.abs(q.x - rider.x) + Math.abs(q.y - rider.y) > 9 && !rideGame.towns.some((t) => t.x === q.x && t.y === q.y) && marchStep(rideGame, q.x, q.y))!;
+  const halt = marchStep(rideGame, goal.x, goal.y)!;
+  const p5Ride = await open(rideGame);
+  await p5Ride.evaluate(([x, y]) => (window as unknown as { __kronmarkOverworld3d: { centerOnTile(x: number, y: number): void } }).__kronmarkOverworld3d.centerOnTile(x, y), [goal.x, goal.y]);
+  await p5Ride.waitForTimeout(1500);
+  await p5Ride.mouse.click(viewport.width / 2, viewport.height / 2);
+  const rodeTo = (await read(p5Ride)).pos;
+  check(`${tag} Klick auf ein fernes Feld: Held reitet bis zum heutigen Halt`, rodeTo === `${halt.x},${halt.y}` && rodeTo !== `${rider.x},${rider.y}`, JSON.stringify({ rodeTo, halt, goal }));
+  await p5Ride.close();
 
   // B5: Rekrutieren neben der Stadt mit einem Klick, aus der Ferne mit sichtbarem Grund gesperrt.
   const nearGame = baseGame();

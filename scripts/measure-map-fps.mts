@@ -1,5 +1,5 @@
 // Bildrate der Weltkarte beim Verschieben, ab der Startposition (Tag 1, 1366×768, ohne Grafikkarte, daher nur zum Vergleichen).
-// Umschalt+Pfeil schiebt die Karte (ein Pfeil allein bewegt den Helden). Die Strecke wird mitgemessen: Steht die Karte, gilt der Wert nicht.
+// Ein Pfeil schiebt die Karte (Umschalt+Pfeil bewegt den Helden). Die Strecke wird mitgemessen: Steht die Karte, gilt der Wert nicht.
 // Aufruf: npx tsx scripts/measure-map-fps.mts [--mittel] [dist-ordner …]   Ohne Ordner wird dist-pages gemessen.
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -51,12 +51,12 @@ for (const dir of dirs.length ? dirs : ["dist-pages"]) {
   await p.evaluate("document.activeElement?.blur(); window.qaFrames = []; (function f(t) { window.qaFrames.push(t); requestAnimationFrame(f); })(performance.now())");
   const out: string[] = [];
   for (const [name, key] of [["Stand", ""], ["hoch", "ArrowUp"], ["rechts", "ArrowRight"], ["runter", "ArrowDown"]]) {
-    if (key) { await p.keyboard.down("Shift"); await p.keyboard.down(key); }
+    if (key) await p.keyboard.down(key);
     await p.evaluate("window.qaFrames.length = 0; window.qaWay = 0");
     await p.waitForTimeout(1500);
     const t = (await p.evaluate("window.qaFrames.slice()")) as number[];
     const way = Math.round((await p.evaluate("window.qaWay")) as number);
-    if (key) { await p.keyboard.up(key); await p.keyboard.up("Shift"); }
+    if (key) await p.keyboard.up(key);
     const gaps = t.slice(1).map((v, i) => v - t[i]);
     out.push(`${name} ${(gaps.length / ((t[t.length - 1] - t[0]) / 1000)).toFixed(0)}/s (längstes Bild ${Math.max(...gaps).toFixed(0)} ms${key ? `, Weg ${way} px${way < 100 ? ", UNGÜLTIG: Karte stand" : ""}` : ""})`);
   }
@@ -64,7 +64,7 @@ for (const dir of dirs.length ? dirs : ["dist-pages"]) {
   await p.evaluate("window.__kronmarkOverworld3d.centerOnHero()");
   await p.waitForTimeout(1200);
   const acts: [string, () => Promise<void>][] = [
-    ["Ritt", async () => { for (const k of ["ArrowRight", "ArrowDown"]) { await p.keyboard.press(k); await p.waitForTimeout(800); } }],
+    ["Ritt", async () => { for (const k of ["ArrowRight", "ArrowDown"]) { await p.keyboard.press(`Shift+${k}`); await p.waitForTimeout(800); } }],
     ["Zoom", async () => { for (let i = 0; i < 8; i++) { await p.mouse.wheel(0, i < 4 ? 100 : -100); await p.waitForTimeout(120); } }],
   ];
   for (const [name, act] of acts) {

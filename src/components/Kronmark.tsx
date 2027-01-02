@@ -263,6 +263,7 @@ import {
   isSiegeWallBlocked,
   getSiegeCoverReduction,
   diagnoseTileReach,
+  marchStep,
   dismissCombatSummary,
   startGame,
   type GameMode,
@@ -556,7 +557,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const hero = state.players[turn].hero;
   const march = path.length ? `Marsch ${path[path.length - 1].cost}`
     : hero.x === hover.x && hero.y === hover.y ? `Hier steht dein Held, noch ${Math.max(0, Math.floor(hero.mp))} Marsch`
-    : diagnoseTileReach(state, hover.x, hover.y).labelDe;
+    : diagnoseTileReach(state, hover.x, hover.y).labelDe.replace("Zu wenig Marsch", "Weiter Ritt");
   // Ohne Lagebericht (außer Reichweite) beruht das Urteil nur auf der Macht.
   const rough = outlook ? "" : " (geschätzt)";
   const supply = supplyAt(state, hover.x, hover.y);
@@ -1416,9 +1417,7 @@ export function Kronmark() {
       // Nach dem Wagnis sagen, wie es ausging: Das Fenster schließt sich sonst ohne Antwort.
       const real = crisisEventPreview(state, choice)!;
       const won = real.summaryDe === gamble.win.summaryDe;
-      setReachToast(`${won ? "Das Wagnis gelingt" : "Das Wagnis misslingt"}: ${real.summaryDe}`);
-      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 7000);
+      say(`${won ? "Das Wagnis gelingt" : "Das Wagnis misslingt"}: ${real.summaryDe}`, 7000);
     }
     dispatch({ type: "resolveCrisisEvent", choice });
   };
@@ -1661,7 +1660,6 @@ export function Kronmark() {
     const el = wrapRef.current;
     if (!el) return;
     lookRef.current = false;
-    const r = el.getBoundingClientRect();
     const h = state.players[state.turn].hero;
     const prevFocus = prevHeroFocusRef.current;
     prevHeroFocusRef.current = { turn: state.turn, x: h.x, y: h.y };
@@ -1862,7 +1860,6 @@ export function Kronmark() {
         const own = stateRef.current.towns.find((t) => t.owner === stateRef.current.turn);
         const el = wrapRef.current;
         if (own && el) {
-          const r = el.getBoundingClientRect();
           focus3dTile(own.x, own.y);
         }
       }
@@ -1870,7 +1867,6 @@ export function Kronmark() {
         lookRef.current = false;
         const el = wrapRef.current;
         if (!el) return;
-        const r = el.getBoundingClientRect();
         const h = stateRef.current.players[stateRef.current.turn].hero;
         focus3dTile(h.x, h.y);
       }
@@ -1884,7 +1880,6 @@ export function Kronmark() {
         e.preventDefault();
         const el = wrapRef.current;
         if (el) {
-          const r = el.getBoundingClientRect();
           const st = stateRef.current;
           const ownTown = st.towns.find((t) => t.owner === st.turn);
           const focusTown = tabFocusRef.current === "hero" && ownTown;
@@ -1974,9 +1969,7 @@ export function Kronmark() {
                       sfx("step");
                       dispatch({ type: "move", x: gx, y: gy });
                     } else {
-                      setReachToast("Besetzt: Verlasse die Festung und zieh erneut hinein, um sie zu befreien.");
-                      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-                      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                      say("Besetzt: Verlasse die Festung und zieh erneut hinein, um sie zu befreien.", 3200);
                     }
                     return;
                   }
@@ -1987,11 +1980,17 @@ export function Kronmark() {
                   const key = `${gx},${gy}`;
                   if (!reachRef.current.has(key)) {
                     const diag = diagnoseTileReach(cur, gx, gy);
+                    const halt = diag.reason === "low_mp" ? marchStep(cur, gx, gy) : null;
+                    if (halt && (halt.x !== hero.x || halt.y !== hero.y)) {
+                      // Zu weit für heute: so weit reiten, wie die goldene Linie es zeigt.
+                      sfx("step");
+                      dispatch({ type: "move", ...halt });
+                      say(`Dein Held reitet los. Bis zum Ziel dauert es noch ${diag.daysNeeded === 1 ? "einen Tag" : `etwa ${diag.daysNeeded} Tage`}, klick es dann wieder an.`, 4500);
+                      return;
+                    }
                     if (!diag.reachable) {
                       sfx("error");
-                      setReachToast(diag.labelDe);
-                      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-                      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                      say(diag.labelDe, 3200);
                       return;
                     }
                   }
@@ -2008,9 +2007,7 @@ export function Kronmark() {
                 const lockedDe = zoneLockedDe(ZONE_BY_ID[next]);
                 if (lockedDe) {
                   sfx("error");
-                  setReachToast(lockedDe);
-                  if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-                  reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                  say(lockedDe, 3200);
                   return;
                 }
                 setActiveZoneId(next);

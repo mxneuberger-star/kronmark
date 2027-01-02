@@ -3,6 +3,7 @@ import {
   findPath,
   inMap,
   inSight,
+  marchStep,
   reachable,
   terrainAt,
   type Game,
@@ -101,11 +102,11 @@ function lordIsFriend(g: Game): boolean {
 /**
  * Reine Klassifikation eines Overworld-Feldes für den Mauszeiger.
  * Spiegelt die Klick-Logik der Overworld (Kronmark.tsx onTileClick + tryMove):
- * - blockiert: außerhalb der Karte, Nebel, Wasser/Gebirge, kein Weg, zu wenig Marsch, Verbündete
+ * - blockiert: außerhalb der Karte, Nebel, Wasser/Gebirge, kein Weg, heute kein Marsch mehr, Verbündete
  * - angreifen: Monster, feindlicher Held, feindlicher Blutvogt, bewachte feindliche Stadt
  * - betreten: eigene Stadt, befreite/unbewachte Stadt, Mine, Truhe, Ort, Ereignis, Händler, Riss
  * - Ziel: die gegnerische Festung, solange sie heute nicht zu erreichen ist, auch im Nebel (die Übersichtskarte zeigt sie ohnehin)
- * - gehen: jedes andere Feld, das der Held per Klick erreicht
+ * - gehen: jedes andere Feld, auf das der Held per Klick zureitet, auch wenn er erst an einem späteren Tag ankommt
  */
 export function classifyTileIntent(state: Game, tileX: number, tileY: number): TileIntent {
   if (!Number.isFinite(tileX) || !Number.isFinite(tileY)) return "blocked";
@@ -128,8 +129,11 @@ export function classifyTileIntent(state: Game, tileX: number, tileY: number): T
   const terrain = terrainAt(state, x, y);
   if (terrain === "water" || terrain === "mountain") return "blocked";
 
-  // Klickbar ist nur, was reachable() heute erreicht (wie reachRef in Kronmark.tsx).
-  if (!reachSetFor(state).has(`${x},${y}`)) return far;
+  // Außer Reichweite reitet der Held per Klick so weit, wie es heute geht (wie onTileClick in Kronmark.tsx).
+  if (!reachSetFor(state).has(`${x},${y}`)) {
+    const halt = far === "goal" ? null : marchStep(state, x, y);
+    return halt && (halt.x !== hero.x || halt.y !== hero.y) ? "walk" : far;
+  }
   const path = findPath(state, x, y);
   if (!path || path.length === 0) return "blocked";
   const dest = path[path.length - 1];

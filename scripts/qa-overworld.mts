@@ -377,15 +377,13 @@ for (const viewport of viewports) {
   // 3g. Verschobener Kartengrund: Das weiterverwendete Bild mit nachgemalten Rändern gleicht einem ganz neu gemalten.
   {
     const p = await open(g3d);
-    // Umschalt+Pfeil schiebt nur die Karte. Der erste Weg lädt die Bilder der Gegend (das malt alles neu),
+    // Ein Pfeil schiebt nur die Karte. Der erste Weg lädt die Bilder der Gegend (das malt alles neu),
     // der Rückweg danach verwendet nur noch das verschobene Bild mit nachgemalten Rändern.
-    await p.keyboard.down("Shift");
     for (const [key, ms] of [["ArrowRight", 3500], ["ArrowDown", 2000], ["", 2500], ["ArrowLeft", 1800], ["ArrowUp", 900]] as const) {
       if (key) await p.keyboard.down(key);
       await p.waitForTimeout(ms);
       if (key) await p.keyboard.up(key);
     }
-    await p.keyboard.up("Shift");
     await p.waitForTimeout(1500);
     const seam = await groundSeam(p);
     if (SHOTS) await p.screenshot({ path: join(SHOTS, `verschoben-${tag}.png`) });
@@ -400,7 +398,7 @@ for (const viewport of viewports) {
     // Verdeckt ist nur der Wald unter dem Helden (Wiese sähe auch falsch gemalt gleich aus): Die Bilder der Gegend sind dann schon geladen, sonst malt jedes neue Bild alles neu.
     g.seen[0] = g.seen[0].map((_, i) => { const dx = (i % g.w) - h.x, dy = Math.floor(i / g.w) - h.y; return !(dx >= -3 && dx <= 7 && dy >= 2 && dy <= 9); });
     const p = await open(g);
-    for (const key of ["ArrowDown", "ArrowRight"]) { await p.keyboard.press(key); await p.waitForTimeout(900); }
+    for (const key of ["ArrowDown", "ArrowRight"]) { await p.keyboard.press(`Shift+${key}`); await p.waitForTimeout(900); }
     await p.waitForTimeout(1500);
     const now = await read(p);
     const seam = await groundSeam(p);
@@ -413,7 +411,7 @@ for (const viewport of viewports) {
   {
     const g = baseGame();
     const p = await open(g);
-    for (let i = 0; i < 4; i++) { await p.keyboard.press("ArrowDown"); await p.waitForTimeout(700); }
+    for (let i = 0; i < 4; i++) { await p.keyboard.press("Shift+ArrowDown"); await p.waitForTimeout(700); }
     await p.waitForTimeout(1500);
     const now = await read(p);
     const seam = await groundSeam(p);
@@ -430,11 +428,9 @@ for (const viewport of viewports) {
       CanvasRenderingContext2D.prototype.clip = function (...a) { if (!this.canvas.isConnected && this.canvas.width > 1500 && !a.length) window.qaBand++; return c.apply(this, a); };
       window.qaTile = [0, 0]; const t = CanvasRenderingContext2D.prototype.createPattern;
       CanvasRenderingContext2D.prototype.createPattern = function (img, r) { const good = img instanceof HTMLCanvasElement && !img.getContext("2d").getContextAttributes().willReadFrequently; window.qaTile[good ? 0 : 1]++; return t.call(this, img, r); }; }`);
-    await p.keyboard.down("Shift");
     await p.keyboard.down("ArrowRight");
     await p.waitForTimeout(2500);
     await p.keyboard.up("ArrowRight");
-    await p.keyboard.up("Shift");
     const [wide, bands] = (await p.evaluate("[window.qaWide, window.qaBand]")) as number[];
     check(`${tag} Scrollen malt den Boden ohne breite Weichzeichner-Linien nach`, bands > 0 && wide === 0, `${wide} breite Linien in ${bands} Stücken`);
     // 3l. Ein Füllmuster aus einem Bild oder einer Fläche im Hauptspeicher holt das Ziel in jedem Bild von der Grafikkarte zurück (bis 220 ms).
