@@ -129,7 +129,7 @@ export default function (check: Check) {
   // Zweiter Spieler, zwei Heere: Jeder Grundsatz wirkt bei ihm genauso, der Partner bekommt nichts davon.
   const second = (way: "war" | "realm" | "arcane", pick: 0 | 1 | null) => {
     const g = structuredClone(newGame(173, "foe", 60, "kronmark", undefined, true)) as Game;
-    Object.assign(g, { mode: "map", turn: 1, day: 7, monsters: [], lord: null });
+    Object.assign(g, { mode: "map", turn: 1, day: 14, monsters: [], lord: null });
     for (const p of g.players) {
       Object.assign(p.hero, { maxMana: 40, mana: 0, x: 1, y: 1 });
       p.reserve = [{ ...structuredClone(p.hero), pid: 1, x: 3, y: 1 }];
