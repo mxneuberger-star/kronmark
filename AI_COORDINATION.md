@@ -50,14 +50,14 @@ Dieser Abschnitt reicht zum Starten. Bei Widerspruch gehen `CLAUDE.md` und `TEAM
 
 **Nie:** direkt auf `main` oder `gh-pages` schreiben, Pushes erzwingen, fremde Zweige ändern oder löschen, zusammenführen, veröffentlichen.
 
-## Lage für den Vergleich (Stand 2027-01-02, Pull Request 1 bis 55)
+## Lage für den Vergleich (Stand 2027-01-02, Pull Request 1 bis 57)
 Das Spiel ändert sich täglich. Ist `STATE.md` neuer, gilt `STATE.md`. An deinem Auftrag und an der Regel „nur diese eine Datei“ ändert das nichts.
 - **Kampf:** 15×11 Sechseckfelder mit Hindernissen. Nahkämpfer müssen hinlaufen. Fässer, Säulen und Pylone gibt es in neuen Kämpfen nicht mehr.
 - **Kampfdauer:** Die Schlacht gegen den Gegner Calder dauert im Median 5 Runden. Gewöhnliche Kämpfe der Bot-Spieler dauern je nach Spielweise im Median 2 bis 5 Runden, meist 3 (`playtest-report.md`).
 - **Schwierigkeit:** Siege gegen die Festung Nebelwehr an Tag 14/20/30/40, je 10 Karten: Normal 9/8/9/8, Eisern 7/5/4/2. Maßgeblich ist in `STATE.md` der Absatz „Großes Schlachtfeld (Pull Request 42)“, ältere Messungen dort sind überholt.
-- **Karte:** Neben den bisherigen Karten gibt es eine Weltkarte (160×160, nur allein spielbar) mit sechs freien Städten, mehreren Helden und Trupps ohne Held.
+- **Karte:** Neben den bisherigen Karten gibt es eine Weltkarte (160×160, nur allein spielbar) mit sechs freien Städten, mehreren Helden und Trupps ohne Held. Dort lassen sich freie Städte auch durch Verträge gewinnen, und Karawanen fahren ab der Mine (Pull Request 57).
 
-**Kurs:** Zuerst kamen weniger Ruckeln und eine Partie, die bis zum Sieg spielbar ist; beides ist live. Die Weltkarte wächst in Etappen, mehrere Helden sind schon da. Darauf folgen Handel und Diplomatie samt Karawanen und Minen (am 2027-01-02 in Arbeit beim Claude-Team), dann Forschung und Talentbäume. G-04 hilft dabei, Gegner und Kämpfe fordernder zu machen.
+**Kurs:** Zuerst kamen weniger Ruckeln und eine Partie, die bis zum Sieg spielbar ist; beides ist live. Die Weltkarte wächst in Etappen, mehrere Helden sowie Handel und Diplomatie samt Karawanen und Minen sind live. Als Nächstes baut das Claude-Team Forschung, Talentbäume und Stadtrat. G-04 hilft dabei, Gegner und Kämpfe fordernder zu machen.
 
 ## Notizen
 

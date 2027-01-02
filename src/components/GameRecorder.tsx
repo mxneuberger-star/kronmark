@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { isEditable } from "@/game/inputContext";
-import { deleteSession, exportSession, listSessions, recorderView, setDraft, startRecording, stopRecording, subscribeRecorder, toggleNote, type RecordMode, type RecordSource, type Session } from "@/game/recorder";
+import { deleteSession, exportSession, listSessions, recorderView, setDraft, startRecording, stopRecording, subscribeRecorder, toggleNote, type RecordMode, type RecordSource, type Session } from "@/lib/recorder/recorder";
 export { startRecording };
 
 const useRecorder = () => useSyncExternalStore(subscribeRecorder, recorderView, recorderView);
@@ -48,7 +48,7 @@ export function RecordPage({ source, onStarted }: { source: RecordSource; onStar
   const [list, setList] = useState<Session[]>([]);
   const refresh = () => void listSessions().then(setList, () => setList([]));
   useEffect(refresh, [rec.on]);
-  const start = (mode: RecordMode) => void startRecording(mode, source).then(onStarted);
+  const start = (mode: RecordMode) => void startRecording(mode, source).then(() => { if (recorderView().on) onStarted(); });
   return (
     <section data-testid="rec-page" className="grid gap-3">
       <h3 className="font-display text-xl text-gold">Partie aufnehmen</h3>
@@ -63,6 +63,7 @@ export function RecordPage({ source, onStarted }: { source: RecordSource; onStar
           <button type="button" data-testid="rec-start-full" className="btn" disabled={rec.busy} onClick={() => start("full")}>Ganze Partie als Video</button>
         </div>
       )}
+      {!rec.on && rec.message && <p role="status">{rec.message}</p>}
       {!rec.on && list.map((s) => <SessionRow key={s.id} s={s} onGone={refresh} />)}
     </section>
   );

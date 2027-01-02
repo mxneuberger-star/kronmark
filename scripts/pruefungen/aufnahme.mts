@@ -1,6 +1,6 @@
 // Aufnahme der Partie: Die Datei, die ein Spieler verschickt, lässt sich öffnen, und ein Ausschnitt beginnt mit einem vollständigen Bild.
 import { inflateRawSync } from "node:zlib";
-import { clipFrom, crc32, headOf, zipOf } from "../../src/game/recorderFile";
+import { clipFrom, crc32, headOf, zipOf } from "../../src/lib/recorder/recorderFile";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 

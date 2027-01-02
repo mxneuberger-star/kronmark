@@ -26,7 +26,7 @@ Status: `Vorrat` (noch nicht freigegeben), `frei` (kann beginnen), `fertig`, `ü
 ## Vorrat: noch nicht freigegeben, bitte nicht anfangen
 
 ### G-05 Minen, Transport und Städte als Kette · überholt
-**Überholt seit 2027-01-02, nicht anfangen:** Das Claude-Team baut Handel, Diplomatie und Karawanen mit Minen gerade selbst. An seine Stelle tritt G-06.
+**Überholt seit 2027-01-02, nicht anfangen:** Handel, Diplomatie und Karawanen mit Minen sind vom Claude-Team gebaut und live (Pull Request 57). An seine Stelle tritt G-06.
 **Wozu:** Max möchte Karawanen mit Minen verknüpfen und zu anderen Burgen schicken können.
 - **Frage:** Wie verbindet Heroes oder ein ähnliches Spiel Minen, Transport und Städte, und was davon passt zu den Karawanen in Kronmark?
 - **Ergebnis:** höchstens 5 Vorschläge, gleiche Form, gleicher Ort und gleiche Abnahme wie G-04, statt Messwert der Vergleich mit dem heutigen Spiel.

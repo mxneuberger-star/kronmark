@@ -1,7 +1,7 @@
 // Partie aufnehmen: Video, Sprachnotizen, Züge und Bildrate, nur auf dem Gerät des Spielers.
 // Wird erst geladen, wenn jemand die Aufnahme einschaltet. Nichts wird hochgeladen.
 // Video am PC: der ganze Tab. Am Handy gibt es das im Browser nicht, dort nur die gezeichnete Fläche (Karte, Kampf) ohne Menüs.
-import type { Game } from "./engine";
+import type { Game } from "@/game/engine";
 import { clipFrom, headOf, zipOf, type ZipEntry } from "./recorderFile";
 
 export type RecordMode = "clips" | "full";
@@ -180,7 +180,7 @@ function followCanvas() {
   if (!c) return;
   const stream = c.captureStream(0);
   opening = c;
-  void openTake(stream, c.width, c.height, c).catch(stopVideo).finally(() => { opening = null; });
+  void openTake(stream, c.width, c.height, c).catch(() => { stopVideo(); show({ message: "Dein Browser hat das Video abgebrochen. Notizen, Züge und Bildrate laufen weiter." }); }).finally(() => { opening = null; });
 }
 
 // ── Bildrate, und ob das Video selbst bremst ──
@@ -330,7 +330,7 @@ export async function startRecording(mode: RecordMode, source: RecordSource): Pr
     source.tap.current = null;
     cancelAnimationFrame(raf);
     stopVideo();
-    show({ on: false, busy: false, video: "off" });
+    show({ on: false, busy: false, video: "off", message: "Die Aufnahme ließ sich nicht starten." });
   }
 }
 

@@ -3,6 +3,7 @@
 //   node scripts/wissen.mjs lage                 Offenes aus STATE, offene Befunde, letzte Funksprüche
 //   node scripts/wissen.mjs suche UX kamera      Lehren, Methoden, Entscheidungen und Befunde, die zu den Wörtern passen
 // Bereiche: ANIM UX BALANCE ENGINE PERF DEPLOY QA RENDER. Treffer mit den meisten Wörtern zuerst.
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,6 +22,8 @@ function funk() {
 const findings = () => read("team/befunde.md").split("\n").filter((l) => /^\| P-\d+/.test(l));
 
 if (mode === "lage") {
+  // Mit diesem Befehl beginnt jeder Agent. Der Wächter in .claude/ lädt nur, wenn die Sitzung im Projektordner startet, die Git-Sperre in jedem Zweig, der .githooks enthält.
+  try { execFileSync("git", ["config", "core.hooksPath", ".githooks"], { cwd: root, stdio: "ignore" }); } catch { console.log("ACHTUNG: Sperre .githooks/pre-push nicht aktiv, nichts hochladen.\n"); }
   const open = read("STATE.md").match(/## Offen\n([\s\S]*?)(?=\n---|\n## |$)/)?.[1].trim() ?? "nichts gefunden";
   console.log(`# Offen (STATE.md)\n${open}\n`);
   console.log(`# Offene Befunde (team/befunde.md)\n${findings().filter((l) => !/\| (?:zu|abgelehnt)\b[^|]*\|\s*$/.test(l)).join("\n") || "keine"}\n`);
