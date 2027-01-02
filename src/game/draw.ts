@@ -407,7 +407,7 @@ function groundClip(ctx: CanvasRenderingContext2D, x: number, y: number, w: numb
 
 const mirrorCache = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
 /** Nicht nahtlose Texturen gespiegelt zu 2×2 legen, damit die Kachelkanten verschwinden. */
-function mirrored(img: HTMLImageElement | null): CanvasImageSource | null {
+function mirrored(img: HTMLImageElement | null): HTMLImageElement | HTMLCanvasElement | null {
   if (!img) return null;
   let c = mirrorCache.get(img);
   if (!c) {
