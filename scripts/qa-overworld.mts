@@ -427,7 +427,9 @@ for (const viewport of viewports) {
     const p = await open(baseGame());
     await p.evaluate(`window.qaWide = 0; window.qaBand = 0; { const s = CanvasRenderingContext2D.prototype.stroke, c = CanvasRenderingContext2D.prototype.clip;
       CanvasRenderingContext2D.prototype.stroke = function (...a) { if (!this.canvas.isConnected && this.canvas.width > 1500 && a.length && this.lineWidth > 12) window.qaWide++; return s.apply(this, a); };
-      CanvasRenderingContext2D.prototype.clip = function (...a) { if (!this.canvas.isConnected && this.canvas.width > 1500 && !a.length) window.qaBand++; return c.apply(this, a); }; }`);
+      CanvasRenderingContext2D.prototype.clip = function (...a) { if (!this.canvas.isConnected && this.canvas.width > 1500 && !a.length) window.qaBand++; return c.apply(this, a); };
+      window.qaTile = [0, 0]; const t = CanvasRenderingContext2D.prototype.createPattern;
+      CanvasRenderingContext2D.prototype.createPattern = function (img, r) { const good = img instanceof HTMLCanvasElement && !img.getContext("2d").getContextAttributes().willReadFrequently; window.qaTile[good ? 0 : 1]++; return t.call(this, img, r); }; }`);
     await p.keyboard.down("Shift");
     await p.keyboard.down("ArrowRight");
     await p.waitForTimeout(2500);
@@ -435,6 +437,9 @@ for (const viewport of viewports) {
     await p.keyboard.up("Shift");
     const [wide, bands] = (await p.evaluate("[window.qaWide, window.qaBand]")) as number[];
     check(`${tag} Scrollen malt den Boden ohne breite Weichzeichner-Linien nach`, bands > 0 && wide === 0, `${wide} breite Linien in ${bands} Stücken`);
+    // 3l. Ein Füllmuster aus einem Bild oder einer Fläche im Hauptspeicher holt das Ziel in jedem Bild von der Grafikkarte zurück (bis 220 ms).
+    const [good, slow] = (await p.evaluate("window.qaTile")) as number[];
+    check(`${tag} Füllmuster liegen auf der Grafikkarte`, good > 0 && slow === 0, `${good} schnell, ${slow} mit Rückholung`);
     await p.close();
   }
 
