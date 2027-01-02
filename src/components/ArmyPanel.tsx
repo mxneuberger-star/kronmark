@@ -90,7 +90,7 @@ export const ArmyPanel = memo(function ArmyPanel({ state, unitSpriteSrc, onSplit
               <button type="button" data-testid="army-split" onClick={() => { onSplit(at, n); setWish(null); }} className="km-medieval-btn km-red mt-2 min-h-11 w-full px-3 text-sm font-semibold text-amber-50">
                 In {troop.count - n} und {n} teilen
               </button>
-              <p className="mt-1.5 text-[12px] text-muted">Jeder Teil braucht mindestens {least}. Erfahrung und Ausbildung behalten beide.</p>
+              <p className="mt-1.5 text-[12px] text-muted">Jeder Teil braucht mindestens {least}. Erfahrung und Ausbildung behalten beide. Neue Rekruten füllen zuerst den kleinsten Trupp.</p>
             </>
           )}
         </div>

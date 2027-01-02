@@ -2,8 +2,8 @@
 ## 2027-01-02 — Truppen teilen und Reichsübersicht (P-42, nicht veröffentlicht)
 - **Teilen:** Am Helden öffnet „Heer“ die neue Seite „Truppen“, in der Stadt „Truppen teilen und zusammenlegen“. Regler oder Plus und Minus legen fest, wie viele abgehen. Erfahrung und Ausbildung behalten beide Teile. Höchstens 7 Trupps, jeder Teil mindestens ein Viertel aller Kämpfer dieser Art.
 - **Zusammenlegen:** Trupps derselben Art lassen sich wieder vereinen, die Vorschau nennt das Ergebnis.
-- **Gezielt:** Ausbilden, Aufwerten und Einquartieren gelten für genau den gewählten Trupp. Neue Rekruten gehen zuerst zum unausgebildeten Trupp.
-- **Behoben:** Wer einen Trupp mit gewählter Spezialisierung in die Festung legte, verlor sie.
+- **Gezielt:** Ausbilden, Aufwerten und Einquartieren gelten für genau den gewählten Trupp. Neue Rekruten, auch aus Ereignissen, füllen den kleinsten Trupp ohne Ausbildung auf.
+- **Behoben:** Wer einen Trupp mit gewählter Spezialisierung in die Festung legte, verlor sie. Ein Trupp mit Weihe gab sie beim Zusammenlegen gratis an Ungeweihte weiter; verschieden geweihte Trupps bleiben jetzt getrennt.
 - **Reich:** Die erste Seite „Übersicht“ listet, was am nächsten Morgen hereinkommt, hinausgeht und übrig bleibt. Darunter steht, wie jede Macht zu dir steht, was das bewirkt und warum.
 - **Kopfleiste:** Die Zahl neben dem Vorrat nannte die Rechnung von heute ohne Erntewoche und Steuererlass. Jetzt steht dort, was der nächste Morgen bringt, gleich wie in der Übersicht.
 ## 2027-01-02 — Der Zielkasten führt bis zum Sieg (P-35)

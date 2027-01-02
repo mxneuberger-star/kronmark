@@ -1,7 +1,7 @@
 // Truppen teilen und zusammenlegen: nichts entsteht, nichts geht verloren, und jeder Trupp bleibt in der Stadt einzeln ansprechbar.
 import {
   autoResolveCombat, chooseUnitBranch, deserializeSave, drillPreview, drillStack, evolveUnitStack, garrisonPreview, newGame, openTown, power, recruit, recruitPreview, sameTroop, serializeSave,
-  startGame, transferGarrison, tryMove, upgradePreview, upgradeStack, type Game, type Stack,
+  spendWarChest, startGame, transferGarrison, tryMove, upgradePreview, upgradeStack, type Game, type Stack,
 } from "../../src/game/engine";
 import { MAX_TROOPS, mergedTroop, mergeTargets, mergeTroops, minPart, splitBlock, splitTroop } from "../../src/game/troops";
 
@@ -36,7 +36,7 @@ export default function (check: Check) {
 
   const other = (patch: Partial<Stack>) => withArmy(map, [{ unitId: "pike", count: 10 }, { unitId: "pike", count: 5, ...patch }]);
   check("Truppen: verschieden ausgebildete Trupps lassen sich nicht zusammenlegen",
-    [{ vet: 1 }, { upgraded: true }, { upgraded: true, branch: "reaper" as const }].every((p) => mergeTargets(other(p), 0).length === 0) && mergeTargets(other({}), 0).join() === "1" &&
+    [{ vet: 1 }, { evolution: "ash_lancer" as const }, { upgraded: true }, { upgraded: true, branch: "reaper" as const }].every((p) => mergeTargets(other(p), 0).length === 0) && mergeTargets(other({}), 0).join() === "1" &&
     !sameTroop({ ...vet }, { ...vet, evolution: "null_halberdier" }));
   const mixed = mergedTroop({ unitId: "pike", count: 30 }, { unitId: "pike", count: 10, xp: 400, rank: 4 });
   check("Truppen: Erfahrung verteilt sich beim Zusammenlegen auf alle", mixed.count === 40 && mixed.xp === 100, JSON.stringify(mixed));
@@ -64,6 +64,17 @@ export default function (check: Check) {
   const eliteFirst = { ...town, players: [{ ...town.players[0], hero: { ...town.players[0].hero, army: [{ unitId: "pike", count: 1, upgraded: true }, { unitId: "pike", count: 3 }] } }, town.players[1]] } as Game;
   const look = recruitPreview(eliteFirst, "pike", 5), hired = recruit(eliteFirst, "pike", 5);
   check("Truppen: Rekruten werden nicht gratis Elite, solange ein einfacher Trupp da ist", counts(hired) === "1,8" && look?.stackCountAfter === 8 && look.stackUpgraded === false, `${counts(hired)} ${look?.stackCountAfter}`);
+
+  // Vor dem Anwerben geteilt: Einzelne dürfen nicht als Köder neben dem großen Trupp stehen bleiben.
+  const four = { ...withArmy(town, [{ unitId: "pike", count: 4 }]), towns: town.towns.map((t) => (t.id === seat.id ? { ...t, pool: { ...t.pool, pike: 40 } } : t)) } as Game;
+  let ones = four;
+  for (const at of [0, 0, 2]) ones = splitTroop(ones, at, Math.floor(army(ones)[at].count / 2));
+  const seen = recruitPreview(ones, "pike", 40), grown = recruit(ones, "pike", 40);
+  const bought = spendWarChest({ ...ones, mode: "map" } as Game, "elite_garde");
+  const stored = { ...ones, towns: ones.towns.map((t) => (t.id === seat.id ? { ...t, garrison: [{ unitId: "pike", count: 40 }] } : t)) } as Game;
+  const fetched = transferGarrison(stored, "pike", false), fetch = garrisonPreview(stored, "pike", false);
+  check("Truppen: Rekruten und Garnison füllen die kleinsten Trupps, die Mindestgröße lässt sich nicht umgehen",
+    counts(ones) === "1,1,1,1" && counts(grown) === "11,11,11,11" && seen?.stackCountAfter === 11 && army(bought).filter((s) => s.unitId === "pike").map((s) => s.count).join() === "3,3,2,2" && counts(fetched) === "11,11,11,11" && fetch?.destStackCountAfter === 11, `${counts(ones)} ${counts(grown)} ${counts(bought)} ${counts(fetched)} ${seen?.stackCountAfter} ${fetch?.destStackCountAfter}`);
 
   const saved = deserializeSave(serializeSave(cut))!;
   check("Truppen: geteiltes Heer übersteht Speichern und Laden", JSON.stringify(army(saved)) === JSON.stringify(army(cut)));

@@ -51,8 +51,7 @@ export const troopRank = (s: Stack): VetRank => s.rank ?? rankForXp(s.xp ?? 0);
 /** Der Trupp, der beim Zusammenlegen entsteht. Erfahrung verteilt sich auf alle Köpfe, der Rang kann dadurch sinken. */
 export function mergedTroop(into: Stack, from: Stack): Stack {
   const { xp, rank } = mergeStackXp(into.count, into.xp ?? 0, from.count, from.xp ?? 0);
-  const evolution = into.evolution ?? from.evolution;
-  return { ...into, count: into.count + from.count, ...(into.xp || from.xp ? { xp, rank } : {}), ...(evolution ? { evolution } : {}) };
+  return { ...into, count: into.count + from.count, ...(into.xp || from.xp ? { xp, rank } : {}) };
 }
 
 /** Legt Trupp `from` zu Trupp `into`. */

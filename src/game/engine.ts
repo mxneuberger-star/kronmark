@@ -1641,14 +1641,38 @@ export function stackIndex(army: readonly Stack[], unitId: UnitId, at?: number):
 
 /** Dürfen zwei Trupps zu einem werden? Nur bei gleicher Einheit und Ausbildung, sonst gingen bezahlte Aufwertungen verloren oder kämen gratis dazu. */
 export function sameTroop(a: Stack, b: Stack): boolean {
-  return a.unitId === b.unitId && (a.vet ?? 0) === (b.vet ?? 0) && !!a.upgraded === !!b.upgraded && a.branch === b.branch &&
-    (!a.evolution || !b.evolution || a.evolution === b.evolution);
+  return a.unitId === b.unitId && (a.vet ?? 0) === (b.vet ?? 0) && !!a.upgraded === !!b.upgraded && a.branch === b.branch && a.evolution === b.evolution;
 }
 
-/** Rekruten gehen zuerst in einen Trupp ohne Ausbildung: Sonst machte ein einzelner abgeteilter Elite-Krieger alle Neuen gratis zur Elite. */
-function recruitIndex(army: readonly Stack[], unitId: UnitId): number {
-  const plain = army.findIndex((s) => s.unitId === unitId && !s.upgraded && !s.vet && !s.branch && !s.evolution);
-  return plain >= 0 ? plain : army.findIndex((s) => s.unitId === unitId);
+/** Der kleinste Trupp nimmt Zuwachs zuerst auf, bei Gleichstand der vordere. */
+const smallest = (troops: readonly Stack[]): Stack | undefined => troops.reduce<Stack | undefined>((a, b) => (a && a.count <= b.count ? a : b), undefined);
+
+/** Zu diesen Trupps stoßen Neue: zuerst zu denen ohne Ausbildung. Sonst machte ein einzelner abgeteilter Elite-Krieger alle Neuen gratis zur Elite. */
+function recruitTroops(army: readonly Stack[], unitId: UnitId): Stack[] {
+  const own = army.filter((s) => s.unitId === unitId);
+  const plain = own.filter((s) => !s.upgraded && !s.vet && !s.branch && !s.evolution);
+  return plain.length ? plain : own;
+}
+
+/**
+ * Verteilt `n` Krieger so, dass immer der kleinste Trupp wächst. Ginge alles in einen, ließen sich vor dem Anwerben Einzelne als Köder abteilen,
+ * und die Mindestgröße beim Teilen (`MIN_SHARE` in `troops.ts`) wäre umgangen. Ohne `xp` bleibt die Erfahrung der Trupps, wie sie ist.
+ */
+function fillTroops(troops: Stack[], n: number, xp?: number): void {
+  const was = troops.map((s) => s.count);
+  for (let i = 0; i < n; i++) smallest(troops)!.count++;
+  if (xp == null) return;
+  troops.forEach((s, i) => {
+    if (s.count === was[i] || !(s.xp || s.rank || xp)) return;
+    Object.assign(s, mergeStackXp(was[i], s.xp ?? 0, s.count - was[i], xp));
+  });
+}
+
+/** Neue Krieger stoßen zum Heer, aus der Festung oder durch ein Ereignis. */
+function joinArmy(army: Stack[], unitId: UnitId, n: number, xp?: number): void {
+  const troops = recruitTroops(army, unitId);
+  if (troops.length) fillTroops(troops, n, xp);
+  else army.push({ unitId, count: n });
 }
 
 export function unitHealth(
@@ -8764,15 +8788,9 @@ export function transferGarrison(state: Game, unitId: UnitId, toGarrison: boolea
     if (remainingTotal < GARRISON_PREVIEW_SPEC.minHeroArmyWarriors) return noted(state, GARRISON_LAST_WARRIOR_NOTE);
   }
   st.count -= moveN;
-  const match = dst.find((s) => sameTroop(s, st));
-  if (match) {
-    const merged = mergeStackXp(match.count, match.xp ?? 0, moveN, st.xp ?? 0);
-    match.count += moveN;
-    if (merged.xp > 0 || match.xp || st.xp) {
-      match.xp = merged.xp;
-      match.rank = merged.rank;
-    }
-    if (!match.evolution && st.evolution) match.evolution = st.evolution;
+  const match = dst.filter((s) => sameTroop(s, st));
+  if (match.length) {
+    fillTroops(match, moveN, st.xp ?? 0);
   } else {
     dst.push({
       unitId,
@@ -8859,7 +8877,7 @@ export function garrisonPreview(
   const maxTransferable = toGarrison
     ? Math.max(0, Math.min(st.count, heroTotalUnitsBefore - GARRISON_PREVIEW_SPEC.minHeroArmyWarriors))
     : st.count;
-  const matchBefore = dstBefore.find((s) => sameTroop(s, st));
+  const matchBefore = smallest(dstBefore.filter((s) => sameTroop(s, st)));
   const destStackCountBefore = matchBefore?.count ?? 0;
   const destStackRankBefore: VetRank | null = matchBefore
     ? (matchBefore.rank ?? rankForXp(matchBefore.xp ?? 0))
@@ -8906,7 +8924,7 @@ export function garrisonPreview(
   const armyAfter = after.players[side].hero.army;
   const garrisonAfter = townAfter.garrison ?? [];
   const dstAfter = toGarrison ? garrisonAfter : armyAfter;
-  const matchAfter = dstAfter.find((s) => sameTroop(s, st));
+  const matchAfter = dstAfter[matchBefore ? dstBefore.indexOf(matchBefore) : dstAfter.length - 1];
   const heroTotalUnitsAfter = armyAfter.reduce((sum, s) => sum + s.count, 0);
   const garrisonTotalUnitsAfter = garrisonAfter.reduce((sum, s) => sum + s.count, 0);
   const sourceStackCountAfter = st.count - moveN;
@@ -9075,7 +9093,7 @@ export function recruitPreview(
   const side = state.turn;
   const res = state.players[side].resources;
   const armyBefore = state.players[side].hero.army;
-  const existingStack = armyBefore[recruitIndex(armyBefore, unitId)];
+  const existingStack = smallest(recruitTroops(armyBefore, unitId));
   const unitName = unitLabel(unitId, existingStack?.upgraded, existingStack?.branch);
   const requiredBuilding = BUILDINGS.find((b) => b.recruits === unitId) ?? null;
   const requiredBuildingId: BuildingId | null = requiredBuilding ? requiredBuilding.id : null;
@@ -9175,7 +9193,7 @@ export function recruitPreview(
   const after = recruit(state, unitId, req);
   const afterTown = after.towns.find((t) => t.id === town.id)!;
   const afterArmy = after.players[side].hero.army;
-  const afterStack = afterArmy[recruitIndex(afterArmy, unitId)];
+  const afterStack = existingStack ? afterArmy[armyBefore.indexOf(existingStack)] : afterArmy[afterArmy.length - 1];
   const poolAfter = afterTown.pool[unitId] ?? 0;
   const stackCountAfter = afterStack.count;
   const stackXpAfter = afterStack.xp ?? 0;
@@ -9267,17 +9285,7 @@ export function recruit(state: Game, unitId: UnitId, count: number): Game {
   pay(res, cost);
   town.pool[unitId] = have - n;
   const army = g.players[g.turn].hero.army;
-  const stack = army[recruitIndex(army, unitId)];
-  if (stack) {
-    const merged = mergeStackXp(stack.count, stack.xp ?? 0, n, RECRUIT_PREVIEW_SPEC.freshRecruitXp);
-    stack.count += n;
-    if (stack.xp || stack.rank) {
-      stack.xp = merged.xp;
-      stack.rank = merged.rank;
-    }
-  } else {
-    army.push({ unitId, count: n });
-  }
+  joinArmy(army, unitId, n, RECRUIT_PREVIEW_SPEC.freshRecruitXp);
   if (g.turn === 0) g.hired = true;
   pushLog(g, `${n} ${def.name} stoßen zum Heer.`);
   return g;
@@ -11397,9 +11405,7 @@ export function resolveEvent(state: Game, pick: "a" | "b" | "leave"): Game {
     return g;
   } else if (pick === "a") {
     res.gold -= 300;
-    const pack = hero.army.find((s) => s.unitId === "wolf");
-    if (pack) pack.count += 4;
-    else hero.army.push({ unitId: "wolf", count: 4 });
+    joinArmy(hero.army, "wolf", 4);
     pushLog(g, "Vier Wölfe stoßen gegen Gold dazu.");
   } else {
     hero.mp += 6;
@@ -14038,7 +14044,7 @@ export function resolveMapEvent(state: Game, choiceIndex: number): Game {
   const p = g.players[g.turn];
   const h = p.hero;
   const r = p.resources;
-  const addArmy = (uid: UnitId, cnt: number) => { const st = h.army.find((s) => s.unitId === uid); if (st) st.count += cnt; else h.army.push({ unitId: uid, count: cnt }); };
+  const addArmy = (uid: UnitId, cnt: number) => joinArmy(h.army, uid, cnt);
   const pay = (k: ResKey, amt: number, msg: string) => (r[k] < amt ? noted(state, msg) : ((r[k] -= amt), null));
   const c0 = choiceIndex === 0;
   let blocked: Game | null = null;
@@ -14245,11 +14251,7 @@ export function resolveCrisisEvent(state: Game, choiceIndex: number, forceWin?: 
   const p = g.players[side];
   const h = p.hero;
   const r = p.resources;
-  const addArmy = (uid: UnitId, cnt: number) => {
-    const st = h.army.find((s) => s.unitId === uid);
-    if (st) st.count += cnt;
-    else h.army.push({ unitId: uid, count: cnt });
-  };
+  const addArmy = (uid: UnitId, cnt: number) => joinArmy(h.army, uid, cnt);
   const goldCost = crisisEventCost(id, choiceIndex, g.day);
   if (goldCost > 0) {
     if (r.gold < goldCost) return noted(state, `Benötigt ${goldCost} Gold.`);
@@ -14349,9 +14351,7 @@ export function applyStory(state: Game, scene: string, pick: string, fx: StoryEf
   h.attack += fx.attack ?? 0;
   h.defense += fx.defense ?? 0;
   if (fx.units) {
-    const own = h.army.find((s) => s.unitId === fx.units!.id);
-    if (own) own.count += fx.units.count;
-    else h.army.push({ unitId: fx.units.id, count: fx.units.count });
+    joinArmy(h.army, fx.units.id, fx.units.count);
   }
   if (fx.order) shiftPlayerOrder(g, g.turn, fx.order);
   if (fx.guild) recordFactionMemory(g, "guild", fx.guild > 0 ? "trade_pact" : "high_tariff", fx.guild);
@@ -14495,11 +14495,7 @@ export function spendWarChest(state: Game, actionId: WarChestActionId): Game {
   p.resources.gold -= cost;
   p.warChestSpent = { ...(p.warChestSpent ?? {}), [actionId]: uses + 1 };
   if (actionId === "elite_garde") {
-    const add = (uid: UnitId, cnt: number) => {
-      const st = h.army.find((s) => s.unitId === uid);
-      if (st) st.count += cnt;
-      else h.army.push({ unitId: uid, count: cnt });
-    };
+    const add = (uid: UnitId, cnt: number) => joinArmy(h.army, uid, cnt);
     add("rider", 3);
     add("pike", 6);
     h.xp += 150;
