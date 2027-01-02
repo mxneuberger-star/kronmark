@@ -7436,7 +7436,7 @@ export function sightKey(g: Game): string {
   }).join(";");
 }
 
-function labelRes(r: ResKey) {
+export function labelRes(r: ResKey) {
   if (r === "gold") return "eine Goldgrube";
   if (r === "wood") return "ein Sägewerk";
   if (r === "ore") return "eine Erzgrube";

@@ -195,6 +195,23 @@ for (const viewport of viewports) {
   const targets: Array<[string, number, number, number, string]> = [
     ["Gegner", hx + 2, hy, 0.8, "attack"], ["Truhe", hx + 2, hy - 3, 0.62, "enter"], ["Wagen", hx - 1, hy + 3, 0.7, "enter"],
   ];
+  // Beim Zeigen leuchtet der Umriss des Orts, nicht nur ein Ring am Boden: goldene Bildpunkte oberhalb des Fußpunkts zählen.
+  {
+    const q = at(g3, hx + 5, hy + 3);
+    const gold = () => p3.evaluate(([x, y]) => {
+      const c = document.querySelector<HTMLCanvasElement>("canvas[data-intent]")!, k = c.width / c.clientWidth;
+      const d = c.getContext("2d")!.getImageData((x - 90) * k, (y - 130) * k, 180 * k, 95 * k).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && Math.abs(d[i + 1] - 194) < 24 && d[i + 2] < 135) n++;
+      return n;
+    }, [q.x, q.y]);
+    await hover(p3, at(g3, hx, hy + 2));
+    const before = await gold();
+    const text = await hover(p3, at(g3, hx + 5, hy + 3, 0.5));
+    const lit = await gold();
+    if (SHOTS) await p3.screenshot({ path: join(SHOTS, `mine-zeigen-${tag}.png`) });
+    check(`${tag} Mine: Beim Zeigen leuchtet der Umriss des Bilds`, text.includes(` ${hx + 5},${hy + 3} `) && lit > before + 150, JSON.stringify({ before, lit, text }));
+  }
   for (const [name, x, y, up, want] of targets) {
     const text = await hover(p3, at(g3, x, y, up));
     const got = await intent(p3);

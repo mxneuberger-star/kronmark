@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Orte auf der Karte klar erkennen (P-56, nicht veröffentlicht)
+- **Besitzer:** An jeder eroberten Mine weht eine große Fahne. Farbe und Form nennen das Lager: rot mit Krone, blau mit Raute, orange und zerrissen beim Eisernen Fürsten. Sie steht auch an Minen außer Sichtweite.
+- **Zeigen:** Ein leuchtender Umriss zeigt, welcher Ort gemeint ist, ein Schild darüber nennt Name und Besitzer (`drawSpotMark`, `spotLabel` in `draw.ts`).
+- **Treffen:** Der Klick zählt auf dem ganzen Bild samt schmalem Rand und auf der Fahne.
+## 2027-01-02 — Großes Schlachtfeld (nicht veröffentlicht)
 ## 2027-01-02 — Kampf bleibt nicht mehr stehen (P-67)
 - **Kampf:** Setzten zu Rundenbeginn alle Trupps wegen schlechter Moral aus, kam niemand mehr an den Zug. Jetzt beginnt die nächste Runde.
 ## 2027-01-02 — Großes Schlachtfeld
