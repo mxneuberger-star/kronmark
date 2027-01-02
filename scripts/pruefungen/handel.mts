@@ -1,5 +1,5 @@
 // Karawanen ab der Mine, Verträge und Tribut: Vorschau = Ergebnis, kein Trick für Gold oder Erfahrung, alte Stände laden.
-import { deserializeSave, diplomacyAction, endTurn, establishTradeRoute, findPath, getFactionMemory, getMarketQuotes, getTownEconomySummary, incomeOf, newGame, sendCaravan, serializeSave, startGame, syncSupplyRoutes, tributeCost, tryMove, type Game } from "../../src/game/engine";
+import { deserializeSave, diplomacyAction, endTurn, establishTradeRoute, findPath, getFactionMemory, getMarketQuotes, getTownEconomySummary, incomeOf, newGame, sendCaravan, serializeSave, setTradeDiplomacy, startGame, syncSupplyRoutes, tributeCost, tryMove, type Game } from "../../src/game/engine";
 import { MARKET_GOODS, type MarketGood } from "../../src/game/content";
 import { caravanChoices, cityOffers, freeCities, rivalOffers, sendEnvoy } from "../../src/game/diplomacy";
 import { realmLedger } from "../../src/game/realmLedger";
@@ -141,11 +141,17 @@ export default function (check: Check) {
     const next = c.towns.filter((o) => o.owner == null).sort((a, b) => Math.abs(a.x - seat.x) + Math.abs(a.y - seat.y) - Math.abs(b.x - seat.x) - Math.abs(b.y - seat.y) || a.id - b.id)[0];
     c.cityTies = { [next.id]: { rep, pact: true } };
     c.day = 14;
+    // Ohne freie Minen gleichen Nebelwehrs Reiter die Wege nicht ab, sonst verdeckt das einen Fehler bei der Annexion.
+    c.mines.forEach((m) => { if (m.owner == null) m.owner = 1; });
     const n = night(sendCaravan(c, ore.x, ore.y, next.id));
     return { owner: n.towns.find((o) => o.id === next.id)!.owner, sent: at(n, "ore").caravanTo != null };
   };
   const cold = annex(0), warm = annex(30);
   check("Diplomatie: Nebelwehr nimmt nur Städte, die dir nicht gewogen sind, und mit der Stadt endet die Karawane", cold.owner === 1 && !cold.sent && warm.owner === null && warm.sent, JSON.stringify({ cold, warm }));
+
+  const allied = setTradeDiplomacy(signed, "pact"), banned = setTradeDiplomacy(allied, "embargo");
+  check("Diplomatie: Ein Embargo trotz Abkommen kostet bei jeder freien Stadt 10 Ansehen, ohne Abkommen nichts",
+    freeCities(signed).known.every((t) => tieOf(banned, t.id).rep === tieOf(allied, t.id).rep - 10 && tieOf(setTradeDiplomacy(signed, "embargo"), t.id).rep === tieOf(signed, t.id).rep));
 
   // Eigene Zweitstadt: mehr Ordnung, und eine verlorene Mine gibt ihren Platz frei.
   const two = structuredClone(signed);
@@ -165,7 +171,7 @@ export default function (check: Check) {
   broken.envoy = "kaputt";
   const fixed = deserializeSave(serializeSave(broken as unknown as Game))!;
   check("Handel: Verträge und Karawanen überstehen Speichern und Laden, kaputte Einträge fallen weg",
-    JSON.stringify(back.cityTies) === JSON.stringify(run.cityTies) && at(back, "ore").caravanTo === city.id && incomeOf(back, 0).gold === incomeOf(run, 0).gold && !!fixed && fixed.cityTies === undefined && night(fixed).day === fixed.day + 1);
+    JSON.stringify(back.cityTies) === JSON.stringify(run.cityTies) && at(back, "ore").caravanTo === city.id && incomeOf(back, 0).gold === incomeOf(run, 0).gold && !!fixed && fixed.cityTies === undefined && fixed.envoy === undefined && night(fixed).day === fixed.day + 1);
 
   const coop = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "coop" } as never));
   const pair = startGame(newGame(3, "foe", 84));
