@@ -24,7 +24,7 @@ if (g.campaign) g.campaign.pendingAct = null;
 
 for (const dir of dirs.length ? dirs : ["dist-pages"]) {
   const server = createServer((q, r) => {
-    const rel = (q.url ?? "/").split("?")[0].replace(/^\/kronmark\/?/, "/");
+    const rel = (q.url ?? "/").split("?")[0].replace(/^(?!\/kronmark\/)/, "/ausserhalb").replace(/^\/kronmark\/?/, "/");
     const file = join(resolve(dir), rel === "/" ? "pages.html" : rel);
     if (!existsSync(file) || !statSync(file).isFile()) { r.writeHead(404).end(); return; }
     r.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));

@@ -15,7 +15,7 @@ const TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".bin": "application/octet-stream", ".glb": "model/gltf-binary",
 };
 const server = createServer((req, res) => {
-  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^\/kronmark\/?/, "/"));
+  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^(?!\/kronmark\/)/, "/ausserhalb").replace(/^\/kronmark\/?/, "/"));
   const file = join(DIST, rel === "/" ? "pages.html" : rel);
   if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end(); return; }
   res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));

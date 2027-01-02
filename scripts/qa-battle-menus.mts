@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { chromium, type Page } from "playwright";
 import { attackTarget, combatMoraleOf, CRISIS_EVENTS, deserializeSave, merchantGearPrice, newGame, propPreview, recordFactionMemory, serializeSave, startGame, tryMove, type Game } from "../src/game/engine";
-import { ARTS, GNOSIS_CORE_IDS, SPELLS, type ArtId, type SpellId } from "../src/game/content";
+import { ARTS, GNOSIS_CORE_IDS, RUNE_SMITH, SPELLS, type ArtId, type SpellId } from "../src/game/content";
 
 const DIST = join(process.cwd(), "dist-pages");
 const SHOTS = process.argv[2] ?? "";
@@ -17,7 +17,7 @@ const TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".bin": "application/octet-stream", ".glb": "model/gltf-binary",
 };
 const server = createServer((req, res) => {
-  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^\/kronmark\/?/, "/"));
+  const rel = normalize(decodeURIComponent((req.url ?? "/").split("?")[0]).replace(/^(?!\/kronmark\/)/, "/ausserhalb").replace(/^\/kronmark\/?/, "/"));
   const file = join(DIST, rel === "/" ? "pages.html" : rel);
   if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end(); return; }
   res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
@@ -281,6 +281,14 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     check(`${tag} Karawane: Ruf bei der Hanse senkt den angezeigten und bezahlten Preis`,
       /10 % Rabatt/i.test(text) && text.includes("Ausrüstung ist dadurch 10 % günstiger") && text.includes("Gewogen (+30)") && after.players[0].resources.gold === 5000 - price && (await win.innerText()).includes("(+34)"), text.slice(0, 400));
     await p.close();
+    // Pfade aus der ausgelagerten Tabelle müssen unter /kronmark/ liegen, sonst fehlt live das Bild.
+    const g2 = baseGame();
+    g2.activeMerchantId = g2.merchants!.find((m) => m.name === RUNE_SMITH.name)!.id;
+    const p2 = await open(g2, "smith-quote");
+    const face = p2.locator(`img[alt="${RUNE_SMITH.name}"]`);
+    check(`${tag} Händler: Das Porträt aus der ausgelagerten Tabelle lädt wie auf der echten Seite`,
+      await face.evaluate(async (el: HTMLImageElement) => { await el.decode().catch(() => {}); return el.naturalWidth > 0; }), (await face.getAttribute("src")) ?? "");
+    await p2.close();
   }
 
   if (run("11")) {

@@ -53,7 +53,10 @@ export function __kmT(index: number): string {
 export const __kmIcon = (index: number): never[] => JSON.parse(__kmT(index) || "[]");
 
 /** Feste Tabelle aus demselben Vorrat, siehe dataTable in scripts/text-extract-plugin.mjs. */
-export const __kmD = (index: number): unknown => JSON.parse(__kmT(index));
+export const __kmD = (index: number): unknown => JSON.parse(withBase(__kmT(index)));
+
+// Die Tabelle entsteht aus dem Quelltext, dort heißt der Ordner immer /game/. Die echte Seite liegt unter /kronmark/.
+const withBase = (json: string): string => json.replace(/"\/(?=game\/)/g, `"${import.meta.env?.BASE_URL ?? "/"}`);
 
 async function loadKmTexts(): Promise<void> {
   if (typeof window === "undefined" || typeof fetch !== "function") return;
