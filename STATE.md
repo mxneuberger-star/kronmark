@@ -5,7 +5,7 @@ Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-02 · Zusammenarbeit:
 - **Live:** `main` mit Pull Request 1 bis 54 (15 und 31 über Sammelzweige, 38 und 41 über 40), veröffentlicht am 2027-01-02, Spitze von `origin/gh-pages`.
 - **Weltkarte:** erste Etappe als eigene Kartenwahl, nur solo: 160×160, vier Landschaften, sechs freie Städte, Sieg mit 5 Städten samt Nebelwehr (54). Code: `src/game/worldMap.ts`, Messung `scripts/advice-run.mts --world`.
 - **Reich und Heer:** Truppen lassen sich teilen und zusammenlegen, unter Reich zeigt die Übersicht Einnahmen, Ausgaben und die Haltung jeder Macht mit Gründen (51).
-- **Platz:** 494.394 von 495.000 Byte. Symbolzeichnungen liegen in der Texttabelle, weitere Zeichnungen und Texte dorthin auslagern spart am meisten.
+- **Platz:** 494.459 von 495.000 Byte. Symbolzeichnungen liegen in der Texttabelle, weitere Zeichnungen und Texte dorthin auslagern spart am meisten.
 - **Als Nächstes:** zweite Etappe der Weltkarte (mehrere Helden und Generäle, Truppen ohne Held, große Übersicht; Befunde P-79 bis P-83), dazu die Sprüche von Max dem Coolen als Ton (Reihenfolge legt die Koordination fest).
 - **Karte:** ohne Rückholungen von der Grafikkarte (48), auf Max’ PC mit demselben Eingriff rund 60 Bilder je Sekunde gemessen. Pfeiltasten schieben die Karte, Umschalt+Pfeil bewegt den Helden, ein Klick auf ein fernes Ziel reitet los (52).
 - **Max der Coole:** neues Aussehen, Nebenaufgabe „Das Pendel“ mit Höhle und drei Wahlen (53).

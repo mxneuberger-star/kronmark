@@ -1,3 +1,4 @@
+import { isWorld } from "./worldMap";
 import { applyStory, storyShift, canAffordStory, getCampaignState, type Game, type HeroLook, type StoryEffect } from "./engine";
 import { RES_LABEL, UNITS, type ResKey } from "./content";
 import { SEKTOR_MUENSTER_RELAIS_SCENE as BUNKER, type DialogueChoice } from "./rpg/dialogueEngine";
@@ -346,7 +347,7 @@ export function epilogue(g: Game): string[] {
     if (line) out.push(line);
   };
   out.push(won
-    ? `Nach ${g.day} Tagen weht über der Mark nur noch ein Banner. ${name} ${g.coop ? "und das verbündete Haus haben" : "hat"} überlebt, was andere eine Prophezeiung nannten.`
+    ? `Nach ${g.day} Tagen ${isWorld(g) ? "weht ein Banner über den großen Städten der Mark" : "weht über der Mark nur noch ein Banner"}. ${name} ${g.coop ? "und das verbündete Haus haben" : "hat"} überlebt, was andere eine Prophezeiung nannten.`
     : `Nach ${g.day} Tagen ist das Banner gefallen. ${name} räumt das Feld, damit morgen noch jemand da ist, der es wieder aufhebt.`);
   tell("mine_wages", {
     pay: "In der ersten Mine hängt eine angebissene Münze über dem Eingang. Die Bergleute grüßen sie, wenn sie einfahren.",
