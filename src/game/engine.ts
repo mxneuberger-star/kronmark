@@ -483,6 +483,8 @@ export interface Quest {
   done: boolean;
   /** Platz in der Höhle, solange der Kampf läuft und danach. */
   pick?: EventPick;
+  /** Nur gegeneinander zu zweit: wem der Auftrag gehört. Fehlt er, gilt er für alle. */
+  by?: 0 | 1;
 }
 
 export type EventPick = "a" | "b" | "c";
@@ -2087,9 +2089,9 @@ export function computeHeroDerivedStats(h: Hero): HeroDerivedStats {
   if (h.spec === "warlord") defense += 1;
   if (worn.relic === "pendulum") {
     const gap = attack - defense;
-    const lift = (gap === 0 ? 2 : 3) + itemBonus("pendulum");
-    if (gap <= 0) attack += lift;
-    if (gap >= 0) defense += lift;
+    // Immer 4 Punkte zusammen. So senkt ein Bonus auf den einen Wert (Lager, Weihe) nie den anderen Gesamtwert.
+    attack += (gap === 0 ? 2 : gap < 0 ? 3 : 1) + itemBonus("pendulum");
+    defense += (gap === 0 ? 2 : gap > 0 ? 3 : 1) + itemBonus("pendulum");
   }
 
   const baseMana = h.maxMana ?? 0;
@@ -6820,7 +6822,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     if (town && town.owner === g.turn) {
       g.mode = "town";
       g.focusTown = town.id;
-    }
+    } else openSite(g, tx, ty);
     return g;
   }
   const path = findPath(g, tx, ty);
@@ -6956,13 +6958,21 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     g.focusTown = town.id;
     refillMana(g, g.turn);
   }
-  const site = g.sites.find((s) => !s.used && s.x === dest.x && s.y === dest.y);
-  if (site) {
-    g.event = site.id;
-    g.note = site.title;
-  }
+  openSite(g, dest.x, dest.y);
   reveal(g, g.turn);
   return g;
+}
+
+/** Öffnet die Begegnung auf dem Feld. Nach „Weitergehen“ genügt ein Klick auf den eigenen Standort. */
+function openSite(g: Game, x: number, y: number) {
+  const site = g.sites.find((s) => !s.used && s.x === x && s.y === y);
+  if (!site) return;
+  if (site.kind === "cave" && site !== pendulumCave(g)) {
+    g.note = "Hier brennt kein Feuer für dich. Diese Höhle wartet auf einen anderen.";
+    return;
+  }
+  g.event = site.id;
+  g.note = site.title;
 }
 
 export const OVERWORLD_MOVE_THREAT_SPEC = {
@@ -11331,7 +11341,13 @@ export function merchantOpen(m: WanderingMerchant): boolean {
   return m.stock.length > 0 || m.name === RUNE_SMITH.name;
 }
 
-export const pendulumQuest = (g: Game): Quest | undefined => g.quests?.find((q) => q.id === "pendulum");
+/** Gegeneinander hat jeder Spieler seinen eigenen Auftrag und seine eigene Höhle, solo und im Koop gibt es einen gemeinsamen. */
+export const pendulumQuest = (g: Game): Quest | undefined => g.quests?.find((q) => q.id === "pendulum" && (q.by == null || q.by === g.turn));
+const caveId = (by?: 0 | 1) => (by == null ? "pendulum" : `pendulum-${by}`);
+export const pendulumCave = (g: Game): Site | undefined => {
+  const quest = pendulumQuest(g);
+  return quest && g.sites.find((s) => s.id === caveId(quest.by));
+};
 
 /** Nimmt die Aufgabe an: Die Höhle entsteht einen kurzen Ritt entfernt, der Weg dorthin wird aufgedeckt. */
 export function acceptPendulum(state: Game): Game {
@@ -11358,17 +11374,20 @@ export function acceptPendulum(state: Game): Game {
   if (!spots.length) return noted(state, "Hier ist kein Weg frei. Sprich ihn an einem offenen Ort noch einmal an.");
   const spot = spots[(g.seed + g.day) % spots.length];
   for (let c = spot; c >= 0; c = from.get(c)!.back) paintSightFor(g, g.turn, c % g.w, Math.floor(c / g.w), c === spot ? 3 : 1);
-  g.sites.push({ id: "pendulum", x: spot % g.w, y: Math.floor(spot / g.w), kind: "cave", title: PENDULUM.cave, text: PENDULUM.text, used: false });
-  g.quests.push({ id: "pendulum", title: PENDULUM.quest, text: `${RUNE_SMITH.name} schickt dich in die ${PENDULUM.cave}.`, done: false });
+  const by = g.solo || g.coop ? undefined : g.turn;
+  g.sites.push({ id: caveId(by), x: spot % g.w, y: Math.floor(spot / g.w), kind: "cave", title: PENDULUM.cave, text: PENDULUM.text, used: false });
+  g.quests.push({ id: "pendulum", title: PENDULUM.quest, text: `${RUNE_SMITH.name} schickt dich in die ${PENDULUM.cave}.`, done: false, ...(by == null ? {} : { by }) });
   pushLog(g, `Auftrag von ${RUNE_SMITH.name}: Die ${PENDULUM.cave} ist auf der Karte eingezeichnet.`);
   return g;
 }
 
-/** Was das Dunkel verlangt: ein Fünftel des größten Haufens. Null, wenn das Heer dafür zu klein ist. */
-export function pendulumOffering(army: Stack[]): { at: number; count: number } | null {
-  const at = army.reduce((best, s, i) => (s.count > army[best].count ? i : best), 0);
-  const count = Math.max(1, Math.floor((army[at]?.count ?? 0) * PENDULUM.offering));
-  return army[at]?.count > count ? { at, count } : null;
+/** Was das Dunkel verlangt: ein Fünftel der häufigsten Truppenart, egal auf wie viele Trupps sie verteilt ist. Null, wenn das Heer dafür zu klein ist. */
+export function pendulumOffering(army: Stack[]): { unitId: Stack["unitId"]; count: number } | null {
+  const sum = (id: Stack["unitId"]) => army.reduce((n, s) => n + (s.unitId === id ? s.count : 0), 0);
+  const unitId = army.reduce<Stack["unitId"] | null>((best, s) => (best == null || sum(s.unitId) > sum(best) ? s.unitId : best), null);
+  if (!unitId) return null;
+  const count = Math.max(1, Math.floor(sum(unitId) * PENDULUM.offering));
+  return sum(unitId) > count ? { unitId, count } : null;
 }
 
 /** Das Heer des Schattens, genau so, wie es danach im Kampf steht. */
@@ -11390,8 +11409,14 @@ function enterCave(g: Game, site: Site, pick: EventPick): Game {
       g.note = "Dein Heer ist zu klein für ein Opfer.";
       return g;
     }
-    hero.army[gift.at].count -= gift.count;
-    pushLog(g, `Das Dunkel behält ${gift.count} ${UNITS[hero.army[gift.at].unitId].name}.`);
+    let owed = gift.count;
+    for (const s of hero.army.filter((t) => t.unitId === gift.unitId).sort((a, b) => b.count - a.count)) {
+      const given = Math.min(owed, s.count);
+      s.count -= given;
+      owed -= given;
+    }
+    hero.army = hero.army.filter((s) => s.count > 0);
+    pushLog(g, `Das Dunkel behält ${UNITS[gift.unitId].name} ×${gift.count}.`);
   }
   quest.pick = pick;
   site.used = true;
@@ -11409,7 +11434,7 @@ function enterCave(g: Game, site: Site, pick: EventPick): Game {
 /** Niederlage oder Rückzug: Der Schatten verschwindet, die Höhle bleibt offen. */
 function closeCave(g: Game, at: number) {
   g.monsters.splice(at, 1);
-  const site = g.sites.find((s) => s.kind === "cave");
+  const site = pendulumCave(g);
   if (site) site.used = false;
   delete pendulumQuest(g)?.pick;
 }

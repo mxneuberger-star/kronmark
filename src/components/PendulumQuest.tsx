@@ -1,9 +1,10 @@
+import { useMemo } from "react";
 import { PENDULUM, UNITS } from "@/game/content";
 import { marchDays } from "@/game/goal";
-import { pendulumOffering, pendulumQuest, pendulumShadow, type EventPick, type Game } from "@/game/engine";
+import { autoResolvePreview, pendulumCave, pendulumOffering, pendulumQuest, pendulumShadow, resolveEvent, type EventPick, type Game } from "@/game/engine";
 
 type Show = (x: number, y: number) => void;
-const caveOf = (state: Game) => state.sites.find((s) => s.kind === "cave" && !s.used);
+const caveOf = (state: Game) => { const cave = pendulumCave(state); return cave?.used ? undefined : cave; };
 const wayText = (state: Game, at: { x: number; y: number }) => {
   const days = marchDays(state, at);
   return days <= 1 ? "höchstens ein Tagesritt" : `etwa ${days} Tage Ritt`;
@@ -27,17 +28,20 @@ export function SmithQuest({ state, onAccept, onShow }: { state: Game; onAccept:
 export function CaveChoices({ state, onPick }: { state: Game; onPick: (pick: EventPick) => void }) {
   const army = state.players[state.turn].hero.army;
   const gift = pendulumOffering(army);
+  // Probekampf wie im Lagebericht der Karte: genau diese Wahl, an einer Kopie durchgespielt.
+  const fights = useMemo(() => new Map((["a", "b", "c"] as const).map((pick) => [pick, autoResolvePreview(resolveEvent(state, pick))])), [state]);
   const rows: [EventPick, string, string][] = [
     ["a", "In die Mitte", "Beute: Das Pendel."],
     ["b", "Ans Feuer", `Der Schatten wird größer. Beute: Das Pendel und ${PENDULUM.lightGold} Gold.`],
-    ["c", "Ins Dunkel", gift ? `Das Dunkel behält vorher ${UNITS[army[gift.at].unitId].name} ×${gift.count}. Beute: Das Pendel.` : "Dein Heer ist zu klein für ein Opfer."],
+    ["c", "Ins Dunkel", gift ? `Das Dunkel behält vorher ${UNITS[gift.unitId].name} ×${gift.count} für immer. Beute: Das Pendel.` : "Dein Heer ist zu klein für ein Opfer."],
   ];
   return (
     <div className="grid w-full gap-2">
       {rows.map(([pick, label, text]) => (
-        <button key={pick} data-testid={`cave-${pick}`} disabled={pick === "c" && !gift} className={`btn ${pick === "a" ? "btn-primary" : ""} h-auto w-full py-2 text-left whitespace-normal`} onClick={() => onPick(pick)}>
+        <button key={pick} data-testid={`cave-${pick}`} disabled={pick === "c" && !gift} className="btn h-auto w-full py-2 text-left whitespace-normal" onClick={() => onPick(pick)}>
           <span className="block">{label}</span>
           <span className="block font-sans text-xs font-normal">{text} Gegner: {pendulumShadow(state, pick).map((s) => `${UNITS[s.unitId].name} ×${s.count}`).join(", ")}.</span>
+          {fights.get(pick) && <span className={`block font-sans text-xs font-normal ${fights.get(pick)?.victor === "player" ? "text-emerald-300" : "text-red-300"}`}>Schnellkampf jetzt: {fights.get(pick)?.summaryDe}</span>}
         </button>
       ))}
     </div>
@@ -46,7 +50,7 @@ export function CaveChoices({ state, onPick }: { state: Game; onPick: (pick: Eve
 
 /** Offene Nebenaufgaben im Kampagnenfenster. */
 export function SideQuests({ state, onShow }: { state: Game; onShow: Show }) {
-  const open = state.quests.filter((q) => !q.done);
+  const open = state.quests.filter((q) => !q.done && (q.by == null || q.by === state.turn));
   const cave = caveOf(state);
   if (!open.length) return null;
   return (

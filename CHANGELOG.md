@@ -2,7 +2,8 @@
 ## 2027-01-02 — Max der Coole: neues Aussehen und Höhle der zwei Feuer
 - **Aussehen:** Neues Bild im Händlerfenster und neue Figur auf der Karte, mit Umhang, Adler und Banner. Die Schrift auf dem Banner bleibt auch beim Laufen nach links lesbar.
 - **Aufgabe:** Er predigt vom Pendel zwischen Licht und Schatten und schickt dich in eine Höhle. Dort wartet dein Schatten. Mitte, Feuer oder Dunkel: Jede Wahl ändert Gegner, Preis und Beute, alles steht vorher da. Nach Rückzug bleibt die Höhle offen.
-- **Beute:** „Das Pendel“ hebt den schwächeren Wert von Angriff und Verteidigung um 3, bei Gleichstand beide um 2. Händler führen es nie.
+- **Beute:** „Das Pendel“ hebt den schwächeren Wert von Angriff und Verteidigung um 3 und den stärkeren um 1, bei Gleichstand beide um 2. Händler führen es nie.
+- **Begegnungen:** Wer bei einem Ort „Weitergehen“ wählt, öffnet ihn mit einem Klick auf den eigenen Helden wieder. Zu zweit gegeneinander hat jeder seine eigene Höhle.
 - **Übersicht:** Offene Nebenaufgaben stehen im Kampagnenfenster, mit Knopf zum Ort.
 - **Platz:** Die Zeichnungen der Symbole liegen jetzt in der Texttabelle, das Spielpaket ist rund 2 KB kleiner.
 ## 2027-01-02 — Karte mit Pfeiltasten, ferne Ziele per Klick
