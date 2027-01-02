@@ -1,5 +1,8 @@
 # Changelog — Projekt Kronmark
-## 2027-01-02 — Truppen teilen und Reichsübersicht (P-42, nicht veröffentlicht)
+## 2027-01-02 — Karte mit Pfeiltasten, ferne Ziele per Klick
+- **Pfeiltasten:** Sie bewegen jetzt die Karte statt den Helden. Antippen rückt fein, Halten wird schneller. Umschalt+Pfeil bewegt den Helden Feld für Feld. Wechselt man das Fenster, läuft die Karte nicht weiter.
+- **Ferne Ziele:** Ein Klick außer Reichweite wurde abgelehnt. Jetzt reitet der Held so weit, wie es heute geht, und das Spiel nennt die restlichen Tage. Der Weg steht vorher auf der Karte: golden für heute, blau für später. Am Handy zeigt der erste Tipp den Weg, der zweite schickt los.
+## 2027-01-02 — Truppen teilen und Reichsübersicht (P-42)
 - **Teilen:** Am Helden öffnet „Heer“ die neue Seite „Truppen“, in der Stadt „Truppen teilen und zusammenlegen“. Regler oder Plus und Minus legen fest, wie viele abgehen. Erfahrung und Ausbildung behalten beide Teile. Höchstens 7 Trupps, jeder Teil mindestens ein Viertel aller Kämpfer dieser Art.
 - **Zusammenlegen:** Trupps derselben Art lassen sich wieder vereinen, die Vorschau nennt das Ergebnis.
 - **Gezielt:** Ausbilden, Aufwerten und Einquartieren gelten für genau den gewählten Trupp. Neue Rekruten, auch aus Ereignissen, füllen den kleinsten Trupp ohne Ausbildung auf.
@@ -11,11 +14,11 @@
 - **Weg:** „Hinreiten“ gibt es jetzt auch für Nebelwehr, Lager, Calder und die erste Mine. Durch unerkundetes Land geht es bis an den Rand des Nebels.
 - **Rat:** Er nennt weitere Minen, den nächsten Bau, die Aufwertung zur Elite und den Zeitpunkt für den Sturm auf Nebelwehr. Dafür rechnet das Spiel eine Probeschlacht samt dem Nachschub, der bis zur Ankunft noch kommt. Für eine Handvoll Rekruten schickt er niemanden mehr zurück.
 - **Verlorene Festung:** Steht der Held noch darin, bringt ihn „Hinreiten“ hinaus. Ist Nebelwehr schlagbar und näher als der Rückweg, bleibt das Heer auf Kurs.
-## 2027-01-02 — Orte auf der Karte klar erkennen (P-56, nicht veröffentlicht)
+## 2027-01-02 — Orte auf der Karte klar erkennen (P-56)
 - **Besitzer:** An jeder eroberten Mine weht eine große Fahne. Farbe und Form nennen das Lager: rot mit Krone, blau mit Raute, orange und zerrissen beim Eisernen Fürsten. Sie steht auch an Minen außer Sichtweite.
 - **Zeigen:** Ein leuchtender Umriss zeigt, welcher Ort gemeint ist, ein Schild darüber nennt Name und Besitzer (`drawSpotMark`, `spotLabel` in `draw.ts`).
 - **Treffen:** Der Klick zählt auf dem ganzen Bild samt schmalem Rand und auf der Fahne.
-## 2027-01-02 — Großes Schlachtfeld (nicht veröffentlicht)
+## 2027-01-02 — Großes Schlachtfeld
 ## 2027-01-02 — Kampf bleibt nicht mehr stehen (P-67)
 - **Kampf:** Setzten zu Rundenbeginn alle Trupps wegen schlechter Moral aus, kam niemand mehr an den Zug. Jetzt beginnt die nächste Runde.
 ## 2027-01-02 — Großes Schlachtfeld

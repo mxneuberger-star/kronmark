@@ -1,6 +1,7 @@
 // Weltkarte: Karteneffekte und Anmarsch.
 import { existsSync } from "node:fs";
 import { RUNE_SMITH } from "../../src/game/content";
+import { classifyTileIntent } from "../../src/game/tileIntent";
 import { inSight, sightKey, evaluateSupplyRouteStatus, findPath, getSupplyConvoyPos, marchStep, newGame, npcAlertsFor, startGame, syncSupplyRoutes, type Game, type NpcMove } from "../../src/game/engine";
 import { cartsByTile, supplyAt, supplyNote } from "../../src/game/supplyArt";
 import { cameraOn, groundChange, heroHeading, iso, pickTile, setViewZoom, splitRects, spotLabel, staticPatches } from "../../src/game/draw";
@@ -148,6 +149,12 @@ export default function (check: Check) {
   const halt = marchStep(flat, 47, 47)!;
   check("Marsch: Schräg gegenüber läuft der Held gerade hin, gleich teuer, und hält unterwegs auf demselben Weg",
     bow <= 1 && far.length === 14 && smooth.every((q) => Math.abs(q.x - q.y) <= 0.5) && far.some((n) => n.x === halt.x && n.y === halt.y), JSON.stringify({ bow, smooth, halt }));
+  const route = findPath(flat, 47, 47, 500)!;
+  const today = route.filter((n) => n.cost <= me.mp).pop()!;
+  const tired = { ...flat, players: flat.players.map((q, i) => (i ? q : { ...q, hero: { ...q.hero, mp: 0 } })) } as Game;
+  check("Marsch: Ein fernes Feld ist anklickbar, der gezeigte Weg geht bis zum Ziel und der heutige Halt liegt darauf; ohne Marsch ist es gesperrt",
+    findPath(flat, 47, 47) === null && route.length === 14 && today.x === halt.x && today.y === halt.y
+    && classifyTileIntent(flat, 47, 47) === "walk" && classifyTileIntent(tired, 47, 47) === "blocked", JSON.stringify({ today, halt }));
   const elbow = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }, { x: 3, y: 2 }, { x: 3, y: 3 }];
   check("Marsch: Echte Ecken bleiben Ecken, Start und Ziel bleiben genau", JSON.stringify(softRoute(elbow)) === JSON.stringify([elbow[0], elbow[3], elbow[6]]));
   const swing = (beat: number) => Array.from({ length: 12 }, (_, i) => legSwing(beat, i / 12, 1).hip);

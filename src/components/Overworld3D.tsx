@@ -17,7 +17,7 @@ import {
 import { applyCameraDrag, applyCameraPan, clampCameraToMap, zoomCameraAt } from "@/game/cameraPan";
 // GB-83 A2: gleiche Rand-Begrenzung fuer die Kamerafolge.
 const clampFollowCamera = clampCameraToMap;
-import { explored, findPath, reachable, terrainAt, type Game, type PathNode } from "@/game/engine";
+import { explored, findPath, PATH_DIAGNOSE_MAX_MP, reachable, terrainAt, type Game, type PathNode } from "@/game/engine";
 import { HERO_WALK_DT_CAP, followCameraDeadZone, getHeroDisplayPos } from "@/game/heroWalk";
 import {
   TILE_INTENT_CURSOR,
@@ -149,6 +149,9 @@ export interface Overworld3DProps {
   onQualityAutoDrop?: (next: GfxQuality) => void;
 }
 
+/** Ganzer Weg zum Feld, auch über mehrere Tage: Das Band zeigt heute golden, den Rest stahlblau. */
+const routeTo = (g: Game, x: number, y: number) => findPath(g, x, y, PATH_DIAGNOSE_MAX_MP) ?? [];
+
 const Overworld3D = memo(function Overworld3D({
   state,
   zoneId = DEFAULT_ZONE_ID,
@@ -212,7 +215,7 @@ const Overworld3D = memo(function Overworld3D({
     reachSetRef.current = new Set(reachable(state).keys());
     const h = hoverTileRef.current;
     if (h) {
-      pathRef.current = findPath(state, h.x, h.y) ?? [];
+      pathRef.current = routeTo(state, h.x, h.y);
     } else {
       pathRef.current = [];
     }
@@ -236,7 +239,7 @@ const Overworld3D = memo(function Overworld3D({
         hoverTileRef.current = { x, y };
         feedbackTileRef.current = { x, y };
         tapRef.current = { x, y, state: stateRef.current };
-        pathRef.current = findPath(stateRef.current, x, y) ?? [];
+        pathRef.current = routeTo(stateRef.current, x, y);
         hoverRef.current?.({ x, y });
       }
     }
@@ -300,7 +303,7 @@ const Overworld3D = memo(function Overworld3D({
       tapRef.current = tile && { ...tile, state: stateRef.current };
       hoverTileRef.current = tile;
       feedbackTileRef.current = tile;
-      pathRef.current = tile ? (findPath(stateRef.current, tile.x, tile.y) ?? []) : [];
+      pathRef.current = tile ? routeTo(stateRef.current, tile.x, tile.y) : [];
       hoverRef.current?.(tile);
     };
     const onTap = (sx: number, sy: number) => {
@@ -314,11 +317,11 @@ const Overworld3D = memo(function Overworld3D({
       const again = chosen !== null && chosen.state === g && chosen.x === tile.x && chosen.y === tile.y;
       const ownTown = g.towns.some((t) => t.owner === g.turn && !t.lordHold && t.x === tile.x && t.y === tile.y);
       // Eigene Stadt öffnet sofort, ein unerreichbares Feld nennt sofort den Grund: Beides kostet keinen Marsch.
-      if (!again && !ownTown && reachSetRef.current.has(`${tile.x},${tile.y}`)) {
+      const intent = classifyTileIntent(g, tile.x, tile.y);
+      if (!again && !ownTown && intent !== "blocked" && routeTo(g, tile.x, tile.y).length) {
         setTouchTile(tile);
         return;
       }
-      const intent = classifyTileIntent(g, tile.x, tile.y);
       if (intent !== "blocked") rippleRef.current = { x: tile.x, y: tile.y, intent, startedAt: -1 };
       setTouchTile(null);
       tapPulse();
@@ -376,7 +379,7 @@ const Overworld3D = memo(function Overworld3D({
       const prev = hoverTileRef.current;
       if ((tile?.x ?? -1) !== (prev?.x ?? -1) || (tile?.y ?? -1) !== (prev?.y ?? -1)) {
         hoverTileRef.current = tile;
-        pathRef.current = tile ? (findPath(stateRef.current, tile.x, tile.y) ?? []) : [];
+        pathRef.current = tile ? routeTo(stateRef.current, tile.x, tile.y) : [];
         hoverRef.current?.(tile);
       }
     };
@@ -429,9 +432,11 @@ const Overworld3D = memo(function Overworld3D({
       edgeDX = 0;
       edgeDY = 0;
     };
+    // Fensterwechsel: Das Loslassen der Taste kommt nie an, sonst liefe die Karte weiter.
+    const onBlur = () => { onEdgeLeave(); keysRef.current.clear(); };
     window.addEventListener("pointermove", onEdgeMove, { passive: true });
     document.documentElement.addEventListener("pointerleave", onEdgeLeave);
-    window.addEventListener("blur", onEdgeLeave);
+    window.addEventListener("blur", onBlur);
 
     const onPointerLeave = (e: PointerEvent) => {
       if (!pointerDown && e.pointerType !== "touch") {
@@ -469,8 +474,8 @@ const Overworld3D = memo(function Overworld3D({
         return;
       }
       // M5: W öffnet die Reichsverwaltung, D die Weltlage — beide schwenken die Kamera nicht mehr.
-      // B3: Pfeiltasten marschieren (Kronmark.tsx), Umschalt+Pfeil schwenkt nur die Kamera.
-      if (k === "a" || k === "s" || (e.shiftKey && k.startsWith("arrow"))) {
+      // Pfeiltasten schwenken die Kamera, Umschalt+Pfeil marschiert (Kronmark.tsx). Nur der frische Druck zählt, nicht die Wiederholung nach einem Marsch.
+      if (k === "a" || k === "s" || (!e.shiftKey && !e.repeat && k.startsWith("arrow"))) {
         keysRef.current.add(k);
       }
     };
@@ -487,6 +492,7 @@ const Overworld3D = memo(function Overworld3D({
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
 
+    let panHeld = 0;
     let lastDrawAt = -1e9;
     let lastCamX = Number.NaN;
     let lastCamY = Number.NaN;
@@ -530,11 +536,13 @@ const Overworld3D = memo(function Overworld3D({
 
       // Keyboard smooth pan
       const keys = keysRef.current;
-      const panSpeed = 520 * dt;
       // GB-69: Blickrichtung — links/oben schauen erhöht cam.x/cam.y (Welt wandert nach rechts/unten).
       const lookX = (keys.has("arrowright") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0);
       const lookY = (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - (keys.has("arrowup") ? 1 : 0);
-      if (lookX !== 0 || lookY !== 0) {
+      // Antippen rückt fein, Halten wird in einer Sekunde gut doppelt so schnell.
+      panHeld = lookX !== 0 || lookY !== 0 ? Math.min(1, panHeld + dt) : 0;
+      if (panHeld) {
+        const panSpeed = (520 + 680 * panHeld) * dt;
         applyCameraPan(camRef.current, lookX, lookY, panSpeed);
         targetCamRef.current = null;
         followHeroRef.current = false;
@@ -656,7 +664,7 @@ const Overworld3D = memo(function Overworld3D({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("pointermove", onEdgeMove);
       document.documentElement.removeEventListener("pointerleave", onEdgeLeave);
-      window.removeEventListener("blur", onEdgeLeave);
+      window.removeEventListener("blur", onBlur);
       delete (window as unknown as Record<string, unknown>).__kronmarkOverworld3d;
     };
   }, []);

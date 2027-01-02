@@ -1377,13 +1377,14 @@ function stepBack(dist: Int32Array, prev: Int32Array, w: number, cell: number, f
   return best;
 }
 
-export function findPath(g: Game, tx: number, ty: number): PathNode[] | null {
+/** Weg nach (tx, ty), ohne maxMp nur so weit, wie der Marsch heute reicht. */
+export function findPath(g: Game, tx: number, ty: number, maxMp?: number): PathNode[] | null {
   if (!inMap(tx, ty, g.w, g.h)) return null;
   const hero = current(g).hero;
   if (hero.x === tx && hero.y === ty) return [];
   const dest = { x: tx, y: ty };
   if (blocked(g, tx, ty, dest, g.turn)) return null;
-  const { dist, prev, w } = spread(g, dest);
+  const { dist, prev, w } = spread(g, dest, maxMp);
   const endCell = ty * w + tx;
   if (dist[endCell] >= PATH_INF) return null;
   const nodes: PathNode[] = [];

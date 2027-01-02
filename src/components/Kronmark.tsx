@@ -263,6 +263,7 @@ import {
   isSiegeWallBlocked,
   getSiegeCoverReduction,
   diagnoseTileReach,
+  marchStep,
   dismissCombatSummary,
   startGame,
   type GameMode,
@@ -556,7 +557,7 @@ function describeTile(state: Game, hover: { x: number; y: number }, path: PathNo
   const hero = state.players[turn].hero;
   const march = path.length ? `Marsch ${path[path.length - 1].cost}`
     : hero.x === hover.x && hero.y === hover.y ? `Hier steht dein Held, noch ${Math.max(0, Math.floor(hero.mp))} Marsch`
-    : diagnoseTileReach(state, hover.x, hover.y).labelDe;
+    : diagnoseTileReach(state, hover.x, hover.y).labelDe.replace("Zu wenig Marsch", "Weiter Ritt");
   // Ohne Lagebericht (außer Reichweite) beruht das Urteil nur auf der Macht.
   const rough = outlook ? "" : " (geschätzt)";
   const supply = supplyAt(state, hover.x, hover.y);
@@ -1416,9 +1417,7 @@ export function Kronmark() {
       // Nach dem Wagnis sagen, wie es ausging: Das Fenster schließt sich sonst ohne Antwort.
       const real = crisisEventPreview(state, choice)!;
       const won = real.summaryDe === gamble.win.summaryDe;
-      setReachToast(`${won ? "Das Wagnis gelingt" : "Das Wagnis misslingt"}: ${real.summaryDe}`);
-      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 7000);
+      say(`${won ? "Das Wagnis gelingt" : "Das Wagnis misslingt"}: ${real.summaryDe}`, 7000);
     }
     dispatch({ type: "resolveCrisisEvent", choice });
   };
@@ -1661,7 +1660,6 @@ export function Kronmark() {
     const el = wrapRef.current;
     if (!el) return;
     lookRef.current = false;
-    const r = el.getBoundingClientRect();
     const h = state.players[state.turn].hero;
     const prevFocus = prevHeroFocusRef.current;
     prevHeroFocusRef.current = { turn: state.turn, x: h.x, y: h.y };
@@ -1743,8 +1741,8 @@ export function Kronmark() {
   };
 
   useEffect(() => {
-    // Pfeiltaste, die zuletzt mit Umschalt die Kamera schwenkte: Ihre Wiederholung darf nach dem Loslassen von Umschalt nicht marschieren.
-    let panArrow: string | null = null;
+    // Pfeiltasten schwenken die Kamera (Overworld3D), Umschalt+Pfeil marschiert. Eine Taste, die als Schwenk begann, marschiert auch mit später gedrücktem Umschalt nicht.
+    let marchKey = "";
     const onKey = (e: KeyboardEvent) => {
       const stK = stateRef.current;
       // Paket B1/B2: Eine Taste gehört dem Textfeld, dem offenen Fenster oder der Karte, nie mehreren zugleich.
@@ -1862,7 +1860,6 @@ export function Kronmark() {
         const own = stateRef.current.towns.find((t) => t.owner === stateRef.current.turn);
         const el = wrapRef.current;
         if (own && el) {
-          const r = el.getBoundingClientRect();
           focus3dTile(own.x, own.y);
         }
       }
@@ -1870,7 +1867,6 @@ export function Kronmark() {
         lookRef.current = false;
         const el = wrapRef.current;
         if (!el) return;
-        const r = el.getBoundingClientRect();
         const h = stateRef.current.players[stateRef.current.turn].hero;
         focus3dTile(h.x, h.y);
       }
@@ -1884,7 +1880,6 @@ export function Kronmark() {
         e.preventDefault();
         const el = wrapRef.current;
         if (el) {
-          const r = el.getBoundingClientRect();
           const st = stateRef.current;
           const ownTown = st.towns.find((t) => t.owner === st.turn);
           const focusTown = tabFocusRef.current === "hero" && ownTown;
@@ -1900,9 +1895,8 @@ export function Kronmark() {
       }
       const dir =
         e.key === "ArrowLeft" ? [-1, 0] : e.key === "ArrowRight" ? [1, 0] : e.key === "ArrowUp" ? [0, -1] : e.key === "ArrowDown" ? [0, 1] : null;
-      if (dir && e.shiftKey) panArrow = e.key;
-      else if (dir && !e.repeat) panArrow = null;
-      if (!dir || e.shiftKey || e.key === panArrow || stateRef.current.mode !== "map") return;
+      if (dir && !e.repeat) marchKey = e.shiftKey ? e.key : "";
+      if (!dir || !e.shiftKey || e.key !== marchKey || stateRef.current.mode !== "map") return;
       const h = stateRef.current.players[stateRef.current.turn].hero;
       dispatch({ type: "move", x: h.x + dir[0], y: h.y + dir[1] });
     };
@@ -1975,9 +1969,7 @@ export function Kronmark() {
                       sfx("step");
                       dispatch({ type: "move", x: gx, y: gy });
                     } else {
-                      setReachToast("Besetzt: Verlasse die Festung und zieh erneut hinein, um sie zu befreien.");
-                      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-                      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                      say("Besetzt: Verlasse die Festung und zieh erneut hinein, um sie zu befreien.", 3200);
                     }
                     return;
                   }
@@ -1988,11 +1980,17 @@ export function Kronmark() {
                   const key = `${gx},${gy}`;
                   if (!reachRef.current.has(key)) {
                     const diag = diagnoseTileReach(cur, gx, gy);
+                    const halt = diag.reason === "low_mp" ? marchStep(cur, gx, gy) : null;
+                    if (halt && (halt.x !== hero.x || halt.y !== hero.y)) {
+                      // Zu weit für heute: so weit reiten, wie die goldene Linie es zeigt.
+                      sfx("step");
+                      dispatch({ type: "move", ...halt });
+                      say(`Dein Held reitet los. Bis zum Ziel dauert es noch ${diag.daysNeeded === 1 ? "einen Tag" : `etwa ${diag.daysNeeded} Tage`}, klick es dann wieder an.`, 4500);
+                      return;
+                    }
                     if (!diag.reachable) {
                       sfx("error");
-                      setReachToast(diag.labelDe);
-                      if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-                      reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                      say(diag.labelDe, 3200);
                       return;
                     }
                   }
@@ -2009,9 +2007,7 @@ export function Kronmark() {
                 const lockedDe = zoneLockedDe(ZONE_BY_ID[next]);
                 if (lockedDe) {
                   sfx("error");
-                  setReachToast(lockedDe);
-                  if (reachToastTimerRef.current) window.clearTimeout(reachToastTimerRef.current);
-                  reachToastTimerRef.current = window.setTimeout(() => setReachToast(null), 3200);
+                  say(lockedDe, 3200);
                   return;
                 }
                 setActiveZoneId(next);
@@ -3134,7 +3130,7 @@ export function Kronmark() {
                     <li className="flex justify-between gap-2"><span className="text-parchment">Esc</span><span>Hauptmenü öffnen / eine Ebene zurück</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Y</span><span>Ertragsanzeige ein- oder ausschalten</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">C</span><span>Kronrat öffnen / schließen</span></li>
-                    <li className="flex justify-between gap-2"><span className="text-parchment">Pfeiltasten</span><span>Held marschiert; mit Umschalt schwenkt nur die Kamera</span></li>
+                    <li className="flex justify-between gap-2"><span className="text-parchment">Pfeiltasten</span><span>Karte bewegen; mit Umschalt marschiert der Held</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Pos1 / T</span><span>Kamera auf Held bzw. eigene Stadt zentrieren</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">Enter</span><span>Tag beenden</span></li>
                     <li className="flex justify-between gap-2"><span className="text-parchment">+ / − / 0</span><span>Rein-, Rauszoomen oder 100 %-Ansicht</span></li>
