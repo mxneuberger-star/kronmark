@@ -11,9 +11,9 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 ## Rollen
 | In jedem Tageslauf | Aufgabe |
 |---|---|
-| playtester, tester-taktiker, tester-aufbau | spielen im Browser, melden Befunde, spielen Behobenes nach |
+| ein Tester, passend zum Schwerpunkt (playtester, tester-taktiker, tester-aufbau, tester-handy) | spielt im Browser, meldet Befunde, spielt Behobenes nach |
 | spieldesigner als **Spielleitung** | legt vor dem Bau das eine Ziel des Updates fest: „Der Spieler erlebt danach …“, lehnt ab, was nicht darauf einzahlt, und beurteilt danach das Spielgefühl, getrennt von der Fehlerprüfung |
-| kronmark-captain | wertet Befunde aus, wählt dazu höchstens 3 Punkte, begrenzt den Umfang |
+| kronmark-captain | wertet Befunde aus, schnürt daraus ein Paket aus zwei bis drei zusammengehörigen Punkten, begrenzt den Umfang |
 | mechanicus | liest den Bericht der Bot-Spieler, besitzt Schwierigkeit und Balance |
 | ein Verantwortlicher je Punkt | bringt ihn von der Regel über den Bildschirm bis live, ohne Übergabe |
 | auditor | prüft unabhängig, nie die eigene Arbeit |
@@ -28,29 +28,28 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 | Bibliotheken, Quellen, Lizenzen, Werkzeuge | kundschafter |
 | Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
-Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Höchstens zwei Agenten arbeiten gleichzeitig. Jede Datei hat zu jeder Zeit nur einen Zuständigen, auch über die Teams hinweg.
-`tester-handy` spielt statt eines der drei anderen, wenn sich Bedienung oder Bildschirmaufbau geändert haben, sonst sonntags.
+Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Es arbeitet immer nur ein Helfer. Jede Datei hat zu jeder Zeit nur einen Zuständigen, auch über die Teams hinweg.
+`tester-handy` ist der Tester, wenn sich Bedienung oder Bildschirmaufbau geändert haben, und sonntags.
 
 ## Sparsam arbeiten
 Gemessen am 2026-12-30: Jeder Helfer begann mit rund 75.000 Tokens Vorlauf, bevor er etwas tat, fast nur Listen fremder Werkzeuge. Fünf große zugleich brauchten zweimal das Nutzungslimit auf.
-- **Helfer sind teuer:** Kleines selbst erledigen. Jede Rolle hat in ihrer Datei nur die nötigen Werkzeuge (`tools:`), nichts ohne Bedarf ergänzen.
+- **Helfer sind teuer:** Selbst erledigen. Ausnahmen: ein Tester je Paket bei sichtbaren Änderungen und der unabhängige Prüfer, wenn kein anderer Thread prüft. Jede Rolle hat in ihrer Datei nur die nötigen Werkzeuge (`tools:`), nichts ohne Bedarf ergänzen.
 - **Enger Auftrag:** ein Ziel, die Dateien, das Kriterium, höchstens fünf Prüffragen. Kein „prüfe alles“.
-- **Frisch statt fortgesetzt:** Neues Thema, neuer Thread oder Helfer mit knappem Auftrag. Lange Verläufe werden bei jedem Schritt mitgelesen. Threads schreiben sich nur, wenn die Arbeit des anderen davon abhängt.
+- **Frisch statt fortgesetzt:** Jedes Paket bekommt einen neuen Thread mit knappem Auftrag. Ist es live, schließt er und nimmt kein neues Thema an. Lange Verläufe werden bei jedem Schritt mitgelesen. Threads schreiben sich nur, wenn die Arbeit des anderen davon abhängt.
 - **Kleineres Modell** für Spielen, Suchen und mechanisches Prüfen; steht in den Rollendateien. Das große für Regeln, Ursachen und Urteile mit Folgen.
 - **Bilder kosten am meisten:** einfache Auflösung, nur der nötige Ausschnitt, nur ansehen, was der Befund braucht.
-- **Bündeln:** Kleinigkeiten derselben Datei in einen Pull Request, nach kleinen Nachbesserungen prüft der Auditor nur den Unterschied.
-- **Nichts doppelt:** Ein grüner Lauf für denselben Stand gilt, auch der von GitHub. Lange Ausgaben mit `tail` oder `grep` kürzen.
-- **Ein Ziel je Update, höchstens zwei Threads bauen gleichzeitig.** Die anderen ruhen, bis das Update live ist.
-- **Höchstens vier offene Pull Requests.** Darüber beginnt nichts Neues, erst wird geprüft, gespielt und übernommen. `npm run -s tempo` zeigt Zahl, Dauer und Nacharbeit je Paket.
+- **Größere Pakete:** Zwei bis drei zusammengehörige Dinge in einen Pull Request, einmal prüfen, einmal live stellen. Spielstände und große Umbauten bleiben ein eigenes Paket. Nach kleinen Nachbesserungen prüft der Auditor nur den Unterschied.
+- **Ein voller Testlauf je Paket, und den macht GitHub.** Beim Arbeiten nur das Betroffene prüfen (`--nur=`), vor der Übergabe `npm run -s gate`. Ein grüner Lauf für denselben Stand gilt für alle, auch für den Prüfer. Neue Tests nur für echte Fehler und für Spielstände, Wirtschaft und Kampfregeln; bestehende werden nicht gestrichen. Lange Ausgaben mit `tail` oder `grep` kürzen.
+- **Immer nur ein Paket im Bau.** Das nächste beginnt erst, wenn das vorige live ist. `npm run -s tempo` zeigt Zahl, Dauer und Nacharbeit je Paket.
 - **Sammeln statt nachziehen:** Stoßen mehrere freigegebene Pakete aneinander, führt der integrator sie auf einem Sammelzweig zusammen. Der Auditor liest dort die von Hand gelösten Stellen und gibt genau diesen Stand frei, die Tester spielen einmal den gemeinsamen Stand.
 - **Reihenfolge bei Knappheit:** Fertiges prüfen und ausliefern, dann S1, dann Neues.
 
 ## Kreislauf: spielen, auswerten, verbessern
-1. **Spielen.** Drei Tester mit getrennten Blickwinkeln im Browser, ohne Projektwissen. Dazu 25 Partien der Bot-Spieler (`npm run playtest`).
+1. **Spielen.** Ein Tester je Runde im Browser, ohne Projektwissen; der Blickwinkel wechselt mit dem Schwerpunkt. Dazu 25 Partien der Bot-Spieler (`npm run playtest`).
 2. **Auswerten.** Der captain legt Doppeltes zusammen, trennt Fehler von Eindruck und trägt Befunde in `team/befunde.md` ein. Der Verantwortliche belegt die Ursache oder widerspricht mit Beleg.
-3. **Wählen.** Höchstens 3 Punkte: zuerst Max’ offene Kritik, dann S1, dann S2. Zu jedem Punkt ein Satz: „Der Spieler sieht danach …“. Gibt es keinen solchen Satz, wird der Punkt nicht gebaut. Aus Videos und Recherche werden kurze, prüfbare Aufträge, keine langen Berichte.
+3. **Wählen.** Ein Paket aus zwei bis drei zusammengehörigen Punkten: zuerst Max’ offene Kritik, dann S1, dann S2. Zu jedem Punkt ein Satz: „Der Spieler sieht danach …“. Gibt es keinen solchen Satz, wird der Punkt nicht gebaut. Aus Videos und Recherche werden kurze, prüfbare Aufträge, keine langen Berichte.
 4. **Verändern.** Umsetzung mit einem Test, der vorher fehlschlägt. Jede Verbesserung wird vorher und nachher gleich gemessen und bleibt nur, wenn sie besser ist. Lässt sich etwas nicht messen, etwa Aussehen, entscheidet der Vergleich vorher und nachher im Bild.
-5. **Nachspielen.** Derselbe Tester wiederholt dieselben Schritte. Nur sein „zu“ schließt den Befund, sonst geht er zurück.
+5. **Nachspielen.** Bei sichtbaren Änderungen wiederholt derselbe Tester dieselben Schritte, einmal für das ganze Paket. Nur sein „zu“ schließt den Befund, sonst geht er zurück.
 6. **Lernen.** Ablauf vor und nach dem Bau und die aktuellen Erkenntnisse stehen im Team-Briefing (Projektgedächtnis, `/team-briefing.md`). Helfer können es nicht lesen: Wer sie beauftragt, gibt ihnen die passenden Zeilen mit. Aus jedem Fehler wird möglichst eine automatische Prüfung, sonst eine kurze Lehre in `lessons-kronmark.md`.
 
 Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; größere zeigt der Pull Request zuerst als Probebild. Agenten messen Verständlichkeit und Fehler; ob es Spaß macht, entscheidet Max.
@@ -58,7 +57,7 @@ Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; g
 ## Kontrollkette
 | Stufe | Wer | Frage | Beleg |
 |---|---|---|---|
-| K1 | Verantwortlicher | Funktioniert es? | `npm run gate -- --voll` |
+| K1 | Verantwortlicher | Funktioniert es? | `npm run gate`, die betroffene Browser-Prüfung, dann GitHub grün |
 | K2 | auditor | Stimmt es wirklich? Schlägt der Test ohne die Änderung fehl? | Urteil, Gegenprobe |
 | K3 | meldender Tester | Merkt der Spieler es? | Nachspiel mit Screenshot |
 | K4 | Max | Gefällt es, darf es live? | Pull Request; in der Tagesrunde Bericht nach dem Veröffentlichen, missfällt es ihm, zurücknehmen |
@@ -67,8 +66,8 @@ Neue Funktionen sind erlaubt, wenn sie die Bedingung in `CLAUDE.md` erfüllen; g
 **Prüftiefe nach Risiko**, damit K2 nicht zum Stau wird:
 | Änderung | K2 | K3 |
 |---|---|---|
-| Regeln, Kampf, KI, Spielstand, Karte, Grundlagen der Bedienung | volle Prüfung mit Gegenprobe | Nachspielen im Browser |
-| Aussehen, Menüs, Texte im Spiel | nur Diff und Bilder, kleines Modell | betroffene Bildschirme |
+| Spielstand, Wirtschaft, Kampfregeln, KI, Leistung | gründlich, mit Gegenprobe oder eigener Messung | Nachspielen, wenn der Spieler etwas davon sieht |
+| Karte, Bedienung, Aussehen, Menüs, Texte im Spiel | nur Diff, Bilder und Testergebnis | betroffene Bildschirme |
 | Dokumente, kleine Textfehler | entfällt, grünes GitHub genügt | entfällt |
 | Regeln in `CLAUDE.md`, `TEAM.md` und Skills, Wächter, Gate, Tests, Grenzen | nur Diff, gelesen von jemandem, der nicht mitgebaut hat | entfällt |
 
