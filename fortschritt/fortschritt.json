@@ -1,5 +1,5 @@
 {
-  "stand": "2027-01-02 06:10",
+  "stand": "2027-01-02 10:05",
   "bereiche": [
     {
       "name": "Karte und Animationen",
@@ -48,6 +48,11 @@
           "t": "Deine Kritik: Minen und Orte gut erkennbar, mit Flagge des Besitzers",
           "s": "fertig",
           "beleg": "Pull Request 49, geprüft und veröffentlicht, auf einem Handy noch nicht getestet"
+        },
+        {
+          "t": "Karte mit den Pfeiltasten schieben, ferne Ziele mit einem Klick anreiten",
+          "s": "fertig",
+          "beleg": "Pull Request 52, geprüft und veröffentlicht"
         }
       ]
     },
