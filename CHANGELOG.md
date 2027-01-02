@@ -1,6 +1,6 @@
 # Changelog — Projekt Kronmark
 ## 2027-01-02 — Fehlende Bilder
-- **Behoben:** Auf der echten Seite fehlten das Porträt von Max dem Coolen, seine Figur auf der Karte, Bilder der Einleitung und Böden im Kampf. Sie laden wieder.
+- **Behoben:** Auf der echten Seite fehlten das Porträt von Max dem Coolen und seine Figur auf der Karte, dazu in hoher Grafikstufe die 3D-Figuren im Startbild. Sie laden wieder.
 ## 2027-01-02 — Testmodus
 - **Direkt hinein:** Ein Link führt ohne Partie in eine Schlacht, die Stadt, auf die Karte oder in eines von 49 Ereignissen. Truppen, Gegner, Boden, Tag und Schwierigkeit sind wählbar.
 - **Werte:** Truppen, Held und Vorräte lassen sich sofort ändern, auch mitten im Kampf. Geänderte Truppenwerte stehen mit im Link.
