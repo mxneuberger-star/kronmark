@@ -1,5 +1,5 @@
 {
-  "stand": "2026-12-31 03:00",
+  "stand": "2027-01-02 01:15",
   "bereiche": [
     {
       "name": "Karte und Animationen",
@@ -42,11 +42,12 @@
         {
           "t": "Deine Kritik: Karte und Held bewegen sich ohne Ruckeln",
           "s": "arbeit",
-          "beleg": "wichtigster Punkt deiner Rückmeldung"
+          "beleg": "Rund gerittener Weg und Karte ohne lange Hänger sind veröffentlicht, auf deinem PC noch nicht nachgemessen"
         },
         {
           "t": "Deine Kritik: Minen und Orte gut erkennbar, mit Flagge des Besitzers",
-          "s": "arbeit"
+          "s": "arbeit",
+          "beleg": "gebaut, Prüfung steht noch aus"
         }
       ]
     },
@@ -130,7 +131,7 @@
         {
           "t": "Deine Kritik: längere, fordernde Kämpfe, in denen Stellung und Laufen zählen",
           "s": "arbeit",
-          "beleg": "Nahkämpfer müssen künftig hinlaufen, Entwurf liegt vor"
+          "beleg": "Hinlaufen und das große Schlachtfeld 15×11 mit Hindernissen sind veröffentlicht, es fehlen stärkere Lager und mehr Truppenarten"
         }
       ]
     },
@@ -217,7 +218,7 @@
         {
           "t": "Tagesroutine um 6:41 Uhr",
           "s": "arbeit",
-          "beleg": "eingerichtet, erster Lauf morgen"
+          "beleg": "eingerichtet, läuft täglich"
         }
       ]
     }
@@ -225,8 +226,8 @@
   "messwerte": [
     {
       "n": "Regelprüfungen bestanden",
-      "ist": 684,
-      "von": 684,
+      "ist": 715,
+      "von": 715,
       "ziel": "alle",
       "gut": true
     },
@@ -253,6 +254,11 @@
     }
   ],
   "erkenntnisse": [
+    {
+      "d": "02.01.",
+      "t": "Viele Zufallskämpfe finden, was niemand spielt",
+      "x": "Einer von über 1.200 Zufallskämpfen blieb stehen, weil alle Trupps gleichzeitig aussetzten. Der Fehler war alt und ist jetzt behoben."
+    },
     {
       "d": "30.12.",
       "t": "Du siehst, was Tester übersehen",
@@ -288,10 +294,6 @@
     {
       "t": "Nach jedem Update kurz spielen",
       "x": "Deine Kritik vom 30.12. bestimmt jetzt die Reihenfolge. Schreib einfach wieder auf, was dich stört."
-    },
-    {
-      "t": "Wo ruckelt es am meisten?",
-      "x": "Schreib uns, ob du am Handy oder am Laptop gespielt hast und wobei es hakt: Karte schieben, Held laufen oder Zug beenden."
     },
     {
       "t": "Bilder, die dir gefallen",
