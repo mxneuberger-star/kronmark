@@ -67,10 +67,45 @@ function sourceFiles(dir, out = []) {
   return out;
 }
 
+// Feste Tabellen auf Modulebene (Werte, Karten, Zeichenlisten) wandern als JSON mit in die Texttabelle.
+// Nur reine Daten: keine Namen, keine Aufrufe. In Funktionen bleibt alles, wie es ist, dort zählte jedes erneute Lesen.
+const NONE = Symbol();
+function plain(node) {
+  if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) return plain(node.expression);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isNumericLiteral(node)) return Number(node.text);
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(node.operand)) return -Number(node.operand.text);
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
+  if (node.kind === ts.SyntaxKind.NullKeyword) return null;
+  if (ts.isArrayLiteralExpression(node)) {
+    const out = node.elements.map(plain);
+    return out.includes(NONE) ? NONE : out;
+  }
+  if (!ts.isObjectLiteralExpression(node)) return NONE;
+  const out = {};
+  for (const p of node.properties) {
+    if (!ts.isPropertyAssignment(p) || ts.isComputedPropertyName(p.name)) return NONE;
+    const v = plain(p.initializer);
+    if (v === NONE || p.name.text === "__proto__") return NONE;
+    out[p.name.text] = v;
+  }
+  return out;
+}
+function dataTable(node) {
+  if (!ts.isObjectLiteralExpression(node) && !ts.isArrayLiteralExpression(node)) return null;
+  if (node.end - node.pos < 120) return null;
+  for (let p = node.parent; p; p = p.parent) if (ts.isFunctionLike(p) || ts.isClassLike(p)) return null;
+  const v = plain(node);
+  return v === NONE ? null : JSON.stringify(v);
+}
+
 function collectIds(code, clean) {
   const kind = clean.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(clean, code, ts.ScriptTarget.Latest, true, kind);
   const visit = (node) => {
+    const table = dataTable(node);
+    if (table) return void idFor(table);
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       const v = node.text;
       if (isUiText(v) && !inTypePosition(node)) {
@@ -176,6 +211,8 @@ export function textExtractPlugin() {
       const sf = ts.createSourceFile(clean, code, ts.ScriptTarget.Latest, true, kind);
       const edits = [];
       const visit = (node) => {
+        const table = dataTable(node);
+        if (table) return void edits.push([node.getStart(sf), node.getEnd(), "__kmD(" + idFor(table) + ")"]);
         if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
           const v = node.text;
           if (isUiText(v) && !inTypePosition(node)) {
@@ -240,7 +277,7 @@ export function textExtractPlugin() {
         out = out.slice(0, s) + rep + out.slice(e);
         prev = s;
       }
-      out = 'import { __kmT } from "/src/game/blurbLoader.ts";\n' + out;
+      out = 'import { __kmT, __kmD } from "/src/game/blurbLoader.ts";\n' + out;
       return { code: out, map: null };
     },
     
