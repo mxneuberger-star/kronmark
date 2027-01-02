@@ -112,7 +112,7 @@ export const OverworldHud = memo(function OverworldHud({
   const [stepsOff, setStepsOff] = useState(() => { try { return localStorage.getItem("kronmark-steps-off") === "1"; } catch { return false; } });
   const lesson = useMemo(() => (stepsOff ? null : firstSteps(state)), [state, stepsOff]);
   const goal = useMemo(() => goalHint(state), [state]);
-  const hint = lesson ? { goal: goal.goal, goalAt: goal.goalAt, step: lesson.title, at: lesson.at, ride: lesson.ride, march: undefined } : goal;
+  const hint = lesson ? { goal: goal.goal, goalAt: goal.goalAt, step: lesson.title, at: lesson.at, ride: lesson.ride, march: lesson.at } : goal;
   const ride = hint.ride ?? hint.march;
   const [goalOpen, setGoalOpen] = useState(() => {
     try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }

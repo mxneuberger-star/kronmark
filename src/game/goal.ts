@@ -118,10 +118,13 @@ function nextStep(g: Game): GoalHint {
   const duel = lord && g.solo && outlookAt(g, lord.x, lord.y);
   if (lord && duel && duel.victor === "player") return { goal, step: `Stelle ${lord.name} zur Schlacht (${threatWord(lord.army, h.army, duel)}), bevor er deine Festung angreift`, at: { x: lord.x, y: lord.y }, march: { x: lord.x, y: lord.y } };
   // Jede weitere Mine trägt das Heer: Mit einer allein wächst Nebelwehr schneller als der Spieler.
-  const nextMine = (): GoalHint | null => {
+  /** Der Marsch ist für heute verbraucht: Das begonnene Ziel bleibt stehen, statt auf das nächste zu springen (P-35). */
+  const rest = (what: string, at: { x: number; y: number }): GoalHint => ({ goal, step: `Beende den Zug. Morgen reitest du weiter ${what}`, at });
+  const nextMine = (wait = false): GoalHint | null => {
     const mine = nearestByMarch(g, g.mines.filter((m) => (m.lordHold || m.owner == null || (!g.coop && m.owner !== me)) && explored(g, m.x, m.y)));
     const ride = mine && marchStep(g, mine.x, mine.y);
-    if (!mine || !ride || (ride.x === h.x && ride.y === h.y)) return null;
+    if (!mine || !ride) return null;
+    if (ride.x === h.x && ride.y === h.y) return wait ? rest(`zur Mine (${RES_LABEL[mine.resource]})`, { x: mine.x, y: mine.y }) : null;
     return { goal, step: `Besetze eine weitere Mine (${RES_LABEL[mine.resource]}), sie bringt jeden Tag ${mine.yield} ${RES_LABEL[mine.resource]}`, at: { x: mine.x, y: mine.y }, ride };
   };
   const plus = (hint: GoalHint, then: string): GoalHint => ({ ...hint, step: `${hint.step}. ${then}` });
@@ -174,7 +177,7 @@ function nextStep(g: Game): GoalHint {
         : { goal, step: `Reite nach ${town.name} zurück, dort warten neue Truppen`, at, ride };
     }
   }
-  const mine = nextMine();
+  const mine = nextMine(true);
   if (mine) return mine;
   // Das nächste sichtbare Lager, das dieses Heer nach den Probekämpfen hinter `threatWord` sicher schlägt.
   // In Reichweite zählt der Lagebericht, damit Ziel und Kartenhinweis dasselbe sagen.
@@ -186,6 +189,8 @@ function nextStep(g: Game): GoalHint {
     open = open.filter((m) => m !== tooStrong);
     camp = i < CAMPS_TO_CHECK ? nearestByMarch(g, open) : null;
   }
+  const way = camp && marchStep(g, camp.x, camp.y);
+  if (camp && way && way.x === h.x && way.y === h.y) return rest(`zu „${camp.name}“`, { x: camp.x, y: camp.y });
   if (camp) return { goal, step: `Besiege „${camp.name}“ (${word(camp)}), das bringt Erfahrung`, at: { x: camp.x, y: camp.y }, march: { x: camp.x, y: camp.y } };
   if (g.coop) return { goal, step: "Erkundet die Karte, sucht schlagbare Gegner und stellt dann Calder" };
   const still = ready === false ? `. Gegen ${targets} reicht dein Heer noch nicht` : `. Danach zieh gegen ${targets}`;

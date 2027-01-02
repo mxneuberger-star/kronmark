@@ -52,6 +52,14 @@ export default function (check: Check) {
   const afar = (gold: number) => { const g = calm(solo, { buildings: ["hall", "watch", "barracks"], builtToday: false, pool: { pike: 10 } }, gold, home.x + 12); return goalHint({ ...g, mines: g.mines.map((m) => ({ ...m, owner: 0 })) } as Game).step; };
   check("Partie: Ein Bau nimmt nicht das Gold für lohnende Rekruten weg", afar(540).startsWith("Reite nach Dornwacht zurück") && afar(9000).startsWith("Baue in Dornwacht"), JSON.stringify([afar(540), afar(9000)]));
 
+  // P-35: Ist der Marsch verbraucht, bleibt das begonnene Ziel stehen, statt zum nächsten Lager zu springen, das heute auch nicht geht.
+  const spent = calm(solo, { buildings: ["hall", "watch", "barracks"], builtToday: true }, 0);
+  const gang = { x: hero.x + 2, y: hero.y, name: "Bande", army: [{ unitId: "pike", count: 1 }] };
+  const noon = (mp: number, all: boolean) => goalHint({ ...spent, monsters: [gang], mines: spent.mines.map((m, i) => ({ ...m, owner: all || i === 0 ? 0 : null })), players: [{ ...spent.players[0], hero: { ...spent.players[0].hero, mp } }, spent.players[1]] } as Game);
+  check("Partie: Ohne Marsch bleibt das Ziel des Tages stehen und der Rat heißt „Beende den Zug“",
+    /^Beende den Zug\. Morgen reitest du weiter zur Mine/.test(noon(0, false).step) && noon(0, false).ride == null && /^Beende den Zug\. .*„Bande“/.test(noon(0, true).step) && noon(0, true).march == null && noon(15, true).step.startsWith("Besiege „Bande“"),
+    JSON.stringify([noon(0, false).step, noon(0, true).step, noon(15, true).step]));
+
   // Nebelwehr liegt am Anfang im Nebel: „Hinreiten“ muss trotzdem jeden Tag ein Stück näher führen.
   const quiet = { ...strong, monsters: [], lord: null, questPois: [] } as unknown as Game;
   const gap = (g: Game) => Math.abs(g.players[0].hero.x - rival.x) + Math.abs(g.players[0].hero.y - rival.y);
