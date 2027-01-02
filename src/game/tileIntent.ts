@@ -110,6 +110,15 @@ function lordIsFriend(g: Game): boolean {
  * - gehen: jedes andere Feld, auf das der Held per Klick zureitet, auch wenn er erst an einem späteren Tag ankommt
  */
 export function classifyTileIntent(state: Game, tileX: number, tileY: number): TileIntent {
+  // Der Zeiger fragt in jedem Bild nach demselben Feld; der Ritt auf ferne Felder ist auf großen Karten teuer (P-77).
+  if (lastIntent && lastIntent.state === state && lastIntent.x === tileX && lastIntent.y === tileY) return lastIntent.intent;
+  const intent = intentAt(state, tileX, tileY);
+  lastIntent = { state, x: tileX, y: tileY, intent };
+  return intent;
+}
+let lastIntent: { state: Game; x: number; y: number; intent: TileIntent } | null = null;
+
+function intentAt(state: Game, tileX: number, tileY: number): TileIntent {
   if (!Number.isFinite(tileX) || !Number.isFinite(tileY)) return "blocked";
   const x = Math.round(tileX);
   const y = Math.round(tileY);

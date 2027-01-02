@@ -1,3 +1,4 @@
+import { heldCities, isWorld } from "@/game/worldMap";
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
 import { ENGINE_BLURB_ROOTS } from "@/game/engine";
@@ -161,6 +162,7 @@ import {
   moveOf,
   newGame,
   openTown,
+  travelTo,
   threatDe,
   preview,
   reachable,
@@ -305,6 +307,7 @@ type Action =
   | { type: "end" }
   | { type: "seat" }
   | { type: "town"; townId?: number }
+  | { type: "travel"; townId: number }
   | { type: "leave" }
   | { type: "build"; id: BuildingId }
   | { type: "hire"; id: UnitId; count: number }
@@ -382,6 +385,8 @@ function reducer(state: Game, action: Action): Game {
     }
     case "seat":
       return takeSeat(state);
+    case "travel":
+      return travelTo(state, action.townId);
     case "town":
       return openTown(state, action.townId);
     case "leave":
@@ -3243,7 +3248,7 @@ export function Kronmark() {
                     ) : (
                       <>
                         <h2 className="font-display text-3xl text-gold">Die Mark gehört {state.players[state.winner].name}</h2>
-                        <p className="mt-2 text-muted">Beide Festungen tragen dasselbe Banner.</p>
+                        <p className="mt-2 text-muted">{isWorld(state) ? `${heldCities(state, state.winner).length} Städte tragen dein Banner, Nebelwehr ist gefallen.` : "Beide Festungen tragen dasselbe Banner."}</p>
                       </>
                     )}
                     {story}

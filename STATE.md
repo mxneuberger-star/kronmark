@@ -2,15 +2,17 @@
 Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-02 · Zusammenarbeit: siehe `TEAM.md`
 
 ## Aktueller Stand
-- **Live:** `main` `770a63c` mit Pull Request 1 bis 52 (15 und 31 über Sammelzweige, 38 und 41 über 40), veröffentlicht am 2027-01-02 als `gh-pages` `3b18fcb`.
+- **Live:** `main` mit Pull Request 1 bis 54 (15 und 31 über Sammelzweige, 38 und 41 über 40), veröffentlicht am 2027-01-02, Spitze von `origin/gh-pages`.
+- **Weltkarte:** erste Etappe als eigene Kartenwahl, nur solo: 160×160, vier Landschaften, sechs freie Städte, Sieg mit 5 Städten samt Nebelwehr (54). Code: `src/game/worldMap.ts`, Messung `scripts/advice-run.mts --world`.
 - **Reich und Heer:** Truppen lassen sich teilen und zusammenlegen, unter Reich zeigt die Übersicht Einnahmen, Ausgaben und die Haltung jeder Macht mit Gründen (51).
-- **Platz:** 494.660 von 495.000 Byte. Das nächste Paket muss zuerst Platz schaffen.
-- **Als Nächstes:** neues Aussehen von Max dem Coolen, danach größere Karten (Reihenfolge legt die Koordination fest).
+- **Platz:** 494.459 von 495.000 Byte. Symbolzeichnungen liegen in der Texttabelle, weitere Zeichnungen und Texte dorthin auslagern spart am meisten.
+- **Als Nächstes:** zweite Etappe der Weltkarte (mehrere Helden und Generäle, Truppen ohne Held, große Übersicht; Befunde P-79 bis P-83), dazu die Sprüche von Max dem Coolen als Ton (Reihenfolge legt die Koordination fest).
 - **Karte:** ohne Rückholungen von der Grafikkarte (48), auf Max’ PC mit demselben Eingriff rund 60 Bilder je Sekunde gemessen. Pfeiltasten schieben die Karte, Umschalt+Pfeil bewegt den Helden, ein Klick auf ein fernes Ziel reitet los (52).
+- **Max der Coole:** neues Aussehen, Nebenaufgabe „Das Pendel“ mit Höhle und drei Wahlen (53).
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
-- **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
-- **Rückweg:** voriger Live-Stand `gh-pages` `8d8d937`, vor dem großen Schlachtfeld `b9e2408`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
+- **Nicht geprüft:** Bildrate auf dem Lenovo V15 (auch Weltkarte), Weltkarte auf Eisern, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
+- **Rückweg:** voriger Live-Stand `gh-pages` `9ebf84b`, vor dem großen Schlachtfeld `b9e2408`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
 | Ziel | Ist beim vernünftigen Aufbau |

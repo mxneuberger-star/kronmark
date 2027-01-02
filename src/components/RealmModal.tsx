@@ -453,7 +453,7 @@ export const RealmModal = memo(function RealmModal({
                           >
                             {candidateTargets.map((ct) => (
                               <option key={ct.id} value={ct.id}>
-                                {ct.name} ({ct.owner === state.turn ? "Eigene Burg" : isCoop(state) ? "Koop-Partner" : "Fremde Burg"})
+                                {ct.name} ({ct.owner === state.turn ? "Eigene Burg" : isCoop(state) ? "Koop-Partner" : ct.owner == null ? "Freie Stadt" : "Fremde Burg"})
                               </option>
                             ))}
                           </select>

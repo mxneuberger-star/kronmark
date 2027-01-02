@@ -1,5 +1,7 @@
+import { heldCities, isWorld, WORLD_GOAL } from "./worldMap";
 import { BUILDINGS, RES_LABEL, UNITS, type BuildingId, type ResKey } from "./content";
 import {
+  travelBlock,
   battleOutlookPreview, buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, moveOf, nearestByMarch, nearTown, power, reachable, recruitDiscountOf, stormOutlook, threatWord, townCanRecruitUnit, upgradeCost, type Game,
 } from "./engine";
 
@@ -55,9 +57,11 @@ function canStorm(g: Game, town: Game["towns"][number]): boolean {
   const h = g.players[g.turn].hero, foe = g.players[g.turn === 0 ? 1 : 0].hero;
   const days = marchDays(g, town);
   const musters = Math.floor((g.day + days - 1) / 7) - Math.floor((g.day - 1) / 7);
-  const ratio = power([...foe.army, ...(town.garrison ?? [])]) / Math.max(1, power(h.army));
+  // Der gegnerische Held steht nur vor seiner eigenen Festung im Weg.
+  const army = foe.x === town.x && foe.y === town.y ? foe.army : [];
+  const ratio = power([...army, ...(town.garrison ?? [])]) / Math.max(1, power(h.army));
   if (ratio > STORM_MAX_RATIO) return false;
-  const key = JSON.stringify([g.seed, g.mines.map((m) => [m.owner, m.lordHold]), g.lord?.army, h.army, h.attack, h.defense, h.level, h.worn, h.skills, h.bag.length, foe.army, town.garrison, musters]);
+  const key = JSON.stringify([g.seed, g.mines.map((m) => [m.owner, m.lordHold]), g.lord?.army, h.army, h.attack, h.defense, h.level, h.worn, h.skills, h.bag.length, army, town.id, town.garrison, musters]);
   if (storm.key !== key) {
     const outlook = stormOutlook(g, town, 1 + STORM_WEEK_GROWTH * musters);
     // Bei offenem Ereignis oder Aufstieg gibt es keine Aussicht. Das heißt nicht „zu schwach“ und darf nicht hängen bleiben.
@@ -71,23 +75,49 @@ function canStorm(g: Game, town: Game["towns"][number]): boolean {
 const CAMPS_TO_CHECK = 4;
 
 export function goalHint(g: Game): GoalHint {
-  const seat = g.coop ? undefined : g.towns.find((t) => t.owner !== g.turn);
+  const seat = g.coop ? undefined : nextCity(g);
   return { ...nextStep(g), ...(seat ? { goalAt: { x: seat.x, y: seat.y } } : {}) };
+}
+
+/** Die Stadt, die als Nächstes dran ist. Auf der Weltkarte erst die am schwächsten bewachte, und Nebelwehr, sobald nur noch sie zum Sieg fehlt. */
+function nextCity(g: Game): Game["towns"][number] | undefined {
+  if (!isWorld(g)) return g.towns.find((t) => t.owner !== g.turn);
+  const open = g.towns.filter((t) => t.owner !== g.turn || t.lordHold);
+  const seat = open.find((t) => t.id === 1);
+  if (seat && heldCities(g, g.turn).length >= WORLD_GOAL - 1) return seat;
+  const free = open.filter((t) => t.id !== 1);
+  const need = (t: (typeof open)[number]) => (t.lordHold ? 0 : power(t.garrison ?? [])) + marchDays(g, t) * 4;
+  return free.sort((a, b) => need(a) - need(b) || a.id - b.id)[0] ?? open[0];
+}
+
+/** Reise zwischen zwei eigenen Städten, wenn sie den Ritt zum Ziel um mehr als einen Tag verkürzt. */
+function shortcut(g: Game, goal: { x: number; y: number }) {
+  const from = heldCities(g, g.turn).find((t) => nearTown(g, t));
+  if (!from) return null;
+  const inside: Game = { ...g, mode: "town", focusTown: from.id };
+  const ride = (a: { x: number; y: number }) => Math.abs(a.x - goal.x) + Math.abs(a.y - goal.y);
+  const to = heldCities(g, g.turn).sort((a, b) => ride(a) - ride(b))[0];
+  return to !== from && ride(from) - ride(to) > moveOf(g.players[g.turn].hero) && !travelBlock(inside, to.id) ? { from, to } : null;
 }
 
 function nextStep(g: Game): GoalHint {
   const me = g.turn;
   const h = g.players[me].hero;
   const far = (m: { x: number; y: number }) => Math.max(Math.abs(m.x - h.x), Math.abs(m.y - h.y));
-  const targets = g.towns.filter((t) => t.owner !== me).map((t) => t.name).join(" und ");
-  const goal = g.coop ? "Besiegt gemeinsam Fürst Calder" : `Erobere die Festung ${targets}`;
+  const rival = g.coop ? undefined : nextCity(g);
+  const targets = rival?.name ?? "";
+  const goal = g.coop ? "Besiegt gemeinsam Fürst Calder" : isWorld(g) ? `Halte ${WORLD_GOAL} Städte, darunter Nebelwehr (jetzt ${heldCities(g, me).length})` : `Erobere die Festung ${targets}`;
   // Solo melden die Späher Nebelwehrs Macht jede Woche, deshalb darf der Rat sie kennen. Gegen einen Menschen bleibt sie geheim.
   // Reicht die Zeit, geht der Sturm sogar der verlorenen Festung vor, erst recht, wenn der Rückweg länger ist: Mit Nebelwehr ist der Feldzug gewonnen.
-  const rival = g.coop ? undefined : g.towns.find((t) => t.owner !== me);
   const march = rival && { x: rival.x, y: rival.y };
-  const ready = rival && g.solo ? canStorm(g, rival) : null;
-  const lost = g.towns.find((t) => t.lordHold && (t.owner === me || g.coop));
   const daysLeft = g.coopCapitalCountdown?.daysLeft ?? Infinity;
+  const taken = g.towns.filter((t) => t.lordHold && (t.owner === me || g.coop));
+  // Auf der Weltkarte eilt eine verlorene Stadt nur, wenn es die letzte war. Sonst kommt sie an die Reihe wie jede andere.
+  const lost = isWorld(g) && daysLeft === Infinity ? taken.find((t) => t === rival) : taken[0];
+  const ready = rival && g.solo ? (rival.lordHold ? rival !== lost : canStorm(g, rival)) : null;
+  // Steht der Held in einer eigenen Stadt, spart die Reise in eine andere oft Tage.
+  const hop = isWorld(g) && rival && (ready || lost) ? shortcut(g, lost ?? rival) : null;
+  if (hop) return { goal, step: `Öffne „Stadt“, blättere zu ${hop.to.name} und hole dein Heer dorthin. Das spart Tage auf dem Weg gegen ${(lost ?? rival!).name}`, at: { x: hop.from.x, y: hop.from.y } };
   if (rival && ready && (marchDays(g, rival) < daysLeft || (lost && marchDays(g, rival) <= marchDays(g, lost)))) {
     return h.mp >= 1
       ? { goal, step: `Dein Heer ist stark genug: Zieh gegen ${rival.name}`, at: march, march }

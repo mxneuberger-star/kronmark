@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, type MouseEvent } from "react";
-import type { Game } from "@/game/engine";
+import type { Game, MapBiome } from "@/game/engine";
+import { SIDE_COLORS, sideOf } from "@/game/draw";
+import { isWorld, landMap } from "@/game/worldMap";
 
 export interface OverworldMinimapProps {
   state: Game;
@@ -7,6 +9,8 @@ export interface OverworldMinimapProps {
 }
 
 const SIZE = 118;
+/** Grundton der Landschaften auf der Weltkarte, zur Hälfte beigemischt. */
+const LAND_RGB: Partial<Record<MapBiome, readonly number[]>> = { frostmark: [206, 220, 236], aschewueste: [176, 112, 56], blutmoor: [122, 34, 38] };
 
 export const OverworldMinimap = memo(function OverworldMinimap({
   state,
@@ -25,6 +29,7 @@ export const OverworldMinimap = memo(function OverworldMinimap({
     const seen = state.seen[state.turn];
     const w = state.w;
     const h = state.h;
+    const lands = isWorld(state) ? landMap(state) : null;
 
     for (let py = 0; py < SIZE; py++) {
       const gy = Math.min(h - 1, Math.floor((py / SIZE) * h));
@@ -50,6 +55,10 @@ export const OverworldMinimap = memo(function OverworldMinimap({
         } else {
           r = 96; g = 138; b = 78;
         }
+        const tint = lands && LAND_RGB[lands[idx]];
+        if (tint) {
+          r = (r + tint[0]) / 2; g = (g + tint[1]) / 2; b = (b + tint[2]) / 2;
+        }
         // M5: unerkundetes Terrain bleibt gedämpft, aber lesbar (vorher 0.28 = fast schwarz).
         const mul = isSeen ? 1.0 : 0.62;
         data[off] = Math.round(r * mul);
@@ -64,7 +73,7 @@ export const OverworldMinimap = memo(function OverworldMinimap({
     for (const town of state.towns) {
       const x = (town.x / w) * SIZE;
       const y = (town.y / h) * SIZE;
-      ctx.fillStyle = town.lordHold ? "#c084fc" : town.owner === 0 ? "#60a5fa" : "#f87171";
+      ctx.fillStyle = SIDE_COLORS[sideOf(town)] ?? "#cbb98c";
       ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
       ctx.strokeStyle = "#f8efd2";
       ctx.lineWidth = 1.2;

@@ -68,6 +68,9 @@
   [data-testid="hud-goal"][open] { width: calc(100vw - 16px); max-height: calc(50dvh - var(--km-top) - 78px); padding-block: 0 4px; }
   [data-testid="hud-goal"][open] > p { margin-top: 2px; padding-top: 2px; }
   [data-testid="hud-goal"][open] > button { margin-top: 0; }
+  /* Mehrere Städte: Name und Stadtwechsel bekommen eine eigene Zeile */
+  [data-testid="stronghold-3d-root"] > header:has([data-testid="next-town"]) > div:first-child { display: contents; }
+  [data-testid="stronghold-3d-root"] > header:has([data-testid="next-town"]) > div:first-child > div { order: 2; width: 100%; }
   [data-testid="stronghold-3d-root"] > aside { inset: auto 0 0; width: auto; height: 50dvh; }
   [data-testid="stronghold-3d-root"] > div:nth-of-type(2) { top: 84px; right: -28%; }
   [data-testid="stronghold-3d-root"]:has(> aside) > div:nth-of-type(2) { bottom: 50dvh; }
@@ -87,6 +90,13 @@
   [data-testid="kronmark-hover-info"], [data-testid="kronmark-reach-toast"] { bottom: 76px; max-width: calc(100vw - 520px); }
   [data-testid="stronghold-3d-root"] > header { flex-wrap: nowrap; }
   [data-testid="stronghold-3d-root"] > header > div:nth-child(2) { order: 0; flex: 1 1 0; width: auto; }
+  /* Mehrere Städte: Der Stadtwechsel füllt die erste Zeile, Rohstoffe stehen darunter */
+  [data-testid="stronghold-3d-root"] > header:has([data-testid="next-town"]) { flex-wrap: wrap; }
+  [data-testid="stronghold-3d-root"] > header:has([data-testid="next-town"]) > div:first-child > * { flex-wrap: nowrap; white-space: nowrap; }
+  [data-testid="stronghold-3d-root"] > header:has([data-testid="next-town"]) > div:first-child > button { flex-shrink: 0; }
+  [data-testid="stronghold-3d-root"] > header:has([data-testid="next-town"]) > div:first-child > div { overflow: hidden; }
+  [data-testid="stronghold-3d-root"] > header:has([data-testid="next-town"]) > div:nth-child(2) { order: 3; flex: 1 0 100%; }
+  [data-testid="stronghold-3d-root"]:has([data-testid="next-town"]) > aside { top: 88px; }
 
   [data-testid="combat-command-bar"] > div { flex-wrap: nowrap; }
   [data-testid="combat-spellbook-bar"] { flex: 1 1 0; }

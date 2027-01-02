@@ -1,6 +1,6 @@
 // Bildrate der Weltkarte beim Verschieben, ab der Startposition (Tag 1, 1366×768, ohne Grafikkarte, daher nur zum Vergleichen).
 // Ein Pfeil schiebt die Karte (Umschalt+Pfeil bewegt den Helden). Die Strecke wird mitgemessen: Steht die Karte, gilt der Wert nicht.
-// Aufruf: npx tsx scripts/measure-map-fps.mts [--mittel] [dist-ordner …]   Ohne Ordner wird dist-pages gemessen.
+// Aufruf: npx tsx scripts/measure-map-fps.mts [--mittel] [--gross | --welt] [dist-ordner …]   Ohne Ordner wird dist-pages gemessen.
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
@@ -13,7 +13,10 @@ const dirs = args.filter((a) => !a.startsWith("--"));
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webp": "image/webp", ".png": "image/png" };
 const executablePath = process.env.KM_CHROME ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const browser = await chromium.launch({ executablePath, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
-const g = startGame(newGame(3, "foe", 84, "kronmark", { gameMode: "solo" }));
+const welt = args.includes("--welt");
+const g = startGame(newGame(3, "foe", welt || args.includes("--gross") ? 160 : 84, "kronmark", { gameMode: "solo", ...(welt ? { biome: "welt" as const } : {}) }));
+// Weltkarte: dort messen, wo zwei Landschaften aneinanderstoßen.
+if (welt || args.includes("--gross")) Object.assign(g.players[0].hero, { x: 23, y: 104 });
 g.seen[0].fill(true);
 if (g.campaign) g.campaign.pendingAct = null;
 
