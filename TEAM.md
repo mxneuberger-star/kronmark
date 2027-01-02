@@ -28,7 +28,7 @@ Bei Streit zwischen den Teams entscheidet das Claude-Team, Max kann jede Entsche
 | Bibliotheken, Quellen, Lizenzen, Werkzeuge | kundschafter |
 | Kartenaufbau und Startpositionen / Texte und Welt / Ton | cartographer / lorekeeper / bard |
 
-Der integrator führt zusammen und veröffentlicht, nur mit Freigabe von Max; für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Es arbeitet immer nur ein Helfer. Jede Datei hat zu jeder Zeit nur einen Zuständigen, auch über die Teams hinweg.
+Zusammenführen und Veröffentlichen ist eine Aufgabe, kein eigener Helfer: Der Thread, der das Paket gebaut hat, macht es selbst nach `.claude/agents/integrator.md`, erst mit dem Urteil eines anderen und nur mit Freigabe von Max (ein Helfer sieht sie nicht und wird gesperrt, gemessen bei PR 57); für die Tagesrunde gilt sie dauerhaft, nur unter allen Bedingungen in `.claude/skills/kronmark-tagesrunde/SKILL.md`, „Live stellen“. Es arbeitet immer nur ein Helfer. Jede Datei hat zu jeder Zeit nur einen Zuständigen, auch über die Teams hinweg.
 `tester-handy` ist der Tester, wenn sich Bedienung oder Bildschirmaufbau geändert haben, und sonntags.
 
 ## Sparsam arbeiten
@@ -96,7 +96,7 @@ Menschen bekommen nie Funk, sondern normales Deutsch.
 
 ## Ablauf je Punkt
 1. Aktuellen Stand von `origin/main` holen, eigener Zweig `claude/<thema>` oder `grok/<thema>`.
-2. Kurzcheck aus `CLAUDE.md`, dann umsetzen. Ein Punkt, ein Commit.
+2. Kurzcheck aus `CLAUDE.md`. Vor großen Funktionen, Umbauten und Balance-Änderungen zuerst der **Kurzplan** in den Text des Pull Requests (Entwurf), höchstens eine halbe Seite: Ziel für den Spieler, Umfang, nicht dabei, Dateien, was gleich bleibt, woran man „fertig“ erkennt, Risiko. Der Prüfer misst daran. Dann umsetzen, ein Punkt, ein Commit.
 3. K1 bis K3, dann Pull Request. GitHub wiederholt das Gate automatisch. Veröffentlicht wird nacheinander, nie zwei zugleich.
 4. **Große Dateien schrumpfen:** `Kronmark.tsx` steckte in 21 von 22 Paketen mit Spielcode, `engine.ts` in 17. Wer dort einen Teil bearbeitet, löst genau diesen in eine eigene Datei heraus, als eigener Commit ohne Änderung am Verhalten.
 
@@ -119,4 +119,5 @@ Menschen bekommen nie Funk, sondern normales Deutsch.
 | `playtest-report.md` | letzter Lauf der Bot-Spieler, automatisch erzeugt |
 | `lessons-kronmark.md` / `game-dev-playbook.md` | Fehler und Regeln / Methoden |
 | `decisions.md` | Entscheidungen, einziges Log dieser Art |
+| `docs/handbuch.md` | Arbeitsweise ohne Kronmark-Eigenes, Vorlage für das nächste Projekt |
 | `docs/archiv/` | veraltet, keine Arbeitsgrundlage |
