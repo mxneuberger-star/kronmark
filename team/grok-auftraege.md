@@ -13,7 +13,7 @@ Stopp-Regel, Übergabe und Freigabe stehen in `TEAM.md`, „Zwischen Claude-Team
 
 ## Aufträge
 **Bis auf Weiteres macht das Grok-Team nur Recherche und keinen Code. Freigegeben ist allein G-04.**
-Status: `Vorrat` (noch nicht freigegeben), `frei` (kann beginnen), `fertig`. Status und Übergabeliste pflegt das Claude-Team. Eine Notiz in `AI_COORDINATION.md` ist in jedem Auftrag erlaubt.
+Status: `Vorrat` (noch nicht freigegeben), `frei` (kann beginnen), `fertig`, `überholt` (wird nicht mehr gebraucht). Status und Übergabeliste pflegt das Claude-Team. Eine Notiz in `AI_COORDINATION.md` ist in jedem Auftrag erlaubt.
 
 ### G-04 Heroes III: Kampf und Gegner aus Videos · frei
 **Wozu:** Max findet unsere Kämpfe zu kurz und will Gegner und Truppen, die sich unterscheiden, statt dass alle nur mehr Schaden machen.
@@ -25,11 +25,19 @@ Status: `Vorrat` (noch nicht freigegeben), `frei` (kann beginnen), `fertig`. Sta
 
 ## Vorrat: noch nicht freigegeben, bitte nicht anfangen
 
-### G-05 Minen, Transport und Städte als Kette · Vorrat
+### G-05 Minen, Transport und Städte als Kette · überholt
+**Überholt seit 2027-01-02, nicht anfangen:** Das Claude-Team baut Handel, Diplomatie und Karawanen mit Minen gerade selbst. An seine Stelle tritt G-06.
 **Wozu:** Max möchte Karawanen mit Minen verknüpfen und zu anderen Burgen schicken können.
 - **Frage:** Wie verbindet Heroes oder ein ähnliches Spiel Minen, Transport und Städte, und was davon passt zu den Karawanen in Kronmark?
 - **Ergebnis:** höchstens 5 Vorschläge, gleiche Form, gleicher Ort und gleiche Abnahme wie G-04, statt Messwert der Vergleich mit dem heutigen Spiel.
 - **Erlaubt:** nur `AI_COORDINATION.md`, als Pull Request vom Zweig `grok/minen-karawanen`. Kein Code.
+- **Gesperrt:** alles andere.
+
+### G-06 Forschung und Talentbäume, die ineinandergreifen · Vorrat
+**Wozu:** Max will Forschung und Talente tiefer, besser ausbalanciert und aufeinander abgestimmt.
+- **Fragen:** Wie verbinden Heroes III und ein Spiel wie Civilization Forschung, Heldenfähigkeiten und Truppen? Welche Wahl verändert dort wirklich, wie man spielt, und welche bringt nur kleine Prozente?
+- **Ergebnis:** höchstens 5 Vorschläge, gleiche Form, gleicher Ort und gleiche Abnahme wie G-04, statt Messwert der Vergleich mit Forschung und Talenten im heutigen Spiel.
+- **Erlaubt:** nur `AI_COORDINATION.md`, als Pull Request vom Zweig `grok/forschung-talente`. Kein Code.
 - **Gesperrt:** alles andere.
 
 ### G-01 Rittmeister mit echten Bewegungsbildern · Vorrat
