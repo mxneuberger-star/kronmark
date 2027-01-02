@@ -19,6 +19,10 @@ import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from
 // Flip to true once src/game/three/ combat scene is mounted inside CombatScene3D.tsx (or preview via ?3d=1)
 const COMBAT_3D_READY = true;
 const LazyCombatScene3D = lazy(() => import("./CombatScene3D"));
+// Aufnahme der Partie: lädt erst, wenn sie jemand einschaltet.
+const loadRecorder = () => import("./GameRecorder");
+const LazyRecordPage = lazy(() => loadRecorder().then((m) => ({ default: m.RecordPage })));
+const LazyRecordBar = lazy(() => loadRecorder().then((m) => ({ default: m.RecordBar })));
 const LazyTitleStage3D = lazy(() => import("./TitleStage3D"));
 const OVERWORLD_3D_READY = true;
 const LazyOverworld3D = lazy(() => import("./Overworld3D"));
@@ -189,6 +193,7 @@ import {
   type AutosaveMeta,
   loadFromSlot,
   saveGame,
+  serializeSave,
   saveToSlot,
   type SaveSlot,
   type SaveSlotMeta,
@@ -705,6 +710,7 @@ const MENU_NODES: readonly MenuNode[] = [
     ["sound", "Ton & Musik"],
     ["voice", "Stimmen"],
   ]],
+  ["record", "Partie aufnehmen"],
   ["help", "Tastenkürzel"],
   ["chronicle", "Karten-Code & Chronik"],
   ["quit", "Partie verlassen"],
@@ -734,10 +740,15 @@ export function Kronmark() {
       alive = false;
     };
   }, []);
-  const [state, commit] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  const [state, commitAction] = useReducer(reducer, undefined, () => newGame(3, "foe", MAP_W, "kronmark", { gameMode: "solo" }));
+  // Die Aufnahme schreibt jeden Zug mit, der wirklich gilt.
+  const recTap = useRef<((action: { type: string }) => void) | null>(null);
+  const [recorderSeen, setRecorderSeen] = useState(false);
+  const [recordMode, setRecordMode] = useState<"" | "clips" | "full">("");
   // Oeffnet ein Zug Kampf, Stadt, Ort oder Haendler, laeuft der Held erst hin. Jede Eingabe unterwegs kuerzt ab.
   const latestRef = useRef(state);
   latestRef.current = state;
+  const recSource = { game: () => latestRef.current, save: serializeSave, tap: recTap };
   const marchRef = useRef<{ arrive: () => void; drop: () => void } | null>(null);
   // Nach "Zug beenden" laufen die anderen Figuren ueber dem alten Stand, danach gilt der neue.
   const [npcNews, setNpcNews] = useState<{ stage: Game; text: string } | null>(null);
@@ -746,6 +757,7 @@ export function Kronmark() {
   // So kann keine Tafel mit dem alten Stand weiterrechnen und den Zug verschlucken.
   const [marching, setMarching] = useState(false);
   const [dispatch] = useState(() => (action: Action) => {
+    const commit = (a: Action) => { recTap.current?.(a); commitAction(a); };
     const march = marchRef.current;
     if (march) {
       if (action.type === "replace" || action.type === "fresh") march.drop();
@@ -1963,6 +1975,7 @@ export function Kronmark() {
   if (!blurbsReady) return null;
   return (
     <main className="flex h-screen flex-col bg-ink text-parchment lg:flex-row">
+      {recorderSeen && <Suspense fallback={null}><LazyRecordBar combat={state.mode === "combat"} /></Suspense>}
       <div
         ref={wrapRef}
         className="relative min-h-[52vh] flex-1 touch-none lg:min-h-0"
@@ -2352,6 +2365,10 @@ export function Kronmark() {
           // Ein neuer Feldzug ersetzt den gespeicherten: nie ohne Rückfrage.
           if (!(await confirmRestart())) return;
           sfx("spec");
+          if (recordMode) {
+            setRecorderSeen(true);
+            void loadRecorder().then((m) => m.startRecording(recordMode, recSource));
+          }
           dispatch({
             type: "boot",
             stance: coopMode ? "foe" : stance,
@@ -2435,6 +2452,8 @@ export function Kronmark() {
                 onChangeBiome={setMapBiome}
                 oaths={oaths}
                 onChangeOaths={setOaths}
+                recordMode={recordMode}
+                onChangeRecordMode={(m) => { setRecordMode(m); if (m) void loadRecorder(); }}
               />
             </main>
             </>
@@ -2773,7 +2792,7 @@ export function Kronmark() {
                 </button>
               </div>
               <div className="km-split" data-page={menuTab}>
-                <MenuTree nodes={state.mode === "title" ? MENU_NODES.slice(0, 3) : MENU_NODES} active={menuTab} onPick={openMenu} label="Hauptmenü" />
+                <MenuTree nodes={state.mode === "title" ? MENU_NODES.slice(0, 4) : MENU_NODES} active={menuTab} onPick={openMenu} label="Hauptmenü" />
                 {menuTab && (
                 <div key={menuTab} data-testid="menu-page" className="km-page">
                 <button className="btn km-back" onClick={() => setMenuTab("")}>Übersicht</button>
@@ -3191,6 +3210,11 @@ export function Kronmark() {
                   </section>
                 )}
                 </>
+                )}
+                {menuTab === "record" && (
+                  <Suspense fallback={null}>
+                    <LazyRecordPage source={recSource} onStarted={() => { setRecorderSeen(true); setShowMainMenu(false); }} />
+                  </Suspense>
                 )}
                 {menuTab === "help" && (
                 <section className="grid gap-3">

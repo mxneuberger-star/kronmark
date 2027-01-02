@@ -39,6 +39,14 @@ import {
   type MapBiome,
 } from "@/game/engine";
 
+/** Partie aufnehmen: aus, nur Stellen mit Notiz, oder alles als Video. */
+type RecordChoice = "" | "clips" | "full";
+const RECORD_CHOICES: [RecordChoice, string, string, string][] = [
+  ["", "Aus", "Aus", "Es wird nichts aufgenommen."],
+  ["clips", "Nur Stellen mit Notiz", "Mit Notizen", "Beim Spielen drückst du auf „Notiz“ und sagst, was dir auffällt. Dazu kommt das Video dieser Stelle."],
+  ["full", "Ganze Partie als Video", "Alles", "Zusätzlich läuft das Video die ganze Zeit mit, rund 9 MB je Minute."],
+];
+
 export interface CreatorPlayerDraft {
   name: string;
   crest: string;
@@ -168,6 +176,8 @@ export interface CharacterCreatorOverlayProps {
   onChangeP1: (next: CreatorPlayerDraft) => void;
   onChangeP2: (next: CreatorPlayerDraft) => void;
   onLaunch: () => void;
+  recordMode: RecordChoice;
+  onChangeRecordMode: (mode: RecordChoice) => void;
   biome: MapBiome;
   onChangeBiome: (b: MapBiome) => void;
   oaths: readonly ExpeditionOathId[];
@@ -196,6 +206,8 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
   onChangeP1,
   onChangeP2,
   onLaunch,
+  recordMode,
+  onChangeRecordMode,
   biome,
   onChangeBiome,
   oaths,
@@ -262,6 +274,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
       ["world", "Karte & Schwierigkeit", [MAP_CHOICES.find(mapOn)?.label, DIFF_CHOICES.find((c) => c.id === difficulty)?.label].filter(Boolean).join(", ")],
       // Schwüre richten sich gegen Fürst Calder; im Duell am selben PC gibt es keine Wertung.
       ...(gameMode === "hotseat" ? [] : [["oaths", "Schwüre", oaths.length ? `${oaths.length} von ${EXPEDITION_OATH_IDS.length}` : "Keine"] as const]),
+      ["record", "Partie aufnehmen", RECORD_CHOICES.find(([id]) => id === recordMode)![2]],
     ]],
     ["hero1", gameMode === "solo" ? "Dein Held" : "Spieler 1", heroNodes(1, p1)],
   ];
@@ -316,6 +329,14 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
               {DIFF_CHOICES.map(({ id, label }) => choice(difficulty === id, "diff-btn-" + id, () => onChangeDifficulty(id), label))}
             </div>
             <p data-testid="difficulty-blurb" role="status">{DIFFICULTIES[difficulty].blurb}</p>
+          </div>
+        )}
+
+        {page === "record" && (
+          <div className="grid gap-2">
+            {RECORD_CHOICES.map(([id, label, , hint]) => choice(recordMode === id, "record-" + (id || "off"), () => onChangeRecordMode(id), label, <small>{hint}</small>))}
+            <p className="km-touch-only text-muted">Am Handy zeigt das Video Karte und Kampf, aber keine Menüs.</p>
+            <p>Alles bleibt auf deinem Gerät, bis du die Datei selbst verschickst. Bevor Bild oder Mikrofon aufgenommen werden, fragt dich der Browser.</p>
           </div>
         )}
 

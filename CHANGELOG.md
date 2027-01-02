@@ -1,4 +1,9 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Partie aufnehmen
+- **Einschalten:** Beim Vorbereiten eines Feldzugs unter „Partie aufnehmen“, in einer laufenden Partie im Hauptmenü. Ohne das bleibt alles aus.
+- **Notiz:** Knopf „Notiz“ oder Taste B, dann sprechen oder schreiben. Gespeichert werden Stimme, Video ab rund 15 Sekunden davor, Zeitpunkt, Spielstand und Bildrate. Auf Wunsch läuft das Video die ganze Partie mit.
+- **Verschicken:** Am Ende entsteht eine Datei in den Downloads, ab 25 MB in Teilen. Nichts wird hochgeladen, jede Aufnahme lässt sich löschen.
+- **Grenzen:** Am Handy zeigt das Video Karte und Kampf ohne Menüs. Spielton ist nicht dabei. Bremst das Video das Spiel, wird es kleiner und dann abgeschaltet.
 ## 2027-01-02 — Karawanen ab der Mine und echte Diplomatie
 - **Karawanen:** Unter Reich, „Handel & Markt“ steht jede deiner Minen mit ihrem Ziel. Bis zu vier Wagen schickst du in eine andere eigene Stadt (deren Ausbau zählt, +2 Ordnung am Tag) oder zu einem Vertragspartner, der mehr zahlt als der Markt. Der Ertrag steht vorher da, der Wagen fährt sichtbar über die Karte und kann überfallen werden.
 - **Diplomatie:** Neuer Reiter im Reich, allein gegen den Rechner. Geschenke, Handelsabkommen mit Nebelwehr und Handelsverträge mit freien Städten der Weltkarte. Ab Ansehen +25 lässt Nebelwehr eine Stadt in Ruhe, ab +60 tritt sie dir ohne Kampf bei.
