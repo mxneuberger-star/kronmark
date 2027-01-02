@@ -8,7 +8,8 @@ export interface BranchFx {
   goldPerDay?: number;
   taxMul?: number;
   orderPerDay?: number;
-  routes?: number;
+  wood?: number;
+  ore?: number;
   tradeYieldPct?: number;
   garrisonPct?: number;
   mana?: number;
@@ -31,11 +32,11 @@ export const TOWN_BRANCHES: Partial<Record<BuildingId, readonly [TownBranch, Tow
   ],
   market: [
     { name: "Stapelhaus", blurb: "+200 Gold am Tag.", needs: "eco_ledger", cost: { gold: 2000, wood: 8 }, fx: { goldPerDay: 200 } },
-    { name: "Fernkontor", blurb: "+1 Handelsroute ab dieser Stadt, ihre Routen bringen 25 % mehr.", needs: "eco_roads", cost: { gold: 1800, wood: 10 }, fx: { routes: 1, tradeYieldPct: 25 } },
+    { name: "Fernkontor", blurb: "+2 Holz und +2 Erz am Tag. Handelsrouten dieser Stadt bringen 25 % mehr.", needs: "eco_roads", cost: { gold: 1800, wood: 10 }, fx: { wood: 2, ore: 2, tradeYieldPct: 25 } },
   ],
   citadel: [
-    { name: "Bollwerk", blurb: "Die Wache zählt 40 % stärker, wenn Calder angreift. +4 Ordnung am Tag.", needs: "war_flank", cost: { gold: 2200, ore: 12 }, fx: { garrisonPct: 40, orderPerDay: 4 } },
-    { name: "Residenz", blurb: "+25 % Steuergold, +2 Ordnung am Tag.", needs: "eco_roads", cost: { gold: 2500, wood: 6, gems: 2 }, fx: { taxMul: 0.25, orderPerDay: 2 } },
+    { name: "Bollwerk", blurb: "+40 % auf die Grundstärke der Wache, wenn Calder angreift. +4 Ordnung am Tag.", needs: "war_flank", cost: { gold: 2200, ore: 12 }, fx: { garrisonPct: 40, orderPerDay: 4 } },
+    { name: "Residenz", blurb: "+25 % auf die Grundsteuer, +2 Ordnung am Tag.", needs: "eco_roads", cost: { gold: 2500, wood: 6, gems: 2 }, fx: { taxMul: 0.25, orderPerDay: 2 } },
   ],
   spire: [
     { name: "Sternwarte", blurb: "Forschung geht jeden Tag einen Schritt weiter. Zählt im Reich nur einmal.", needs: "ele_oils", cost: { gold: 2000, crystal: 4 }, fx: { research: 1 } },
@@ -48,7 +49,7 @@ export const BRANCH_DAYS = 3;
 
 /** Summe aller fertigen Ausbauten einer Stadt. */
 export function branchFx(town: Town | undefined): Required<BranchFx> {
-  const sum: Required<BranchFx> = { growthPct: 0, recruitDiscountPct: 0, goldPerDay: 0, taxMul: 0, orderPerDay: 0, routes: 0, tradeYieldPct: 0, garrisonPct: 0, mana: 0, research: 0 };
+  const sum: Required<BranchFx> = { growthPct: 0, recruitDiscountPct: 0, goldPerDay: 0, taxMul: 0, orderPerDay: 0, wood: 0, ore: 0, tradeYieldPct: 0, garrisonPct: 0, mana: 0, research: 0 };
   for (const [id, pick] of Object.entries(town?.branches ?? {}) as Array<[BuildingId, 0 | 1]>) {
     if (id === town?.growing) continue;
     const fx = TOWN_BRANCHES[id]?.[pick]?.fx ?? {};
@@ -71,6 +72,12 @@ export function freeCrew(town: Town): TownBranch | null {
   delete town.crewUntil;
   delete town.growing;
   return id && pick != null ? TOWN_BRANCHES[id]?.[pick] ?? null : null;
+}
+
+/** Die Stadt wechselt den Besitzer: Ein halbfertiger Ausbau ist verloren, der neue Herr wählt selbst. */
+export function loseCrew(town: Town): void {
+  if (town.growing && town.branches) delete town.branches[town.growing];
+  freeCrew(town);
 }
 
 /** Warum heute nicht gebaut werden kann, sonst null. */

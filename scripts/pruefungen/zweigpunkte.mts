@@ -1,7 +1,7 @@
 // Stadtbau: Bauleute sind nach großen Bauten gebunden, Häuser wachsen in eine von zwei Richtungen.
 import { BUILDINGS, TECH_TREE, type BuildingId } from "../../src/game/content";
-import { build, buildPreview, deserializeSave, endTurn, getTownEconomySummary, incomeOf, newGame, openTown, recruitDiscountOf, researchRateOf, serializeSave, startGame, wallMulOf, type Game } from "../../src/game/engine";
-import { branchBlock, branchFx, chooseBranch, freeCrew, TOWN_BRANCHES } from "../../src/game/townBranch";
+import { build, buildPreview, deserializeSave, endTurn, getTownEconomySummary, incomeOf, evaluateCommanderIntent, terrainAt, newGame, openTown, recruitDiscountOf, researchRateOf, serializeSave, startGame, wallMulOf, type Game } from "../../src/game/engine";
+import { branchBlock, branchFx, chooseBranch, freeCrew, loseCrew, TOWN_BRANCHES } from "../../src/game/townBranch";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -45,8 +45,8 @@ export default function (check: Check) {
     freeCrew(b.towns[0]);
     const s = getTownEconomySummary(a, a.towns[0].id), t = getTownEconomySummary(b, b.towns[0].id);
     const gold = incomeOf(b, 0).gold - incomeOf(a, 0).gold;
-    const got = [t.growthPct - s.growthPct, recruitDiscountOf(b.towns[0]) - recruitDiscountOf(a.towns[0]), gold, t.maxTradeRoutes - s.maxTradeRoutes, t.tradeYieldPct - s.tradeYieldPct, Math.round(100 * (wallMulOf(b, b.towns[0]) / wallMulOf(a, a.towns[0]) - 1)), t.dailyOrderDelta - s.dailyOrderDelta, researchRateOf(b) - researchRateOf(a), t.manaRegenPerDay - s.manaRegenPerDay].join();
-    const want: Record<string, string> = { barracks0: "20,0,0,0,0,0,0,0,0", barracks1: "0,12,0,0,0,0,0,0,0", market0: "0,0,200,0,0,0,0,0,0", market1: "0,0,0,1,25,0,0,0,0", citadel0: "0,0,0,0,0,40,4,0,0", citadel1: "0,0,188,0,0,0,2,0,0", spire0: "0,0,0,0,0,0,0,1,0", spire1: "0,0,0,0,0,0,0,0,3" };
+    const got = [t.growthPct - s.growthPct, recruitDiscountOf(b.towns[0]) - recruitDiscountOf(a.towns[0]), gold, incomeOf(b, 0).wood - incomeOf(a, 0).wood + (incomeOf(b, 0).ore - incomeOf(a, 0).ore) * 10, t.tradeYieldPct - s.tradeYieldPct, Math.round(100 * (wallMulOf(b, b.towns[0]) / wallMulOf(a, a.towns[0]) - 1)), t.dailyOrderDelta - s.dailyOrderDelta, researchRateOf(b) - researchRateOf(a), t.manaRegenPerDay - s.manaRegenPerDay].join();
+    const want: Record<string, string> = { barracks0: "20,0,0,0,0,0,0,0,0", barracks1: "0,12,0,0,0,0,0,0,0", market0: "0,0,200,0,0,0,0,0,0", market1: "0,0,0,22,25,0,0,0,0", citadel0: "0,0,0,0,0,40,4,0,0", citadel1: "0,0,188,0,0,0,2,0,0", spire0: "0,0,0,0,0,0,0,1,0", spire1: "0,0,0,0,0,0,0,0,3" };
     return got !== want[id + i];
   });
   check("Zweigpunkt: Alle acht Ausbauten wirken wie beschrieben", every.length === 8 && !wrong.length, wrong.join(" | "));
@@ -55,6 +55,26 @@ export default function (check: Check) {
   const seen: number[] = [];
   for (let n = 0; n < 3; n++) { wait = night(wait); seen.push(branchFx(wait.towns[0]).growthPct); }
   check("Zweigpunkt: Wirkt erst nach drei Tagen Bau und meldet sich dann", seen.join() === "0,0,20" && !wait.towns[0].builtToday && !!wait.chronicle?.some((l) => l.includes("Wehrdorf ist fertig")), seen.join());
+
+  const lost = structuredClone(grown).towns[0], kept = structuredClone(wait).towns[0];
+  loseCrew(lost); loseCrew(kept);
+  check("Zweigpunkt: Beim Besitzerwechsel geht nur der halbfertige Ausbau verloren", lost.branches?.barracks === undefined && !lost.builtToday && kept.branches?.barracks === 0);
+
+  // Calder mit 1,3-facher Macht steht vor der Stadt: ohne Bollwerk fällt sie, mit Bollwerk sucht er sich ein anderes Ziel.
+  const siege = (branches: Game["towns"][0]["branches"]) => {
+    const s = fresh();
+    Object.assign(s, { mode: "map", focusTown: null, day: 20, mines: [] });
+    const t = s.towns[0], h = s.players[0].hero;
+    Object.assign(t, { branches, garrison: [{ unitId: "pike", count: 100 }] });
+    Object.assign(h, { x: s.towns[1].x, y: s.towns[1].y + 2 });
+    const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => ({ x: t.x + x, y: t.y + y })).find((q) => !["water", "mountain"].includes(terrainAt(s, q.x, q.y)))!;
+    s.lord = { name: "Calder", ...spot, campX: spot.x, campY: spot.y, mp: 18, maxMp: 18, army: [{ unitId: "pike", count: 130 }], alive: true, stance: "blue" } as Game["lord"];
+    const goal = evaluateCommanderIntent(s, s.lord!).intent;
+    const n = endTurn(s);
+    return `${goal === "siege"},${Boolean(n.towns[0].lordHold)}`;
+  };
+  const bare = siege(undefined), walled = siege({ citadel: 0 });
+  check("Zweigpunkt: Das Bollwerk hält Calder ab, und er belagert es nicht vergeblich", bare === "true,true" && walled === "false,false", `${bare} / ${walled}`);
 
   const back = deserializeSave(serializeSave(grown))!;
   const old = deserializeSave(serializeSave(fresh()))!;

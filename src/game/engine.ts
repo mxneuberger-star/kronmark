@@ -2,7 +2,7 @@ import { cellIdx, deployRows, FIELD, fieldCols, fieldMove, fieldRows, inField, i
 import { buyerOf, canDeliver, CARAVAN_ORDER, caravanMines, caravanPrice, FRIENDLY, MAX_CARAVANS, rivalPact, shiftOthers, shiftTie, supplied, tickTies, tieOf, wordGiven, type CityTie, type EnvoyState } from "./ties";
 import { biomeAt, cityGuard, heldCities, isWorld, WORLD_CALDER_REST, WORLD_CITIES, WORLD_GOAL, WORLD_REVEAL, WORLD_RIVAL_DAY, WORLD_SIZE } from "./worldMap";
 import { canSplitUp, chiefOf, dropParty, lead, partiesOf } from "./parties";
-import { bindCrew, branchFx, crewNote, freeCrew, TOWN_BRANCHES } from "./townBranch";
+import { bindCrew, branchFx, crewNote, freeCrew, loseCrew, TOWN_BRANCHES } from "./townBranch";
 import { hexDirection, hexDistance, hexNeighbors, hexStep } from "./hex";
 import {
   ARTS,
@@ -3283,7 +3283,7 @@ function finishCombat(g: Game, result: "win" | "lose" | "flee") {
       if (!town || town.owner === me) return;
       if (clearGarrison) town.garrison = [];
       town.owner = me;
-      freeCrew(town);
+      loseCrew(town);
       pruneInvalidTradeRoutes(g);
       syncSupplyRoutes(g);
       pushLog(g, `${town.name} ${verb}.`);
@@ -7030,7 +7030,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
       return g;
     }
     town.owner = g.turn;
-    freeCrew(town);
+    loseCrew(town);
     pruneInvalidTradeRoutes(g);
     syncSupplyRoutes(g);
     pushLog(g, `${town.name} ist genommen.`);
@@ -10206,7 +10206,7 @@ export function incomeOf(g: Game, player: 0 | 1, book?: IncomeEntry[]): Record<R
     add("gold", taxedGold, "tax", town.name);
     add("gold", sum.slotGoldPerDay, "district", town.name);
     add("gold", -sum.upkeepGoldPerDay, "upkeep", town.name);
-    let woodTown = (isHarvest ? 1 : 0) + (town.buildings.includes("sawmill") ? 2 : 0);
+    let woodTown = (isHarvest ? 1 : 0) + (town.buildings.includes("sawmill") ? 2 : 0) + branchFx(town).wood;
     let oreTown = (town.buildings.includes("foundry") ? 2 : 0) + sum.slotOrePerDay;
     if (sum.edict === "foundry_quota") {
       if (woodTown > 0) woodTown += Math.max(1, Math.round(woodTown * 0.25));
@@ -15422,9 +15422,12 @@ export function buyFromMerchant(state: Game, merchantId: string, artId: ArtId): 
   return g;
 }
 
-/** Wie viel stärker die Wache hinter Mauern, Bastion und Bollwerk zählt, wenn Calder angreift. */
+/** Zuschlag der Wache durch Bastion und Bollwerk. */
+const guardMulOf = (g: Game, town: Town) => 1 + getTownEconomySummary(g, town.id).garrisonStrengthPct / 100;
+
+/** Wie viel stärker die Wache samt Mauern zählt, wenn Calder angreift. */
 export function wallMulOf(g: Game, town: Town): number {
-  return (town.buildings.length >= 2 ? 1.15 : 1) * (1 + getTownEconomySummary(g, town.id).garrisonStrengthPct / 100);
+  return (town.buildings.length >= 2 ? 1.15 : 1) * guardMulOf(g, town);
 }
 
 /** Schmiedekosten der nächsten Stufe samt Rabatten; Knopf und Schmiede nutzen dieselben Zahlen. Null auf Maximalstufe. */
@@ -17413,13 +17416,13 @@ export function getTownEconomySummary(g: Game, townId: number): TownEconomySumma
 
   const grown = branchFx(town);
   let slotGoldPerDay = grown.goldPerDay;
-  let slotOrePerDay = 0;
+  let slotOrePerDay = grown.ore;
   let slotCrystalPerDay = edictDef.crystalPerDay;
   let slotGemsEvery3Days = 0;
   let upkeepGoldPerDay = edictDef.upkeepGold;
   let slotOrderPerDay = grown.orderPerDay;
   let forgeDiscountPct = 0;
-  let extraTradeRoutes = grown.routes;
+  let extraTradeRoutes = 0;
   let manaRegenPerDay = grown.mana;
   let garrisonStrengthPct = grown.garrisonPct;
   let raidReductionPct = 0;
@@ -18192,7 +18195,7 @@ export function dropBrokenTrade(g: Game): void {
 /** Eine freie Stadt schließt sich ohne Kampf an. */
 export function welcomeTown(g: Game, town: Town): void {
   town.owner = g.turn;
-  freeCrew(town);
+  loseCrew(town);
   dropBrokenTrade(g);
   openRegion(g, town, g.turn);
   checkWinner(g);
@@ -19069,7 +19072,8 @@ export function evaluateCommanderIntent(
     if (truceActive) continue;
     const mDist = manhattan(lord, town);
     if (mDist > 26 && field?.dist.get(town.y * g.w + town.x) == null) continue;
-    const garPow = Math.max(20, power(town.garrison ?? []));
+    // Mit demselben Zuschlag wie beim Sturm, sonst stünde er tatenlos vor einer Stadt, die er nicht nehmen kann.
+    const garPow = Math.max(20, power(town.garrison ?? [])) * guardMulOf(g, town);
     const ratio = myPower / garPow;
     if (ratio < 1.15) continue;
     const order = town.economy?.order ?? 25;
