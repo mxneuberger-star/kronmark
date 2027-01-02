@@ -192,8 +192,8 @@ function tileSource(img: TileImage): TileImage {
   let hit = tileArt.get(img);
   if (!hit) {
     const c = document.createElement("canvas");
-    c.width = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
-    c.height = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
+    c.width = "naturalWidth" in img ? img.naturalWidth : img.width;
+    c.height = "naturalHeight" in img ? img.naturalHeight : img.height;
     const g = c.getContext("2d");
     g?.drawImage(img, 0, 0);
     tileArt.set(img, (hit = g ? c : img));
