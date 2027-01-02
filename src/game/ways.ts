@@ -29,7 +29,7 @@ export const CREED_FX = { chargePct: 0.25, growthPct: 20, goldPerDeed: 35, march
 export const CREEDS: Record<CouncilPillar, readonly [Creed, Creed]> = {
   war: [
     { name: "Sturmangriff", blurb: "Deine Reiter machen +25 % Schaden, wenn sie angreifen. Gilt nicht für den Gegenschlag.", cost: { gold: 1200, ore: 6 } },
-    { name: "Volksheer", blurb: "+20 % Wochenwuchs in allen eigenen Städten.", cost: { gold: 1200, wood: 8 } },
+    { name: "Volksheer", blurb: "+20 % Wochenwuchs in allen eigenen Städten, abgerundet, aber je Truppe mindestens einer mehr.", cost: { gold: 1200, wood: 8 } },
   ],
   realm: [
     { name: "Kronschatz", blurb: "+35 Gold am Tag für jede Technik und jeden Beschluss deines Reichs.", cost: { gold: 1200, gems: 2 } },
@@ -60,7 +60,7 @@ export function wayDays(p: Player, techId: TechId): { days: number; why: string[
     why.push(p.course === way ? "Kurs −1 Tag Arbeit" : "Anderer Kurs +1 Tag Arbeit");
   }
   const sage = scholarIn(p, way);
-  if (sage.points >= WAY_NEED) {
+  if (sage.points >= WAY_NEED && days > 1) {
     days -= 1;
     why.push(`${sage.hero.name} −1 Tag Arbeit`);
   }
@@ -127,7 +127,7 @@ export function cleanWays(p: Player): void {
   if (p.courseWeek !== undefined && typeof p.courseWeek !== "number") delete p.courseWeek;
   if (p.creeds !== undefined) {
     if (!p.creeds || typeof p.creeds !== "object") delete p.creeds;
-    else for (const [k, v] of Object.entries(p.creeds)) if (!CREEDS[k as CouncilPillar] || (v !== 0 && v !== 1)) delete p.creeds[k as CouncilPillar];
+    else p.creeds = Object.fromEntries(Object.entries(p.creeds).filter(([k, v]) => CREEDS[k as CouncilPillar] && (v === 0 || v === 1)).slice(0, MAX_CREEDS));
   }
 }
 

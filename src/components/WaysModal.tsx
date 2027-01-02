@@ -24,15 +24,15 @@ export function WaysModal({ state, start, onClose, onDo }: { state: Game; start:
   const council = player.council ?? [];
   const doneDay = rs.active ? state.day + Math.ceil(rs.active.daysLeft / rate) : 0;
 
-  const card = (key: string, on: boolean, ready: boolean, title: string, badge: string, lines: string[], extra: string, cost: string, button: { id: string; label: string; go: () => void } | null) => (
-    <div key={key} className={`rounded border p-2 text-xs ${on ? "border-gold/80 bg-gold/15" : ready ? "border-gold-dim/80 bg-ink/85" : "border-gold-dim/30 bg-black/40"}`}>
+  const card = (key: string, on: boolean | "now", ready: boolean, title: string, badge: string, lines: string[], extra: string, cost: string, button: { id: string; label: string; go: () => void } | null) => (
+    <div key={key} className={`rounded border p-2 text-xs ${on === "now" ? "border-sky-400 bg-sky-950/45" : on ? "border-gold/80 bg-gold/15" : ready ? "border-gold-dim/80 bg-ink/85" : "border-gold-dim/30 bg-black/40"}`}>
       <div className="flex items-center justify-between gap-1">
         <span className="font-semibold text-parchment">{title}</span>
         <span className={`shrink-0 text-[12px] ${on ? "font-bold text-gold" : "text-muted"}`}>{badge}</span>
       </div>
       {lines.map((l) => <p key={l} className="mt-0.5 text-[12px] leading-snug text-parchment/85">{l}</p>)}
       {extra && <p className="mt-0.5 text-[12px] leading-snug text-emerald-300">{extra}</p>}
-      {!on && <p className="mt-0.5 text-[12px] text-gold/80">{cost}</p>}
+      {cost && <p className="mt-0.5 text-[12px] text-gold/80">{cost}</p>}
       {button && (
         <button data-testid={button.id} className={`btn km-why btn-tiny mt-1 w-full ${ready ? "btn-primary" : ""}`} disabled={!ready} onClick={button.go}>
           {button.label}
@@ -48,11 +48,11 @@ export function WaysModal({ state, start, onClose, onDo }: { state: Game; start:
     const days = pv?.estimatedTurns ?? t.days;
     const houses = branchesOf(id);
     return card(
-      id, done || active, !!pv?.allowed, `Stufe ${t.tier} · ${t.name}`,
+      id, active ? "now" : done, !!pv?.allowed, `Stufe ${t.tier} · ${t.name}`,
       done ? "Erforscht" : active ? `fertig an Tag ${doneDay}` : `${days} ${days === 1 ? "Tag" : "Tage"}`,
       done || active || !pv?.wayDe.length ? [t.summary] : [t.summary, pv.wayDe.join(" · ")],
       houses.length ? `Erlaubt den Ausbau ${houses.join(", ")}` : "",
-      costDe(t.cost) + (partner?.completed.includes(id) || partner?.active?.id === id ? " · Koop" : ""),
+      [done ? "" : costDe(t.cost), partner?.completed.includes(id) || partner?.active?.id === id ? "Koop" : ""].filter(Boolean).join(" · "),
       done || active ? null : {
         id: "tech-" + id,
         label: pv?.allowed ? "Forschen" : !open.includes(id) ? `Benötigt: ${t.requires.map((r) => TECH_TREE[r].name).join(", ")}` : rs.active ? "Andere Forschung läuft" : missingText(player.resources, t.cost) ?? "",
@@ -116,7 +116,7 @@ export function WaysModal({ state, start, onClose, onDo }: { state: Game; start:
                 {tab === "tech" && TECH_IDS.filter((id) => TECH_TREE[id].branch === WAYS[way].tech).sort((a, b) => TECH_TREE[a].tier - TECH_TREE[b].tier).map(techCard)}
                 {tab === "council" && COUNCIL_TECHS.filter((t) => t.pillar === way).map((t) => {
                   const owned = council.includes(t.id), ready = canEnactCouncilTech(state, t.id);
-                  return card(t.id, owned, ready, `${t.tier}. ${t.name}`, owned ? "Aktiv" : "", [t.blurb], "", "Kosten: " + costDe(t.cost), owned ? null : {
+                  return card(t.id, owned, ready, `${t.tier}. ${t.name}`, owned ? "Aktiv" : "", [t.blurb], "", owned ? "" : "Kosten: " + costDe(t.cost), owned ? null : {
                     id: "council-" + t.id,
                     label: ready ? "Beschließen" : t.requires && !council.includes(t.requires) ? "Zuerst: " + COUNCIL_TECHS.find((o) => o.id === t.requires)?.name : missingText(player.resources, t.cost) ?? "",
                     go: () => onDo("build", { type: "council", techId: t.id }),
@@ -124,7 +124,7 @@ export function WaysModal({ state, start, onClose, onDo }: { state: Game; start:
                 })}
                 {tab === "creed" && ([0, 1] as const).map((pick) => {
                   const c = CREEDS[way][pick], why = creedBlock(state, way, pick), own = player.creeds?.[way] === pick;
-                  return card(c.name, own, !why, c.name, own ? "Gilt" : "", [c.blurb], "", costDe(c.cost), own ? null : { id: `creed-${way}-${pick}`, label: why ?? "Endgültig wählen", go: () => onDo("build", { type: "creed", way, pick }) });
+                  return card(c.name, own, !why, c.name, own ? "Gilt" : "", [c.blurb], "", own ? "" : costDe(c.cost), own ? null : { id: `creed-${way}-${pick}`, label: why ?? "Endgültig wählen", go: () => onDo("build", { type: "creed", way, pick }) });
                 })}
               </div>
             );

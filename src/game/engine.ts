@@ -2745,7 +2745,7 @@ export function keepGrowth(state: Game): Game {
 
 export function chooseGrowth(state: Game, pick: SkillId): Game {
   if (state.offer == null || state.offer !== state.turn) return state;
-  if (!state.deals.includes(pick)) return state;
+  if (!state.deals.includes(pick) || rank(state.players[state.turn].hero, pick) >= SKILLS[pick].max) return state;
   const g = cloneGame(state);
   const h = g.players[g.turn].hero;
   const before = moveOf(h);
@@ -2857,6 +2857,8 @@ export function spendTalentPoint(state: Game, skillId: SkillId): Game {
     g.offer = null;
     g.deals = [];
   }
+  // Das offene Stufenfenster zeigt danach nur, was noch geht.
+  if (g.offer === g.turn) g.deals = dealFor(g);
   pushLog(g, `${h.name} lernt ${SKILLS[skillId].name} ${h.skills[skillId]}.`);
   if (skillId === "scouting") reveal(g, g.turn);
   tryLevel(g);
@@ -11922,9 +11924,9 @@ export function endTurn(state: Game): Game {
         const decreeMuster = town.owner != null && g.players[town.owner]?.decree === "muster";
         const guildBonus = town.owner != null && getResearchState(g, town.owner).completed.includes("eco_guild") ? 0.15 : 0;
         const mul = Math.max(0.25, (weekEv.id === "muster" ? 1.2 : 1) + (decreeMuster ? 0.2 : 0) + guildBonus + ecoGrowthDelta);
-        const addG = mul !== 1
-          ? Math.max(1, mul > 1 ? Math.max(baseG + (guildBonus > 0 ? 1 : 0), Math.floor(baseG * mul)) : Math.floor(baseG * mul))
-          : baseG;
+        const addG = weekGrowth(g, town, mul, (m) => m !== 1
+          ? Math.max(1, m > 1 ? Math.max(baseG + (guildBonus > 0 ? 1 : 0), Math.floor(baseG * m)) : Math.floor(baseG * m))
+          : baseG);
         town.pool[def.recruits] = (town.pool[def.recruits] ?? 0) + addG;
       }
       for (const specId of Object.keys(SPECIAL_UNIT_UNLOCKS) as UnitId[]) {
@@ -11933,7 +11935,7 @@ export function endTurn(state: Game): Game {
         const decreeMuster = town.owner != null && g.players[town.owner]?.decree === "muster";
         const guildBonus = town.owner != null && getResearchState(g, town.owner).completed.includes("eco_guild") ? 0.15 : 0;
         const mul = Math.max(0.25, (weekEv.id === "muster" ? 1.2 : 1) + (decreeMuster ? 0.2 : 0) + guildBonus + ecoGrowthDelta);
-        const addG = mul !== 1 ? Math.max(1, Math.floor(baseG * mul)) : baseG;
+        const addG = weekGrowth(g, town, mul, (m) => (m !== 1 ? Math.max(1, Math.floor(baseG * m)) : baseG));
         town.pool[specId] = (town.pool[specId] ?? 0) + addG;
       }
     }
@@ -13637,7 +13639,9 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
     }
     cleanWays(p);
     if (p.research) {
-      if (!Array.isArray(p.research.completed)) p.research.completed = [];
+      // Nur bekannte Techniken, jede einmal: Unbekanntes ließe das Forschungsfenster abstürzen.
+      p.research.completed = Array.isArray(p.research.completed) ? [...new Set(p.research.completed)].filter((id) => TECH_TREE[id]) : [];
+      if (p.research.active && !TECH_TREE[p.research.active.id]) p.research.active = null;
       p.research.active ??= null;
     }
   }
@@ -17431,6 +17435,12 @@ export function getTownEconomy(g: Game, townId: number): TownEconomy {
       s ? { ...s, building: s.building ? { ...s.building, paidCost: { ...s.building.paidCost } } : null } : null
     ),
   };
+}
+
+/** Wochenwuchs einer Truppe. Mit Volksheer kommt immer wenigstens einer mehr als ohne, auch wenn das Abrunden ihn schlucken würde. */
+function weekGrowth(g: Game, town: Town, mul: number, grow: (mul: number) => number): number {
+  const all = grow(mul);
+  return town.owner != null && hasCreed(g.players[town.owner], "war", 1) ? Math.max(all, grow(Math.max(0.25, mul - CREED_FX.growthPct / 100)) + 1) : all;
 }
 
 export function getTownEconomySummary(g: Game, townId: number): TownEconomySummary {

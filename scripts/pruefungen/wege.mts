@@ -1,8 +1,8 @@
 // Drei Wege: Kurs des Kronrats, Forschung, Talente und Grundsätze greifen ineinander.
 import { HERO_KEYSTONES, SKILLS, TECH_TREE } from "../../src/game/content";
-import { aiStrike, attackTarget, autoResolveCombat, canUnlockKeystone, chooseGrowth, deserializeSave, endTurn, getTownEconomySummary, incomeOf, keepGrowth, newGame, preview, researchPreview, serializeSave, startGame, startResearch, tryLevel, tryMove, unlockKeystone, type Combatant, type Game } from "../../src/game/engine";
+import { aiStrike, attackTarget, autoResolveCombat, canUnlockKeystone, chooseGrowth, deserializeSave, endTurn, getTownEconomySummary, incomeOf, keepGrowth, newGame, preview, researchPreview, serializeSave, spendTalentPoint, startGame, startResearch, tryLevel, tryMove, unlockKeystone, type Combatant, type Game } from "../../src/game/engine";
 import { chooseBranch, freeCrew } from "../../src/game/townBranch";
-import { adoptCreed, creedBlock, CREEDS, setCourse, WAY_IDS } from "../../src/game/ways";
+import { adoptCreed, creedBlock, CREEDS, setCourse, WAY_IDS, wayChoiceOpen } from "../../src/game/ways";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -125,4 +125,53 @@ export default function (check: Check) {
   duo.mode = "map";
   const shared = researchPreview(setCourse({ ...duo, day: 8 }, "war"), "war_flank")!;
   check("Wege im Koop: Kurs und Wissen des Partners zählen zusammen, mindestens ein Tag", shared.totalDays === 1 && shared.coopDiscountDays === 1, `${shared.totalDays}`);
+
+  // Zweiter Spieler, zwei Heere: Jeder Grundsatz wirkt bei ihm genauso, der Partner bekommt nichts davon.
+  const second = (way: "war" | "realm" | "arcane", pick: 0 | 1 | null) => {
+    const g = structuredClone(newGame(173, "foe", 60, "kronmark", undefined, true)) as Game;
+    Object.assign(g, { mode: "map", turn: 1, day: 7, monsters: [], lord: null });
+    for (const p of g.players) {
+      Object.assign(p.hero, { maxMana: 40, mana: 0, x: 1, y: 1 });
+      p.reserve = [{ ...structuredClone(p.hero), pid: 1, x: 3, y: 1 }];
+    }
+    if (pick != null) g.players[1].creeds = { [way]: pick };
+    const home = g.towns.find((t) => t.owner === 1)!;
+    home.buildings = [...new Set([...home.buildings, "barracks" as const, "stable" as const])];
+    home.pool = {} as never;
+    if (home.economy) home.economy.order = 0;
+    const n = endTurn(g);
+    return n.players.map((p) => [p.hero, ...(p.reserve ?? [])].map((h) => `${h.mp}/${h.mana}`).join("+")).concat(JSON.stringify(n.towns.find((t) => t.owner === 1)!.pool));
+  };
+  const none = second("war", null), heer = second("war", 1), road = second("realm", 1), well = second("arcane", 1);
+  const plus = (row: string, mp: number, mana: number) => row.split("+").map((h) => h.split("/").map(Number)).map(([a, b]) => `${a + mp}/${b + mana}`).join("+");
+  const troops = (row: string) => JSON.parse(row) as Record<string, number>;
+  const old7 = troops(none[2]), new7 = troops(heer[2]);
+  check("Wege im Koop: Königsstraßen und Weltenquell gelten für beide Heere des zweiten Spielers, nicht für den Partner", road[1] === plus(none[1], 2, 0) && well[1] === plus(none[1], 0, 4) && road[0] === none[0] && well[0] === none[0] && none[1].includes("+"), `${none[1]} | ${road[1]} | ${well[1]}`);
+  check("Wege im Koop: Volksheer bringt jeder Truppe mehr, auch den Reitern", Object.keys(old7).length >= 2 && Object.keys(old7).every((u) => new7[u] >= Math.max(old7[u] + 1, Math.floor(old7[u] * 1.1))), `${none[2]} ${heer[2]}`);
+
+  // Zwei Spieler gegeneinander: Der Sturmangriff hängt am Schlagenden.
+  const duel = (creeds: object, whose: 0 | 1, turn: 0 | 1) => {
+    const g = fight({}), c = g.combat!;
+    Object.assign(g, { turn });
+    g.players[turn].hero.army = [{ unitId: "rider", count: 20 }] as never;
+    Object.assign(g.players[whose], { creeds });
+    const unit = (side: 0 | 1, unitId: Combatant["unitId"], x: number): Combatant => ({ ...c.units[0], side, unitId, count: 20, topHp: 5, x, y: 2, mp: 3, maxMp: 3, guard: false, retaliated: false, acted: false, abilityCd: 0 });
+    c.units = [unit(0, "rider", 2), unit(1, "ogre", 3)];
+    Object.assign(c, { order: [0, 1], cursor: 0, props: [], siegeState: undefined, exposed: null, arenaMod: undefined });
+    return preview(g, 1)!.hit;
+  };
+  check("Wege im Koop: Sturmangriff hilft nur dem Spieler, der ihn beschlossen hat", duel({ war: 0 }, 1, 1) > duel({}, 1, 1) && duel({ war: 0 }, 0, 1) === duel({}, 0, 1));
+
+  // Aufgehobene Punkte: Ein volles Talent steigt nicht über seinen Höchstrang.
+  let full = structuredClone(up) as Game;
+  full.players[0].hero.unspentTalentPoints = 6;
+  const pickId = full.deals[0], stale = structuredClone(full) as Game;
+  stale.players[0].hero.skills[pickId] = SKILLS[pickId].max;
+  for (let i = 0; i < SKILLS[pickId].max; i++) full = spendTalentPoint(full, pickId);
+  check("Wege: Kein Talent steigt über den Höchstrang", chooseGrowth(stale, pickId) === stale && full.players[0].hero.skills[pickId] === SKILLS[pickId].max && !full.deals.includes(pickId) && full.deals.length > 0);
+
+  const odd = structuredClone(one) as Game;
+  Object.assign(odd.players[0], { research: { completed: ["war_drill", "war_drill", "gibtsnicht"], active: { id: "auchnicht", daysLeft: 1, totalDays: 2 } }, creeds: { war: 0, realm: 0, arcane: 0 } });
+  const fixed = deserializeSave(serializeSave(odd))!;
+  check("Wege: Unbekannte und doppelte Techniken fallen beim Laden weg", fixed.players[0].research!.completed.join() === "war_drill" && !fixed.players[0].research!.active && Object.keys(fixed.players[0].creeds!).length === 2 && !wayChoiceOpen({ ...fixed, turn: 0 }));
 }
