@@ -2,13 +2,13 @@
 Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-02 · Zusammenarbeit: siehe `TEAM.md`
 
 ## Aktueller Stand
-- **Live:** `main` `2c70429` mit Pull Request 1 bis 46 (15 und 31 über Sammelzweige, 38 und 41 über 40, 43 nicht enthalten), veröffentlicht am 2027-01-02 als `gh-pages` `cd320e1`.
+- **Live:** `main` `caf60cd` mit Pull Request 1 bis 48 (15 und 31 über Sammelzweige, 38 und 41 über 40, 43 nicht enthalten), veröffentlicht am 2027-01-02 als `gh-pages` `bd40bc0`.
 - **Als Nächstes:** Paket „Orte und Flaggen“ für die Karte, danach Verteidigen, Kampfleiste und Aufstellung.
-- **Karte:** scrollt, reitet und zoomt ohne lange Hänger (44), auf Max' PC noch nicht nachgemessen.
+- **Karte:** ohne Rückholungen von der Grafikkarte (48), auf Max’ PC mit demselben Eingriff rund 60 Bilder je Sekunde gemessen.
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
 - **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
-- **Rückweg:** voriger Live-Stand `gh-pages` `b9e2408` (vor dem großen Schlachtfeld). Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
+- **Rückweg:** voriger Live-Stand `gh-pages` `cd320e1`, vor dem großen Schlachtfeld `b9e2408`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
 | Ziel | Ist beim vernünftigen Aufbau |
