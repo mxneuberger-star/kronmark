@@ -168,7 +168,7 @@ export default function (check: Check) {
   const back = deserializeSave(serializeSave(run))!;
   const broken = structuredClone(run) as unknown as { cityTies: unknown; envoy: unknown };
   broken.cityTies = { 2: { rep: "viel" } };
-  broken.envoy = "kaputt";
+  broken.envoy = { tributes: "x" };
   const fixed = deserializeSave(serializeSave(broken as unknown as Game))!;
   check("Handel: Verträge und Karawanen überstehen Speichern und Laden, kaputte Einträge fallen weg",
     JSON.stringify(back.cityTies) === JSON.stringify(run.cityTies) && at(back, "ore").caravanTo === city.id && incomeOf(back, 0).gold === incomeOf(run, 0).gold && !!fixed && fixed.cityTies === undefined && fixed.envoy === undefined && night(fixed).day === fixed.day + 1);
