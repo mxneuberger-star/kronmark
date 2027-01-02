@@ -750,3 +750,5 @@
 @media (pointer: coarse) { .km-rec:not(.km-rec-done) { top: 44%; left: 4px; right: auto; margin: 0; justify-items: start; } }
 /* Im Kampf unter der Zugfolge, neben Himmel statt neben Truppen. */
 .km-rec.km-rec-combat { top: 112px; }
+.km-test { position: fixed; z-index: 115; bottom: 4px; left: 4px; display: flex; gap: 4px; }
+.km-test button { padding: 6px 10px; font-size: 14px; color: var(--color-parchment); }
