@@ -752,4 +752,5 @@
 .km-rec.km-rec-combat { top: 112px; }
 /* Testmodus: schmaler Reiter am linken Rand, unter der Aufnahmeleiste. Quer am Handy darüber. */
 .km-test { position: fixed; z-index: 121; top: 56%; left: 0; padding: 8px 5px; writing-mode: vertical-rl; font-size: 14px; color: var(--color-parchment); }
-@media (max-height: 480px) { .km-test { top: auto; bottom: 57%; } .km-rec:has(~ .km-test) { margin-left: 44px; } }
+.km-test small { font-size: 12px; }
+@media (max-height: 480px) { .km-test { top: auto; bottom: 57%; } .km-test small { display: none; } .km-rec:has(~ .km-test) { margin-left: 44px; } }

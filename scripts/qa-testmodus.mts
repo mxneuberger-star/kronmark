@@ -43,7 +43,7 @@ await Promise.all(([["PC", { viewport: { width: 1366, height: 768 } }], ["Handy 
   // Erreichbar heißt: Ein Klick auf die Mitte des Reiters trifft ihn auch.
   const reachable = () => page.evaluate(() => {
     const r = document.querySelector('[data-testid="test-open"]')!.getBoundingClientRect();
-    return (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) as HTMLElement | null)?.dataset.testid === "test-open";
+    return (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) as HTMLElement | null)?.closest('[data-testid="test-open"]') != null;
   });
   /** Der echte Speicher, gelesen von einer leeren Seite derselben Adresse, die das Spiel nicht lädt. */
   const stored = async () => {
@@ -95,6 +95,16 @@ await Promise.all(([["PC", { viewport: { width: 1366, height: 768 } }], ["Handy 
     await page.getByTestId("test-open").waitFor();
     await page.getByText(/zug\s+beenden/i).first().click();
     await page.getByText(/Tag 5\b/).first().waitFor();
+    if (tag === "PC") {
+      await page.goto(base + "?test=karte");
+      await page.getByTestId("test-open").waitFor();
+      await page.getByRole("button", { name: /^Menü/ }).first().click();
+      await page.getByRole("button", { name: "Spielstände" }).click();
+      await page.getByRole("button", { name: "Speichern & laden" }).click();
+      await page.getByRole("button", { name: "Speichern", exact: true }).first().click();
+      check("Speichern sagt, dass es nur im Test gilt", (await page.getByText("Nur im Test gemerkt").count()) > 0 && (await page.getByText("Spielstand gespeichert").count()) === 0);
+      await shot("gespeichert");
+    }
     check("Echte Spielstände, Bestmarken und Einstellungen unverändert", inside === "kaputt" && (await stored()) === before);
 
     // Notiz und danach ein neuer Ort: Die Aufnahme läuft weiter.
@@ -118,6 +128,7 @@ await Promise.all(([["PC", { viewport: { width: 1366, height: 768 } }], ["Handy 
     }
 
     await click("test-open");
+    await shot("werte-zuerst");
     await page.getByText("Testmodus verlassen").click();
     await page.getByTestId("kronmark-continue-btn").click();
     await page.getByText(/Tag 23\b/).first().waitFor();

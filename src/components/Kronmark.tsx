@@ -728,6 +728,8 @@ const coarse = () => window.matchMedia("(pointer: coarse)").matches;
 /** Kurztext der Vorschau, wenn ein Nahkämpfer sein Ziel in diesem Zug nicht erreicht. */
 const MARCH_LABEL = { move: "rückt vor", gate: "rammt das Tor", clear: "räumt den Weg", hold: "hält Stellung" } as const;
 
+/** Im Testmodus landet Gespeichertes nur im flüchtigen Speicher, das muss die Meldung sagen. */
+const TEST_SAVED_DE = "Nur im Test gemerkt. Beim Neuladen ist es weg.";
 /** Testmodus (TestMode.tsx): eigener Startstand und die Leiste dazu. */
 export interface TestHook { game: Game; bar: (state: Game, replace: (g: Game) => void) => ReactNode }
 
@@ -2817,8 +2819,9 @@ export function Kronmark({ test }: { test?: TestHook }) {
                         }
                         setCanLoad(true);
                         sfx("gold");
-                        setSeedMsg("Spielstand gespeichert.");
-                        showSaveToast("Spielstand gespeichert.");
+                        const told = test ? TEST_SAVED_DE : "Spielstand gespeichert.";
+                        setSeedMsg(told);
+                        showSaveToast(told);
                       }}
                     >
                       Speichern
@@ -2909,7 +2912,7 @@ export function Kronmark({ test }: { test?: TestHook }) {
                                   return;
                                 }
                                 sfx("gold");
-                                setSlotNotice(`In Speicherplatz ${slot} gespeichert.`);
+                                setSlotNotice(test ? TEST_SAVED_DE : `In Speicherplatz ${slot} gespeichert.`);
                               }}
                             >
                               Speichern

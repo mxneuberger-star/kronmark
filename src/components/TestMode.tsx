@@ -22,7 +22,7 @@ function Num({ label, value, was, onSet }: { label: string; value: number; was?:
   return (
     <label className="grid gap-1 text-[13px] text-muted">
       <span>{label}{was != null && was !== value && <b className="text-gold"> (sonst {was})</b>}</span>
-      <input type="number" inputMode="numeric" className={field} value={draft ?? value} onChange={(e) => setDraft(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") done(); }} />
+      <input type="number" inputMode="numeric" className={field} value={draft ?? value} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") done(); }} />
     </label>
   );
 }
@@ -50,7 +50,7 @@ function Troops({ label, list, onSet }: { label: string; list: Stack[]; onSet: (
           <select aria-label={`${label}, Trupp ${i + 1}`} className={field} value={s.unitId} onChange={(e) => put(i, { unitId: e.target.value as UnitId })}>
             {UNIT_IDS.map((id) => <option key={id} value={id}>{unitNames[id]}</option>)}
           </select>
-          <input aria-label={`${label}, Trupp ${i + 1}, Anzahl`} type="number" inputMode="numeric" className={field} value={s.count || ""} onChange={(e) => put(i, { count: Math.max(0, Math.min(9999, Math.round(Number(e.target.value)))) })} />
+          <input aria-label={`${label}, Trupp ${i + 1}, Anzahl`} type="number" inputMode="numeric" className={field} value={s.count || ""} onFocus={(e) => e.target.select()} onChange={(e) => put(i, { count: Math.max(0, Math.min(9999, Math.round(Number(e.target.value)))) })} />
           <button type="button" aria-label={`Trupp ${i + 1} entfernen`} className="btn min-h-10" disabled={list.length < 2} onClick={() => onSet(list.filter((_, j) => j !== i))}>×</button>
         </div>
       ))}
@@ -59,7 +59,7 @@ function Troops({ label, list, onSet }: { label: string; list: Stack[]; onSet: (
   );
 }
 
-function Panel({ state, spec, onLive, onStart, onClose }: { state: Game; spec: TestSpec; onLive: (g: Game, values?: Record<string, number>) => void; onStart: (s: TestSpec) => void; onClose: () => void }) {
+function Panel({ state, spec, valuesFirst, onLive, onStart, onClose }: { state: Game; spec: TestSpec; valuesFirst: boolean; onLive: (g: Game, values?: Record<string, number>) => void; onStart: (s: TestSpec) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(spec);
   const [unit, setUnit] = useState<UnitId>(spec.army[0].unitId);
   const [copied, setCopied] = useState("");
@@ -77,19 +77,7 @@ function Panel({ state, spec, onLive, onStart, onClose }: { state: Game; spec: T
   };
   const copy = () => navigator.clipboard.writeText(link).then(() => setCopied("Link kopiert."), () => setCopied("Kopieren geht hier nicht. Markier den Link und kopier ihn selbst."));
   const live = (key: LiveKey, label: string) => <Num key={key} label={label} value={liveValue(state, key)} onSet={(n) => onLive(withLive(state, key, n))} />;
-  return (
-    <div className="fixed inset-0 z-[122] grid place-items-center bg-black/70 p-2">
-      <div
-        ref={box} role="dialog" aria-modal="true" aria-label="Testmodus" data-testid="test-panel" tabIndex={-1}
-        className="frame grid max-h-full w-full max-w-3xl gap-4 overflow-auto p-4 text-[14px] text-parchment"
-        onKeyDown={(e) => { if (e.key !== "Tab") e.stopPropagation(); if (e.key === "Escape") onClose(); }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-2xl text-gold">Testmodus</h2>
-          <button type="button" data-testid="test-close" className="btn" onClick={onClose}>Schließen</button>
-        </div>
-        <p className="text-muted">Nichts hiervon landet in deinen Spielständen oder Bestmarken. Beim Neuladen beginnt der Test von vorn.</p>
-
+  const where = (
         <section className="grid gap-3">
           <h3 className="font-display text-xl text-gold">Wohin?</h3>
           <div className="flex flex-wrap gap-2">
@@ -123,12 +111,13 @@ function Panel({ state, spec, onLive, onStart, onClose }: { state: Game; spec: T
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" data-testid="test-start" className="btn btn-primary" onClick={() => onStart(ready())}>Starten</button>
             <button type="button" data-testid="test-copy" className="btn" onClick={() => void copy()}>Link kopieren</button>
-            {copied && <span role="status">{copied}</span>}
+            {copied ? <span role="status">{copied}</span> : <span className="text-muted">Starten beginnt frisch, der laufende Test endet.</span>}
           </div>
           <input readOnly aria-label="Link zu diesem Test" data-testid="test-link" className={field} value={link} onFocus={(e) => e.target.select()} />
         </section>
-
-        <section className="grid gap-3 border-t border-gold-dim/40 pt-3">
+  );
+  const values = (
+        <section className="grid gap-3">
           <h3 className="font-display text-xl text-gold">Werte sofort ändern</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Pick label="Truppe" value={unit} table={unitNames} onSet={(v) => setUnit(v as UnitId)} />
@@ -141,6 +130,21 @@ function Panel({ state, spec, onLive, onStart, onClose }: { state: Game; spec: T
             {RES_KEYS.map((k) => live(k, RES_LABEL[k]))}
           </div>
         </section>
+  );
+  return (
+    <div className="fixed inset-0 z-[122] grid place-items-center bg-black/70 p-2">
+      <div
+        ref={box} role="dialog" aria-modal="true" aria-label="Testmodus" data-testid="test-panel" tabIndex={-1}
+        className="frame grid max-h-full w-full max-w-3xl gap-4 overflow-auto p-4 text-[14px] text-parchment"
+        onKeyDown={(e) => { if (e.key !== "Tab") e.stopPropagation(); if (e.key === "Escape") onClose(); }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-2xl text-gold">Testmodus</h2>
+          <button type="button" data-testid="test-close" className="btn" onClick={onClose}>Schließen</button>
+        </div>
+        <p className="text-muted">Nichts hiervon landet in deinen Spielständen oder Bestmarken. Beim Neuladen beginnt der Test von vorn.</p>
+
+        {valuesFirst ? <>{values}{where}</> : <>{where}{values}</>}
         <a className="justify-self-start text-gold underline" href={location.pathname}>Testmodus verlassen</a>
       </div>
     </div>
@@ -150,16 +154,18 @@ function Panel({ state, spec, onLive, onStart, onClose }: { state: Game; spec: T
 function Bar({ state, replace }: { state: Game; replace: (g: Game) => void }) {
   const [spec, setSpec] = useState(first);
   // „?test“ ohne Ziel öffnet gleich die Auswahl.
-  const [open, setOpen] = useState(() => !new URLSearchParams(location.search).get("test"));
+  const [choosing, setChoosing] = useState(() => !new URLSearchParams(location.search).get("test"));
+  const [open, setOpen] = useState(choosing);
   const title = state.mode === "title";
   // Am Startmenü beginnen echte Feldzüge. Die dürfen nicht im flüchtigen Speicher landen.
   useEffect(() => { if (title) location.replace(location.pathname); }, [title]);
   const note = (s: TestSpec) => { setSpec(s); history.replaceState(null, "", specQuery(s)); };
-  const start = (s: TestSpec) => { note(s); replace(buildTest(s)); setOpen(false); };
+  const close = () => { setOpen(false); setChoosing(false); };
+  const start = (s: TestSpec) => { note(s); replace(buildTest(s)); close(); };
   return (
     <>
-      {!open && <button type="button" data-testid="test-open" className="km-test km-plaque km-plaque-primary" title="Ort wählen und Werte ändern" onClick={() => setOpen(true)}>Testmodus</button>}
-      {open && <Panel state={state} spec={spec} onLive={(g, values) => { if (values) note({ ...spec, values }); replace(g); }} onStart={start} onClose={() => setOpen(false)} />}
+      {!open && <button type="button" data-testid="test-open" className="km-test km-plaque km-plaque-primary" title="Ort wählen und Werte ändern" onClick={() => setOpen(true)}>Testmodus<small className="opacity-80"> · speichert nicht</small></button>}
+      {open && <Panel state={state} spec={spec} valuesFirst={!choosing} onLive={(g, values) => { if (values) note({ ...spec, values }); replace(g); }} onStart={start} onClose={close} />}
     </>
   );
 }
