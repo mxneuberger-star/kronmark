@@ -108,4 +108,4 @@ All 12 animated unit and hero spritesheets in `public/game/sheets/*.webp` (`idle
 
 ## Runenschmied
 
-- `public/game/figuren/runenschmied.webp` und `public/game/figuren/runenschmied-portrait.webp` — eigens für Kronmark gezeichnet (Projekt-Eigentum).
+- `public/game/figuren/runenschmied.webp`, `public/game/figuren/runenschmied-portrait.webp` und `public/game/figuren/hoehle.webp` — eigens für Kronmark gezeichnet (Projekt-Eigentum).

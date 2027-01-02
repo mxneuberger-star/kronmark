@@ -30,14 +30,14 @@ export function CaveChoices({ state, onPick }: { state: Game; onPick: (pick: Eve
   const rows: [EventPick, string, string][] = [
     ["a", "In die Mitte", "Beute: Das Pendel."],
     ["b", "Ans Feuer", `Der Schatten wird größer. Beute: Das Pendel und ${PENDULUM.lightGold} Gold.`],
-    ["c", "Ins Dunkel", gift ? `Das Dunkel behält vorher ${gift.count} ${UNITS[army[gift.at].unitId].name}. Beute: Das Pendel.` : "Dein Heer ist zu klein für ein Opfer."],
+    ["c", "Ins Dunkel", gift ? `Das Dunkel behält vorher ${UNITS[army[gift.at].unitId].name} ×${gift.count}. Beute: Das Pendel.` : "Dein Heer ist zu klein für ein Opfer."],
   ];
   return (
     <div className="grid w-full gap-2">
       {rows.map(([pick, label, text]) => (
-        <button key={pick} data-testid={`cave-${pick}`} disabled={pick === "c" && !gift} className={`btn ${pick === "a" ? "btn-primary" : ""} h-auto w-full flex-col items-start py-2 text-left whitespace-normal`} onClick={() => onPick(pick)}>
-          <span>{label}</span>
-          <span className="text-xs font-normal normal-case">{text} Gegner: {pendulumShadow(state, pick).map((s) => `${s.count} ${UNITS[s.unitId].name}`).join(", ")}.</span>
+        <button key={pick} data-testid={`cave-${pick}`} disabled={pick === "c" && !gift} className={`btn ${pick === "a" ? "btn-primary" : ""} h-auto w-full py-2 text-left whitespace-normal`} onClick={() => onPick(pick)}>
+          <span className="block">{label}</span>
+          <span className="block font-sans text-xs font-normal">{text} Gegner: {pendulumShadow(state, pick).map((s) => `${UNITS[s.unitId].name} ×${s.count}`).join(", ")}.</span>
         </button>
       ))}
     </div>

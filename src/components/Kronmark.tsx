@@ -2100,8 +2100,8 @@ export function Kronmark() {
           </>
         ) : null}
         {!storyOpen && state.offer === state.turn && state.mode !== "combat" && state.mode !== "handoff" && (
-          <div role="dialog" aria-modal="true" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
-            <div className="frame w-full max-w-md p-6">
+          <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/75 p-4">
+            <div className="frame max-h-full w-full overflow-auto max-w-md p-6">
               <p className="text-xs tracking-[0.18em] text-gold uppercase">Stufe {player.hero.level}</p>
               <h2 className="mt-2 font-display text-3xl">{player.hero.name}</h2>
               <p className="mt-2 text-sm text-muted">Drei Wege. Nur einer bleibt auf dieser Stufe.</p>
@@ -2121,8 +2121,8 @@ export function Kronmark() {
           </div>
         )}
         {state.event && state.mode !== "combat" && state.mode !== "handoff" && state.mode !== "title" && (
-          <div role="dialog" aria-modal="true" className="absolute inset-0 z-20 flex items-center justify-center bg-ink/75 p-4">
-            <div className="frame w-full max-w-md p-6">
+          <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/75 p-4">
+            <div className="frame max-h-full w-full overflow-auto max-w-md p-6">
               {(() => {
                 const site = state.sites.find((s) => s.id === state.event);
                 if (!site) return null;
@@ -3432,8 +3432,8 @@ export function Kronmark() {
           return (
             <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
               <div className="frame max-h-full w-full max-w-xl overflow-auto p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-col-reverse items-end justify-between gap-3 sm:flex-row sm:items-start">
+                  <div className="flex w-full items-center gap-3">
                     <img
                       src={smith ? RUNE_SMITH.portrait : "/game/merchant-caravan.png"}
                       alt={merch.name}
@@ -3445,7 +3445,7 @@ export function Kronmark() {
                       {smith && <p data-testid="smith-quote" className="mt-2 text-sm italic text-parchment">„{RUNE_SMITH.quotes[state.day % RUNE_SMITH.quotes.length]}“</p>}
                     </div>
                   </div>
-                  <button className="btn btn-tiny" onClick={() => dispatch({ type: "closeMerchant" })}>
+                  <button className="btn btn-tiny shrink-0" onClick={() => dispatch({ type: "closeMerchant" })}>
                     Weiterziehen
                   </button>
                 </div>

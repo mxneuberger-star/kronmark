@@ -1,4 +1,10 @@
 # Changelog — Projekt Kronmark
+## 2027-01-02 — Max der Coole: neues Aussehen und Höhle der zwei Feuer
+- **Aussehen:** Neues Bild im Händlerfenster und neue Figur auf der Karte, mit Umhang, Adler und Banner. Die Schrift auf dem Banner bleibt auch beim Laufen nach links lesbar.
+- **Aufgabe:** Er predigt vom Pendel zwischen Licht und Schatten und schickt dich in eine Höhle. Dort wartet dein Schatten. Mitte, Feuer oder Dunkel: Jede Wahl ändert Gegner, Preis und Beute, alles steht vorher da. Nach Rückzug bleibt die Höhle offen.
+- **Beute:** „Das Pendel“ hebt den schwächeren Wert von Angriff und Verteidigung um 3, bei Gleichstand beide um 2. Händler führen es nie.
+- **Übersicht:** Offene Nebenaufgaben stehen im Kampagnenfenster, mit Knopf zum Ort.
+- **Platz:** Die Zeichnungen der Symbole liegen jetzt in der Texttabelle, das Spielpaket ist rund 2 KB kleiner.
 ## 2027-01-02 — Karte mit Pfeiltasten, ferne Ziele per Klick
 - **Pfeiltasten:** Sie bewegen jetzt die Karte statt den Helden. Antippen rückt fein, Halten wird schneller. Umschalt+Pfeil bewegt den Helden Feld für Feld. Wechselt man das Fenster, läuft die Karte nicht weiter.
 - **Ferne Ziele:** Ein Klick außer Reichweite wurde abgelehnt. Jetzt reitet der Held so weit, wie es heute geht, und das Spiel nennt die restlichen Tage. Der Weg steht vorher auf der Karte: golden für heute, blau für später. Am Handy zeigt der erste Tipp den Weg, der zweite schickt los.
