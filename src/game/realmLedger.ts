@@ -154,6 +154,6 @@ export function powerViews(g: Game): PowerView[] {
     const rest = fm.attitude - reasons.reduce((n, r) => n + r.delta, 0);
     if (rest) reasons.push({ text: fm.entries.length ? "Anfangshaltung, Älteres und was mit der Zeit verblasst" : "Anfangshaltung", delta: rest });
     const stance = stanceForAttitude(fm.attitude);
-    return { id: fm.factionId, name: fm.name, attitude: fm.attitude, stance, stanceName: DIPLOMACY_STANCE_LABELS_DE[stance].name, now, effect, reasons };
+    return { id: fm.factionId, name: fm.factionId === "rival" && g.solo ? `${fm.name} (${g.towns.find((t) => t.id === 1)?.name})` : fm.name, attitude: fm.attitude, stance, stanceName: DIPLOMACY_STANCE_LABELS_DE[stance].name, now, effect, reasons };
   });
 }

@@ -2,7 +2,7 @@ import { RES_LABEL } from "@/game/content";
 import { caravanChoices, caravanFull } from "@/game/diplomacy";
 import { evaluateSupplyRouteStatus, sendCaravan, type Game } from "@/game/engine";
 import { supplyNote } from "@/game/supplyArt";
-import { CARAVAN_ORDER, caravanMines, MAX_CARAVANS } from "@/game/ties";
+import { CARAVAN_ORDER, caravanMines, MAX_CARAVANS, wishOf } from "@/game/ties";
 
 /** Jede eigene Mine und wohin ihr Wagen fährt. */
 export function CaravanPanel({ state, act }: { state: Game; act: (g: Game) => void }) {
@@ -37,7 +37,7 @@ export function CaravanPanel({ state, act }: { state: Game; act: (g: Game) => vo
                 >
                   {list.map((c) => (
                     <option key={c.town.id} value={c.town.id}>
-                      {c.town.name}: {[c.res && `${c.res} ${RES_LABEL[m.resource]}`, c.gold && `${c.gold} Gold`].filter(Boolean).join(" und ")} am Tag, {c.far} Felder
+                      {c.town.name}: {[c.res && `${c.res} ${RES_LABEL[m.resource]}`, c.gold && `${c.gold} Gold`].filter(Boolean).join(" und ")} am Tag{c.town.owner == null ? `, Ansehen +${wishOf(state, c.town) === m.resource ? 2 : 1}` : ""}, {c.far} Felder
                     </option>
                   ))}
                 </select>

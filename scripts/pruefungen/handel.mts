@@ -40,7 +40,7 @@ export default function (check: Check) {
   const signed = sendEnvoy(g, city.id, "pact");
   const ore = at(signed, "ore");
   const plan = caravanChoices(signed, ore).find((c) => c.town.id === city.id)!;
-  let run = sendCaravan(signed, ore.x, ore.y, city.id);
+  const run = sendCaravan(signed, ore.x, ore.y, city.id);
   const before = incomeOf({ ...signed, day: signed.day + 1 }, 0), after = incomeOf({ ...run, day: run.day + 1 }, 0);
   const book = realmLedger(run, 0);
   const next = night(run);
@@ -75,7 +75,7 @@ export default function (check: Check) {
     held.mode === "map" && held.players[0].hero.mp === 30 && held.note.includes("Handelsvertrag") && war.mode === "combat" && war.combat!.kind === "siege" && tieOf(war, other.id).rep === -18, `${held.note} ${war.mode} ${tieOf(war, other.id).rep}`);
 
   // Beitritt ohne Kampf, bis zum Sieg.
-  let peace = structuredClone(signed);
+  const peace = structuredClone(signed);
   peace.cityTies = Object.fromEntries(peace.towns.filter((t) => t.owner == null).map((t) => [t.id, { rep: 59, pact: true }]));
   const early = sendEnvoy(peace, city.id, "join");
   for (const k of Object.values(peace.cityTies)) k.rep = 60;
