@@ -66,8 +66,11 @@ let note: Note | null = null;
 let voice: { rec: MediaRecorder; blobs: Blob[]; stream: MediaStream } | null = null;
 let noteTimer = 0;
 let noteSave = "";
+/** Getippter Text der laufenden Notiz. Liegt hier, damit er auf jedem Weg mitgespeichert wird. */
+let draft = "";
+export const setDraft = (text: string) => { draft = text; };
 let raf = 0;
-let chain: Promise<unknown> = Promise.resolve();
+let chain: Promise<boolean> = Promise.resolve(true);
 
 const now = () => Math.round(performance.now() - t0);
 const write = (row: object) => log.push(JSON.stringify({ t: now(), ...row }));
@@ -75,16 +78,18 @@ const topWindow = () => [...document.querySelectorAll('[aria-modal="true"]')].at
 const viewName = () => getGame().mode + (topWindow() ? ": " + topWindow() : "");
 
 /** Legt Teile nacheinander ab. Ist der Speicher voll, endet die Aufnahme, und der Spieler erfährt es. */
-function keep(part: Part, bytes: number): Promise<unknown> {
+function keep(part: Part, bytes: number): Promise<boolean> {
   session.bytes += bytes;
   session.ms = now();
   const head = { ...session };
   chain = chain.then(async () => {
     await idb("parts", "readwrite", (s) => s.add(part));
     await idb("sessions", "readwrite", (s) => s.put(head));
+    return true;
   }).catch(() => {
     stopVideo();
     show({ message: "Der Speicher auf diesem Gerät ist voll. Das Video ist aus, das bisher Gespeicherte bleibt." });
+    return false;
   });
   return chain;
 }
@@ -113,7 +118,10 @@ function mainCanvas(): HTMLCanvasElement | null {
 async function openTake(stream: MediaStream, w: number, h: number, canvas?: HTMLCanvasElement): Promise<void> {
   const no = ++takeNo;
   const { mimeType, chip } = await pickType(w, h);
-  if (no !== takeNo || !view.on || !mimeType) return;
+  if (no !== takeNo || !view.on || !mimeType) {
+    if (canvas) stream.getTracks().forEach((x) => x.stop());
+    return;
+  }
   const opts = { mimeType, videoBitsPerSecond: canvas ? 900_000 : 1_200_000, videoKeyFrameIntervalDuration: 2000 };
   const rec = new MediaRecorder(stream, opts);
   const mine: Take = { no, rec, stream, head: null, h264: mimeType.includes("h264"), chunks: [], pending: [], canvas, w, h };
@@ -162,14 +170,17 @@ function stopVideo() {
   if (view.video !== "off") { show({ video: "off" }); write({ video: "aus" }); }
 }
 
+let opening: HTMLCanvasElement | null = null;
 /** Nur ohne Tab-Aufnahme: folgt der Fläche, die gerade zu sehen ist (Karte, Kampf). */
 function followCanvas() {
   const c = mainCanvas();
+  if (c && c === opening) return;
   if (take ? c === take.canvas && c?.width === take.w && c.height === take.h : !c) return;
   closeTake();
   if (!c) return;
   const stream = c.captureStream(0);
-  void openTake(stream, c.width, c.height, c);
+  opening = c;
+  void openTake(stream, c.width, c.height, c).catch(stopVideo).finally(() => { opening = null; });
 }
 
 // ── Bildrate, und ob das Video selbst bremst ──
@@ -235,18 +246,21 @@ function judge(rate: number, where: string, ts: number) {
 }
 
 // ── Notizen ──
-export async function toggleNote(text?: string): Promise<void> {
+export async function toggleNote(): Promise<void> {
   if (!view.on || view.busy) return;
-  if (note) return endNote(text);
+  if (note) return endNote();
   if (probe) { probe = null; if (take?.rec.state === "paused") take.rec.resume(); }
   const g = getGame();
   const mine: Note = (note = { n: ++session.notes, t: now(), day: g.day, mode: g.mode, view: viewName() });
   noteSave = serializeSave(g);
+  draft = "";
   show({ note: { since: Date.now(), voice: false }, message: "" });
   noteTimer = window.setTimeout(() => void toggleNote(), NOTE_MAX_MS);
+  let stream: MediaStream | null = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
-    if (note !== mine) return stream.getTracks().forEach((x) => x.stop());
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    // Die Notiz kann fertig sein, bevor die Erlaubnis kommt.
+    if (note !== mine || mine.end !== undefined) return stream.getTracks().forEach((x) => x.stop());
     const blobs: Blob[] = [];
     const rec = new MediaRecorder(stream, { audioBitsPerSecond: 32_000 });
     rec.ondataavailable = (e) => void blobs.push(e.data);
@@ -254,24 +268,25 @@ export async function toggleNote(text?: string): Promise<void> {
     voice = { rec, blobs, stream };
     show({ note: { since: Date.now(), voice: true } });
   } catch {
-    if (note === mine) show({ message: "Kein Zugriff auf das Mikrofon. Schreib die Notiz ins Feld." });
+    stream?.getTracks().forEach((x) => x.stop());
+    if (note === mine && mine.end === undefined) show({ message: "Kein Zugriff auf das Mikrofon. Schreib die Notiz ins Feld." });
   }
 }
 
 const stopped = (rec: MediaRecorder) => new Promise<void>((ok) => { if (rec.state === "inactive") return ok(); rec.addEventListener("stop", () => ok(), { once: true }); rec.stop(); });
 
-const endNote = (text?: string) => saveNote(text).catch(() => {
+const endNote = () => saveNote().catch(() => {
   note = null;
   show({ busy: false, note: null, message: "Diese Notiz ließ sich nicht speichern." });
 });
 
-async function saveNote(text?: string): Promise<void> {
+async function saveNote(): Promise<void> {
   const mine = note!;
   const save = noteSave;
   clearTimeout(noteTimer);
   show({ busy: true });
   mine.end = now();
-  if (text?.trim()) mine.text = text.trim();
+  if (draft.trim()) mine.text = draft.trim();
   const dir = `notiz-${String(mine.n).padStart(2, "0")}/`;
   const files: { name: string; blob: Blob }[] = [{ name: dir + "stand.json", blob: new Blob([save]) }];
   if (voice) {
@@ -301,20 +316,33 @@ async function saveNote(text?: string): Promise<void> {
   }
   write({ note: mine.n, from: mine.t, to: mine.end });
   note = null;
-  await keep({ s: session.id, k: "note", note: mine, files }, files.reduce((n, f) => n + f.blob.size, 0));
-  show({ busy: false, note: null, message: view.message.startsWith("Der Speicher") ? view.message : `Notiz ${mine.n} gespeichert.` });
+  const ok = await keep({ s: session.id, k: "note", note: mine, files }, files.reduce((n, f) => n + f.blob.size, 0));
+  show({ busy: false, note: null, message: ok ? `Notiz ${mine.n} gespeichert.` : "Der Speicher auf diesem Gerät ist voll, diese Notiz ist nicht gespeichert. Beende die Aufnahme und lösch alte im Hauptmenü." });
 }
 
 // ── Anfang und Ende ──
 /** Muss aus einem Klick heraus laufen, sonst darf der Browser nicht nach dem Video fragen. */
 export async function startRecording(mode: RecordMode, source: RecordSource): Promise<void> {
   if (view.on || view.busy) return;
+  try {
+    await begin(mode, source);
+  } catch {
+    source.tap.current = null;
+    cancelAnimationFrame(raf);
+    stopVideo();
+    show({ on: false, busy: false, video: "off" });
+  }
+}
+
+async function begin(mode: RecordMode, source: RecordSource): Promise<void> {
   show({ busy: true, done: null, message: "" });
   display = null;
   const wide = !matchMedia("(pointer: coarse)").matches && Boolean(navigator.mediaDevices?.getDisplayMedia);
-  fps = wide && (await pickType(1280, 720)).chip ? 30 : 15;
+  const type = await pickType(1280, 720);
+  fps = wide && type.chip ? 30 : 15;
   let message = "";
-  if (wide) {
+  if (!type.mimeType) message = "Dieser Browser kann kein Video aufnehmen. Notizen, Züge und Bildrate gehen trotzdem.";
+  else if (wide) {
     const ask = { video: { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: fps } }, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" };
     display = await navigator.mediaDevices.getDisplayMedia(ask).catch(() => null);
     if (!display) message = "Ohne deine Freigabe nimmt das Spiel nur Karte und Kampf auf, keine Menüs.";
@@ -333,25 +361,26 @@ export async function startRecording(mode: RecordMode, source: RecordSource): Pr
   tap.current = (action) => {
     // Ein geladener Stand ist groß und enthält alles; er kommt als Spielstand ins Protokoll.
     const { type, game: whole } = action as { type: string; game?: Game };
-    write(whole ? { zug: { type }, stand: serializeSave(whole) } : { zug: action });
+    // Ein Fehler beim Mitschreiben darf nie einen Zug kosten.
+    try { write(whole ? { zug: { type }, stand: serializeSave(whole) } : { zug: action }); } catch { write({ zug: { type } }); }
   };
   void navigator.storage?.persist?.().catch(() => false);
-  show({ on: true, busy: false, video: display ? "tab" : "canvas", message });
+  show({ on: true, busy: false, video: display ? "tab" : type.mimeType ? "canvas" : "off", message });
   raf = requestAnimationFrame(onFrame);
   if (display) {
     const track = display.getVideoTracks()[0];
     track.onended = () => { if (view.video !== "tab") return; stopVideo(); show({ message: "Das Video ist beendet. Notizen, Züge und Bildrate laufen weiter." }); };
     const s = track.getSettings();
     await openTake(display, s.width ?? 1280, s.height ?? 720);
-  } else {
+  } else if (type.mimeType) {
     fps = 15;
     followCanvas();
   }
 }
 
-export async function stopRecording(text?: string): Promise<void> {
+export async function stopRecording(): Promise<void> {
   if (!view.on || view.busy) return;
-  if (note) await endNote(text);
+  if (note) await endNote();
   show({ busy: true });
   cancelAnimationFrame(raf);
   tap.current = null;

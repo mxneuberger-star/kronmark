@@ -336,7 +336,7 @@ export const CharacterCreatorOverlay = memo(function CharacterCreatorOverlay({
           <div className="grid gap-2">
             {RECORD_CHOICES.map(([id, label, , hint]) => choice(recordMode === id, "record-" + (id || "off"), () => onChangeRecordMode(id), label, <small>{hint}</small>))}
             <p className="km-touch-only text-muted">Am Handy zeigt das Video Karte und Kampf, aber keine Menüs.</p>
-            <p>Alles bleibt auf deinem Gerät, bis du die Datei selbst verschickst. Bevor Bild oder Mikrofon aufgenommen werden, fragt dich der Browser.</p>
+            <p>Alles bleibt auf deinem Gerät, bis du die Datei selbst verschickst. Das Mikrofon läuft nur während einer Notiz, und der Browser fragt dich vorher.</p>
           </div>
         )}
 

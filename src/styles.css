@@ -741,7 +741,7 @@
 }
 
 /* Aufnahme der Partie: über allem, auch über Fenstern und der Kampfansicht. */
-.km-rec { position: fixed; z-index: 120; top: 64px; left: 0; right: 0; width: fit-content; margin-inline: auto; display: grid; gap: 6px; justify-items: center; }
+.km-rec { position: fixed; z-index: 125; top: 64px; left: 0; right: 0; width: fit-content; margin-inline: auto; display: grid; gap: 6px; justify-items: center; }
 .km-rec-note { max-width: min(92vw, 340px); padding: 6px 10px; border: 1px solid var(--color-gold-dim); background: #0b0d12; color: var(--color-parchment); font-size: 14px; }
 .km-rec-fade { animation: km-rec-fade 7s forwards; pointer-events: none; }
 @keyframes km-rec-fade { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }

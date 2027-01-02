@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { isEditable } from "@/game/inputContext";
-import { deleteSession, exportSession, listSessions, recorderView, startRecording, stopRecording, subscribeRecorder, toggleNote, type RecordMode, type RecordSource, type Session } from "@/game/recorder";
+import { deleteSession, exportSession, listSessions, recorderView, setDraft, startRecording, stopRecording, subscribeRecorder, toggleNote, type RecordMode, type RecordSource, type Session } from "@/game/recorder";
 export { startRecording };
 
 const useRecorder = () => useSyncExternalStore(subscribeRecorder, recorderView, recorderView);
@@ -74,7 +74,11 @@ export function RecordBar({ combat }: { combat: boolean }) {
   const [text, setText] = useState("");
   const [, tick] = useState(0);
   const [last, setLast] = useState<Session | null>(null);
-  const press = () => { void toggleNote(text); setText(""); };
+  const type = (v: string) => { setText(v); setDraft(v); };
+  // Offene Fenster fangen Leertaste und Enter ab; im Feld gehören sie dem Text (stopPropagation unten).
+  const press = () => void toggleNote();
+  const since = rec.note !== null;
+  useEffect(() => setText(""), [since]);
   useEffect(() => {
     if (!rec.note) return;
     const t = window.setInterval(() => tick((n) => n + 1), 500);
@@ -112,12 +116,12 @@ export function RecordBar({ combat }: { combat: boolean }) {
           <span aria-hidden className="text-red-500">●</span>
           {rec.note ? `Fertig ${clock(Date.now() - rec.note.since)}` : "Notiz"}
         </button>
-        <button type="button" data-testid="rec-stop" aria-label="Aufnahme beenden" title="Aufnahme beenden" disabled={rec.busy} className="km-plaque flex items-center px-3 py-2 text-parchment" onClick={() => { void stopRecording(text); setText(""); }}>
-          <span aria-hidden>■</span>
+        <button type="button" data-testid="rec-stop" aria-label="Aufnahme beenden" title="Aufnahme beenden" disabled={rec.busy} className="km-plaque px-3 py-2 text-[14px] font-semibold text-parchment" onClick={() => void stopRecording()}>
+          <span aria-hidden>■</span>&nbsp;Ende
         </button>
       </div>
       {rec.note && (
-        <input data-testid="rec-text" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") press(); }} placeholder={rec.note.voice ? "Ich höre zu, oder schreib" : "Notiz schreiben"} className="km-rec-note" />
+        <input data-testid="rec-text" value={text} onChange={(e) => type(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") press(); }} placeholder={rec.note.voice ? "Ich höre zu, oder schreib" : "Notiz schreiben"} className="km-rec-note" />
       )}
       {rec.message && <p key={rec.message} role="status" className="km-rec-note km-rec-fade">{rec.message}</p>}
     </div>
