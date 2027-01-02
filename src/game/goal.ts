@@ -1,17 +1,21 @@
-import { BUILDINGS, RES_LABEL, type BuildingId, type ResKey } from "./content";
+import { BUILDINGS, RES_LABEL, UNITS, type BuildingId, type ResKey } from "./content";
 import {
-  battleOutlookPreview, buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, nearestByMarch, nearTown, recruitDiscountOf, threatWord, townCanRecruitUnit, type Game,
+  battleOutlookPreview, buildPreview, canPay, effectiveRecruitCost, explored, getCampaignState, inSight, marchStep, moveOf, nearestByMarch, nearTown, power, reachable, recruitDiscountOf, stormOutlook, threatWord, townCanRecruitUnit, upgradeCost, type Game,
 } from "./engine";
 
 export interface GoalHint {
   /** Siegbedingung der laufenden Partie, wie sie `checkWinner` prüft. */
   goal: string;
+  /** Wo das Ziel liegt. Beide Festungen zeigt die Übersichtskarte von Anfang an, der Ort ist also kein Geheimnis. */
+  goalAt?: { x: number; y: number };
   /** Nächster sinnvoller Schritt, nur aus dem, was der Spieler schon sieht. */
   step: string;
   /** Feld auf der Karte, zu dem der Schritt führt. */
   at?: { x: number; y: number };
   /** Heutiges Marschziel, wenn der Held selbst zu `at` muss. */
   ride?: { x: number; y: number };
+  /** Marschziel ohne fertig gesuchten Weg, oft fern und halb im Nebel: Erst der Klick auf „Hinreiten“ sucht ihn (`approachStep`). */
+  march?: { x: number; y: number };
 }
 
 // Große Heere kosten je Lagebericht bis zu 45 ms: jedes Feld je Spielstand nur einmal rechnen.
@@ -24,32 +28,106 @@ export function outlookAt(state: Game, x: number, y: number) {
   return known.get(key) ?? null;
 }
 
+const beatable = (w: string) => w === "leicht" || w === "fordernd";
+
+/** Darüber lohnt keine Probeschlacht gegen die Festung. */
+const STORM_MAX_RATIO = 2;
+/** Nebelwehr mustert jede Woche nach, in den ersten Wochen rund die Hälfte dazu. */
+const STORM_WEEK_GROWTH = 0.5;
+/** Ab diesem Anteil der eigenen Macht lohnt der Rückweg zu neuen Rekruten. */
+const RIDE_HOME_GAIN = 0.15;
+/** In der ersten Woche gehört das Gold in Bauten und Rekruten, erst danach in Aufwertungen. */
+const UPGRADE_AFTER_DAY = 7;
+
+/** Reihenfolge, in der der Rat Bauten nennt: erst was Gold bringt, dann Truppen, dann der Rest. */
+const BUILD_ORDER: readonly BuildingId[] = ["market", "range", "sawmill", "foundry", "stable", "citadel", "silo", "spire"];
+
+/** Grobe Reisezeit in Tagen, Umwege mit der Hälfte aufgeschlagen. */
+export function marchDays(g: Game, to: { x: number; y: number }): number {
+  const h = g.players[g.turn].hero;
+  return Math.ceil(((Math.abs(h.x - to.x) + Math.abs(h.y - to.y)) * 1.5) / Math.max(1, moveOf(h)));
+}
+
+// Die Probeschlacht hängt an Heeren, Held und Minen, nicht an jedem Schritt: einmal rechnen reicht.
+let storm = { key: "", ready: false };
+/** Schlägt dieses Heer die Verteidiger, auch mit dem Nachschub, der bis zur Ankunft noch kommt? */
+function canStorm(g: Game, town: Game["towns"][number]): boolean {
+  const h = g.players[g.turn].hero, foe = g.players[g.turn === 0 ? 1 : 0].hero;
+  const days = marchDays(g, town);
+  const musters = Math.floor((g.day + days - 1) / 7) - Math.floor((g.day - 1) / 7);
+  const ratio = power([...foe.army, ...(town.garrison ?? [])]) / Math.max(1, power(h.army));
+  if (ratio > STORM_MAX_RATIO) return false;
+  const key = JSON.stringify([g.seed, g.mines.map((m) => [m.owner, m.lordHold]), g.lord?.army, h.army, h.attack, h.defense, h.level, h.worn, h.skills, h.bag.length, foe.army, town.garrison, musters]);
+  if (storm.key !== key) {
+    const outlook = stormOutlook(g, town, 1 + STORM_WEEK_GROWTH * musters);
+    // Bei offenem Ereignis oder Aufstieg gibt es keine Aussicht. Das heißt nicht „zu schwach“ und darf nicht hängen bleiben.
+    if (!outlook) return false;
+    storm = { key, ready: outlook.victor === "player" };
+  }
+  return storm.ready;
+}
+
 /** So viele Lager in der Nähe prüft der Zielhinweis höchstens. */
 const CAMPS_TO_CHECK = 4;
 
 export function goalHint(g: Game): GoalHint {
+  const seat = g.coop ? undefined : g.towns.find((t) => t.owner !== g.turn);
+  return { ...nextStep(g), ...(seat ? { goalAt: { x: seat.x, y: seat.y } } : {}) };
+}
+
+function nextStep(g: Game): GoalHint {
   const me = g.turn;
   const h = g.players[me].hero;
   const far = (m: { x: number; y: number }) => Math.max(Math.abs(m.x - h.x), Math.abs(m.y - h.y));
   const targets = g.towns.filter((t) => t.owner !== me).map((t) => t.name).join(" und ");
   const goal = g.coop ? "Besiegt gemeinsam Fürst Calder" : `Erobere die Festung ${targets}`;
-  // Hält Calder eine eigene Festung, läuft die Verlustfrist: Das geht allem anderen vor.
+  // Solo melden die Späher Nebelwehrs Macht jede Woche, deshalb darf der Rat sie kennen. Gegen einen Menschen bleibt sie geheim.
+  // Reicht die Zeit, geht der Sturm sogar der verlorenen Festung vor, erst recht, wenn der Rückweg länger ist: Mit Nebelwehr ist der Feldzug gewonnen.
+  const rival = g.coop ? undefined : g.towns.find((t) => t.owner !== me);
+  const march = rival && { x: rival.x, y: rival.y };
+  const ready = rival && g.solo ? canStorm(g, rival) : null;
   const lost = g.towns.find((t) => t.lordHold && (t.owner === me || g.coop));
+  const daysLeft = g.coopCapitalCountdown?.daysLeft ?? Infinity;
+  if (rival && ready && (marchDays(g, rival) < daysLeft || (lost && marchDays(g, rival) <= marchDays(g, lost)))) {
+    return h.mp >= 1
+      ? { goal, step: `Dein Heer ist stark genug: Zieh gegen ${rival.name}`, at: march, march }
+      : { goal, step: `Beende den Zug. Morgen ziehst du weiter gegen ${rival.name}, dein Heer ist stark genug`, at: march };
+  }
+  // Hält Calder eine eigene Festung, läuft die Verlustfrist: Das geht allem anderen vor.
   if (lost) {
     const left = g.coopCapitalCountdown?.daysLeft;
     const until = left == null ? "" : `: noch ${left} ${left === 1 ? "Tag" : "Tage"}, sonst ist der Feldzug verloren`;
     // Drinnen befreit der Held nichts: Erst das Hineinziehen zählt.
     const out = h.x === lost.x && h.y === lost.y ? `. ${h.mp >= 1 ? "Verlasse" : "Beende den Zug und verlasse"} sie dafür${h.mp >= 1 ? "" : " morgen"} und zieh wieder hinein` : "";
-    return { goal, step: `Erobere ${lost.name} zurück${until}${out}`, at: { x: lost.x, y: lost.y } };
+    const door = out && h.mp >= 1 ? reachable(g) : null;
+    const exit = door && [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: lost.x + dx, y: lost.y + dy }))
+      .filter((p) => door.has(`${p.x},${p.y}`) && !g.monsters.some((m) => m.x === p.x && m.y === p.y) && !(g.lord?.alive && g.lord.x === p.x && g.lord.y === p.y))
+      .sort((a, b) => door.get(`${a.x},${a.y}`)! - door.get(`${b.x},${b.y}`)!)[0];
+    return { goal, step: `Erobere ${lost.name} zurück${until}${out}`, at: { x: lost.x, y: lost.y }, ...(exit ? { ride: exit } : out ? {} : { march: { x: lost.x, y: lost.y } }) };
   }
   if (getCampaignState(g).pendingAct != null) return { goal, step: "Triff deine Wahl unter „Kampagne“" };
 
   if (!g.mines.some((m) => m.owner === me && !m.lordHold)) {
     const mine = g.mines.filter((m) => m.owner == null && explored(g, m.x, m.y)).sort((a, b) => far(a) - far(b))[0];
     return mine
-      ? { goal, step: `Besetze die nächste Mine (${RES_LABEL[mine.resource]})`, at: { x: mine.x, y: mine.y } }
+      ? { goal, step: `Besetze die nächste Mine (${RES_LABEL[mine.resource]})`, at: { x: mine.x, y: mine.y }, march: { x: mine.x, y: mine.y } }
       : { goal, step: "Erkunde den Nebel und suche eine Mine" };
   }
+  // Steht Calder in Sicht und dieses Heer schlägt ihn, geht das vor: Sonst nimmt er die Festung, sobald der Held fort ist.
+  const lord = g.lord?.alive && g.lord.stance !== "red" && inSight(g, g.lord.x, g.lord.y) ? g.lord : null;
+  const duel = lord && g.solo && outlookAt(g, lord.x, lord.y);
+  if (lord && duel && duel.victor === "player") return { goal, step: `Stelle ${lord.name} zur Schlacht (${threatWord(lord.army, h.army, duel)}), bevor er deine Festung angreift`, at: { x: lord.x, y: lord.y }, march: { x: lord.x, y: lord.y } };
+  // Jede weitere Mine trägt das Heer: Mit einer allein wächst Nebelwehr schneller als der Spieler.
+  /** Der Marsch ist für heute verbraucht: Das begonnene Ziel bleibt stehen, statt auf das nächste zu springen (P-35). */
+  const rest = (what: string, at: { x: number; y: number }): GoalHint => ({ goal, step: `Beende den Zug. Morgen reitest du weiter ${what}`, at });
+  const nextMine = (wait = false): GoalHint | null => {
+    const mine = nearestByMarch(g, g.mines.filter((m) => (m.lordHold || m.owner == null || (!g.coop && m.owner !== me)) && explored(g, m.x, m.y)));
+    const ride = mine && marchStep(g, mine.x, mine.y);
+    if (!mine || !ride) return null;
+    if (ride.x === h.x && ride.y === h.y) return wait ? rest(`zur Mine (${RES_LABEL[mine.resource]})`, { x: mine.x, y: mine.y }) : null;
+    return { goal, step: `Besetze eine weitere Mine (${RES_LABEL[mine.resource]}), sie bringt jeden Tag ${mine.yield} ${RES_LABEL[mine.resource]}`, at: { x: mine.x, y: mine.y }, ride };
+  };
+  const plus = (hint: GoalHint, then: string): GoalHint => ({ ...hint, step: `${hint.step}. ${then}` });
   // Nur Schritte nennen, die jetzt wirklich gehen: erst der Bau, der Truppen bringt, dann die Truppen, dann der Marsch.
   for (const town of g.towns.filter((t) => t.owner === me && !t.lordHold)) {
     const at = { x: town.x, y: town.y };
@@ -62,27 +140,48 @@ export function goalHint(g: Game): GoalHint {
       const missing = Object.entries(pv?.missingResources ?? {}).map(([k, v]) => `${v} ${RES_LABEL[k as ResKey]}`).join(" und ");
       // Der Wachturm bringt selbst keine Truppen, er erlaubt erst die Kaserne.
       const why = house === "watch" ? "danach die Kaserne für neue Truppen" : "das bringt neue Truppen";
-      if (missing) return { goal, step: `Für neue Truppen fehlt in ${town.name} der Bau „${name}“${house === "watch" ? ", danach die Kaserne" : ""}. Sammle dafür noch ${missing}`, at };
-      if (town.builtToday) return { goal, step: `Beende den Zug. Morgen kannst du in ${town.name} „${name}“ bauen, ${why}` };
+      // Bis der Bau geht, soll der Held nicht herumstehen.
+      if (missing || town.builtToday) {
+        const wait = missing
+          ? `Für neue Truppen fehlt in ${town.name} der Bau „${name}“${house === "watch" ? ", danach die Kaserne" : ""}. Sammle dafür noch ${missing}`
+          : `Morgen kannst du in ${town.name} „${name}“ bauen, ${why}`;
+        const mine = nextMine();
+        if (mine) return plus(mine, wait);
+        return missing ? { goal, step: wait, at } : { goal, step: `Beende den Zug. ${wait}` };
+      }
       if (pv?.allowed) return { goal, step: `Baue in ${town.name} „${name}“, ${why}`, at };
     }
-    const recruits = BUILDINGS.some(
-      (b) => b.recruits && (town.pool[b.recruits] ?? 0) > 0 && townCanRecruitUnit(town, b.recruits) &&
-        canPay(g.players[me].resources, effectiveRecruitCost(b.recruits, 1, recruitDiscountOf(town))),
-    );
-    if (recruits && nearTown(g, town)) return { goal, step: `Wirb in ${town.name} neue Truppen an`, at };
-    const ride = recruits ? marchStep(g, town.x, town.y) : null;
+    /** Macht der Rekruten, die nach Abzug von `spent` noch zu bezahlen sind, je Truppe. */
+    const recruits = (spent: Partial<Record<ResKey, number>> = {}) => BUILDINGS.flatMap((b) => {
+      const purse = { ...g.players[me].resources };
+      for (const [k, v] of Object.entries(spent) as Array<[ResKey, number]>) purse[k] -= v;
+      let n = b.recruits && townCanRecruitUnit(town, b.recruits) ? Math.floor(town.pool[b.recruits] ?? 0) : 0;
+      while (n > 0 && !canPay(purse, effectiveRecruitCost(b.recruits!, n, recruitDiscountOf(town)))) n--;
+      return n > 0 ? [power([{ unitId: b.recruits!, count: n }])] : [];
+    });
+    const worth = (list: number[]) => Math.max(0, ...list) >= power(h.army) * RIDE_HOME_GAIN;
+    const gain = recruits();
+    // Bauen geht auch aus der Ferne und kostet keinen Marsch, also vor dem Ritt. Es darf aber nicht das Gold für lohnende Rekruten
+    // wegnehmen: Sonst bricht der Held den Rückweg ab, sobald gebaut ist (P-35).
+    const next = BUILD_ORDER.find((id) => { const pv = canBuild(id); return pv?.allowed && (!worth(gain) || worth(recruits(pv.effectiveCost))); });
+    if (next) return { goal, step: `Baue in ${town.name} „${canBuild(next)?.buildingName}“, heute ist noch ein Bau möglich`, at };
+    if (gain.length && nearTown(g, town)) return { goal, step: `Wirb in ${town.name} neue Truppen an`, at };
+    // Liegt Gold herum, macht eine Aufwertung das Heer stärker, ohne auf die nächste Woche zu warten.
+    const raw = g.day > UPGRADE_AFTER_DAY && nearTown(g, town) && h.army.find((s) => !s.upgraded && s.count > 0 && BUILDINGS.some((b) => b.recruits === s.unitId && town.buildings.includes(b.id)) && canPay(g.players[me].resources, upgradeCost(s.unitId, s.count)));
+    if (raw) return { goal, step: `Werte in ${town.name} „${UNITS[raw.unitId].name}“ zur Elite auf (Stadt, „Truppen“), das macht dein Heer stärker`, at };
+    // Für eine Handvoll Rekruten lohnt kein Rückweg: sonst pendelt der Held zwischen Stadt und Karte (P-35).
+    const ride = worth(gain) ? marchStep(g, town.x, town.y) : null;
     if (ride) {
       return ride.x === h.x && ride.y === h.y
         ? { goal, step: `Beende den Zug. Morgen reitest du weiter nach ${town.name}, dort warten neue Truppen`, at }
         : { goal, step: `Reite nach ${town.name} zurück, dort warten neue Truppen`, at, ride };
     }
-    if (BUILDINGS.some((b) => canBuild(b.id)?.allowed)) return { goal, step: `Baue in ${town.name}, heute ist noch ein Bau möglich`, at };
   }
+  const mine = nextMine(true);
+  if (mine) return mine;
   // Das nächste sichtbare Lager, das dieses Heer nach den Probekämpfen hinter `threatWord` sicher schlägt.
   // In Reichweite zählt der Lagebericht, damit Ziel und Kartenhinweis dasselbe sagen.
   const word = (m: Game["monsters"][number]) => threatWord(m.army, h.army, outlookAt(g, m.x, m.y));
-  const beatable = (w: string) => w === "leicht" || w === "fordernd";
   let open = g.monsters.filter((m) => inSight(g, m.x, m.y) && beatable(threatWord(m.army, h.army)));
   let camp = nearestByMarch(g, open);
   for (let i = 1; camp && !beatable(word(camp)); i++) {
@@ -90,6 +189,12 @@ export function goalHint(g: Game): GoalHint {
     open = open.filter((m) => m !== tooStrong);
     camp = i < CAMPS_TO_CHECK ? nearestByMarch(g, open) : null;
   }
-  if (camp) return { goal, step: `Besiege „${camp.name}“ (${word(camp)}), das bringt Erfahrung`, at: { x: camp.x, y: camp.y } };
-  return { goal, step: g.coop ? "Erkundet die Karte, sucht schlagbare Gegner und stellt dann Calder" : `Erkunde die Karte und suche Gegner, die dein Heer schlagen kann. Danach zieh gegen ${targets}` };
+  const way = camp && marchStep(g, camp.x, camp.y);
+  if (camp && way && way.x === h.x && way.y === h.y) return rest(`zu „${camp.name}“`, { x: camp.x, y: camp.y });
+  if (camp) return { goal, step: `Besiege „${camp.name}“ (${word(camp)}), das bringt Erfahrung`, at: { x: camp.x, y: camp.y }, march: { x: camp.x, y: camp.y } };
+  if (g.coop) return { goal, step: "Erkundet die Karte, sucht schlagbare Gegner und stellt dann Calder" };
+  const still = ready === false ? `. Gegen ${targets} reicht dein Heer noch nicht` : `. Danach zieh gegen ${targets}`;
+  // Solange die Festung im Nebel liegt, deckt der Ritt in ihre Richtung Neues auf. Ist sie in Sicht, hieße hinreiten angreifen.
+  const scout = march && !explored(g, march.x, march.y) && h.mp >= 1;
+  return { goal, step: `Erkunde die Karte und suche Minen und Gegner, die dein Heer schlagen kann${still}`, ...(scout ? { march } : {}) };
 }

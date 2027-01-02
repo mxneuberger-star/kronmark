@@ -12,9 +12,9 @@ import {
  * GB-70: Maus-Feedback in der Overworld.
  * Kontext-Absicht unter dem Mauszeiger: gehen, angreifen, betreten, blockiert.
  */
-export type TileIntent = "walk" | "attack" | "enter" | "blocked";
+export type TileIntent = "walk" | "attack" | "enter" | "goal" | "blocked";
 
-export const TILE_INTENTS: readonly TileIntent[] = ["walk", "attack", "enter", "blocked"];
+export const TILE_INTENTS: readonly TileIntent[] = ["walk", "attack", "enter", "goal", "blocked"];
 
 /** Dauer des Klick-Ripples in ms (Vorgabe ~350–450 ms). */
 export const CLICK_RIPPLE_MS = 400;
@@ -24,6 +24,7 @@ export const TILE_INTENT_RING: Record<TileIntent, { stroke: string; glow: string
   walk: { stroke: "#f1d27a", glow: `rgba(${241},${210},${122},${0.55})`, fill: `rgba(${96},${214},${140},${0.16})` },
   attack: { stroke: "#ff4d4d", glow: `rgba(${220},${30},${40},${0.65})`, fill: `rgba(${190},${20},${30},${0.20})` },
   enter: { stroke: "#ffc266", glow: `rgba(${255},${176},${64},${0.60})`, fill: `rgba(${90},${214},${230},${0.16})` },
+  goal: { stroke: "#ff8a5c", glow: `rgba(${255},${110},${60},${0.9})`, fill: `rgba(${210},${60},${30},${0.34})` },
   blocked: { stroke: "#b08a8a", glow: `rgba(${120},${90},${90},${0.45})`, fill: `rgba(${90},${70},${70},${0.18})` },
 };
 
@@ -62,6 +63,14 @@ export const TILE_INTENT_CURSOR: Record<TileIntent, string> = {
     16,
     "alias",
   ),
+  // Rote Fahne (gegnerische Festung, heute noch zu weit)
+  goal: svgCursor(
+    `<path d='M9 29 L9 4' stroke='%23f1d27a' stroke-width='3' stroke-linecap='round'/>` +
+      `<path d='M10 5 L27 9 L10 17 Z' fill='%23ff5a3c' ${OUTLINE}/>`,
+    9,
+    28,
+    "help",
+  ),
   // Gedämpftes Verbotsschild (blockiert)
   blocked: svgCursor(
     `<circle cx='16' cy='16' r='11' fill='%233a3030' stroke='%23b08a8a' stroke-width='3.2'/>` +
@@ -95,6 +104,7 @@ function lordIsFriend(g: Game): boolean {
  * - blockiert: außerhalb der Karte, Nebel, Wasser/Gebirge, kein Weg, zu wenig Marsch, Verbündete
  * - angreifen: Monster, feindlicher Held, feindlicher Blutvogt, bewachte feindliche Stadt
  * - betreten: eigene Stadt, befreite/unbewachte Stadt, Mine, Truhe, Ort, Ereignis, Händler, Riss
+ * - Ziel: die gegnerische Festung, solange sie heute nicht zu erreichen ist, auch im Nebel (die Übersichtskarte zeigt sie ohnehin)
  * - gehen: jedes andere Feld, das der Held per Klick erreicht
  */
 export function classifyTileIntent(state: Game, tileX: number, tileY: number): TileIntent {
@@ -103,10 +113,11 @@ export function classifyTileIntent(state: Game, tileX: number, tileY: number): T
   const y = Math.round(tileY);
   if (!inMap(x, y, state.w, state.h)) return "blocked";
   if (state.mode !== "map") return "blocked";
-  if (!explored(state, x, y)) return "blocked";
+  const town = state.towns.find((t) => t.x === x && t.y === y) ?? null;
+  const far: TileIntent = town && town.owner !== state.turn && !state.coop ? "goal" : "blocked";
+  if (!explored(state, x, y)) return far;
 
   const hero = state.players[state.turn].hero;
-  const town = state.towns.find((t) => t.x === x && t.y === y) ?? null;
 
   // Eigene Stadt auf dem Heldenfeld oder direkt daneben: Klick öffnet die Stadt.
   if (town && town.owner === state.turn && !town.lordHold && Math.abs(hero.x - x) + Math.abs(hero.y - y) <= 1) {
@@ -118,7 +129,7 @@ export function classifyTileIntent(state: Game, tileX: number, tileY: number): T
   if (terrain === "water" || terrain === "mountain") return "blocked";
 
   // Klickbar ist nur, was reachable() heute erreicht (wie reachRef in Kronmark.tsx).
-  if (!reachSetFor(state).has(`${x},${y}`)) return "blocked";
+  if (!reachSetFor(state).has(`${x},${y}`)) return far;
   const path = findPath(state, x, y);
   if (!path || path.length === 0) return "blocked";
   const dest = path[path.length - 1];

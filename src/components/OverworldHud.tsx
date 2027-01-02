@@ -54,6 +54,7 @@ export interface OverworldHudProps {
   onChangeStance: (stance: HeroStance) => void;
   onShowGoal: (gx: number, gy: number) => void;
   onRide: (gx: number, gy: number) => void;
+  onMarch: (gx: number, gy: number) => void;
   onMinimapSelect: (gx: number, gy: number) => void;
   onOpenTown: () => void;
   onOpenResearch: () => void;
@@ -82,6 +83,7 @@ export const OverworldHud = memo(function OverworldHud({
   onChangeStance,
   onShowGoal,
   onRide,
+  onMarch,
   onMinimapSelect,
   onOpenTown,
   onOpenResearch,
@@ -110,7 +112,8 @@ export const OverworldHud = memo(function OverworldHud({
   const [stepsOff, setStepsOff] = useState(() => { try { return localStorage.getItem("kronmark-steps-off") === "1"; } catch { return false; } });
   const lesson = useMemo(() => (stepsOff ? null : firstSteps(state)), [state, stepsOff]);
   const goal = useMemo(() => goalHint(state), [state]);
-  const hint = lesson ? { goal: goal.goal, step: lesson.title, at: lesson.at, ride: lesson.ride } : goal;
+  const hint = lesson ? { goal: goal.goal, goalAt: goal.goalAt, step: lesson.title, at: lesson.at, ride: lesson.ride, march: lesson.at } : goal;
+  const ride = hint.ride ?? hint.march;
   const [goalOpen, setGoalOpen] = useState(() => {
     try { return localStorage.getItem("kronmark-goal-open") !== "0"; } catch { return true; }
   });
@@ -321,6 +324,16 @@ export const OverworldHud = memo(function OverworldHud({
       >
         <summary className="cursor-pointer font-serif text-sm font-semibold text-gold">Dein Ziel</summary>
         <p className="mt-1">{hint.goal}.</p>
+        {hint.goalAt && !(hint.at?.x === hint.goalAt.x && hint.at.y === hint.goalAt.y) && (
+          <button
+            type="button"
+            data-testid="hud-goal-where"
+            className="km-medieval-btn mt-1 rounded px-2.5 py-1 font-semibold text-amber-200"
+            onClick={() => onShowGoal(hint.goalAt!.x, hint.goalAt!.y)}
+          >
+            Festung zeigen
+          </button>
+        )}
         {lesson && (
           <p data-testid="first-steps" className="mt-2 flex items-center gap-2 border-t border-gold/25 pt-2 text-[12px] text-parchment/75">
             Erste Schritte
@@ -341,12 +354,12 @@ export const OverworldHud = memo(function OverworldHud({
             Auf der Karte zeigen
           </button>
         )}
-        {hint.ride && (
+        {ride && (
           <button
             type="button"
             data-testid="hud-goal-ride"
             className="km-medieval-btn mt-1.5 ml-1.5 rounded px-2.5 py-1 font-semibold text-amber-200"
-            onClick={() => onRide(hint.ride!.x, hint.ride!.y)}
+            onClick={() => (hint.ride ? onRide : onMarch)(ride.x, ride.y)}
           >
             Hinreiten
           </button>
