@@ -2929,13 +2929,29 @@ function ownTown(g: Game, player: 0 | 1) {
 function wipeHero(g: Game, player: 0 | 1) {
   const p = g.players[player];
   // Mit mehreren Städten flieht er in die nächste, die noch hält.
-  const town = heldCities(g, player).sort((a, b) => manhattan(p.hero, a) - manhattan(p.hero, b))[0] ?? ownTown(g, player);
+  const near = (list: Town[]) => list.sort((a, b) => manhattan(p.hero, a) - manhattan(p.hero, b))[0];
+  let town = near(heldCities(g, player)) ?? ownTown(g, player);
+  // Weltkarte: Verliert Nebelwehr die letzte Stadt, geht der Krieg weiter. Ihr Held setzt sich in der nächsten fest, die dir nicht gehört.
+  if (!town && isWorld(g)) {
+    town = near(g.towns.filter((t) => t.owner == null)) ?? near(g.towns.filter((t) => t.lordHold));
+    town.owner = player;
+    town.lordHold = false;
+  }
   p.resources.gold = Math.max(0, p.resources.gold - 400);
   if (town) {
     p.hero.x = town.x;
     p.hero.y = town.y;
     p.hero.mp = 0;
     p.hero.army = [{ unitId: "pike", count: 8 }];
+    // Dort führt er die Besatzung selbst. Sonst fiele die Stadt mit ihm, samt unberührter Wache.
+    if (isWorld(g) && player === 1) {
+      for (const s of town.garrison ?? []) {
+        const own = p.hero.army.find((a) => a.unitId === s.unitId && !a.upgraded === !s.upgraded);
+        if (own) own.count += s.count;
+        else p.hero.army.push({ ...s });
+      }
+      town.garrison = [];
+    }
     pushLog(g, `${p.hero.name} schleppt sich verwundet nach ${town.name}.`);
   }
 }
@@ -6910,6 +6926,7 @@ export function tryMove(state: Game, tx: number, ty: number): Game {
     pushLog(g, `${hero.name} befreit ${town.name}!`);
     if (isWorld(g)) {
       town.owner = g.turn;
+      openRegion(g, town, g.turn);
       checkWinner(g);
     } else syncCoopCapitalCountdown(g, false);
     reveal(g, g.turn);
@@ -7811,9 +7828,9 @@ export function travelBlock(g: Game, townId: number): string | null {
   const from = own.find((t) => nearTown(g, t));
   const to = own.find((t) => t.id === townId);
   if (!isWorld(g) || g.mode !== "town" || !to || from === to) return "Dorthin führt keine Reise.";
-  if (!from) return `${hero.name} steht in keiner deiner Städte.`;
-  if (hero.mp * 2 < moveOf(hero)) return "Dafür braucht der Held noch den halben Marsch des Tages.";
-  if (g.lord?.alive && (manhattan(g.lord, to) <= 1 || manhattan(g.lord, from) <= 1)) return `${g.lord.name} sperrt das Tor.`;
+  if (!from) return "Dein Held ist unterwegs";
+  if (hero.mp * 2 < moveOf(hero)) return "Heute zu wenig Marsch übrig";
+  if (g.lord?.alive && (manhattan(g.lord, to) <= 1 || manhattan(g.lord, from) <= 1)) return `${g.lord.name} sperrt das Tor`;
   return null;
 }
 
@@ -11696,8 +11713,8 @@ export function endTurn(state: Game): Game {
   stepSupplyRoutes(g);
   if (g.day > 1 && (g.day - 1) % END_TURN_PREVIEW_SPEC.weekLengthDays === 0) {
     for (const town of g.towns) {
-      // Freie Städte halten ihre Rekruten der ersten Woche bereit, sonst brächte spätes Erobern ein fertiges Heer.
-      if (town.owner == null) continue;
+      // Freie und von Nebelwehr eingenommene Städte halten ihre Rekruten der ersten Woche bereit, sonst brächte spätes Erobern ein fertiges Heer.
+      if (town.owner == null || (isWorld(g) && town.owner === 1)) continue;
       const ecoSum = getTownEconomySummary(g, town.id);
       const ecoGrowthDelta = ecoSum.growthPct / 100;
       for (const b of town.buildings) {

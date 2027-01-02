@@ -333,7 +333,7 @@ export const OverworldHud = memo(function OverworldHud({
             className="km-medieval-btn mt-1 rounded px-2.5 py-1 font-semibold text-amber-200"
             onClick={() => onShowGoal(hint.goalAt!.x, hint.goalAt!.y)}
           >
-            Festung zeigen
+            {hint.goal.startsWith("Halte") ? "Nächste Stadt zeigen" : "Festung zeigen"}
           </button>
         )}
         {lesson && (

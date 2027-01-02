@@ -315,10 +315,10 @@ export default function Stronghold3D({
                 data-testid="travel-here"
                 className="km-medieval-btn px-2 py-0.5 text-xs text-amber-100 disabled:opacity-50"
                 disabled={noTravel != null}
-                title={noTravel ?? "Held und Heer sind sofort hier. Kostet den restlichen Marsch des Tages."}
+                title="Held und Heer sind sofort hier. Kostet den restlichen Marsch des Tages."
                 onClick={() => onDispatch({ type: "travel", townId: town.id })}
               >
-                Heer hierher holen
+                {noTravel ?? "Heer hierher holen"}
               </button>
             )}
             <span className="border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-semibold uppercase tracking-widest text-amber-300">

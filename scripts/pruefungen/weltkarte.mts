@@ -86,6 +86,37 @@ export default function (check: Check) {
   check("Weltkarte: Calder nimmt eine Stadt und lässt danach die Städte in Ruhe",
     fallen.towns[2].lordHold === true && (fallen.lord?.cityRestUntil ?? 0) === fallen.day + WORLD_CALDER_REST && after.towns.every((t) => !t.lordHold), JSON.stringify([fallen.towns[2].lordHold, fallen.lord?.cityRestUntil, fallen.day, after.towns.map((t) => t.lordHold)]));
 
+  // Fällt Nebelwehr, bevor fünf Städte beisammen sind: Der geschlagene Held geht in die nächste Stadt und führt dort die Besatzung.
+  const seat = g.towns[1];
+  const host = { ...camp, x: seat.x - 1, y: seat.y, army: [{ unitId: "rider" as const, count: 400 }] };
+  const all = [g.terrain.map(() => true), g.seen[1]] as Game["seen"];
+  const fight = (s: Game, t: Town) => autoResolveCombat(tryMove(s, t.x, t.y));
+  const near = (from: Town, list: Town[]) => [...list].sort((a, b) => Math.abs(a.x - from.x) + Math.abs(a.y - from.y) - Math.abs(b.x - from.x) - Math.abs(b.y - from.y))[0];
+  const routed = fight(patch(g, () => ({}), host, { seen: all }), seat);
+  const next = near(seat, free), fled = routed.players[1].hero;
+  check("Weltkarte: Verliert Nebelwehr die letzte Stadt, sitzt ihr Held geschlagen in der nächsten freien und führt deren Besatzung",
+    routed.winner == null && routed.towns[1].owner === 0 && fled.x === next.x && fled.y === next.y && routed.towns.find((t) => t.id === next.id)!.owner === 1 &&
+    power(fled.army) < power(g.players[1].hero.army) + power(next.garrison ?? []) && power(fled.army) > power(next.garrison ?? []) && !routed.towns.find((t) => t.id === next.id)!.garrison?.length,
+    JSON.stringify({ fled: [fled.x, fled.y, fled.army], next: next.name, owner: routed.towns.map((t) => t.owner) }));
+  // Hält sie mehrere, flieht er in die nächste, nicht in die erste der Liste. Die Stadt danach kommt ohne geschenkte Wache.
+  const rich = fight(patch(g, (t) => (t.owner == null ? { owner: 1 } : {}), host, { seen: all }), seat);
+  const taken = fight(patch(rich, () => ({}), { ...host, x: next.x - 1, y: next.y, mp: 18 }, { mode: "map", offer: null, event: null, seen: all }), next);
+  const own = taken.towns.find((t) => t.id === next.id)!;
+  check("Weltkarte: Der geschlagene Held flieht in die nächste eigene Stadt, und wer sie nimmt, schlägt auch ihre Wache",
+    next.id !== free[0].id && rich.players[1].hero.x === next.x && rich.players[1].hero.y === next.y && own.owner === 0 && !own.garrison?.length && (taken.players[1].hero.x !== next.x || taken.players[1].hero.y !== next.y),
+    JSON.stringify({ to: [rich.players[1].hero.x, rich.players[1].hero.y], owner: own.owner, garrison: own.garrison }));
+
+  const occupied = patch(g, (t) => (t.id === 2 ? { owner: 1, lordHold: true, garrison: [] } : {}), camp, { seen: before.seen });
+  const liberated = tryMove(occupied, city.x, city.y);
+  check("Weltkarte: Eine von Calder befreite Stadt gehört dir und öffnet ihr Umland", liberated.towns[2].owner === 0 && !liberated.towns[2].lordHold && seen(liberated) > seen(occupied) + 800, JSON.stringify([liberated.towns[2].owner, seen(liberated)]));
+  check("Weltkarte: Steht Calder vor dem Tor, gibt es keine Reise", [home, city].every((t) => travelBlock({ ...inside, lord: { ...g.lord!, alive: true, x: t.x + 1, y: t.y } }, 2)?.includes("Tor")));
+
+  // Der Zeiger auf fernen Feldern (P-77): Beim zweiten Mal wird die Karte nicht mehr gelesen.
+  let reads = 0;
+  const watched = { ...before, terrain: new Proxy(before.terrain, { get: (t, k) => { reads++; return Reflect.get(t, k); } }) } as Game;
+  const first = classifyTileIntent(watched, city.x, city.y), cost = reads;
+  check("Weltkarte: Ein ruhender Zeiger rechnet den Ritt nur einmal", cost > 0 && classifyTileIntent(watched, city.x, city.y) === first && reads === cost, `${cost}, ${reads}`);
+
   const hint = goalHint(g);
   check("Weltkarte: Der Zielkasten nennt Zahl und Pflichtstadt", hint.goal.includes("5 Städte") && hint.goal.includes("Nebelwehr") && hint.goalAt?.x === city.x && cityGuard(3).length === 3, JSON.stringify(hint));
 }
