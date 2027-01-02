@@ -1,6 +1,7 @@
 import { fromIso, getViewZoom, setViewZoom } from "../src/game/draw";
 import { zoomCameraAt } from "../src/game/cameraPan";
 import { hexNeighbors } from "../src/game/hex";
+import { FIELD, fieldCols, fieldMove, fieldRows, OBSTACLES } from "../src/game/battlefield";
 import { gameOwnsKey, nextFocusIndex, resolveInputContext } from "../src/game/inputContext";
 import {
   newGame,
@@ -410,8 +411,8 @@ function check(name: string, ok: boolean, detail = "") {
 function engage(g: Game, attIdx: number, foeIdx: number): void {
   const c = g.combat!;
   const foe = c.units[foeIdx];
-  const free = hexNeighbors(foe.x!, foe.y!, 9, 5).find(
-    (n) => !c.units.some((u) => u.count > 0 && u.x === n.x && u.y === n.y) && !c.props?.some((p) => p.intact && p.x === n.x && p.y === n.y),
+  const free = hexNeighbors(foe.x!, foe.y!, fieldCols(c), fieldRows(c)).find(
+    (n) => !c.grid?.[n.idx].block && !c.units.some((u) => u.count > 0 && u.x === n.x && u.y === n.y) && !c.props?.some((p) => p.intact && p.x === n.x && p.y === n.y),
   );
   if (free) Object.assign(c.units[attIdx], { x: free.x, y: free.y });
 }
@@ -3053,15 +3054,16 @@ function totalHp(u: Combatant) {
   const propsA = gCombatA.combat?.props ?? [];
   const propsB = gCombatB.combat?.props ?? [];
   check(
-    "Pass 13b Deterministische Arena-Props beim Kampfstart (2–3 Objekte, identisch bei gleichem Seed)",
+    "Pass 13b Deterministischer Kampfstart: freies Feld ohne Arena-Objekte, gleicher Seed = gleiche Hindernisse",
     gCombatA.mode === "combat" &&
-      propsA.length >= 2 &&
-      propsA.length <= 3 &&
-      JSON.stringify(propsA) === JSON.stringify(propsB) &&
+      propsA.length === 0 &&
+      propsB.length === 0 &&
+      (gCombatA.combat?.grid?.filter((t) => t.block).length ?? 0) >= 4 &&
+      JSON.stringify(gCombatA.combat?.grid) === JSON.stringify(gCombatB.combat?.grid) &&
       gCombatA.combat?.surfaces?.[0] === "none" &&
       gCombatA.combat?.surfaces?.[1] === "none" &&
       Boolean(COMBAT_PROPS.oil_barrel && SURFACE_INFO.electrified),
-    "count=" + propsA.length + ", equal=" + (JSON.stringify(propsA) === JSON.stringify(propsB))
+    "count=" + propsA.length + ", equal=" + (JSON.stringify(gCombatA.combat?.grid) === JSON.stringify(gCombatB.combat?.grid))
   );
 
   // 166. Pass 13b: propPreview() === triggerArenaProp() Parität + max. 3 Kettenstufen
@@ -3987,10 +3989,10 @@ function totalHp(u: Combatant) {
   const chosenOk = gEvo.players[0].hero.army[0].evolution === "ash_lancer";
   const switchBlocked = evolveUnitStack(gEvo, "pike", "null_halberdier").players[0].hero.army[0].evolution === "ash_lancer";
 
-  // Pleroma-Lanzier erhält +1 MP auf dem 9x5-Grid
+  // Pleroma-Lanzier erhält +1 MP, auch auf dem großen Feld
   const gPleroma = startTestCombat(193, [{ unitId: "rider", count: 5, xp: 300, rank: 3, evolution: "pleroma_lancer" }], [{ unitId: "wolf", count: 3 }]);
   const pleromaUnit = gPleroma.combat?.units.find((u) => u.side === 0 && u.unitId === "rider");
-  const pleromaMpOk = pleromaUnit != null && (pleromaUnit.maxMp ?? 0) === Math.max(3, Math.min(6, UNITS.rider.speed)) + 1;
+  const pleromaMpOk = pleromaUnit != null && (pleromaUnit.maxMp ?? 0) === fieldMove(gPleroma.combat!, Math.max(3, Math.min(6, UNITS.rider.speed))) + 1;
 
   check(
     "Pass 16 Evolution & Deckel: Additiv <= +3 ATK/DEF, <= +25% LP, <= +1 MP & feste Zweigwahl (Richter E2)",
@@ -4703,7 +4705,7 @@ function totalHp(u: Combatant) {
 
 // ── Pass 18: Phase-2 System-Synergien, Sieben Siegel, Schwüre, Bitset-Saves & 50-Tage-Fuzzer ──
 {
-  // 206. Festung <-> Schlachtfeld-Kopplung (Raffinerie -> Ölfässer, Kathedrale -> Archonten-Pylon + Parität, Unruhe -> Feuer-Trümmer)
+  // 206. Festung <-> Schlachtfeld-Kopplung (Raffinerie -> Öllachen, Kathedrale -> Segen + Parität, Unruhe -> Feuer-Trümmer)
   let gF = ({ ...newGame(1801, "foe", 60), mode: "map" as const });
   const t0 = gF.towns[0];
   t0.economy = getTownEconomy(gF, t0.id);
@@ -4721,8 +4723,9 @@ function totalHp(u: Combatant) {
   const gFCombat = tryMove(gF, tx, ty);
   const fc = gFCombat.combat;
   const fortCtx = fc?.fortressContext;
-  const hasExtraOil = (fc?.props?.filter((p) => p.id.startsWith("fort-oil-") && p.kind === "oil_barrel").length ?? 0) === 2;
-  const hasPylon = Boolean(fc?.props?.some((p) => p.id === "fort-archon-pylon" && p.allyAura && p.side === 0));
+  const oilTiles = fc?.grid?.filter((tile) => tile.surface === "oil") ?? [];
+  const hasExtraOil = oilTiles.length === 6 && oilTiles.every((tile) => tile.x > FIELD.cols / 2) && fc?.props?.length === 0;
+  const hasPylon = fc?.fortressContext?.blessedSide === 0;
   const fireEdgeCount = fc?.grid?.filter((tile) => tile.surface === "fire").length ?? 0;
 
   // Parität preview() === strike() MIT aktivem Archonten-Pylon & Unruhe-Malus
@@ -4742,10 +4745,10 @@ function totalHp(u: Combatant) {
       pFort != null &&
       afterFort.combat?.lastAction != null &&
       pFort.hit === afterFort.combat.lastAction.dmg &&
-      Boolean(pFort.note?.includes("Archonten-Pylon"));
+      Boolean(pFort.note?.includes("Segen der Kathedrale (+1)"));
   }
   check(
-    "Pass 18 Festung <-> Schlachtfeld: Raffinerie-Ölfässer, Kathedralen-Pylon (+1 ANG/VER & Parität) & Unruhe-Trümmer",
+    "Pass 18 Festung <-> Schlachtfeld: Raffinerie-Öllachen, Segen der Kathedrale (+1 ANG/VER & Parität) & Unruhe-Trümmer",
     Boolean(fortCtx) && hasExtraOil && hasPylon && fireEdgeCount >= 2 && fortParityOk,
     `oil=${hasExtraOil}, pylon=${hasPylon}, fireTiles=${fireEdgeCount}, parity=${fortParityOk}`
   );
@@ -5379,18 +5382,18 @@ function totalHp(u: Combatant) {
   const gSiegeT2 = setupSiegeCombat(2001, 2, [{ unitId: "ogre", count: 6 }]);
   const ss0 = gSiegeT0.combat?.siegeState;
   const ss2 = gSiegeT2.combat?.siegeState;
-  const wallAllBlockedBefore = ss0 ? [0, 1, 2, 3, 4].every((y) => isSiegeWallBlocked(gSiegeT0.combat!, ss0.wallCol, y)) : false;
+  const wallAllBlockedBefore = ss0 ? Array.from({ length: FIELD.rows }, (_, y) => y).every((y) => isSiegeWallBlocked(gSiegeT0.combat!, ss0.wallCol, y)) : false;
   const gSiegeMove = JSON.parse(JSON.stringify(gSiegeT0)) as Game;
   const cM = gSiegeMove.combat!;
   const attIdxM = cM.units.findIndex((u) => u.side === 0 && u.count > 0);
   const defIdxM = cM.units.findIndex((u) => u.side === 1 && u.count > 0);
   cM.order = [attIdxM, ...cM.order.filter((i) => i !== attIdxM)];
   cM.cursor = 0;
-  cM.units[attIdxM].x = 4;
-  cM.units[attIdxM].y = 2;
+  cM.units[attIdxM].x = SIEGE_WALL_COL - 1;
+  cM.units[attIdxM].y = SIEGE_GATE_ROW;
   cM.units[attIdxM].mp = 6;
-  cM.units[defIdxM].x = 6;
-  cM.units[defIdxM].y = 2;
+  cM.units[defIdxM].x = SIEGE_WALL_COL + 1;
+  cM.units[defIdxM].y = SIEGE_GATE_ROW;
   const reachBefore = getReachableCells(gSiegeMove, attIdxM);
   const canCrossBefore = reachBefore.some((cell) => cell.x >= SIEGE_WALL_COL);
   const approachBefore = pickApproachCell(cM, cM.units[attIdxM], cM.units[defIdxM]);
@@ -5411,9 +5414,9 @@ function totalHp(u: Combatant) {
   }
   const ssAfter = gAfterGate.combat!.siegeState!;
   const gateOpenAfter = !isSiegeWallBlocked(gAfterGate.combat!, SIEGE_WALL_COL, SIEGE_GATE_ROW);
-  const flankingWallsStillBlocked = [0, 1, 3, 4].every((y) => isSiegeWallBlocked(gAfterGate.combat!, SIEGE_WALL_COL, y));
-  gAfterGate.combat!.units[attIdxM].x = 4;
-  gAfterGate.combat!.units[attIdxM].y = 2;
+  const flankingWallsStillBlocked = Array.from({ length: FIELD.rows }, (_, y) => y).filter((y) => y !== SIEGE_GATE_ROW).every((y) => isSiegeWallBlocked(gAfterGate.combat!, SIEGE_WALL_COL, y));
+  gAfterGate.combat!.units[attIdxM].x = SIEGE_WALL_COL - 1;
+  gAfterGate.combat!.units[attIdxM].y = SIEGE_GATE_ROW;
   gAfterGate.combat!.units[attIdxM].mp = 6;
   const reachAfter = getReachableCells(gAfterGate, attIdxM);
   const canCrossAfter = reachAfter.some((cell) => cell.x === SIEGE_WALL_COL && cell.y === SIEGE_GATE_ROW);
@@ -7512,12 +7515,12 @@ function totalHp(u: Combatant) {
     // 257. Boss-Kampf-Start, Aura, Pylone & Schwierigkeits-Skalierung
     const gBossK = engageCalder(311, "kronmark");
     const gBossI = engageCalder(311, "iron");
-    const pylonsK = (gBossK.combat?.props ?? []).filter((p) => p.kind === "rune_pylon" && p.side === 1 && p.intact).length;
-    const pylonsI = (gBossI.combat?.props ?? []).filter((p) => p.kind === "rune_pylon" && p.side === 1 && p.intact).length;
+    const propsK = gBossK.combat?.props?.length;
+    const propsI = gBossI.combat?.props?.length;
     const bonK = getCalderBossBonuses(gBossK);
     const bonI = getCalderBossBonuses(gBossI);
     check(
-      "Calder 9x5 Boss-Start: kind='lord', Phase I, Schwierigkeits-Aura & Archonten-Pylone",
+      "Calder 9x5 Boss-Start: kind='lord', Phase I, Schwierigkeits-Aura, freies Feld ohne Pylone",
       gBossK.mode === "combat" &&
         gBossK.combat?.kind === "lord" &&
         gBossK.combat.enemyName === "Fürst Calder" &&
@@ -7526,10 +7529,10 @@ function totalHp(u: Combatant) {
         bonK.active &&
         bonK.attack === CALDER_BOSS_SPEC.auraByDifficulty.kronmark.attack &&
         bonI.attack === CALDER_BOSS_SPEC.auraByDifficulty.iron.attack &&
-        pylonsK >= CALDER_BOSS_SPEC.extraRunePylons.kronmark &&
-        pylonsI >= CALDER_BOSS_SPEC.extraRunePylons.iron &&
-        (gBossK.combat.grid?.length ?? 0) === 45,
-      JSON.stringify({ mode: gBossK.mode, kind: gBossK.combat?.kind, bonK, bonI, pylonsK, pylonsI })
+        propsK === 0 &&
+        propsI === 0 &&
+        (gBossK.combat.grid?.length ?? 0) === FIELD.cols * FIELD.rows,
+      JSON.stringify({ mode: gBossK.mode, kind: gBossK.combat?.kind, bonK, bonI, propsK, propsI })
     );
 
     // 258. 100 % Parität in Phase I: preview()===strike(), abilityPreview()===useUnitAbility(), spellPreview()===castSpell()
@@ -7587,6 +7590,8 @@ function totalHp(u: Combatant) {
     gEnrStart.combat!.cursor = 0;
     const ogreIdx = gEnrStart.combat!.units.findIndex((u) => u.side === 1 && u.unitId === "ogre");
     const pikeIdx = gEnrStart.combat!.units.findIndex((u) => u.side === 1 && u.unitId === "pike");
+    // Nah genug für vollen Schaden, sonst halbiert der Weitschuss
+    Object.assign(gEnrStart.combat!.units[ogreIdx], { x: 9, y: 4 });
     const pikeHasteBefore = gEnrStart.combat!.units[pikeIdx].haste;
     const gAfterTrigger = attackTarget(gEnrStart, ogreIdx);
     const bonAfter = getCalderBossBonuses(gAfterTrigger);
@@ -7836,7 +7841,9 @@ function totalHp(u: Combatant) {
     ],
     enemyArmy: [{ unitId: "pike", count: 5 }],
   });
-  const bossPylon = gBossProp.combat!.props!.find((p) => p.id === "boss-pylon-0" && p.kind === "rune_pylon" && p.side === 1);
+  // Neue Kämpfe haben keinen Pylon mehr, laufende aus älteren Ständen schon.
+  const bossPylon = { id: "boss-pylon-0", kind: "rune_pylon" as const, side: 1 as const, intact: true };
+  gBossProp.combat!.props = [structuredClone(bossPylon)];
   // 266a: Spieler-Parität unverändert (att.side === 0)
   const gPlayerTurn = structuredClone(gBossProp);
   const plUnitIdx = gPlayerTurn.combat!.units.findIndex((u) => u.side === 0 && u.count > 0);
@@ -7854,7 +7861,7 @@ function totalHp(u: Combatant) {
   gCalderTurn.combat!.units[calderUnitIdx].waited = true;
   gCalderTurn.combat!.units[calderUnitIdx].abilityCd = 2;
   gCalderTurn.combat!.surfaces = { 0: "water", 1: "none" };
-  gCalderTurn.combat!.props = [structuredClone(bossPylon!)];
+  gCalderTurn.combat!.props = [structuredClone(bossPylon)];
   const calderPick = aiChooseProp(gCalderTurn);
   const calderCountBefore = gCalderTurn.combat!.units[calderUnitIdx].count;
   const gAfterCalderPylon = aiStrike(gCalderTurn);
@@ -8170,11 +8177,8 @@ function totalHp(u: Combatant) {
     const inCombat = tryMove(g2, tx, ty);
     if (!inCombat.combat?.grid) throw new Error("makeRangedRepoCombat: combat grid missing");
     const c = inCombat.combat;
-    for (const tile of c.grid) {
-      tile.surface = "none";
-      tile.ttl = 0;
-      tile.propId = null;
-    }
+    // Kampf im alten Format mit 9×5 Feldern: Solche Spielstände laufen weiter.
+    c.grid = Array.from({ length: 45 }, (_, i) => ({ x: i % 9, y: Math.floor(i / 9), surface: "none" as const, ttl: 0, propId: null }));
     c.props = [];
     for (const s of opts?.surfaces ?? []) {
       const idx = s.y * 9 + s.x;
@@ -8402,11 +8406,8 @@ function totalHp(u: Combatant) {
     const inCombat = tryMove(g2, 6, 5);
     if (!inCombat.combat?.grid) throw new Error("makeApproachCombat: combat grid missing");
     const c = inCombat.combat;
-    for (const tile of c.grid) {
-      tile.surface = "none";
-      tile.ttl = 0;
-      tile.propId = null;
-    }
+    // Kampf im alten Format mit 9×5 Feldern: Solche Spielstände laufen weiter.
+    c.grid = Array.from({ length: 45 }, (_, i) => ({ x: i % 9, y: Math.floor(i / 9), surface: "none" as const, ttl: 0, propId: null }));
     c.props = [];
     for (const s of opts.surfaces ?? []) {
       const idx = s.y * 9 + s.x;
@@ -13436,12 +13437,16 @@ function makeCombatFixture(
     (drawSrc.match(/if \(showGrid\) \{/g) ?? []).length >= 3 &&
     drawSrc.includes("groundClip(ctx, px, py, tw(), th())") &&
     drawSrc.includes("ctx.ellipse(hcx, hcy, tw() * 0.3, th() * 0.3");
-  // Gezeichnete Umrisse zählen: ohne Raster nur erreichbare Felder, mit Raster alle 45.
+  // Gezeichnete Linien zählen: ohne Raster nur der Rand der Reichweite, mit Raster das ganze Feld.
+  class EdgePath { edges = 0; moveTo() { this.edges++; } lineTo() {} closePath() {} }
+  const globals = globalThis as { Path2D?: unknown };
+  const realPath2D = globals.Path2D;
+  globals.Path2D = EdgePath;
   const { CombatArena25D } = await import("../src/game/combat25d.ts");
   const outlines = (reachable: Map<string, number>) => {
     let n = 0;
-    const ctx = { beginPath() {}, lineTo() {}, closePath() {}, fill() {}, stroke() { n++; } };
-    const arena = Object.assign(Object.create(CombatArena25D.prototype), { width: 1366, height: 640, hoverCell: null, reachable });
+    const ctx = { beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke(path?: EdgePath) { n += path ? path.edges : 1; } };
+    const arena = Object.assign(Object.create(CombatArena25D.prototype), { width: 1366, height: 640, hoverCell: null, reachable, cols: FIELD.cols, rows: FIELD.rows, units: [], activeKey: null });
     arena.renderGrid(ctx, 0);
     return n;
   };
@@ -13450,7 +13455,9 @@ function makeCombatFixture(
   draw.setShowGrid(true);
   const onLines = outlines(new Map());
   draw.setShowGrid(false);
-  const battleGated = offLines[0] === 0 && offLines[1] === 3 && onLines === 45;
+  globals.Path2D = realPath2D;
+  // Drei Felder, die sich alle berühren: 18 Kanten, davon 3 doppelte im Inneren, bleiben 12 am Rand.
+  const battleGated = offLines[0] === 0 && offLines[1] === 12 && onLines === FIELD.cols * FIELD.rows;
   const optionWired =
     uiSrc.includes('data-testid="opt-show-grid"') &&
     uiSrc.includes("Raster anzeigen") &&
@@ -14367,6 +14374,7 @@ function decodeKmTexts(buf: Buffer): Buffer {
     else if (/^\/?game\/\$\{(?:[^}]*unitId|id)\}\.webp$/.test(d)) expanded79.push(...unitIds79.map((id) => `game/${id}.webp`));
     else if (/\/game\/\$\{[^}]+\}\.png$/.test(d) && beastIds79.length > 0) expanded79.push(...beastIds79.map((id) => `game/${id}.png`));
     else if (/game\/buildings\/\$\{[^}]+\}\.webp$/.test(d)) expanded79.push(...buildingIds79.map((id) => `game/buildings/${id}.webp`));
+    else if (/^game\/hindernisse\/\$\{[^}]+\}\.webp$/.test(d)) expanded79.push(...Object.keys(OBSTACLES).map((id) => `game/hindernisse/${id}.webp`));
     else unknownDyn79.push(d);
   }
   // Einheiten-Sprites im UI (unitSpriteSrc): .webp fuer alchemist/automaton/inquisitor, sonst .png
@@ -16375,7 +16383,7 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     const act = autoChoosePlayerAction(g);
     if (!act) break;
     const pv = act.kind === "ability" ? abilityPreview(g, act.targetIdx) : preview(g, act.targetIdx);
-    if (act.kind === "strike" && preview(g, act.targetIdx)?.note?.includes("Zähes Ringen −55 %")) text = true;
+    if (act.kind === "strike" && preview(g, act.targetIdx)?.note?.includes("Zähes Ringen −45 %")) text = true;
     const n = act.kind === "ability" ? useUnitAbility(g, act.targetIdx) : attackTarget(g, act.targetIdx);
     const la = n.combat?.lastAction;
     if (la) { strikes++; parity &&= pv?.hit === la.dmg && (pv?.back ?? 0) === (la.backDmg ?? 0); }
@@ -16388,7 +16396,7 @@ const abrFoot = (g: Game, x: number, y: number, cam: { x: number; y: number }) =
     solo.combat?.kind === "lord" && rounds >= 4 && rounds <= 6 && end.lastCombatSummary?.victor === "player" &&
       pvAuto?.turnCount === rounds && pvAuto?.victor === end.lastCombatSummary?.victor &&
       strikes >= 6 && parity && g.lastCombatSummary?.turnCount === rounds && text &&
-      sLog.includes("dein Schaden −55 %, seiner −65 %") && hot.combat?.kind === "lord" && !hLog.includes("Ringen") &&
+      sLog.includes("dein Schaden −45 %, seiner −57 %") && hot.combat?.kind === "lord" && !hLog.includes("Ringen") &&
       (autoResolveCombat(hot).lastCombatSummary?.turnCount ?? 9) < rounds,
     JSON.stringify({ rounds, victor: end.lastCombatSummary?.victor, pv: pvAuto?.turnCount, strikes, parity, step: g.lastCombatSummary?.turnCount, text, sLog, hot: autoResolveCombat(hot).lastCombatSummary?.turnCount }),
   );

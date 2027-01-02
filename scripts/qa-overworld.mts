@@ -405,6 +405,22 @@ for (const viewport of viewports) {
     await p.close();
   }
 
+  // 3k. Scrollen: Der Boden wird ohne viele breite Linien nachgemalt. Genau die hielten das Bild auf einer Radeon 610M je 80 bis 210 ms an.
+  {
+    const p = await open(baseGame());
+    await p.evaluate(`window.qaWide = 0; window.qaBand = 0; { const s = CanvasRenderingContext2D.prototype.stroke, c = CanvasRenderingContext2D.prototype.clip;
+      CanvasRenderingContext2D.prototype.stroke = function (...a) { if (!this.canvas.isConnected && this.canvas.width > 1500 && a.length && this.lineWidth > 12) window.qaWide++; return s.apply(this, a); };
+      CanvasRenderingContext2D.prototype.clip = function (...a) { if (!this.canvas.isConnected && this.canvas.width > 1500 && !a.length) window.qaBand++; return c.apply(this, a); }; }`);
+    await p.keyboard.down("Shift");
+    await p.keyboard.down("ArrowRight");
+    await p.waitForTimeout(2500);
+    await p.keyboard.up("ArrowRight");
+    await p.keyboard.up("Shift");
+    const [wide, bands] = (await p.evaluate("[window.qaWide, window.qaBand]")) as number[];
+    check(`${tag} Scrollen malt den Boden ohne breite Weichzeichner-Linien nach`, bands > 0 && wide === 0, `${wide} breite Linien in ${bands} Stücken`);
+    await p.close();
+  }
+
   // 3e. Wasser ist im Bild zu sehen: blaugrüne Bildpunkte auf Wasserfeldern, keine auf der Wiese.
   const gw = baseGame();
   const wet = (x: number, y: number) => x > 0 && y > 0 && x < gw.w && y < gw.h && terrainAt(gw, x, y) === "water";

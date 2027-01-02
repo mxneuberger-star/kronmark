@@ -88,6 +88,7 @@ Alle 7 Legacy-Einheiten-Sprites vollständig durch moderne Sci-Fi-Grimdark-HD-Sp
 - **Poly Haven — `evening_road_01_puresky`** (`public/game/env/twilight_ibl.webp`, 512×256 equirectangular tone-mapped IBL) — Lizenz: **CC0 1.0** (https://polyhaven.com/a/evening_road_01_puresky)
 - **Poly Haven — `namaqualand_boulder_02`** (`public/game/models/env/boulder_rock.glb`, optimized via `gltf-transform` quantize + WebP) — Lizenz: **CC0 1.0** (https://polyhaven.com/a/namaqualand_boulder_02)
 - **Poly Haven — `dead_tree_trunk_02`** (`public/game/models/env/dead_tree_trunk.glb`, optimized via `gltf-transform` quantize + WebP) — Lizenz: **CC0 1.0** (https://polyhaven.com/a/dead_tree_trunk_02)
+- **Kampfhindernisse** (`public/game/hindernisse/{boulder,crag,trunk,wall,grave}.webp`, 2026-12-31) — eigene Renderings aus den oben genannten CC0-Modellen `boulder_rock.glb` und `dead_tree_trunk.glb` und den CC0-Texturen unter `public/game/pbr/` (Poly Haven); Mauerrest und Grabstein selbst modelliert. Lizenz der Vorlagen: **CC0 1.0**
 - **Poly Haven — `Lantern_01`** (`public/game/models/env/iron_lantern.glb`, optimized via `gltf-transform` quantize + WebP) — Lizenz: **CC0 1.0** (https://polyhaven.com/a/Lantern_01)
 
 ## Animated Multi-Frame Unit & Hero Spritesheets (CC0 1.0 Universal)
