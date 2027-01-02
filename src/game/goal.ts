@@ -48,7 +48,7 @@ export function marchDays(g: Game, to: { x: number; y: number }): number {
   return Math.ceil(((Math.abs(h.x - to.x) + Math.abs(h.y - to.y)) * 1.5) / Math.max(1, moveOf(h)));
 }
 
-// Die Probeschlacht hängt an Tag, Heeren, Held und Minen, nicht an jedem Schritt: einmal rechnen reicht.
+// Die Probeschlacht hängt an Heeren, Held und Minen, nicht an jedem Schritt: einmal rechnen reicht.
 let storm = { key: "", ready: false };
 /** Schlägt dieses Heer die Verteidiger, auch mit dem Nachschub, der bis zur Ankunft noch kommt? */
 function canStorm(g: Game, town: Game["towns"][number]): boolean {
@@ -57,7 +57,7 @@ function canStorm(g: Game, town: Game["towns"][number]): boolean {
   const musters = Math.floor((g.day + days - 1) / 7) - Math.floor((g.day - 1) / 7);
   const ratio = power([...foe.army, ...(town.garrison ?? [])]) / Math.max(1, power(h.army));
   if (ratio > STORM_MAX_RATIO) return false;
-  const key = JSON.stringify([g.seed, g.day, g.mines.map((m) => [m.owner, m.lordHold]), g.lord?.army, h.army, h.attack, h.defense, h.level, h.worn, h.skills, h.bag.length, foe.army, town.garrison, musters]);
+  const key = JSON.stringify([g.seed, g.mines.map((m) => [m.owner, m.lordHold]), g.lord?.army, h.army, h.attack, h.defense, h.level, h.worn, h.skills, h.bag.length, foe.army, town.garrison, musters]);
   if (storm.key !== key) {
     const outlook = stormOutlook(g, town, 1 + STORM_WEEK_GROWTH * musters);
     // Bei offenem Ereignis oder Aufstieg gibt es keine Aussicht. Das heißt nicht „zu schwach“ und darf nicht hängen bleiben.

@@ -6518,11 +6518,12 @@ export function battleOutlookPreview(state: Game, x: number, y: number): AutoRes
 /**
  * Aussicht für den Sturm auf die Festung des Solo-Gegners, auch wenn der Held noch fern ist: Er steht dafür in einer Kopie direkt davor.
  * `growth` rechnet die Verteidiger hoch, falls sie bis zur Ankunft noch mustern. Ohne Zauber gerechnet, also eher vorsichtig.
+ * Immer mit demselben Tag: Sonst würfelt ein knapper Kampf jeden Morgen neu, und der Rat kippt ohne Anlass hin und her (P-35).
  */
 export function stormOutlook(state: Game, town: Town, growth = 1): AutoResolvePreview | null {
   const side = state.turn;
   const lit = state.terrain.map(() => true);
-  const day: Game = { ...state, seen: [lit, lit] };
+  const day: Game = { ...state, day: 1, seen: [lit, lit] };
   const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: town.x + dx, y: town.y + dy }))
     .find((p) => inMap(p.x, p.y, state.w, state.h) && !blocked(day, p.x, p.y, p, side) && monsterAt(state, p.x, p.y) < 0);
   if (!spot || state.mode !== "map" || state.offer != null || state.event) return null;

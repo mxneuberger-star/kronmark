@@ -35,6 +35,10 @@ export default function (check: Check) {
   goalHint({ ...fresh, offer: 2 } as Game);
   check("Partie: Ein offener Aufstieg lässt keinen falschen Sturmrat zurück", goalHint(fresh).step.includes("Zieh gegen Nebelwehr"), goalHint(fresh).step);
 
+  // Knappe Heere, gleiche Woche: Nur der Kalendertag ändert sich, also darf die Aussicht nicht kippen.
+  const close = Array.from({ length: 30 }, (_, i) => host(i + 1)).filter((g) => new Set([8, 9, 10, 11, 12, 13].map((day) => stormOutlook({ ...g, day }, rival)?.summaryDe)).size > 1);
+  check("Partie: Die Aussicht auf den Sturm hängt nicht am Kalendertag", close.length === 0, `${close.length} von 30 Heeren kippen`);
+
   const calm = (g: Game, patch: Partial<Game["towns"][number]>, gold: number, x = hero.x) => ({
     ...g, turn: 0, mode: "map", day: 9, monsters: [], campaign: { ...getCampaignState(g), pendingAct: null },
     seen: g.seen.map((v) => v.map(() => true)), towns: g.towns.map((t) => (t.id === home.id ? { ...t, pool: {}, ...patch } : t)),
