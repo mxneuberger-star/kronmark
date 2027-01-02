@@ -241,6 +241,8 @@ await Promise.all([{ tag: "hoch", width: 412, height: 839 }, { tag: "quer", widt
   // Gemerkt ist immer nur, was der Spieler zuletzt gesehen hat: neuer Zauber, neue Vorschau. Unumkehrbares fragt nach.
   const zauber = async () => {
     const start = combatGame();
+    // Objekte gibt es nur noch in Kämpfen aus älteren Spielständen, dort bleibt die Vorschau Pflicht.
+    start.combat!.props = [{ id: "s", kind: "crumbling_pillar", side: 1, intact: true }, { id: "f", kind: "oil_barrel", side: 1, intact: true }];
     const { page } = await open(start);
     await page.getByTestId("combat-command-bar").waitFor();
     await page.waitForTimeout(1500);
