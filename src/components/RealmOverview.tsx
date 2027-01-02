@@ -33,6 +33,40 @@ function Rows({ title, rows, empty, bar, testid }: { title: string; rows: Ledger
   );
 }
 
+/** Eine Karte je Macht, auch für „Weltlage und Ruf“. */
+export function PowerCards({ state }: { state: Game }) {
+  return (
+    <>
+        {powerViews(state).map((p) => (
+          <section key={p.id} data-testid={`power-${p.id}`} className="km-eco-panel">
+            <div className="flex items-baseline justify-between gap-2">
+              <strong className="text-sm text-parchment">{p.name}</strong>
+              <span className={`shrink-0 text-[13px] font-semibold ${p.attitude >= 25 ? "text-emerald-300" : p.attitude <= -15 ? "text-red-300" : "text-amber-200"}`}>{p.stanceName} {signed(p.attitude)}</span>
+            </div>
+            <div className="relative mt-1.5 h-2 rounded bg-white/10" aria-hidden>
+              <span className="absolute inset-y-0 left-1/2 w-px bg-parchment/50" />
+              <span
+                className={`absolute inset-y-0 rounded ${p.attitude >= 0 ? "bg-emerald-500" : "bg-red-500"}`}
+                style={{ left: `${50 + Math.min(0, p.attitude) / 2}%`, width: `${Math.abs(p.attitude) / 2}%` }}
+              />
+            </div>
+            <p className="mt-2 text-[13px] text-parchment">{p.now}.</p>
+            <p className="text-[12px] text-muted">{p.effect}</p>
+            <p className="mt-2 text-[12px] font-semibold text-gold">Warum</p>
+            <ul className="text-[12px]">
+              {p.reasons.length === 0 ? <li className="text-muted">Bisher ist nichts vorgefallen.</li> : p.reasons.map((r, i) => (
+                <li key={i} className="flex justify-between gap-2">
+                  <span className="text-parchment/85">{r.text}</span>
+                  <span className={`tabular-nums ${tone(r.delta)}`}>{signed(r.delta)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+    </>
+  );
+}
+
 /** Reich auf einen Blick: was hereinkommt, was hinausgeht, wer wie zum Spieler steht und warum. */
 export const RealmOverview = memo(function RealmOverview({ state }: { state: Game }) {
   const book = realmLedger(state, state.turn);
@@ -65,34 +99,7 @@ export const RealmOverview = memo(function RealmOverview({ state }: { state: Gam
       )}
 
       <h3 className="pt-1 font-display text-sm text-gold">Wie die Mächte zu dir stehen</h3>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {powerViews(state).map((p) => (
-          <section key={p.id} data-testid={`power-${p.id}`} className="km-eco-panel">
-            <div className="flex items-baseline justify-between gap-2">
-              <strong className="text-sm text-parchment">{p.name}</strong>
-              <span className={`shrink-0 text-[13px] font-semibold ${p.attitude >= 25 ? "text-emerald-300" : p.attitude <= -15 ? "text-red-300" : "text-amber-200"}`}>{p.stanceName} {signed(p.attitude)}</span>
-            </div>
-            <div className="relative mt-1.5 h-2 rounded bg-white/10" aria-hidden>
-              <span className="absolute inset-y-0 left-1/2 w-px bg-parchment/50" />
-              <span
-                className={`absolute inset-y-0 rounded ${p.attitude >= 0 ? "bg-emerald-500" : "bg-red-500"}`}
-                style={{ left: `${50 + Math.min(0, p.attitude) / 2}%`, width: `${Math.abs(p.attitude) / 2}%` }}
-              />
-            </div>
-            <p className="mt-2 text-[13px] text-parchment">{p.now}.</p>
-            <p className="text-[12px] text-muted">{p.effect}</p>
-            <p className="mt-2 text-[12px] font-semibold text-gold">Warum</p>
-            <ul className="text-[12px]">
-              {p.reasons.length === 0 ? <li className="text-muted">Bisher ist nichts vorgefallen.</li> : p.reasons.map((r, i) => (
-                <li key={i} className="flex justify-between gap-2">
-                  <span className="text-parchment/85">{r.text}</span>
-                  <span className={`tabular-nums ${tone(r.delta)}`}>{signed(r.delta)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2"><PowerCards state={state} /></div>
     </div>
   );
 });
