@@ -65,12 +65,16 @@ export const HeroSheetModal = memo(function HeroSheetModal({
   unitSpriteSrc,
   onSplit,
   onMerge,
+  onSend,
+  onHand,
 }: HeroSheetModalProps) {
-  const [tab, setTab] = useState<SheetTab>(initialTab);
+  const [picked, setTab] = useState<SheetTab>(initialTab);
   const [hoverBagIdx, setHoverBagIdx] = useState<number | null>(null);
   const [hoverSlot, setHoverSlot] = useState<SlotId | null>(null);
 
   const hero = state.players[state.turn].hero;
+  // Ein Trupp ohne Held hat weder Talente noch Ausrüstung.
+  const tab = hero.troop ? "army" : picked;
   const attrs = useMemo(() => normalizeHeroAttributes(hero.attrs), [hero.attrs]);
   const derived = useMemo(() => computeHeroDerivedStats(hero), [hero]);
   const unspentAttr = hero.unspentAttrPoints ?? 0;
@@ -124,14 +128,14 @@ export const HeroSheetModal = memo(function HeroSheetModal({
               {hero.epithet ? <span className="ml-1.5 text-sm font-normal text-gold/85">{hero.epithet}</span> : null}
             </h2>
             <p className="text-[12px] text-muted">
-              Stufe {hero.level} · {facName}
-              {clsDef ? " · " + clsDef.name : ""} · Meisterfähigkeiten {ownedKeystones.length}/{MAX_HERO_KEYSTONES}
+              {hero.troop ? "Trupp ohne Held" : <>Stufe {hero.level} · {facName}
+              {clsDef ? " · " + clsDef.name : ""} · Meisterfähigkeiten {ownedKeystones.length}/{MAX_HERO_KEYSTONES}</>}
             </p>
           </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 rounded-sm border border-gold/30 bg-black/50 p-0.5" role="tablist">
+            <div className="flex items-center gap-1 rounded-sm border border-gold/30 bg-black/50 p-0.5" role="tablist" hidden={hero.troop}>
               <button
                 type="button"
                 role="tab"
@@ -193,7 +197,7 @@ export const HeroSheetModal = memo(function HeroSheetModal({
           </div>
         </header>
 
-        {tab === "army" && <ArmyPanel state={state} unitSpriteSrc={unitSpriteSrc} onSplit={onSplit} onMerge={onMerge} />}
+        {tab === "army" && <ArmyPanel state={state} unitSpriteSrc={unitSpriteSrc} onSplit={onSplit} onMerge={onMerge} onSend={onSend} onHand={onHand} />}
 
         {tab === "tree" && (
           <div data-testid="hero-panel-tree" className="mt-2.5 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">

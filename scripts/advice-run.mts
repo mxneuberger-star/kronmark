@@ -2,6 +2,7 @@
 import * as E from "../src/game/engine";
 import { goalHint } from "../src/game/goal";
 import { firstSteps } from "../src/game/firstSteps";
+import { candidates, hireHero, nextParty, selectParty } from "../src/game/marshal";
 import { ARTS, UNITS, CAMPAIGN_CHAPTERS_DE, type BuildingId, type SkillId } from "../src/game/content";
 
 export interface AdviceRun { end: "Sieg" | "Niederlage" | "offen"; day: number; stuck: string[]; steps: Record<string, number>; log: string[] }
@@ -47,6 +48,8 @@ export function playByAdvice(seed: number, grade: E.Difficulty, days: number, wo
       }
     }
   };
+  // Hat ein Heer nichts mehr vor, kommt das nächste dran, dann erst der neue Tag.
+  let done = "";
   let last = "", repeat = 0, seenFlags = "";
   while (g.winner == null && g.day <= days) {
     settle();
@@ -57,7 +60,7 @@ export function playByAdvice(seed: number, grade: E.Difficulty, days: number, wo
     const march = (hint as { march?: { x: number; y: number } }).march;
     const key = hint.step.replace(/[„“].*?[“]/g, "„…“").replace(/\d+/g, "#").slice(0, 60);
     run.steps[key] = (run.steps[key] ?? 0) + 1;
-    const mark = `${g.day}|${h.x},${h.y}|${hint.step}|${h.army.map((s) => s.count)}`;
+    const mark = `${g.day}|${h.pid ?? 0}|${h.x},${h.y}|${hint.step}|${h.army.map((s) => s.count)}`;
     repeat = mark === last ? repeat + 1 : 0;
     last = mark;
     const flags = g.towns.map((t) => (t.lordHold ? "C" : t.owner ?? "-")).join("");
@@ -65,18 +68,25 @@ export function playByAdvice(seed: number, grade: E.Difficulty, days: number, wo
     const before = g;
     const pending = E.getCampaignState(g).pendingAct;
     const held = g.towns.filter((t) => t.owner === 0 && !t.lordHold), town = held.find((t) => hint.step.includes(t.name)) ?? held[0];
-    const end = () => { const d = g.day; g = E.endTurn(g); settle(); if (g.day === d && g.winner == null) run.stuck.push(`T${d} Zugende geht nicht: ${g.note}`); };
+    const end = () => {
+      const d = g.day;
+      done += `${g.day}:${h.pid ?? 0} `;
+      const next = nextParty(g);
+      if (next != null && !done.includes(`${g.day}:${next} `)) { g = selectParty(g, next); return; }
+      done = "";
+      g = E.endTurn(g); settle(); if (g.day === d && g.winner == null) run.stuck.push(`T${d} Zugende geht nicht: ${g.note}`); };
     if (repeat > 0) end();
     else if (/Kampagne|Asche-Charta/.test(hint.step) && pending) g = E.chooseCampaignBranch(g, pending, CAMPAIGN_CHAPTERS_DE.find((c) => c.act === pending)!.choices[0].id);
     else if (/hole dein Heer dorthin/.test(hint.step)) {
       const to = g.towns.find((t) => hint.step.includes(`blättere zu ${t.name} `))!;
       g = E.closeTown(E.travelTo(E.openTown(g, to.id), to.id));
     }
+    else if (/^Heuere/.test(hint.step) && town) { const inn = E.openTown(g, town.id); g = E.closeTown(hireHero(inn, town.id, candidates(inn, town)[0].hero.name)); }
     else if (/^Beende den Zug/.test(hint.step)) end();
     else if (/^Baue|^Für neue Truppen/.test(hint.step) && town) {
       g = E.openTown(g, town.id);
       const name = /„(.+?)“/.exec(hint.step)?.[1];
-      for (const b of ["watch", "barracks", "range", "sawmill", "market", "stable", "foundry", "citadel", "spire", "silo"] as BuildingId[]) {
+      for (const b of ["watch", "barracks", "range", "sawmill", "market", "stable", "foundry", "citadel", "spire", "silo", "tavern"] as BuildingId[]) {
         if (E.buildPreview(g, b)?.allowed && (!name || E.buildPreview(g, b)?.buildingName === name)) { g = E.build(g, b); break; }
       }
       g = E.closeTown(g);

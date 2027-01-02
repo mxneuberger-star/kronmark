@@ -1,4 +1,6 @@
 import { heldCities, isWorld, WORLD_GOAL } from "./worldMap";
+import { HIRE_GOLD } from "./marshal";
+import { canSplitUp, partiesOf } from "./parties";
 import { BUILDINGS, RES_LABEL, UNITS, type BuildingId, type ResKey } from "./content";
 import {
   travelBlock,
@@ -42,7 +44,7 @@ const RIDE_HOME_GAIN = 0.15;
 const UPGRADE_AFTER_DAY = 7;
 
 /** Reihenfolge, in der der Rat Bauten nennt: erst was Gold bringt, dann Truppen, dann der Rest. */
-const BUILD_ORDER: readonly BuildingId[] = ["market", "range", "sawmill", "foundry", "stable", "citadel", "silo", "spire"];
+const BUILD_ORDER: readonly BuildingId[] = ["market", "range", "sawmill", "foundry", "stable", "citadel", "tavern", "silo", "spire"];
 
 /** Grobe Reisezeit in Tagen, Umwege mit der Hälfte aufgeschlagen. */
 export function marchDays(g: Game, to: { x: number; y: number }): number {
@@ -162,7 +164,7 @@ function nextStep(g: Game): GoalHint {
   for (const town of g.towns.filter((t) => t.owner === me && !t.lordHold)) {
     const at = { x: town.x, y: town.y };
     const inTown: Game = { ...g, mode: "town", focusTown: town.id };
-    const canBuild = (id: BuildingId) => buildPreview(inTown, id);
+    const canBuild = (id: BuildingId) => (id === "tavern" && !isWorld(g) ? null : buildPreview(inTown, id));
     const house = (["watch", "barracks"] as const).find((id) => !town.buildings.includes(id));
     if (house) {
       const pv = canBuild(house);
@@ -199,6 +201,8 @@ function nextStep(g: Game): GoalHint {
     // Liegt Gold herum, macht eine Aufwertung das Heer stärker, ohne auf die nächste Woche zu warten.
     const raw = g.day > UPGRADE_AFTER_DAY && nearTown(g, town) && h.army.find((s) => !s.upgraded && s.count > 0 && BUILDINGS.some((b) => b.recruits === s.unitId && town.buildings.includes(b.id)) && canPay(g.players[me].resources, upgradeCost(s.unitId, s.count)));
     if (raw) return { goal, step: `Werte in ${town.name} „${UNITS[raw.unitId].name}“ zur Elite auf (Stadt, „Truppen“), das macht dein Heer stärker`, at };
+    // Auf der Weltkarte holt ein zweites Heer Minen, während das erste kämpft. Auf kleinen Karten braucht das eine Heer das Gold selbst. Erst wenn die Kasse es hergibt.
+    if (isWorld(g) && canSplitUp(g) && town.buildings.includes("tavern") && partiesOf(g.players[me]).every((p) => p === h || p.troop) && g.players[me].resources.gold >= HIRE_GOLD[0]) return { goal, step: `Heuere in ${town.name} einen zweiten Helden an (Stadt, „Helden“), er kann Minen holen, während dein Heer kämpft`, at };
     // Für eine Handvoll Rekruten lohnt kein Rückweg: sonst pendelt der Held zwischen Stadt und Karte (P-35).
     const ride = worth(gain) ? marchStep(g, town.x, town.y) : null;
     if (ride) {

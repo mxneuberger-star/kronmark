@@ -1,4 +1,5 @@
 import { isWorld } from "./worldMap";
+import { chiefOf } from "./parties";
 import { applyStory, storyShift, canAffordStory, getCampaignState, type Game, type HeroLook, type StoryEffect } from "./engine";
 import { RES_LABEL, UNITS, type ResKey } from "./content";
 import { SEKTOR_MUENSTER_RELAIS_SCENE as BUNKER, type DialogueChoice } from "./rpg/dialogueEngine";
@@ -133,9 +134,9 @@ export const STORY_SCENES: StoryScene[] = [
   {
     id: "calder_letter", speaker: "calder", title: "Ein Brief mit warmem Siegel", day: 8,
     when: (g) => Boolean(g.lord?.alive),
-    text: (g) => `Ich führe Buch, ${g.players[0].hero.name}. In meiner Spalte stehen ${men(g.lord?.army ?? [])} Mann, in deiner ${men(g.players[0].hero.army)}. Seit ein paar Nächten rauscht der alte Altar auf dem Hügel, und meine Priester hören Zahlen darin, die nicht von hier sind. Komm und knie, solange das Eisen noch mit uns beiden redet.`,
+    text: (g) => `Ich führe Buch, ${chiefOf(g.players[0]).name}. In meiner Spalte stehen ${men(g.lord?.army ?? [])} Mann, in deiner ${men(g.players[0].hero.army)}. Seit ein paar Nächten rauscht der alte Altar auf dem Hügel, und meine Priester hören Zahlen darin, die nicht von hier sind. Komm und knie, solange das Eisen noch mit uns beiden redet.`,
     choices: (g) => [
-      { id: "defy", text: "„Schreib mich als offene Schuld ein.“", fx: { xp: 60 }, reply: `Der Bote reitet mit deiner Antwort. Am Lagerfeuer sprechen sie den Satz schon nach. ${g.players[0].hero.name} hört es und sagt nichts.` },
+      { id: "defy", text: "„Schreib mich als offene Schuld ein.“", fx: { xp: 60 }, reply: `Der Bote reitet mit deiner Antwort. Am Lagerfeuer sprechen sie den Satz schon nach. ${chiefOf(g.players[0]).name} hört es und sagt nichts.` },
       { id: "read_aloud", text: "Den Brief auf dem Marktplatz verlesen lassen.", fx: { order: 6 }, reply: "Zuerst ist es still. Dann lacht eine alte Frau, und danach hat Calder in dieser Stadt ein wenig Schrecken verloren." },
     ],
   },
@@ -340,7 +341,7 @@ export function storyBlocked(g: Game, choice: StoryChoice): string | null {
 export function epilogue(g: Game): string[] {
   if (!(g.solo || g.coop) || g.winner == null) return [];
   const won = g.coop ? g.coopOutcome === "victory" : g.winner === 0;
-  const name = g.players[0].hero.name;
+  const name = chiefOf(g.players[0]).name;
   const out: string[] = [];
   const tell = (scene: string, lines: Record<string, string>) => {
     const line = lines[pick(g, scene) ?? ""];

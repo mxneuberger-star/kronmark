@@ -1,5 +1,5 @@
 import { HERO_CLASSES, HERO_TRAIT_IDS, SKILLS, UNITS, unitLabel, type HeroClassId } from "./content";
-import { addTroop, blocked, cloneGame, HERO_BASE_START_MANA, HERO_BASE_START_SPELLS, moveOf, power, pushLog, reveal, sameTroop, tryLevel, type Game, type Hero, type Stack, type Town } from "./engine";
+import { addTroop, blocked, cloneGame, HERO_BASE_START_MANA, HERO_BASE_START_SPELLS, moveOf, power, pushLog, reveal, sameTroop, tryLevel, type Game, type Hero, type HeroLook, type Stack, type Town } from "./engine";
 import { canSplitUp, chiefOf, dropParty, lead, partiesOf } from "./parties";
 import { MAX_TROOPS } from "./troops";
 
@@ -21,6 +21,12 @@ const HEROES: ReadonlyArray<readonly [string, HeroClassId]> = [
   ["Ritta Dornfeld", "ranger"], ["Hagen Rußmark", "commander"], ["Ysolde Grau", "arcanist"], ["Konrad Weißfang", "marshal"], ["Merle Aschwind", "ranger"],
   ["Veit Krähenfuß", "marshal"], ["Almut Eisenhand", "commander"], ["Jost Nebelreiter", "ranger"], ["Severin Kalk", "arcanist"], ["Brida Totenau", "commander"],
 ];
+const LOOKS: Record<HeroClassId, HeroLook> = {
+  commander: { armor: "#5b6068", cloak: "#6b2a1e", helm: "vollhelm" },
+  arcanist: { armor: "#3c3a52", cloak: "#4a2f6b", helm: "kapuze" },
+  ranger: { armor: "#4a4436", cloak: "#2f4a32", helm: "kapuze" },
+  marshal: { armor: "#6d5b3a", cloak: "#27405e", helm: "ohne" },
+};
 const ROTTEN = ["Rotte Eber", "Rotte Falke", "Rotte Dachs", "Rotte Wolf", "Rotte Luchs", "Rotte Rabe"];
 
 const everyone = (g: Game): Hero[] => [...partiesOf(g.players[g.turn]), ...(g.players[g.turn].wounded ?? [])];
@@ -77,6 +83,7 @@ function recruitHero(g: Game, name: string, classId: HeroClassId, level: number)
   const h: Hero = {
     name, x: 0, y: 0, mp: 0, maxMp: 18, attack: 2, defense: 2, xp: 0, level, skills: { [start]: Math.min(SKILLS[start].max, 1) }, bag: [], worn: {}, spent: [], trail: false,
     mana: HERO_BASE_START_MANA, maxMana: HERO_BASE_START_MANA, spells: [...HERO_BASE_START_SPELLS], army: [{ unitId: "pike", count: 6 + points * 2 }], classId,
+    look: LOOKS[classId],
     traits: [HERO_TRAIT_IDS[(g.seed + name.length) % HERO_TRAIT_IDS.length]],
     ...(chief.faction ? { faction: chief.faction } : {}),
     ...(points ? { unspentAttrPoints: points, unspentTalentPoints: points } : {}),
