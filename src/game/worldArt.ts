@@ -353,10 +353,16 @@ const LAND_TINTS: ReadonlyArray<readonly [MapBiome, GlobalCompositeOperation, st
 ];
 let landTints: HTMLCanvasElement[] | null = null;
 /** Ein Bildpunkt je Feld, beim Vergrößern weich: ein einziges kleines Bild je Farbschicht statt Muster über die ganze Ebene. */
-export function paintLands(ctx: CanvasRenderingContext2D, game: Game) {
+export function paintLands(ctx: CanvasRenderingContext2D, game: Game, x0: number, y0: number, width: number, height: number) {
   const { w, h } = game;
+  // Nur Schichten malen, deren Land diesen Ausschnitt berührt: Farbmischen ist der teure Teil.
+  const here = new Set<MapBiome>();
+  const map = landMap(game);
+  for (let y = y0 - 224; y <= y0 + height + 224; y += 84) for (let x = x0 - 224; x <= x0 + width + 224; x += 112) {
+    const gx = Math.round((x / 56 + y / 28) / 2), gy = Math.round((y / 28 - x / 56) / 2);
+    if (gx >= 0 && gy >= 0 && gx < w && gy < h) here.add(map[gy * w + gx]);
+  }
   if (landTints?.[0].width !== w) {
-    const lands = landMap(game);
     landTints = LAND_TINTS.map(([land, , rgb, alpha]) => {
       const c = document.createElement("canvas");
       c.width = w;
@@ -369,7 +375,7 @@ export function paintLands(ctx: CanvasRenderingContext2D, game: Game) {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         let n = 0;
         for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
-          if (lands[Math.max(0, Math.min(h - 1, y + dy)) * w + Math.max(0, Math.min(w - 1, x + dx))] === land) n++;
+          if (map[Math.max(0, Math.min(h - 1, y + dy)) * w + Math.max(0, Math.min(w - 1, x + dx))] === land) n++;
         }
         img.data.set([...col, (n / 49) * alpha * 255], (y * w + x) * 4);
       }
@@ -381,6 +387,7 @@ export function paintLands(ctx: CanvasRenderingContext2D, game: Game) {
   ctx.transform(56, 28, -56, 28, 0, 0);
   ctx.imageSmoothingQuality = "low";
   landTints.forEach((c, i) => {
+    if (!here.has(LAND_TINTS[i][0])) return;
     ctx.globalCompositeOperation = LAND_TINTS[i][1];
     ctx.drawImage(c, 0, 0);
   });

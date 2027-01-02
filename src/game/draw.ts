@@ -475,7 +475,7 @@ function drawGround(ctx: CanvasRenderingContext2D, game: Game, cam: { x: number;
       width / zoom + 2,
       height / zoom + 24,
     );
-    if (isWorld(game)) paintLands(ctx, game);
+    if (isWorld(game)) paintLands(ctx, game, (left - cam.x) / zoom, (top - cam.y) / zoom, width / zoom, height / zoom);
   });
 }
 
