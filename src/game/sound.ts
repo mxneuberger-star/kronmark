@@ -1,6 +1,6 @@
 import type { MusicTrack } from "./music";
 import { nowPlaying, playTrack } from "./musicPlayer";
-import { nowSong, playSong, songFor, speakLines, type SmithLine } from "./ownAudio";
+import { holdLines, nowSong, playSong, songFor, speakLines, type SmithLine } from "./ownAudio";
 
 export interface SoundSettings {
   enabled: boolean;
@@ -1111,7 +1111,7 @@ export function setMusic(track: MusicTrack | null, volume = 0.6, songs = false, 
   if (!musicWired) {
     musicWired = true;
     for (const ev of ["pointerup", "keydown"]) window.addEventListener(ev, applyMusic, { once: true });
-    document.addEventListener("visibilitychange", applyMusic);
+    document.addEventListener("visibilitychange", () => { holdLines(document.hidden); applyMusic(); });
   }
   applyMusic();
 }

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { inCave, smithLines } from "../../src/components/PendulumQuest";
 import { RUNE_SMITH } from "../../src/game/content";
 import { acceptPendulum, autoResolveCombat, fleeCombat, newGame, resolveEvent, startGame, tryMove, type Game } from "../../src/game/engine";
-import { SMITH_LINES, SONGS, songFor } from "../../src/game/ownAudio";
+import { SMITH_LINES, SONGS, songFor, speakLines } from "../../src/game/ownAudio";
 import { composePhrase, MOTIF_DEGREES, MUSIC_TRACKS, soundMix, trackFor, type MusicScene } from "../../src/game/music";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
@@ -57,4 +57,22 @@ export default function musik(check: Check) {
     smithLines(fight("a"), fleeCombat(fight("a"))), smithLines(fight("a"), won), smithLines({ ...won, activeMerchantId: null }, { ...won, activeMerchantId: met.activeMerchantId }), smithLines(road, road)];
   check("TON jeder Spruch kommt an seiner Stelle", JSON.stringify(said) === "[[1,2],[3],[],[4],[],[5],[6],[7],[8],[9],null]", JSON.stringify(said));
   check("TON die Höhle klingt im Fenster und im Schattenkampf, sonst nicht", inCave(inside) && inCave(fight("a")) && !inCave(road) && !inCave(won));
+
+  // Ein noch ladender Spruch wird abgelöst: Sein verspäteter Abbruch darf den neuen nicht verschlucken. Ein Ladefehler gibt die Musik wieder frei.
+  const plays: { src: string; stop: () => void }[] = [], talks: boolean[] = [], heard: Record<string, () => void> = {};
+  const real = globalThis.Audio;
+  let box: { onerror?: () => void } = {};
+  globalThis.Audio = function (this: unknown) {
+    return box = { src: "", volume: 1, paused: true, pause() {}, addEventListener(name: string, fn: () => void) { heard[name] = fn; },
+      play(this: { src: string }) { return { catch: (stop: () => void) => plays.push({ src: this.src, stop }) }; } } as never;
+  } as never;
+  const talk = (on: boolean) => talks.push(on);
+  speakLines([4], 1, talk);
+  speakLines([1, 2], 1, talk);
+  plays[0].stop();
+  heard.ended();
+  check("TON ein abgelöster Spruch verschluckt den nächsten nicht", plays.map((p) => p.src.match(/\d+/)![0]).join() === "4,1,2" && talks.every(Boolean), JSON.stringify(talks));
+  box.onerror?.();
+  check("TON nach einem Ladefehler wird die Musik wieder laut", talks.at(-1) === false);
+  globalThis.Audio = real;
 }

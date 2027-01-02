@@ -45,7 +45,7 @@ export function SmithVoice({ state, on, volume }: { state: Game; on: boolean; vo
     if (!lines) return;
     saySmith(on ? lines : [], volume);
     // Spruch 3 steht schon wörtlich im offenen Händlerfenster.
-    setCaption([5, 6, 7].includes(lines[0]) ? SMITH_LINES[lines[0]] : "");
+    setCaption([5, 6, 7, 8].includes(lines[0]) ? SMITH_LINES[lines[0]] : "");
   }, [state, on, volume]);
   useEffect(() => { if (!on) saySmith([], 0); }, [on]);
   useEffect(() => () => saySmith([], 0), []);
@@ -56,7 +56,7 @@ export function SmithVoice({ state, on, volume }: { state: Game; on: boolean; vo
   }, [caption]);
   if (!caption) return null;
   return (
-    <p data-testid="smith-caption" aria-live="polite" className="pointer-events-none fixed top-24 left-1/2 z-[70] w-max max-w-[90vw] -translate-x-1/2 rounded border border-gold/60 bg-[#120c0e]/95 px-4 py-2 text-center text-sm text-parchment shadow-xl">
+    <p data-testid="smith-caption" aria-live="polite" className="pointer-events-none fixed top-24 left-1/2 z-[97] w-max max-w-[90vw] -translate-x-1/2 rounded border border-gold/60 bg-[#120c0e]/95 px-4 py-2 text-center text-sm text-parchment shadow-xl">
       <strong className="text-gold">{RUNE_SMITH.name}:</strong> „{caption}“
     </p>
   );

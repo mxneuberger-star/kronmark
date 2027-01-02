@@ -81,14 +81,32 @@ export type SmithLine = keyof typeof SMITH_LINES;
 
 let voice: HTMLAudioElement | null = null;
 let queue: SmithLine[] = [];
+let talk = 0;
+let held = false;
 
 function nextLine(onTalk: (talking: boolean) => void) {
-  const n = queue.shift();
+  const n = queue.shift(), mine = ++talk;
+  held = false;
   onTalk(n != null);
   if (n == null || !voice) return;
+  // Ohne Ton geht es still weiter: Der Wortlaut steht immer auch auf dem Bildschirm. Ein längst abgelöster Spruch darf den neuen nicht abbrechen.
+  const quit = () => { if (mine === talk && !held) { queue = []; talk++; onTalk(false); } };
+  voice.onerror = quit;
   voice.src = `game/stimme/${n}.ogg`;
-  // Ohne Ton geht es still weiter: Der Wortlaut steht immer auch auf dem Bildschirm.
-  void voice.play().catch(() => { queue = []; onTalk(false); });
+  void voice.play().catch(quit);
+}
+
+/** Im verdeckten Fenster macht er Pause und spricht danach weiter. */
+export function holdLines(hidden: boolean): void {
+  if (!voice || hidden === held) return;
+  if (hidden) {
+    if (voice.paused) return;
+    held = true;
+    voice.pause();
+  } else {
+    held = false;
+    void voice.play().catch(() => voice?.onerror?.("gesperrt"));
+  }
 }
 
 /** Spricht die Zeilen nacheinander. Eine leere Liste bricht ab. */
@@ -98,7 +116,6 @@ export function speakLines(lines: readonly SmithLine[], volume: number, onTalk: 
     voice = new Audio();
     voice.addEventListener("ended", () => nextLine(onTalk));
   }
-  queue = [];
   voice.pause();
   voice.volume = Math.max(0, Math.min(1, volume));
   queue = [...lines];
