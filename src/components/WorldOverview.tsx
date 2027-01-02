@@ -8,14 +8,14 @@ import { partyRole, partyTown } from "@/game/marshal";
 import { rosterOf } from "@/game/parties";
 import { isWorld, WORLD_GOAL } from "@/game/worldMap";
 
-const SIZE = 640;
+const OVERVIEW_PX = 640;
 
 /** Große Karte mit allen Städten beim Namen und allen eigenen Heeren. Ein Klick führt dorthin. */
 export function WorldOverview({ state, unitSpriteSrc, onClose, onShow, onSelect }: { state: Game; unitSpriteSrc: (id: UnitId) => string; onClose: () => void; onShow: (x: number, y: number) => void; onSelect: (pid: number) => void }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const ctx = ref.current?.getContext("2d");
-    if (ctx) paintWorld(ctx, state, SIZE);
+    if (ctx) paintWorld(ctx, state, OVERVIEW_PX);
   }, [state]);
   const now = state.players[state.turn].hero;
   const all = rosterOf(state.players[state.turn]);
@@ -37,7 +37,7 @@ export function WorldOverview({ state, unitSpriteSrc, onClose, onShow, onSelect 
         </header>
         <div className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)]">
           <div className="relative mx-auto aspect-square w-[min(calc(100vh-110px),calc(100vw-48px),640px)]">
-            <canvas ref={ref} width={SIZE} height={SIZE} onClick={click} title="Klicken, um dorthin zu schauen" className="block size-full cursor-pointer rounded-sm border border-gold/40" />
+            <canvas ref={ref} width={OVERVIEW_PX} height={OVERVIEW_PX} onClick={click} title="Klicken, um dorthin zu schauen" className="block size-full cursor-pointer rounded-sm border border-gold/40" />
             {state.towns.map((t) => {
               // Rücken zwei Namen zusammen, steht einer über seiner Stadt.
               const above = t.y > state.h * 0.9 || state.towns.some((o) => o.id < t.id && Math.abs(o.x - t.x) < state.w * 0.25 && Math.abs(o.y - t.y) < state.h * 0.08);
