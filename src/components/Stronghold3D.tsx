@@ -1,6 +1,7 @@
 import { heldCities, isWorld } from "@/game/worldMap";
 import { useEffect, useState } from "react";
 import { PartyBar } from "@/components/PartyBar";
+import { TownBranches } from "@/components/TownBranches";
 import { TavernPanel } from "@/components/TavernPanel";
 import { sendBlock } from "@/game/marshal";
 import { buildingsIn, canSplitUp } from "@/game/parties";
@@ -24,6 +25,7 @@ import type { GfxQuality } from "@/game/draw";
 import {
   BRANCH_COST,
   canPay,
+  effectiveBuildingCost,
   FORGE_COST,
   GEAR_RUNE_IDS,
   GEAR_RUNES,
@@ -83,6 +85,7 @@ export type StrongholdAction =
   | { type: "town"; townId: number }
   | { type: "travel"; townId: number }
   | { type: "build"; id: BuildingId }
+  | { type: "townBranch"; id: BuildingId; pick: 0 | 1 }
   | { type: "hire"; id: UnitId; count: number }
   | { type: "trade"; resource: (typeof MARKET_GOODS)[number]; dir: "buy" | "sell" }
   | { type: "forge"; stat: "attack" | "defense" }
@@ -211,7 +214,7 @@ export default function Stronghold3D({
     !activeOwned &&
     activeReady &&
     !town.builtToday &&
-    canPay(player.resources, activeBuilding.cost);
+    canPay(player.resources, effectiveBuildingCost(state, activeBuilding.id));
 
   const marchLimit = (town.garrison ?? []).length ? guardMarchLimit(state, town, player.hero) : null;
   const garrisonCount = (town.garrison ?? []).reduce((a, s) => a + s.count, 0);
@@ -236,7 +239,8 @@ export default function Stronghold3D({
           const owned = town.buildings.includes(b.id);
           const isSel = selectedId === b.id;
           const prereqOk = !b.requires || b.requires.every((req) => town.buildings.includes(req));
-          const buildableNow = !owned && !town.builtToday && prereqOk && canPay(player.resources, b.cost);
+          const cost = effectiveBuildingCost(state, b.id);
+          const buildableNow = !owned && !town.builtToday && prereqOk && canPay(player.resources, cost);
           return (
             <button
               key={b.id}
@@ -343,7 +347,7 @@ export default function Stronghold3D({
               Stufe {liveTier}/3
             </span>
             <span className="text-[12px] text-stone-400">
-              Tag {state.day} · {town.builtToday ? "Heute gebaut" : "Bauplatz frei"}
+              Tag {state.day} · {town.crewUntil ? `Bauleute frei ab Tag ${town.crewUntil}` : town.builtToday ? "Heute gebaut" : "Bauleute frei"}
             </span>
           </div>
         </div>
@@ -399,8 +403,8 @@ export default function Stronghold3D({
         <p className="mt-1 text-xs leading-relaxed text-stone-300">{activeBuilding.blurb}</p>
         <div className="mt-2 flex items-center justify-between gap-2 text-[12px]">
           <span className="text-amber-300/90">
-            {RES_KEYS.filter((k) => activeBuilding.cost[k])
-              .map((k) => activeBuilding.cost[k] + " " + RES_LABEL[k])
+            {RES_KEYS.filter((k) => effectiveBuildingCost(state, activeBuilding.id)[k])
+              .map((k) => effectiveBuildingCost(state, activeBuilding.id)[k] + " " + RES_LABEL[k])
               .join(" · ") || "Grundbau"}
           </span>
           {activeCanBuild && (
@@ -462,7 +466,8 @@ export default function Stronghold3D({
                 {houses.map((b) => {
                   const owned = town.buildings.includes(b.id);
                   const ready = b.requires.every((r) => town.buildings.includes(r));
-                  const affordable = canPay(player.resources, b.cost);
+                  const cost = effectiveBuildingCost(state, b.id);
+                  const affordable = canPay(player.resources, cost);
                   const canBuild = !owned && ready && !town.builtToday && affordable;
                   const vTier = computeBuildingVisualTier(town, b.id);
                   const isSel = selectedId === b.id;
@@ -498,9 +503,10 @@ export default function Stronghold3D({
                       <p className="mt-0.5 text-[12px] leading-snug text-stone-400">{b.blurb}</p>
                       <div className="mt-1.5 flex items-center justify-between gap-2">
                         <span className="text-[12px] text-amber-300/85">
-                          {RES_KEYS.filter((k) => b.cost[k])
-                            .map((k) => b.cost[k] + " " + RES_LABEL[k])
+                          {RES_KEYS.filter((k) => cost[k])
+                            .map((k) => cost[k] + " " + RES_LABEL[k])
                             .join(" · ") || "Grundbau"}
+                          {!owned && ` · ${b.days ?? 1} ${(b.days ?? 1) === 1 ? "Tag" : "Tage"}`}
                         </span>
                         {b.id !== "hall" && (
                           <button
@@ -522,13 +528,14 @@ export default function Stronghold3D({
                               : !ready
                                 ? "Fehlt Vorbau"
                                 : town.builtToday
-                                  ? "Morgen"
+                                  ? town.crewUntil ? `Ab Tag ${town.crewUntil}` : "Morgen"
                                   : affordable
                                     ? "Bauen"
                                     : "Zu teuer"}
                           </button>
                         )}
                       </div>
+                      <TownBranches state={state} town={town} id={b.id} onPick={(pick) => { onSfx("build"); onDispatch({ type: "townBranch", id: b.id, pick }); }} />
                     </div>
                   );
                 })}

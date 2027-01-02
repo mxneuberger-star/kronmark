@@ -183,7 +183,7 @@ function nextStep(g: Game): GoalHint {
       if (missing || town.builtToday) {
         const wait = missing
           ? `Für neue Truppen fehlt in ${town.name} der Bau „${name}“${house === "watch" ? ", danach die Kaserne" : ""}. Sammle dafür noch ${missing}`
-          : `Morgen kannst du in ${town.name} „${name}“ bauen, ${why}`;
+          : `${(town.crewUntil ?? 0) > g.day + 1 ? `Ab Tag ${town.crewUntil}` : "Morgen"} kannst du in ${town.name} „${name}“ bauen, ${why}`;
         const mine = nextMine();
         if (mine) return plus(mine, wait);
         return missing ? { goal, step: wait, at } : { goal, step: `Beende den Zug. ${wait}` };
