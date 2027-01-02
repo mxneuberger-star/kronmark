@@ -1,5 +1,5 @@
 {
-  "stand": "2027-01-02 01:15",
+  "stand": "2027-01-02 06:10",
   "bereiche": [
     {
       "name": "Karte und Animationen",
@@ -23,7 +23,7 @@
         {
           "t": "Bildrate vorher und nachher gemessen",
           "s": "arbeit",
-          "beleg": "nur ohne Grafikkarte gemessen, dein Lenovo und dein Handy fehlen noch"
+          "beleg": "auf deinem PC gemessen, dein Handy fehlt noch"
         },
         {
           "t": "Zusammenhängende gemalte Stadt statt Kacheln",
@@ -42,12 +42,12 @@
         {
           "t": "Deine Kritik: Karte und Held bewegen sich ohne Ruckeln",
           "s": "arbeit",
-          "beleg": "Rund gerittener Weg und Karte ohne lange Hänger sind veröffentlicht, auf deinem PC noch nicht nachgemessen"
+          "beleg": "Auf deinem PC auf Leicht rund 60 Bilder je Sekunde gemessen, deine Bestätigung fehlt noch"
         },
         {
           "t": "Deine Kritik: Minen und Orte gut erkennbar, mit Flagge des Besitzers",
-          "s": "arbeit",
-          "beleg": "gebaut, Prüfung steht noch aus"
+          "s": "fertig",
+          "beleg": "Pull Request 49, geprüft und veröffentlicht, auf einem Handy noch nicht getestet"
         }
       ]
     },
@@ -188,6 +188,33 @@
           "t": "Eigene Musik, Folgen von Entscheidungen vorher sehen, Vorlesestimme ab Werk aus",
           "s": "fertig",
           "beleg": "Pull Requests 18 und 28, veröffentlicht"
+        },
+        {
+          "t": "Eine Partie ist von Tag 1 bis zum Sieg spielbar, wenn man dem Zielkasten folgt",
+          "s": "arbeit",
+          "beleg": "Veröffentlicht. Ein Testspieler, der nur dem Rat folgt, gewinnt auf Entspannt 24 von 24, auf Normal 12 von 24, auf Eisern 0 von 8 Partien"
+        },
+        {
+          "t": "Dein Wunsch: Truppen teilen und zusammenlegen",
+          "s": "fertig",
+          "beleg": "Pull Request 51, geprüft und veröffentlicht"
+        },
+        {
+          "t": "Dein Wunsch: Übersicht über Einnahmen, Ausgaben und die Haltung der Mächte",
+          "s": "fertig",
+          "beleg": "Pull Request 51, geprüft und veröffentlicht"
+        },
+        {
+          "t": "Dein Wunsch: größere Karten, jede Partie neu erzeugt",
+          "s": "offen"
+        },
+        {
+          "t": "Dein Wunsch: Forschung und Talentbäume, die ineinandergreifen",
+          "s": "offen"
+        },
+        {
+          "t": "Dein Wunsch: mehr Handel und Diplomatie",
+          "s": "offen"
         }
       ]
     },
@@ -226,8 +253,8 @@
   "messwerte": [
     {
       "n": "Regelprüfungen bestanden",
-      "ist": 715,
-      "von": 715,
+      "ist": 747,
+      "von": 747,
       "ziel": "alle",
       "gut": true
     },
@@ -247,7 +274,7 @@
     },
     {
       "n": "Genutzte Größe des Spiels in Kilobyte",
-      "ist": 490,
+      "ist": 494,
       "von": 495,
       "ziel": "höchstens 495",
       "gut": true

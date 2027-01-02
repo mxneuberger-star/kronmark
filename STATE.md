@@ -2,13 +2,15 @@
 Verantwortlich: Claude-Team (Integrator) · Stand: 2027-01-02 · Zusammenarbeit: siehe `TEAM.md`
 
 ## Aktueller Stand
-- **Live:** `main` `f6ea406` mit Pull Request 1 bis 50 (15 und 31 über Sammelzweige, 38 und 41 über 40), veröffentlicht am 2027-01-02 als `gh-pages` `882f142`.
-- **Als Nächstes:** Truppen teilen und Reichsübersicht (im Bau), danach das neue Aussehen von Max dem Coolen.
+- **Live:** `main` `5ceb384` mit Pull Request 1 bis 51 (15 und 31 über Sammelzweige, 38 und 41 über 40), veröffentlicht am 2027-01-02 als `gh-pages` `8d8d937`.
+- **Reich und Heer:** Truppen lassen sich teilen und zusammenlegen, unter Reich zeigt die Übersicht Einnahmen, Ausgaben und die Haltung jeder Macht mit Gründen (51).
+- **Platz:** 494.618 von 495.000 Byte. Das nächste Paket muss zuerst Platz schaffen.
+- **Als Nächstes:** neues Aussehen von Max dem Coolen, danach größere Karten (Reihenfolge legt die Koordination fest).
 - **Karte:** ohne Rückholungen von der Grafikkarte (48), auf Max’ PC mit demselben Eingriff rund 60 Bilder je Sekunde gemessen.
 - **Prüfungen:** ein Befehl `npm run gate`, Zahlen stehen in seiner Ausgabe. Altlasten nur in `team/bekannt.json`.
 - **Befunde der Spieltester:** `team/befunde.md`.
 - **Nicht geprüft:** Bildrate auf dem Lenovo V15, echte Tastatur; Koop-Spielende nur über die gemeinsame Wertungsfunktion, nicht im Browser.
-- **Rückweg:** voriger Live-Stand `gh-pages` `4234a98`, vor dem großen Schlachtfeld `b9e2408`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
+- **Rückweg:** voriger Live-Stand `gh-pages` `882f142`, vor dem großen Schlachtfeld `b9e2408`. Älteres: `docs/archiv/STATE-bis-2026-12-28.md`.
 
 ## Messlauf C0 (Seeds 3/11/27/42/77, Solo, 84×84, `scripts/measure-balance.mts`)
 | Ziel | Ist beim vernünftigen Aufbau |
