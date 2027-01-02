@@ -7607,6 +7607,7 @@ function stepWorldWeek(g: Game): void {
   const prey = free.filter((t) => tieOf(g, t.id).rep < FRIENDLY).sort((a, b) => manhattan(a, seat) - manhattan(b, seat) || a.id - b.id)[0];
   if (!prey) return;
   prey.owner = 1;
+  dropBrokenTrade(g);
   const text = `${prey.name} beugt sich ${seat.name}. ${g.players[1].name} hält jetzt ${heldCities(g, 1).length} Städte.`;
   pushLog(g, text);
   pushWorldTicker(g, { day: g.day, category: "calder", speaker: seat.name, text, targetPos: { x: prey.x, y: prey.y } });
@@ -9632,7 +9633,11 @@ export function syncSupplyRoutes(g: Game): SupplyRoute[] {
   }
   const routes: SupplyRoute[] = [];
   for (const mine of g.mines) {
-    if (mine.owner == null || mine.lordHold) continue;
+    if (mine.owner == null || mine.lordHold) {
+      // Eine verlorene Mine verliert ihr Ziel, sonst ließe sich die Höchstzahl umgehen.
+      delete mine.caravanTo;
+      continue;
+    }
     const owner = mine.owner;
     const sent = mine.caravanTo == null ? undefined : g.towns.find((t) => t.id === mine.caravanTo);
     let bestTown: Town | null = sent && canDeliver(g, owner, sent, mine.resource) ? sent : null;
@@ -13611,7 +13616,7 @@ function normalizeLoadedGame(parsed: unknown): Game | null {
   }
   if (g.tradeRoutes && !Array.isArray(g.tradeRoutes)) g.tradeRoutes = [];
   if (g.cityTies && (typeof g.cityTies !== "object" || Object.values(g.cityTies).some((t) => typeof t?.rep !== "number" || Number.isNaN(t.rep)))) delete g.cityTies;
-  if (g.envoy && typeof g.envoy !== "object") delete g.envoy;
+  if (g.envoy && (typeof g.envoy !== "object" || Object.values(g.envoy).some((n) => !Number.isFinite(n)))) delete g.envoy;
   if (g.supplyRoutes !== undefined && !Array.isArray(g.supplyRoutes)) {
     g.supplyRoutes = undefined;
   }
@@ -13889,7 +13894,7 @@ export function diplomacyAction(state: Game, kind: DiplomacyKind): Game {
     pushLog(g, `Tribut an ${g.lord!.name} (${cost} Gold): Waffenstillstand bis Tag ${g.truceUntilDay}.`);
     return g;
   }
-  if (!state.truceUntilDay || state.truceUntilDay <= state.day) {
+  if (!state.truceUntilDay || state.truceUntilDay < state.day) {
     return noted(state, "Kein aktiver Waffenstillstand zum Brechen vorhanden.");
   }
   g.truceUntilDay = undefined;
@@ -18336,6 +18341,7 @@ export function setTradeDiplomacy(state: Game, action: "pact" | "embargo" | "lif
     dip.embargoedBy[side] = true;
     dip.tradePact = false;
     if (hadPact) {
+      shiftOthers(g, -1, -10);
       dip.breachPenaltyUntilDay[side] = g.day + 2;
       recordFactionMemory(g, "rival", "treaty_broken");
     } else {

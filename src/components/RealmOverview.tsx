@@ -18,7 +18,7 @@ function Rows({ title, rows, empty, bar, testid }: { title: string; rows: Ledger
             <li key={r.label}>
               <div className="flex items-baseline justify-between gap-3 text-[13px]">
                 <span className="text-parchment">{r.label}</span>
-                <span className="shrink-0 text-right font-semibold tabular-nums text-parchment">{amountText(r.amount)}</span>
+                <span className="text-right font-semibold tabular-nums text-parchment">{amountText(r.amount)}</span>
               </div>
               {r.amount.gold ? (
                 <div className="mt-1 h-1.5 overflow-hidden rounded bg-white/10" aria-hidden>

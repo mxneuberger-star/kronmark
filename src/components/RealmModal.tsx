@@ -39,6 +39,7 @@ import {
   warChestPreview,
   type Game,
 } from "@/game/engine";
+import { caravanMines } from "@/game/ties";
 import { CaravanPanel } from "@/components/CaravanPanel";
 import { DiplomacyPanel } from "@/components/DiplomacyPanel";
 import { RealmOverview } from "@/components/RealmOverview";
@@ -48,6 +49,7 @@ interface RealmModalProps {
   state: Game;
   onClose: () => void;
   onOpenWorld: () => void;
+  onFocusTile: (x: number, y: number) => void;
   onReplaceGame: (game: Game) => void;
   sfx: (kind: SoundKind) => void;
 }
@@ -56,6 +58,7 @@ export const RealmModal = memo(function RealmModal({
   state,
   onClose,
   onOpenWorld,
+  onFocusTile,
   onReplaceGame,
   sfx,
 }: RealmModalProps) {
@@ -125,7 +128,7 @@ export const RealmModal = memo(function RealmModal({
                       className={`btn btn-tiny ${ecoTab === "market" ? "btn-primary" : ""}`}
                       onClick={() => { setEcoTab("market"); }}
                     >
-                      Handel &amp; Markt ({routes.length})
+                      Handel &amp; Markt ({routes.length + caravanMines(state, state.turn).length})
                     </button>
                     <button
                       data-testid="realm-tab-diplomacy"
@@ -424,7 +427,7 @@ export const RealmModal = memo(function RealmModal({
                   </div>
                 ) : (
                   <div className="mt-3 flex flex-col gap-3">
-                    <CaravanPanel state={state} act={onReplaceGame} />
+                    <CaravanPanel state={state} act={onReplaceGame} show={(x, y) => { onFocusTile(x, y); onClose(); }} />
                     <div className="km-eco-panel">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <strong className="text-xs text-gold">

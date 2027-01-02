@@ -1,4 +1,4 @@
-import { wordGiven } from "@/game/ties";
+import { wordAt, wordGiven } from "@/game/ties";
 import { heldCities, isWorld } from "@/game/worldMap";
 import { loadBlurbs, refillBlurbs } from "@/game/blurbLoader";
 import { BLURB_ROOTS as CONTENT_BLURB_ROOTS, RUNE_SMITH } from "@/game/content";
@@ -2025,6 +2025,12 @@ export function Kronmark() {
                     return;
                   }
                   const key = `${gx},${gy}`;
+                  const word = reachRef.current.has(key) ? wordAt(cur, gx, gy, inSight(cur, gx, gy)) : null;
+                  if (word) {
+                    sfx("error");
+                    say(word, 5000);
+                    return;
+                  }
                   if (!reachRef.current.has(key)) {
                     const diag = diagnoseTileReach(cur, gx, gy);
                     const halt = diag.reason === "low_mp" ? marchStep(cur, gx, gy) : null;
@@ -2555,6 +2561,7 @@ export function Kronmark() {
             state={state}
             onClose={() => setShowEco(false)}
             onOpenWorld={() => togglePanel(setShowWorldIntel)}
+            onFocusTile={(x, y) => { if (stateRef.current.mode === "town") dispatch({ type: "leave" }); focus3dTile(x, y); }}
             onReplaceGame={(game) => dispatch({ type: "replace", game })}
             sfx={sfx}
           />

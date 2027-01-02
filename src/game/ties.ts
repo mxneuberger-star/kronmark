@@ -101,3 +101,12 @@ export function wordGiven(g: Game, target: Town | "rival" | "lord"): string | nu
   if (target === "rival" || target.owner != null) return rivalPact(g) ? `Mit ${g.players[g.turn === 0 ? 1 : 0].name} gilt ein Handelsabkommen. ${quit}` : null;
   return tieOf(g, target.id).pact ? `Mit ${target.name} gilt ein Handelsvertrag. ${quit}` : null;
 }
+
+/** Dasselbe für ein Feld der Karte. `live`: Der Spieler sieht, wer dort steht. */
+export function wordAt(g: Game, x: number, y: number, live: boolean): string | null {
+  const here = (o: { x: number; y: number }) => o.x === x && o.y === y;
+  if (live && !g.coop && here(g.players[g.turn === 0 ? 1 : 0].hero)) return wordGiven(g, "rival");
+  if (live && g.lord?.alive && here(g.lord)) return wordGiven(g, "lord");
+  const town = g.towns.find(here);
+  return town && town.owner !== g.turn && !town.lordHold ? wordGiven(g, town) : null;
+}

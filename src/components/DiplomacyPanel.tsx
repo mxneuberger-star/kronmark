@@ -2,6 +2,7 @@ import { useState } from "react";
 import { DIPLOMACY_STANCE_LABELS_DE, RES_LABEL } from "@/game/content";
 import { cityOffers, costText, freeCities, JOIN_REP, rivalOffers, sendEnvoy, type Offer } from "@/game/diplomacy";
 import { diplomacyAction, stanceForAttitude, tributeBlock, tributeCost, type Game } from "@/game/engine";
+import { canSplitUp } from "@/game/parties";
 import { PowerCards, RepBar } from "@/components/RealmOverview";
 import { dailyRep, tieOf, wishOf } from "@/game/ties";
 
@@ -11,8 +12,8 @@ function Act({ name, cost, gain, no, onClick, testid, breaks }: { name: string; 
   // Ein Bruch lässt sich nicht zurücknehmen, deshalb fragt derselbe Knopf einmal nach.
   const [sure, setSure] = useState(false);
   return (
-    <div className="flex items-center justify-between gap-2 text-[12px]">
-      <span className="text-parchment/85">{gain}{no && <span className="block text-amber-200">{no}</span>}</span>
+    <div className="flex flex-wrap items-center justify-end gap-2 text-[12px]">
+      <span className="flex-1 basis-44 text-parchment/85">{gain}{no && <span className="block text-amber-200">{no}</span>}</span>
       <button data-testid={testid} className={`btn km-why btn-tiny shrink-0 ${no || (breaks && !sure) ? "" : "btn-primary"}`} disabled={!!no} onBlur={() => setSure(false)} onClick={() => { if (breaks && !sure) setSure(true); else { setSure(false); onClick(); } }}>{sure ? "Wirklich? " : ""}{name}{cost ? ` (${cost})` : ""}</button>
     </div>
   );
@@ -23,8 +24,8 @@ export function DiplomacyPanel({ state, act }: { state: Game; act: (g: Game) => 
   const offers = (to: "rival" | number, list: Offer[]) => list.map((o) => (
     <Act key={o.id} testid={`envoy-${to}-${o.id}`} name={NAMES[o.id]} cost={costText(o.cost)} gain={o.gain} no={o.no} breaks={o.id === "quit"} onClick={() => act(sendEnvoy(state, to, o.id))} />
   ));
-  const truce = (state.truceUntilDay ?? 0) > state.day;
-  const calder = state.turn === 0 && !state.coop && state.lord?.alive && state.lord.stance !== "red" ? (
+  const truce = (state.truceUntilDay ?? 0) >= state.day;
+  const calder = canSplitUp(state) && state.lord?.alive && state.lord.stance !== "red" ? (
     <>
       <Act testid="envoy-calder-tribute" name="Tribut" cost={`${tributeCost(state)} Gold`} gain="4 Tage Waffenstillstand. Calder rüstet mit deinem Gold, und der nächste Tribut kostet mehr" no={tributeBlock(state)} onClick={() => act(diplomacyAction(state, "tribute"))} />
       {truce && <Act testid="envoy-calder-provoke" name="Waffenstillstand brechen" gain="+150 Erfahrung, Ansehen −40. Eine Woche nimmt er kein Gold" no={null} breaks onClick={() => act(diplomacyAction(state, "provoke"))} />}
