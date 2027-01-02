@@ -1,0 +1,1 @@
+import{i as e,n as t}from"./jsx-runtime-kUwtHzXl.js";var n=`kronmark_moor`;function r(t){return t.id===`kronmark_moor`?null:`${t.shortLabel}${e(4190)}`}var i=t(4191),a={kronmark_moor:i[0],sektor_muenster:i[1],alien_frontier:i[2]};export{r as i,i as n,a as r,n as t};
